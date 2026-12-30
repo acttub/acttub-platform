@@ -1,7 +1,6 @@
 package com.acttub.actingapi.content.appconfig.app;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * 앱 설정(SOMA-939) — 운영 중에 바꿀 일이 있는 앱의 숫자·문구. 앱 출시 없이 바꾸려고 서버가 내려준다.
@@ -12,8 +11,7 @@ import java.util.Map;
  * <p>서버가 이미 막는 규칙(챌린지 영상 60초·기간 7/14일·같이 만들기 감정·독백 통과선)은 파일로 바꾸지 않고 서버 규칙과 같은 값을
  * 그대로 싣는다({@link ServerRules}). 앱이 보이는 값과 서버가 받는 값이 어긋나지 않게.
  */
-public record AppConfig(Rating rating, Reading reading, Cocreate cocreate, Cocreate cocreateEn, Map<String, List<String>> homeTips,
-        Challenge challenge) {
+public record AppConfig(Rating rating, Reading reading, Cocreate cocreate, Cocreate cocreateEn, Challenge challenge) {
 
     /** 앱 평가 요청 — 코칭·리딩 몇 번마다 묻는지, 최소 간격(일), 최대 횟수. */
     public record Rating(int coachEvery, int readingEvery, int minGapDays, int maxAsks) {
@@ -82,16 +80,12 @@ public record AppConfig(Rating rating, Reading reading, Cocreate cocreate, Cocre
                 emotionsEn.isEmpty() ? defaults.cocreateEn().emotions() : emotionsEn,
                 texts(ce.situations(), defaults.cocreateEn().situations()));
 
-        Map<String, List<String>> tips = merged.homeTips() == null ? defaults.homeTips() : merged.homeTips();
-        Map<String, List<String>> homeTips = new java.util.TreeMap<>();
-        defaults.homeTips().forEach((locale, fallback) -> homeTips.put(locale, texts(tips.get(locale), fallback)));
-
         Challenge ch = merged.challenge() == null ? defaults.challenge() : merged.challenge();
         int min = positive(ch.entryMinSeconds(), defaults.challenge().entryMinSeconds());
         Challenge challenge = new Challenge(min < rules.entryMaxSeconds() ? min : defaults.challenge().entryMinSeconds(),
                 rules.entryMaxSeconds(), rules.durationsDays());
 
-        return new AppConfig(rating, reading, cocreate, cocreateEn, Map.copyOf(homeTips), challenge);
+        return new AppConfig(rating, reading, cocreate, cocreateEn, challenge);
     }
 
     private static int positive(int value, int fallback) {

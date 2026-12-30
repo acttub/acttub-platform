@@ -2,6 +2,7 @@ package com.acttub.actingapi.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -17,6 +18,7 @@ import com.acttub.actingapi.platform.web.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.mock.web.MockHttpServletRequest;
 
 /**
@@ -62,7 +64,8 @@ class GuestGateTest {
                             .toList();
                 }
             },
-            ignored -> false);
+            ignored -> false,
+            mock(PlatformTransactionManager.class));
 
     @Test
     @DisplayName("account.guest: 기능마다 필요한 문서 — 연습은 약관·수집·이용 동의·AI 분석 동의, 리딩은 약관·수집·이용 동의 둘이다")
@@ -79,8 +82,7 @@ class GuestGateTest {
     void routesBelongToAFeatureOrToMembers() {
         for (String path : List.of(
                 "/v2/videos", "/v2/videos/intents", "/v2/practices", "/v2/practices/abc/analyze",
-                "/v2/coach/start", "/v2/practices", "/v2/practices/abc/note", "/v2/me/memory", "/v2/me/memory/goal",
-                "/v2/practice-feedback", "/v2/me/practice-feedback/claim")) {
+                "/v2/coach/start", "/v2/practices", "/v2/practices/abc/note", "/v2/me/memory", "/v2/me/memory/goal")) {
             assertThat(GuestFeature.of(path)).as(path).isEqualTo(GuestFeature.PRACTICE);
         }
         for (String path : List.of(
@@ -90,7 +92,7 @@ class GuestGateTest {
         }
         for (String path : List.of(
                 "/v2/me/profile", "/v2/me/photo", "/v2/me/notification-settings", "/v2/push-tokens",
-                "/v2/portfolio", "/v2/guest-transfers", "/v2/challenges", "/v2/something-new")) {
+                "/v2/portfolio", "/v2/guest-transfers", "/v2/challenges", "/v2/sample-scripts", "/v2/something-new")) {
             assertThat(GuestFeature.of(path)).as(path).isNull();
         }
     }
@@ -120,27 +122,6 @@ class GuestGateTest {
 
         assertThat(gate.gatedUser(request("/v2/coach/start")))
                 .as("선택 문서가 미결정이고 프로필이 없어도 게스트는 통과한다")
-                .isEqualTo(current.get());
-    }
-
-    @Test
-    @DisplayName("웹 유입 게이트는 회원·게스트 모두 현재 privacy만 확인하고 프로필은 보지 않는다")
-    void webAttributionGateRequiresOnlyCurrentPrivacy() {
-        assertThatThrownBy(() -> gate.privacyConsentedUser(request("/v2/me/web-attribution")))
-                .isInstanceOfSatisfying(ApiException.class, blocked -> {
-                    assertThat(blocked.status()).isEqualTo(403);
-                    assertThat(blocked).hasMessage("consent_required");
-                    assertThat(blocked.extras()).containsEntry("pending_consents", List.of(PRIVACY));
-                });
-
-        undecided.set(List.of(TERMS, AI_ANALYSIS, RETENTION));
-        assertThat(gate.privacyConsentedUser(request("/v2/me/web-attribution")))
-                .as("게스트는 프로필 없이 통과한다")
-                .isEqualTo(current.get());
-
-        current.set(new AuthenticatedUser(UUID.randomUUID(), null, UserStatus.ACTIVE, false));
-        assertThat(gate.privacyConsentedUser(request("/v2/me/web-attribution")))
-                .as("회원도 다른 선택 문서·프로필 상태와 무관하게 privacy만 본다")
                 .isEqualTo(current.get());
     }
 

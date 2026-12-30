@@ -15,6 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
  * <p>README.md 의 기능 표가 영역 폴더의 기능 파일을 하나도 빼지 않고 id 그대로 가리키는지도 본다. 새 스펙을 표에 넣지 않은 것이
  * 네 번 들어왔다(config·voice-coaching·admin-ops, 지운 voice-feedback).
  */
+@Tag("docs")
 class SpecStructureTest {
 
     /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. */

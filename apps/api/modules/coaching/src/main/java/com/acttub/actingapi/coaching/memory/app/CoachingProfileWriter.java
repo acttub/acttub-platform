@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.acttub.actingapi.platform.json.LenientJson;
 import tools.jackson.databind.json.JsonMapper;
@@ -26,14 +25,14 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 일반 배우의 "이 배우에게 맞춘 코칭"을 쓴다 (SOMA-795).
  *
- * <p>자문위원은 사람이 지난 대화를 보고 쓴 프롬프트({@code personas/advisors/<id>.txt})를 받는다. 그 수준을 일반 배우에게도
+ * <p>자문위원은 사람이 지난 대화를 보고 쓴 프롬프트(자문위원 파일)를 받는다. 그 수준을 일반 배우에게도
  * 주려고, 자문위원 파일에서 뽑은 칸(막혔을 때 방식·첫 질문 틀·정리 틀·쓰지 않을 말·이유 먼저·물으면 바로 답·질문 수 상한·
  * 원하는 피드백 쪽·짚지 않을 것·답 길이)을 대화가 끝날 때마다 다시 정해 JSON 으로 저장한다({@link ActorCoaching}). 코치는 이 칸으로
  * 단계 지시를 바꿔 끼우고, 자문위원 파일 모양의 글을 붙이고, 질문 수·길이를 서버에서 묶는다.
  *
  * <p><b>담지 않는 것.</b> 연기 문제 진단("혼자 감정에 빠진다" 같은 것)은 쓰지 않는다 — 10/13 운영에서 지난 진단을 기억으로
  * 넣었더니 "참고만" 규칙을 붙여도 새 진단이 그쪽으로 끌려갔고, 칸을 빼서야 멈췄다. 장면·대본 내용도 쓰지 않는다 — 이 글은
- * 다른 대본의 연습에도 실린다. 남기는 것은 코치가 <b>어떻게 말할지</b>(첫 질문·마지막 정리의 모양, 쓰지 않을 말, 이유를 먼저
+ * 다른 대본의 연습에도 실린다. 남기는 것은 코치가 <b>어떻게 말할지</b>(첫 질문의 모양, 쓰지 않을 말, 이유를 먼저
  * 댈지, 물으면 바로 답할지, 길이)뿐이다.
  *
  * <p>근거가 모자라면 쓰지 않는다 — 배우가 두 번 이상 답한 대화가 둘 이상이거나, 노트 평가·정정이 하나라도 있어야 한다.
@@ -50,7 +49,6 @@ public final class CoachingProfileWriter {
     static final int MAX_NEVER_SAY_CHARS = 16;
     static final int MAX_NEVER_SAY = 6;
     static final int MAX_FIRST_QUESTION_CHARS = 60;
-    static final int MAX_CLOSING_CHARS = 140;
     static final int MAX_SKIP = 4;
     static final int MAX_SKIP_CHARS = 24;
     /** 모델에 넘기는 대화 수와 한 턴의 길이 — 입력을 묶어 둔다. */
@@ -95,7 +93,6 @@ public final class CoachingProfileWriter {
     /** 코치 말투를 반말로 바꾸라는 줄. 코치는 누구에게나 존댓말이다. */
     private static final Pattern INFORMAL = Pattern.compile("반말(을|로|도)\\s*(사용|쓴|써|말하|답하)");
     private static final Pattern QUOTED = Pattern.compile("\"[^\"]*\"|“[^”]*”|'[^']*'|‘[^’]*’|「[^」]*」");
-    private static final Pattern FENCED_JSON = Pattern.compile("^```(?:json)?\\s*(.*?)\\s*```$", Pattern.DOTALL);
     /** 장면 글과 이만큼(공백 뺀 글자) 겹치면 장면 내용이 샜다고 본다. */
     static final int SCENE_OVERLAP = 9;
 
@@ -114,8 +111,6 @@ public final class CoachingProfileWriter {
               움직였다, 고르기에는 "몰라"·"그만") / "easier_open"(쉬운 열린 질문에 답했다). 근거 없으면 null.
             - first_question: 이 배우에게 통한 첫 질문의 틀 한 문장. [인물], [상대] 자리표시만 쓰고 장면 내용은 쓰지 않는다. 물음표로
               끝난다. 둘 중 고르는 질문은 안 된다. 근거 없으면 null.
-            - closing: 이 배우가 받아들인 정리의 틀. [행동1], [행동2], [대사] 자리표시를 쓰고 "~해 봐도 좋아요"로 말한다(예:
-              처음엔 [행동1], "[대사]"부터는 [행동2]해 봐도 좋아요. [이유 한 문장]). 근거 없으면 null.
             - never_say: 코치가 실제로 썼고 배우가 싫어했거나 납득하지 못한 짧은 표현(15자 안쪽, 어느 대본에서도 나올 수 있는 말).
               인물 이름이 든 말이나 장면의 질문 문장은 안 된다. 없으면 [].
             - reasons_first: 배우가 이유를 원했으면 true, 이유가 길어 싫어했으면 false, 근거 없으면 null.
@@ -138,7 +133,7 @@ public final class CoachingProfileWriter {
             - [지금 쓰여 있는 맞춤 코칭]이 있으면 그것을 고쳐 쓴다. 새 대화가 그와 다르면 새 대화를 따른다.
 
             아래 JSON 만 출력한다. 근거가 전체적으로 모자라면 {} 를 출력한다.
-            {"stuck": null, "first_question": null, "closing": null, "never_say": [], "reasons_first": null,
+            {"stuck": null, "first_question": null, "never_say": [], "reasons_first": null,
              "answer_directly": null, "max_questions": null, "feedback_focus": null, "skip": [], "reply_length": null,
              "summary": "..."}
             """;
@@ -218,11 +213,8 @@ public final class CoachingProfileWriter {
     }
 
     private static JsonNode parse(String raw) {
-        String text = PythonText.strip(raw == null ? "" : raw);
-        Matcher fenced = FENCED_JSON.matcher(text);
-        if (fenced.matches()) text = PythonText.strip(fenced.group(1));
         try {
-            JsonNode node = MAPPER.readTree(text);
+            JsonNode node = MAPPER.readTree(MemoryExtractor.unfenced(raw));
             return node != null && node.isObject() ? node : MAPPER.createObjectNode();
         } catch (JacksonException notJson) {
             LOG.info("맞춤 코칭 응답이 JSON 이 아니다");
@@ -237,7 +229,8 @@ public final class CoachingProfileWriter {
      * @return 저장할 JSON
      */
     static Optional<String> render(JsonNode node, ProfileMaterial material) {
-        Map<String, String> dropped = new LinkedHashMap<>();
+        // 걸러낸 글은 배우의 연습 내용이라 기록에 남기지 않는다. 칸 이름과 까닭만 센다.
+        Map<String, Integer> dropped = new LinkedHashMap<>();
         Set<String> scene = sceneGrams(material.sceneTexts());
         // 문단은 문장마다 본다 — 한 문장이 걸렸다고 근거 문단 전체를 버리지 않는다.
         List<String> sentences = new ArrayList<>();
@@ -248,40 +241,35 @@ public final class CoachingProfileWriter {
             // 둘 중 고르기가 통했다는 근거 문장은 stuck=choice 의 근거라 남긴다 — 그 배우에게는 고르기가 공통 동작 그대로다.
             if (problem.isPresent() && "choice".equals(text(node, "stuck")) && problem.get().contains("선택형")) problem = Optional.empty();
             if (problem.isPresent()) {
-                dropped.put("summary:" + clip(kept, 30), problem.get());
+                drop(dropped, "summary", problem.get());
             } else {
                 sentences.add(kept);
             }
         }
         String summary = String.join(" ", sentences);
         if (summary.codePointCount(0, summary.length()) > MAX_SUMMARY_CHARS) {
-            dropped.put("summary", "너무 김");
+            drop(dropped, "summary", "너무 김");
             summary = "";
         }
         String first = template(node, "first_question", MAX_FIRST_QUESTION_CHARS, scene, dropped);
         if (first != null && !first.endsWith("?")) {
-            dropped.put("first_question", "질문이 아님");
+            drop(dropped, "first_question", "질문이 아님");
             first = null;
-        }
-        String closing = template(node, "closing", MAX_CLOSING_CHARS, scene, dropped);
-        if (closing != null && !closing.contains("해 봐도 좋아요")) {
-            dropped.put("closing", "제안 말투가 아님");
-            closing = null;
         }
         List<String> never = new ArrayList<>();
         for (JsonNode phrase : node.path("never_say")) {
             String value = phrase.isString() ? stripQuotes(LenientJson.asText(phrase)) : "";
             if (value.isEmpty() || value.codePointCount(0, value.length()) > MAX_NEVER_SAY_CHARS || never.size() >= MAX_NEVER_SAY) {
-                if (!value.isEmpty()) dropped.put("never_say:" + clip(value, 20), "길거나 많음");
+                if (!value.isEmpty()) drop(dropped, "never_say", "길거나 많음");
                 continue;
             }
             // 코치가 실제로 이 배우에게 쓴 말만 남긴다 — 근거 없는 금지어 목록은 코치를 어색하게 만든다.
             if (!saidByCoach(material, value)) {
-                dropped.put("never_say:" + value, "코치가 쓴 적 없음");
+                drop(dropped, "never_say", "코치가 쓴 적 없음");
                 continue;
             }
             if (overlapsScene(value, scene)) {
-                dropped.put("never_say:" + value, "장면 내용");
+                drop(dropped, "never_say", "장면 내용");
                 continue;
             }
             never.add(value);
@@ -292,37 +280,41 @@ public final class CoachingProfileWriter {
             if (value.isEmpty() || skip.size() >= MAX_SKIP || value.codePointCount(0, value.length()) > MAX_SKIP_CHARS) continue;
             Optional<String> problem = problem(value, scene);
             if (problem.isPresent()) {
-                dropped.put("skip:" + clip(value, 20), problem.get());
+                drop(dropped, "skip", problem.get());
                 continue;
             }
             skip.add(value);
         }
         ActorCoaching coaching = new ActorCoaching(
-                text(node, "stuck"), first, closing, never,
+                text(node, "stuck"), first, never,
                 node.path("reasons_first").isBoolean() ? LenientJson.asBoolean(node.path("reasons_first")) : null,
                 node.path("answer_directly").isBoolean() ? LenientJson.asBoolean(node.path("answer_directly")) : null,
                 LenientJson.canConvertToInt(node.path("max_questions")) ? LenientJson.asInt(node.path("max_questions")) : null,
                 text(node, "feedback_focus"), skip,
                 LenientJson.canConvertToInt(node.path("reply_length")) ? LenientJson.asInt(node.path("reply_length")) : null,
                 summary, null);
-        if (!dropped.isEmpty()) LOG.info("맞춤 코칭에서 걸러낸 칸: {}", dropped.keySet());
+        if (!dropped.isEmpty()) LOG.info("맞춤 코칭에서 걸러낸 칸: {}", dropped);
         // 근거 문단이 걸러져 비어도 정해진 칸이 있으면 쓴다 — 바꿔 끼우기는 칸이 하고, 문단은 설명일 뿐이다.
         if (!coaching.decidesAnything()) return Optional.empty();
         String json = coaching.toJson();
         return json.codePointCount(0, json.length()) > MAX_CHARS ? Optional.empty() : Optional.of(json);
     }
 
-    /** 틀 문장 칸(첫 질문·정리). 길이와 진단·장면·공통 금지 검사를 넘어야 한다. */
-    private static String template(JsonNode node, String key, int max, Set<String> scene, Map<String, String> dropped) {
+    private static void drop(Map<String, Integer> dropped, String field, String reason) {
+        dropped.merge(field + " " + reason, 1, Integer::sum);
+    }
+
+    /** 틀 문장 칸(첫 질문). 길이와 진단·장면·공통 금지 검사를 넘어야 한다. */
+    private static String template(JsonNode node, String key, int max, Set<String> scene, Map<String, Integer> dropped) {
         String value = text(node, key);
         if (value.isEmpty()) return null;
         if (value.codePointCount(0, value.length()) > max) {
-            dropped.put(key, "너무 김");
+            drop(dropped, key, "너무 김");
             return null;
         }
         Optional<String> problem = problem(value, scene);
         if (problem.isPresent()) {
-            dropped.put(key + ":" + clip(value, 30), problem.get());
+            drop(dropped, key, problem.get());
             return null;
         }
         return value;

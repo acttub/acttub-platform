@@ -28,24 +28,16 @@ public interface PushTokenRepository {
     List<PushTarget> analysisDoneTargets(UUID sessionId);
 
     /**
-     * 대본 나누기가 끝난 것을 알릴 단말 — 그 회원의 토큰 전부와 각 단말이 쓰는 말(SOMA-960). 오래 기다리는 작업이 끝났다는 알림이라
-     * 분석 완료와 같은 토글을 따른다. 꺼 두었으면 빈 목록이다.
-     */
-    List<PushTarget> scriptSplitTargets(UUID userId);
-
-    /**
-     * 발음 보고서가 다 된 것을 알릴 단말(SOMA-1169) — 대본 나누기와 같은 토글을 따르고, 앱 판이 {@code minAppVersion} 이상인 단말만이다.
+     * 발음 보고서가 다 된 것을 알릴 단말(SOMA-1169) — 분석 완료와 같은 토글을 따르고, 앱 판이 {@code minAppVersion} 이상인 단말만이다.
      * 그보다 옛 앱은 알림을 눌러도 보고서 화면으로 가지 못한다. 판을 모르는 토큰도 뺀다.
      */
     List<PushTarget> pronunciationReportTargets(UUID userId, String minAppVersion);
 
     /**
-     * 친구 초대 보상(Pro 1개월)을 알릴 단말(SOMA-865). 새 토글을 만들지 않고 대본 나누기와 같은 단말·토글(분석 완료 알림)을 따른다 —
+     * 친구 초대 보상(Pro 1개월)을 알릴 단말(SOMA-865). 새 토글을 만들지 않고 분석 완료 알림의 토글을 따른다. 그 회원의 토큰 전부다 —
      * 꺼 두었으면 빈 목록이다.
      */
-    default List<PushTarget> inviteRewardTargets(UUID userId) {
-        return scriptSplitTargets(userId);
-    }
+    List<PushTarget> inviteRewardTargets(UUID userId);
 
     /**
      * 새 1:1 메시지를 알릴 단말(SOMA-1039) — 그 회원의 토큰 전부. 메시지만 따로 끄는 토글은 아직 없어 토글로 거르지 않는다

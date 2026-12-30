@@ -20,8 +20,9 @@ public interface ProfilePhotoStorage {
     /** 올라온 것의 크기. 아직 없으면 {@code null}. */
     Long sizeOf(String objectKey);
 
+    /** 올라온 사진에서 촬영 위치 같은 정보를 지운다. 받는 형식의 사진으로 읽히지 않으면 {@code false}. */
+    boolean removeMetadata(String objectKey, String mimeType, long sizeBytes);
+
     /** 사진을 볼 주소. 스토리지가 설정돼 있지 않으면 {@code null} — 내 계정 조회가 그것 때문에 막히면 안 된다. */
     String viewUrl(String objectKey, int expiresInSeconds);
-
-    void delete(String objectKey);
 }

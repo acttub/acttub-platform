@@ -1,18 +1,10 @@
 package com.acttub.actingapi.content.blog.adapter.web;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.Arrays;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.time.Instant;
 import java.util.UUID;
-import java.util.function.UnaryOperator;
-import java.util.stream.Collectors;
 
+import com.acttub.actingapi.content.admin.app.AdminPatch;
 import com.acttub.actingapi.content.admin.app.AdminService;
 import com.acttub.actingapi.content.blog.adapter.web.BlogDtos.AdminPost;
 import com.acttub.actingapi.content.blog.adapter.web.BlogDtos.AdminPostList;
@@ -22,20 +14,11 @@ import com.acttub.actingapi.content.blog.app.BlogService;
 import com.acttub.actingapi.content.blog.domain.BlogDraft;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessLevel;
-import com.acttub.actingapi.platform.web.ApiException;
-import com.acttub.actingapi.platform.web.ApiValidationException;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.DatabindException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.PropertyNamingStrategies;
-import tools.jackson.databind.node.ObjectNode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -45,11 +28,13 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 블로그의 운영 경로(app.blog). 다른 {@code /v2/admin} 과 같이 {@code ADMIN_OPS_TOKEN} 을 Bearer 로 받고, 토큰을 주지 않은
@@ -58,25 +43,14 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/v2/admin")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
-@Access(AccessLevel.OUTSIDE_GATE)
+@Access(AccessLevel.OPERATOR)
 class BlogAdminController {
     private final BlogService blog;
-    private final ObjectMapper mapper;
-    private final byte[] expectedAuthorization;
-    private final Set<String> patchableFields;
+    private final AdminPatch<PostFields> patch;
 
-    BlogAdminController(BlogService blog, ObjectMapper mapper, @Value("${ADMIN_OPS_TOKEN}") String adminToken) {
+    BlogAdminController(BlogService blog, ObjectMapper mapper) {
         this.blog = blog;
-        this.mapper = mapper;
-        this.expectedAuthorization = ("Bearer " + adminToken).getBytes(StandardCharsets.UTF_8);
-        var snakeCase = new PropertyNamingStrategies.SnakeCaseStrategy() {
-            String of(String name) {
-                return translate(name);
-            }
-        };
-        this.patchableFields = Arrays.stream(PostFields.class.getRecordComponents())
-                .map(component -> snakeCase.of(component.getName()))
-                .collect(Collectors.toUnmodifiableSet());
+        this.patch = new AdminPatch<>(mapper, PostFields.class);
     }
 
     @Operation(summary = "List Blog Posts", operationId = "list_blog_posts_v2_admin_blog_posts_get", tags = "admin",
@@ -84,8 +58,7 @@ class BlogAdminController {
     @ApiResponse(responseCode = "200", description = "Successful Response",
             content = @Content(schema = @Schema(implementation = AdminPostList.class)))
     @GetMapping("/blog/posts")
-    ResponseEntity<AdminPostList> list(@RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
+    ResponseEntity<AdminPostList> list() {
         return ok(200, new AdminPostList(blog.all().stream().map(AdminPost::of).toList()));
     }
 
@@ -95,9 +68,7 @@ class BlogAdminController {
             content = @Content(schema = @Schema(implementation = AdminPost.class)))
     @PostMapping("/blog/posts")
     ResponseEntity<AdminPost> create(
-            @Valid @RequestBody PostFields body,
-            @RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
+            @Valid @RequestBody PostFields body) {
         return ok(201, AdminPost.of(blog.create(body.toDraft())));
     }
 
@@ -108,20 +79,13 @@ class BlogAdminController {
     @PatchMapping("/blog/posts/{id}")
     ResponseEntity<AdminPost> update(
             @PathVariable UUID id,
-            @RequestBody JsonNode body,
-            @RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
-        if (!(body instanceof ObjectNode patch)) {
-            throw ApiValidationException.valueError(List.of("body"), "Value error, body must be an object",
-                    mapper.convertValue(body, Object.class));
-        }
-        for (Iterator<String> names = patch.propertyNames().iterator(); names.hasNext(); ) {
-            String name = names.next();
-            if (!patchableFields.contains(name)) {
-                throw extraForbidden(name, patch.get(name));
-            }
-        }
-        return ok(200, AdminPost.of(blog.update(id, merge(patch.deepCopy()))));
+            @RequestBody JsonNode body) {
+        ObjectNode changes = patch.changes(body);
+        return ok(200, AdminPost.of(blog.update(id, current -> {
+            // 저장된 게시 시각은 글자로 바꾸지 않고 그대로 이어 간다. 보낸 값이 있을 때만 바뀐다.
+            BlogDraft next = patch.merge(PostFields.of(publishedAt(current, null)), changes).toDraft();
+            return changes.has("published_at") ? next : publishedAt(next, current.publishedAt());
+        })));
     }
 
     @Operation(summary = "Upload Blog Image", operationId = "upload_blog_image_v2_admin_blog_images_post", tags = "admin",
@@ -130,53 +94,16 @@ class BlogAdminController {
             content = @Content(schema = @Schema(implementation = ImageUploaded.class)))
     @PostMapping(path = "/blog-images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<ImageUploaded> uploadImage(
-            @RequestParam("image") MultipartFile image,
-            @RequestHeader(name = "authorization", defaultValue = "") String authorization) throws IOException {
-        requireToken(authorization);
+            @RequestParam("image") MultipartFile image) throws IOException {
         return ok(200, new ImageUploaded(blog.uploadImage(image.getContentType(), image.getBytes())));
     }
 
-    /** 지금 값 위에 보낸 칸을 얹는다. 칸의 형태가 틀리면 그 칸을 가리키는 422 다. */
-    private UnaryOperator<BlogDraft> merge(ObjectNode changes) {
-        return current -> {
-            ObjectNode merged = mapper.valueToTree(PostFields.of(current));
-            // 저장된 게시 시각은 트리를 거치지 않고 그대로 이어 간다. 보낸 값이 있을 때만 바뀐다.
-            merged.remove("published_at");
-            merged.setAll(changes);
-            try {
-                BlogDraft next = mapper.treeToValue(merged, PostFields.class).toDraft();
-                return changes.has("published_at") ? next : new BlogDraft(next.slug(), next.title(), next.summary(),
-                        next.category(), next.coverImageUrl(), next.bodyMarkdown(), next.appCta(), next.status(),
-                        current.publishedAt());
-            } catch (DatabindException invalid) {
-                String field = invalid.getPath().isEmpty() ? null : invalid.getPath().getFirst().getPropertyName();
-                throw ApiValidationException.valueError(field == null ? List.<Object>of("body") : List.<Object>of("body", field),
-                        "Value error, invalid value",
-                        field == null ? null : mapper.convertValue(changes.get(field), Object.class));
-            } catch (JacksonException invalid) {
-                throw ApiValidationException.valueError(List.of("body"), "Value error, invalid body", null);
-            }
-        };
-    }
-
-    private ApiValidationException extraForbidden(String name, JsonNode value) {
-        Map<String, Object> error = new LinkedHashMap<>();
-        error.put("type", "extra_forbidden");
-        error.put("loc", List.of("body", name));
-        error.put("msg", "Extra inputs are not permitted");
-        error.put("input", mapper.convertValue(value, Object.class));
-        return new ApiValidationException(List.of(error));
+    private static BlogDraft publishedAt(BlogDraft draft, Instant at) {
+        return new BlogDraft(draft.slug(), draft.title(), draft.summary(), draft.category(), draft.coverImageUrl(),
+                draft.bodyMarkdown(), draft.appCta(), draft.status(), at);
     }
 
     private static <T> ResponseEntity<T> ok(int status, T body) {
         return ResponseEntity.status(status).header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(body);
-    }
-
-    /** 길이가 달라도 같은 시간이 걸리도록 {@link MessageDigest#isEqual} 로 견준다(AdminController 와 같은 검사). */
-    private void requireToken(String authorization) {
-        byte[] actual = authorization.getBytes(StandardCharsets.UTF_8);
-        if (!MessageDigest.isEqual(actual, expectedAuthorization)) {
-            throw new ApiException(401, "Unauthorized");
-        }
     }
 }

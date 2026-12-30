@@ -44,15 +44,8 @@ public final class PracticeLoopRouter {
     public static final String ANSWER = "답하기";
     /** 정정을 받고 그 주제를 접은 뒤 배우가 그 장면에서 하려던 것을 묻는다. */
     public static final String LET_GO = "내려놓기";
-    /** SOMA-855 실험 쪽: 배우가 이미 그렇게 했다고 하면, 의도를 다시 묻지 않고 그 대사에서 실제로 한 것을 한 번 묻는다. */
-    public static final String ASK_DONE = "한 일 묻기";
     /** 대화를 마칠 때 배우의 말을 다음 테이크 행동 하나로 이어 주는 마지막 응답. 그다음 배우 말에서 닫는다. */
     public static final String WRAP_UP = "정리하기";
-    /**
-     * SOMA-855 실험 쪽: 한 일을 들은 다음의 정리. 이미 했다고 한 제안은 빼고 다른 행동 하나를 준다.
-     * 이름이 "정리하기"로 시작해 정리와 같은 규칙(숨은 다음 테이크 줄, 질문 없음, 다음 말에서 닫기)을 따른다.
-     */
-    public static final String WRAP_DONE = WRAP_UP + "(다르게)";
     /**
      * 코치 AI를 부르지 않고 대화를 닫는 할 일. 마무리 말 없이 닫고 앱은 바로 노트로 넘어간다. 예전의 마무리1(한 줄 청하기)·
      * 마무리2(정리 인사)·끝은 모두 이것이다 — 대화가 끝나면 앱이 바로 노트(3층)로 넘어가 마지막 코치 말이 거의 보이지 않는다.
@@ -117,9 +110,8 @@ public final class PracticeLoopRouter {
     static final String WANT_SIGNAL = "want";
     static final String LINE_FIX_SIGNAL = "line_fix";
     /**
-     * already: 코치가 짚거나 제안한 것을 배우가 이미 그렇게 했다, 앞에서 이미 답했다고 한 말(SOMA-855).
-     * 2026-10-25 02:26 운영(자문): "그렇게 한거였러", "자존감 올리기라고했자나", "그렇게 한거라니까"에 코치가 의도를 다시 묻고
-     * 같은 처방(다그치다가 달래기)을 말만 바꿔 냈다. 정정으로만 분류돼 내려놓기(의도 다시 묻기)로 갔다.
+     * already: 배우가 이미 그렇게 했다, 앞에서 이미 답했다고 한 말. 할 일을 바꾸지 않는다. 분류 지시문에서 빼면 같은 말의
+     * 다른 신호까지 달라질 수 있어, 실제 모델로 견주기 전에는 받기만 한다.
      */
     static final String ALREADY_SIGNAL = "already";
     public static final List<String> SIGNALS;
@@ -139,23 +131,14 @@ public final class PracticeLoopRouter {
      * 분류 결과. {@code kind}는 코드가 분기에 쓰는 종류, {@code respond}는 단계 질문에 답하면서 함께 물은 것
      * (question / evaluation / method, 없으면 빈 문자열). {@code by}는 model / fallback.
      */
-    public record Classified(Kind kind, boolean keep, String by, String respond, boolean decided, boolean ack, boolean want, boolean lineFix,
-            boolean already) {
-        Classified(Kind kind, boolean keep, String by, String respond, boolean decided, boolean ack, boolean want, boolean lineFix) {
-            this(kind, keep, by, respond, decided, ack, want, lineFix, false);
-        }
-
+    public record Classified(Kind kind, boolean keep, String by, String respond, boolean decided, boolean ack, boolean want, boolean lineFix) {
         Classified(Kind kind, boolean keep, String by, String respond, boolean decided, boolean ack) {
             this(kind, keep, by, respond, decided, ack, false, false);
         }
 
-        public Classified(Kind kind, boolean keep, String by) {
-            this(kind, keep, by, "");
-        }
-
         /** 스스로 찾기 판단이 없는 분류(버튼·예전 상태 칸·분류 실패)는 예전처럼 답이면 행동을 정한 것으로 본다. */
-        public Classified(Kind kind, boolean keep, String by, String respond) {
-            this(kind, keep, by, respond, true, false);
+        public Classified(Kind kind, boolean keep, String by) {
+            this(kind, keep, by, "", true, false);
         }
 
         public boolean alsoAsked() {
@@ -164,12 +147,7 @@ public final class PracticeLoopRouter {
 
         /** 바람·대사 정정 표시를 붙인다. 종류와 상관없이 붙는다(정정하면서 바람을 고쳐 말하는 일이 흔하다). */
         Classified with(boolean want, boolean lineFix) {
-            return new Classified(kind, keep, by, respond, decided, ack, want, lineFix, already);
-        }
-
-        /** "이미 그렇게 했다" 표시를 붙인다(SOMA-855). 종류와 상관없이 붙는다 — 정정·반박·답 어느 쪽으로도 온다. */
-        Classified withAlready(boolean already) {
-            return new Classified(kind, keep, by, respond, decided, ack, want, lineFix, already);
+            return new Classified(kind, keep, by, respond, decided, ack, want, lineFix);
         }
     }
 
@@ -187,7 +165,6 @@ public final class PracticeLoopRouter {
         boolean ack = false;
         boolean want = false;
         boolean lineFix = false;
-        boolean already = false;
         for (String id : signals) {
             if (!SIGNALS.contains(id)) throw new IllegalArgumentException("unknown practice loop classification");
             if (STOP_SIGNAL.equals(id)) stop = true;
@@ -195,13 +172,13 @@ public final class PracticeLoopRouter {
             else if (ACK_SIGNAL.equals(id)) ack = true;
             else if (WANT_SIGNAL.equals(id)) want = true;
             else if (LINE_FIX_SIGNAL.equals(id)) lineFix = true;
-            else if (ALREADY_SIGNAL.equals(id)) already = true;
+            else if (ALREADY_SIGNAL.equals(id)) continue;
             else if (STEP.contains(id)) { if (step == null) step = id; }
             else if (respond == null || RESPOND.indexOf(id) < RESPOND.indexOf(respond)) respond = id;
         }
         if (stop) return new Classified(Kind.STOP, false, "model");
         if (step == null && respond == null) throw new IllegalArgumentException("empty practice loop classification");
-        return kindOf(step, respond, decided, ack).with(want, lineFix).withAlready(already);
+        return kindOf(step, respond, decided, ack).with(want, lineFix);
     }
 
     private static Classified kindOf(String step, String respond, boolean decided, boolean ack) {
@@ -225,7 +202,7 @@ public final class PracticeLoopRouter {
             case "method" -> Kind.METHOD;
             default -> Kind.QUESTION;
         };
-        return new Classified(asked, c.keep(), c.by()).with(c.want(), c.lineFix()).withAlready(c.already());
+        return new Classified(asked, c.keep(), c.by()).with(c.want(), c.lineFix());
     }
 
     /**
@@ -237,7 +214,7 @@ public final class PracticeLoopRouter {
     public static Classified unsureAfterWrap(Classified c, Before b, String actorText) {
         if (c.kind() != Kind.SHORT || b.closeNext() || !b.lastDoing().startsWith(WRAP_UP)) return c;
         if (!com.acttub.actingapi.coaching.coach.domain.CoachHelpIntent.isUnsure(actorText == null ? "" : actorText)) return c;
-        return new Classified(Kind.METHOD, c.keep(), "code").with(c.want(), c.lineFix()).withAlready(c.already());
+        return new Classified(Kind.METHOD, c.keep(), "code").with(c.want(), c.lineFix());
     }
 
     /** 지금까지 코치가 한 일의 횟수. */
@@ -269,23 +246,6 @@ public final class PracticeLoopRouter {
      */
     public record Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
             boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext, int stage, ReplyBudget budget, boolean wrapped) {
-        /** 정리 이력이 따로 없으면 직전 할 일과 다음에 닫기 표시로 짐작한다(정리 뒤에만 다음에 닫기가 붙는다). */
-        Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
-                boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext, int stage, ReplyBudget budget) {
-            this(reply, lastDoing, lastKind, tally, avoid, habitDropped, choiceExplained, keep, closeNext, stage, budget,
-                    closeNext || (lastDoing != null && lastDoing.startsWith(WRAP_UP)));
-        }
-
-        public Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
-                boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext, int stage) {
-            this(reply, lastDoing, lastKind, tally, avoid, habitDropped, choiceExplained, keep, closeNext, stage, ReplyBudget.threeLayers(0));
-        }
-
-        public Before(int reply, String lastDoing, Kind lastKind, Tally tally, List<String> avoid,
-                boolean habitDropped, boolean choiceExplained, boolean keep, boolean closeNext) {
-            this(reply, lastDoing, lastKind, tally, avoid, habitDropped, choiceExplained, keep, closeNext, 1);
-        }
-
         /**
          * 무료 상한이 기본 상한보다 먼저 걸린 대화인가. 그 상한을 채우는 응답은 코치 AI 없이 닫지 않고, 받아 주고 다음 연습 때 볼
          * 한 가지로 정리하며 닫는다(서버가 그 응답에서 대화를 닫는다).
@@ -391,7 +351,7 @@ public final class PracticeLoopRouter {
     private static boolean answeredStep(Kind kind) {
         return kind == Kind.ANSWER || kind == Kind.CHOICE || kind == Kind.INSIGHT || kind == Kind.SELF_LINE;
     }
-    public static final java.util.Set<String> STAYS = java.util.Set.of(REASK, EASY, PROPOSE, ANSWER, POINT_OUT, POINT_OUT_OTHER, LET_GO, ASK_DONE);
+    public static final java.util.Set<String> STAYS = java.util.Set.of(REASK, EASY, PROPOSE, ANSWER, POINT_OUT, POINT_OUT_OTHER, LET_GO);
 
     /** 지금 단계에서 연달아 머문 코치 응답 수. 단계를 넘긴 응답(첫 응답, 보여 주기, 스스로 찾기, 정리)에서 0으로 돌아간다. */
     public static int stayed(LoopHistory history, int coachTurns) {
@@ -419,97 +379,12 @@ public final class PracticeLoopRouter {
     }
 
     /**
-     * 분류 뒤 이번 응답의 할 일. 할 일 표에 맞춤 코칭의 질문 수 상한과 두 비교의 실험 쪽을 더한다.
-     * <ul>
-     *   <li>SOMA-955 실험 쪽({@code evidence}): 2단계 이하에서 방법을 물으면 질문(어긋남 보기)으로 돌리지 않고 방법부터 답한다.
-     *       2026-10-30 운영 36908d1e: "붙잡는게 어떤 식으루요??"에 "상대가 대답하고 싶었을까요?"로 되물어 배우가 같은 걸 다시 물었다.</li>
-     *   <li>SOMA-855 실험 쪽({@code alreadyOn}): 배우가 이미 그렇게 했다고 하면 의도를 다시 묻지 않고 한 일을 묻고, 그다음 다른 행동으로
-     *       정리한다({@link #routeAlready}).</li>
-     * </ul>
+     * 분류 뒤 이번 응답의 할 일. 할 일 표에 맞춤 코칭의 질문 수 상한을 더한다.
      *
      * @param maxQuestions 맞춤 코칭의 정리 전 질문 수 상한(SOMA-795). 없으면 {@code null}
      */
-    public static String doing(Classified c, Before b, LoopHistory history, int coachTurns, Integer maxQuestions, boolean evidence,
-            boolean alreadyOn) {
-        String doing = route(c, b, stayed(history, coachTurns), maxQuestions, questionsAsked(history, coachTurns));
-        if (evidence && c.kind() == Kind.METHOD && GAP.equals(doing)) doing = ANSWER;
-        if (alreadyOn) doing = routeAlready(c, b, doing, askedDone(history, coachTurns), lastWasDone(history, coachTurns));
-        return doing;
-    }
-
-    /**
-     * "이미 그렇게 했다" 비교(SOMA-855)의 실험 쪽 할 일. 대조 쪽은 {@code doing}을 그대로 쓴다.
-     * 실험 쪽은 배우가 이미 했다고 하면 처음 한 번은 한 일을 묻고(한 일 묻기), 그 답을 들은 다음 말에서 다른 행동으로 정리한다.
-     * 한 일을 이미 물었는데 또 이미 했다고 하면 의도를 다시 묻지 않는다(내려놓기 대신 답하기 — 피할 것에 든 제안은 다시 하지 않는다).
-     *
-     * @param doing 대조 쪽 표가 정한 할 일
-     * @param doneAsked 이 대화에서 한 일 묻기를 이미 했는지({@link #askedDone})
-     * @param lastWasDone 바로 앞 코치 말이 이미 했다는 말에 답한 것인지(앞 상태 칸에 {@link #DONE_FIELD}가 있음). 정리 뒤 그 말에도
-     *                    또 이미 했다고 하면 더 답하지 않고 닫는다 — 같은 제안을 피하려다 말만 바꾼 답이 이어진다(10/25 재생).
-     */
-    static String routeAlready(Classified c, Before b, String doing, boolean doneAsked, boolean lastWasDone) {
-        if (c.kind() == Kind.STOP) return END;
-        if (b.budget().filledBy(b.reply())) return b.freeCapped() ? doing : END;
-        if (b.lastDoing().startsWith(ASK_DONE)) return WRAP_DONE;
-        if (!c.already()) return doing;
-        if (!doneAsked) return b.budget().wrapsAt(b.reply()) ? WRAP_DONE : ASK_DONE;
-        if (lastWasDone && b.closeNext()) return END;
-        return LET_GO.equals(doing) || ASK_DONE.equals(doing) ? ANSWER : doing;
-    }
-
-    /** 바로 앞 상태 칸에 이미 한 것이 남았는지. */
-    static boolean lastWasDone(LoopHistory history, int coachTurns) {
-        if (coachTurns <= 0) return false;
-        return !statusField(history.status(coachTurns - 1), DONE_FIELD).isBlank();
-    }
-
-    /** 배우가 이미 했다고 한 제안을 남기는 상태 칸(SOMA-855). 이 대화가 끝날 때까지 다시 제안하지 않는다. */
-    public static final String DONE_FIELD = "이미 한 것";
-
-    /**
-     * 배우가 "이미 그렇게 했다"고 한 바로 앞 제안. 직전 상태의 다음 테이크가 있으면 그것, 없으면 직전 코치 말이다(80자까지).
-     */
-    public static String lastProposal(LoopHistory history, int coachTurns, String lastCoachText) {
-        if (coachTurns > 0) {
-            String take = statusField(history.status(coachTurns - 1), "다음 테이크");
-            if (!take.isBlank() && !take.startsWith("없음")) return clip(take);
-        }
-        return clip(lastCoachText == null ? "" : lastCoachText);
-    }
-
-    private static String clip(String text) {
-        String one = text.strip().replaceAll("\\s+", " ");
-        return one.length() > 80 ? one.substring(0, 80) : one;
-    }
-
-    /** 이 대화에서 배우가 이미 했다고 한 제안들(앞 상태 칸의 {@link #DONE_FIELD}). */
-    public static List<String> doneProposals(LoopHistory history, int coachTurns) {
-        var done = new LinkedHashSet<String>();
-        for (int i = 0; i < coachTurns; i++) {
-            String status = history.status(i);
-            String value = statusField(status, DONE_FIELD);
-            if (!value.isBlank()) done.add(value.strip());
-        }
-        return List.copyOf(done);
-    }
-
-    /** 재료에 "배우가 이미 했다고 한 것" 줄을 더한다. 없으면 그대로. */
-    public static List<String> withDone(List<String> materials, List<String> earlier, String now) {
-        var done = new LinkedHashSet<>(earlier);
-        if (now != null && !now.isBlank()) done.add(now.strip());
-        if (done.isEmpty()) return materials;
-        var lines = new ArrayList<>(materials);
-        lines.add("배우가 이미 그렇게 했다고 한 제안(다시 제안하지 않는다): " + String.join(" / ", done));
-        return List.copyOf(lines);
-    }
-
-    /** 이 대화에서 한 일 묻기를 한 적이 있는지(SOMA-855). */
-    static boolean askedDone(LoopHistory history, int coachTurns) {
-        for (int i = 0; i < coachTurns; i++) {
-            String status = history.status(i);
-            if (ASK_DONE.equals(action(status))) return true;
-        }
-        return false;
+    public static String doing(Classified c, Before b, LoopHistory history, int coachTurns, Integer maxQuestions) {
+        return route(c, b, stayed(history, coachTurns), maxQuestions, questionsAsked(history, coachTurns));
     }
 
     /** 지금까지 코치가 물은 수. 첫 응답(첫 질문)과 그 뒤 묻는 할 일({@link #ASKING})을 센다. */
@@ -630,7 +505,7 @@ public final class PracticeLoopRouter {
             case WANT -> 2;
             case GAP -> 3;
             case FIND -> 4;
-            case WRAP_UP, WRAP_DONE -> 5;
+            case WRAP_UP -> 5;
             case EASY -> Math.max(2, b.stage());
             default -> Math.max(2, b.stage()); // 물음·정정·반박에 답한 뒤 돌아올 단계
         };
@@ -695,11 +570,6 @@ public final class PracticeLoopRouter {
             if (statusField(status, LINE_FIX_FIELD).startsWith("예")) return true;
         }
         return false;
-    }
-
-    /** 이번 할 일 뒤 다음 배우 말에서 닫는가. 한 일 묻기(SOMA-855)는 그 답을 들어야 하므로 닫지 않는다. */
-    public static boolean closesNext(Classified c, Before b, String doing) {
-        return closesNext(c, b) && !ASK_DONE.equals(doing);
     }
 
     /** 정리한 뒤 배우가 물었으면 이번엔 답하고, 다음 배우 말에서 닫는다. 그 말에서 또 물었으면 또 답하고 그다음에 닫는다. */

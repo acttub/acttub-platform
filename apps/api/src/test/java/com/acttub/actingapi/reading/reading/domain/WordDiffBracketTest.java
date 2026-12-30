@@ -4,15 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 
+import com.acttub.actingapi.reading.reading.domain.script.CharacterNames;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptRules;
 import org.junit.jupiter.api.Test;
 
-/** reading.memorization: 괄호 안 지문은 비교하지 않고, 숫자도 글자처럼 비교하며, 너무 긴 입력은 표시 없이 돌려준다. */
+/** reading.session: 숫자도 글자처럼 비교하고, 너무 긴 입력은 표시 없이 돌려준다. */
 class WordDiffBracketTest {
-    @Test void everyBracketStyleHidesItsDirectionFromTheComparison() {
-        List<WordDiff.Word> words = WordDiff.diff("（웃으며） [작게] 【사이】 (한숨) 가지 마", "가지 마");
-        assertThat(words).extracting(WordDiff.Word::differs).containsExactly(false, false, false, false, false, false);
-    }
-
     @Test void numbersAreComparedLikeLetters() {
         assertThat(WordDiff.diff("3층 ⅳ호 ²번", "삼층 ⅳ호 ²번")).containsExactly(
                 new WordDiff.Word("3층", true), new WordDiff.Word("ⅳ호", false), new WordDiff.Word("²번", false));

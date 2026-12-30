@@ -140,15 +140,36 @@ def model():
     return proc, m
 
 
+class TooLong(ValueError):
+    """푼 길이가 RAW_SECONDS 를 넘거나, 소리 없는 앞뒤를 잘라 낸 뒤에도 MAX_SECONDS 보다 긴 녹음."""
+
+
+class Unreadable(ValueError):
+    """소리로 풀 수 없는 파일."""
+
+
+def _read(path):
+    """soundfile 로 읽는다. 푼 크기를 먼저 보고, 너무 크면 읽지 않는다."""
+    info = sf.info(str(path))
+    if info.duration > RAW_SECONDS or info.frames * info.channels > RAW_SAMPLES:
+        raise TooLong(f"{info.duration:.1f}s, {info.channels}ch, {info.samplerate}Hz")
+    return sf.read(str(path), dtype="float32", always_2d=True)
+
+
 def load(path):
-    """16kHz 모노 파형. m4a 등 soundfile 이 못 읽는 형식은 ffmpeg 로 wav 로 바꿔 읽는다."""
+    """16kHz 모노 파형. m4a 등 soundfile 이 못 읽는 형식은 ffmpeg 로 wav 로 바꿔 읽는다. 다시 보내도 같은 까닭으로 못 읽으면
+    TooLong·Unreadable 이다."""
     try:
-        data, sr = sf.read(str(path), dtype="float32", always_2d=True)
-    except Exception:
+        data, sr = _read(path)
+    except sf.LibsndfileError:
         with tempfile.NamedTemporaryFile(suffix=".wav") as tmp:
-            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(path), "-ac", "1", "-ar", "16000", tmp.name],
-                           check=True, timeout=60)
-            data, sr = sf.read(tmp.name, dtype="float32", always_2d=True)
+            # 한도를 1초 넘긴 데서 멈춘다 — 그보다 긴 녹음은 어차피 받지 않는다.
+            try:
+                subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(path), "-t", str(RAW_SECONDS + 1),
+                                "-ac", "1", "-ar", "16000", tmp.name], check=True, timeout=60)
+                data, sr = _read(tmp.name)
+            except (subprocess.SubprocessError, sf.LibsndfileError) as failure:
+                raise Unreadable(str(failure)) from failure
     wav = torch.from_numpy(data.mean(1))
     if sr != 16000:
         wav = torchaudio.functional.resample(wav, sr, 16000)
@@ -175,12 +196,11 @@ JAMO = {"G": "ㄱ", "GG": "ㄲ", "Kh": "ㅋ", "k": "ㄱ", "N": "ㄴ", "D": "ㄷ"
 # 한도는 api(PronunciationWorker.MAX_LINE_MS, 원래 길이 1분)와 같다. api 가 1분 넘는 줄을 보내지 않으므로 이 한도는 길이를
 # 모르는 줄과 메모리를 지키는 안전판이다. 2GiB·CPU 1.5 컨테이너에서 59초 줄이 35초·메모리 최고 1.77GB 였다(SOMA-1171).
 MAX_SECONDS = float(os.environ.get("PRON_MAX_SECONDS", "60"))
+# 잘라 내기 전 길이의 한도. 파일은 작아도 풀면 아주 길 수 있어 풀기 전에 본다. 표본 수는 48kHz 스테레오로 그 길이만큼이다.
+RAW_SECONDS = MAX_SECONDS * 2
+RAW_SAMPLES = int(RAW_SECONDS * 48_000 * 2)
 _HOP = 320  # 20ms
 _PAD_SECONDS = 0.3
-
-
-class TooLong(ValueError):
-    """잘라 낸 뒤에도 MAX_SECONDS 보다 긴 녹음."""
 
 
 def voiced(wav, sr=16000):
@@ -209,40 +229,37 @@ def log_probs(path_or_wav):
         return torch.log_softmax(m(inputs.input_values).logits[0], -1)
 
 
-def gop(path, text, logp=None):
-    """음소마다 lpr(대본 vs 가장 그럴듯한 다른 음소). logp 를 주면 녹음을 다시 돌리지 않는다."""
-    proc, m = model()
+def _sequence(words, vocab):
+    """(음소열, 음소마다 어절 자리, 음소마다 음절 자리). 어절 사이의 빈칸은 두 자리가 모두 None 이다."""
+    seq, owner, syl = [], [], []
+    for wi, (word, ph) in enumerate(words):
+        if wi:
+            seq.append(vocab["|"]); owner.append(None); syl.append(None)
+        for si, (o, _, c) in enumerate(pronounce_word(word)):
+            syl.extend([si] * ((1 if (o and ONSET.get(o)) else 0) + 1 + (1 if c else 0)))
+        for p in ph:
+            seq.append(vocab[p]); owner.append(wi)
+    return seq, owner, syl
+
+
+def gop(logp, seq, owner, spans):
+    """음소마다 (lpr, 가장 그럴듯한 다른 음소) — 대본 음소와 다른 음소를 견준다. 빈칸은 None 이다.
+
+    spans: 음소마다 녹음의 어느 순간인지(_align). 녹음이 음소열보다 짧아 맞추지 못했으면 None 이다."""
+    proc, _ = model()
     vocab = proc.tokenizer.get_vocab()
     inv = {v: k for k, v in vocab.items()}
     blank = proc.tokenizer.pad_token_id
     phones = [k for k in vocab if k not in ("[PAD]", "[UNK]", "|") and not k.startswith(("{", "<"))]
-    words = phonemes(text)
-    seq, owner = [], []
-    for wi, (_, ph) in enumerate(words):
-        if wi:
-            seq.append(vocab["|"]); owner.append(None)
-        for p in ph:
-            seq.append(vocab[p]); owner.append(wi)
-    if not seq:
-        return {"words": [], "phones": []}
-    if logp is None:
-        logp = log_probs(path)
     alts = lambda p: [q for q in phones if q != p and fam(q) != fam(p)]
-    spans = None
-    if GOP_WINDOW > 0:
-        try:
-            spans = _align(logp, seq, blank)
-        except Exception:  # 녹음이 음소열보다 짧으면 정렬이 안 된다 — 문장 전체로 비교한다
-            spans = None
-    lprs = (_gop_windowed(logp, seq, owner, inv, vocab, blank, alts, spans) if spans
-            else _gop_sentence(logp, seq, owner, inv, vocab, blank, alts))
-    out = []
-    for j, tok in enumerate(seq):
-        if owner[j] is None:
-            continue
-        lpr, alt = lprs[j]
-        out.append({"w": owner[j], "ph": inv[tok], "lpr": round(lpr, 2), "alt": alt})
-    return {"words": [w for w, _ in words], "phones": out}
+    if GOP_WINDOW <= 0:
+        lprs = _gop_sentence(logp, seq, owner, inv, vocab, blank, alts)
+    elif spans is None:
+        # 어느 소리도 견줄 수 없어 모두 0 으로 둔다(문장 전체로 견줘도 같은 값이다).
+        lprs = {j: (0.0, alts(inv[tok])[0]) for j, tok in enumerate(seq) if owner[j] is not None}
+    else:
+        lprs = _gop_windowed(logp, seq, owner, inv, vocab, blank, alts, spans)
+    return [None if owner[j] is None else lprs[j] for j in range(len(seq))]
 
 
 def _ctc_scores(logp, variants, blank, zero_infinity):
@@ -260,7 +277,7 @@ def _ctc_scores(logp, variants, blank, zero_infinity):
 
 
 def _gop_sentence(logp, seq, owner, inv, vocab, blank, alts):
-    """음소마다 (lpr, 가장 그럴듯한 다른 음소) — 녹음 전체와 문장 전체로 비교한다(PRON_GOP_WINDOW=0·정렬 실패)."""
+    """음소마다 (lpr, 가장 그럴듯한 다른 음소) — 녹음 전체와 문장 전체로 비교한다(PRON_GOP_WINDOW=0)."""
     variants, meta = [seq], [None]
     for j, tok in enumerate(seq):
         if owner[j] is None:
@@ -392,7 +409,7 @@ def _edit_distance(a, b):
     return d[len(b)]
 
 
-def script_match(logp, text):
+def script_match(logp, seq):
     """모델이 녹음에서 바로 알아들은 음소열(CTC 최댓값 경로)이 대본 음소열과 얼마나 같은지(0~1).
 
     앱 받아쓰기가 잘리거나 숫자로 적혀도 대본대로 읽었는지를 녹음으로 다시 보는 데 쓴다(api PronunciationRules)."""
@@ -400,7 +417,7 @@ def script_match(logp, text):
     vocab = proc.tokenizer.get_vocab()
     inv = {v: k for k, v in vocab.items()}
     skip = {proc.tokenizer.pad_token_id, vocab["|"]}
-    expected = [p for _, ph in phonemes(text) for p in ph]
+    expected = [inv[t] for t in seq if t not in skip]
     if not expected:
         return None
     heard, last = [], None
@@ -421,8 +438,9 @@ def score_line(path, script_text):
     timings_ms: 녹음 풀기(decode: ffmpeg·소리 없는 앞뒤 자르기), 모델 계산(model), 음소 비교·시각 정렬·대본 닮음(gop)에 쓴 ms."""
     text = normalize(script_text)
     numw = number_words(script_text)
-    proc, m = model()
+    proc, _ = model()
     vocab = proc.tokenizer.get_vocab()
+    inv = {v: k for k, v in vocab.items()}
     blank = proc.tokenizer.pad_token_id
     started = time.perf_counter()
     wav, offset = voiced(load(path))
@@ -434,38 +452,28 @@ def score_line(path, script_text):
     logp = log_probs(wav)
     model_ms = _ms(started)
     started = time.perf_counter()
-    g = gop(path, text, logp)
     words = phonemes(text)
-    seq, owner, syl = [], [], []
-    for wi, (w, ph) in enumerate(words):
-        if wi:
-            seq.append(vocab["|"]); owner.append(None); syl.append(None)
-        si = 0
-        for o, v, c in pronounce_word(w):
-            n = (1 if (o and ONSET.get(o)) else 0) + 1 + (1 if c else 0)
-            syl.extend([si] * n)
-            si += 1
-        for p in ph:
-            seq.append(vocab[p]); owner.append(wi)
-    spans = [[None, None] for _ in seq]
+    seq, owner, syl = _sequence(words, vocab)
+    spans = None
     if seq:
         try:
             spans = _align(logp, seq, blank)
-        except Exception:  # 녹음이 음소열보다 짧으면 정렬이 안 된다 — 시각만 비운다
+        except Exception:  # 녹음이 음소열보다 짧으면 정렬이 안 된다 — 시각도 비운다
             pass
-    out_words = [{"index": i, "word": w, "number": i in numw, "phones": []} for i, w in enumerate(g["words"])]
-    k = 0
+    lprs = gop(logp, seq, owner, spans)
+    out_words = [{"index": i, "word": w, "number": i in numw, "phones": []} for i, (w, _) in enumerate(words)]
     for j, o in enumerate(owner):
         if o is None:
             continue
-        p = g["phones"][k]; k += 1
-        s0, s1 = spans[j]
+        lpr, alt = lprs[j]
+        ph = inv[seq[j]]
+        s0, s1 = spans[j] if spans else (None, None)
         out_words[o]["phones"].append({
-            "expected": JAMO.get(p["ph"], p["ph"]), "heard": JAMO.get(p["alt"], p["alt"]), "lpr": p["lpr"],
-            "vowel": p["ph"] in VOWELS, "syllable": syl[j],
+            "expected": JAMO.get(ph, ph), "heard": JAMO.get(alt, alt), "lpr": round(lpr, 2),
+            "vowel": ph in VOWELS, "syllable": syl[j],
             "start_ms": None if s0 is None else offset_ms + int(s0 * FRAME_SECONDS * 1000),
             "end_ms": None if s0 is None else offset_ms + int(((s1 if s1 is not None else s0) + 1) * FRAME_SECONDS * 1000),
         })
-    match = script_match(logp, text)
+    match = script_match(logp, seq)
     timings = {"decode": decode_ms, "model": model_ms, "gop": _ms(started)}
     return {"scored_text": text, "words": out_words, "script_match": match, "timings_ms": timings}

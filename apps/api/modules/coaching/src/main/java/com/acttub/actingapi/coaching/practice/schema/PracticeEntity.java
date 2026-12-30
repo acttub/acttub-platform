@@ -95,6 +95,10 @@ public class PracticeEntity extends AppGeneratedUuidEntity {
     @Column(name = "face_mosaic", nullable = false)
     boolean faceMosaic;
 
+    /** 영상 파일을 늦어도 이때 지운다(V135). 지우기를 고르지 않았거나 이미 지웠으면 비어 있다. */
+    @Column(name = "video_purge_after")
+    Instant videoPurgeAfter;
+
     @Column(name = "reading_session_id")
     UUID readingSessionId;
 

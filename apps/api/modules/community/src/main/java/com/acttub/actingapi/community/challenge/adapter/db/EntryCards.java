@@ -72,10 +72,22 @@ class EntryCards {
     }
 
     /** 본인 참여작 하나(삭제된 것 포함 — 삭제된 요청의 재전송 응답). */
-    MyEntry mine(UUID owner, UUID id) {
-        Tuple row = NativeTuples.list(em.createNativeQuery(CARD.replace("SELECT e.id,", "SELECT " + CATEGORY + " AS category,e.id,")
-                + " WHERE e.id=:id AND e.user_id=:viewer", Tuple.class).setParameter("id", id).setParameter("viewer", owner)).getFirst();
-        return new MyEntry(id, row.get("challenge_id", UUID.class), author(row), row.get("caption", String.class),
+    MyEntry mine(UUID owner, UUID id) { return mine(owner, List.of(id)).getFirst(); }
+
+    /** 본인 참여작들을 {@code ids} 순서로. */
+    List<MyEntry> mine(UUID owner, List<UUID> ids) {
+        if (ids.isEmpty()) return List.of();
+        var rows = new HashMap<UUID, Tuple>();
+        NativeTuples.list(em.createNativeQuery(CARD.replace("SELECT e.id,", "SELECT " + CATEGORY + " AS category,e.id,")
+                + " WHERE e.id IN (:ids) AND e.user_id=:viewer", Tuple.class).setParameter("ids", ids).setParameter("viewer", owner))
+                .forEach(row -> rows.put(row.get("id", UUID.class), row));
+        return ids.stream().map(rows::get).filter(java.util.Objects::nonNull).map(this::mine).toList();
+    }
+
+    private MyEntry mine(Tuple row) {
+        // 옛 앱은 no_face 를 모른다. 공개되지 않았다고 알리도록 failed 로 주고 까닭을 따로 싣는다.
+        boolean noFace = "no_face".equals(row.get("mosaic_status", String.class));
+        return new MyEntry(row.get("id", UUID.class), row.get("challenge_id", UUID.class), author(row), row.get("caption", String.class),
                 ((Number) row.get("content_version")).intValue(), number(row, "like_count"), number(row, "comment_count"),
                 number(row, "view_count"), finalRank(row), finalLikes(row), row.get("published_at", Instant.class), playback(row, true),
                 original(row, true),
@@ -85,7 +97,7 @@ class EntryCards {
                 new Parent(row.get("challenge_id", UUID.class), row.get("line", String.class), row.get("work", String.class),
                         row.get("character", String.class), row.get("ends_at", Instant.class)),
                 row.get("created_at", Instant.class), row.get("face_mosaic", Boolean.class),
-                row.get("mosaic_status", String.class), poster(row));
+                noFace ? "failed" : row.get("mosaic_status", String.class), noFace ? "no_face" : null, poster(row));
     }
 
     /**

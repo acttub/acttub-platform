@@ -22,7 +22,6 @@ import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import com.acttub.actingapi.platform.web.CanonicalJson;
-import com.acttub.actingapi.platform.web.Hashing;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -65,7 +64,7 @@ public class ReactionService {
         if (!ChallengeRules.length(body, 1, ChallengeRules.COMMENT_MAX)) {
             throw ApiValidationException.valueError(List.of("body", "body"), "Value error, invalid length", rawBody);
         }
-        return reactions.comment(viewer, entryId, requestId, fingerprint(Arrays.asList(entryId.toString(), body)), body,
+        return reactions.comment(viewer, entryId, requestId, canonical.fingerprint(Arrays.asList(entryId.toString(), body)), body,
                 clock.instant());
     }
 
@@ -93,7 +92,7 @@ public class ReactionService {
             throw ApiValidationException.valueError(List.of("body", "note"), "Value error, invalid length", rawNote);
         }
         String kept = note.isEmpty() ? null : note;
-        Filed filed = reports.file(reporter, requestId, fingerprint(Arrays.asList(targetType, targetId.toString(), reason, kept)),
+        Filed filed = reports.file(reporter, requestId, canonical.fingerprint(Arrays.asList(targetType, targetId.toString(), reason, kept)),
                 new NewReport(targetType, targetId, reason, kept), clock.instant());
         // 저장소가 커밋한 뒤 새 신고만 팀에 알린다(재전송은 같은 신고라 다시 알리지 않는다). 알림 실패는 신고에 영향이 없다.
         if (filed.created()) {
@@ -119,9 +118,5 @@ public class ReactionService {
         }
         String note = rawNote == null ? null : ChallengeRules.trim(rawNote);
         return reports.resolve(id, resolution, who, note == null || note.isEmpty() ? null : note, clock.instant());
-    }
-
-    private String fingerprint(Object body) {
-        return Hashing.sha256Hex(canonical.bytes(body));
     }
 }

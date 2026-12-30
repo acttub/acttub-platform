@@ -25,8 +25,8 @@ public interface ConsentRepository {
     List<ConsentDocument> listLatestDocuments();
 
     /**
-     * {@link #listLatestDocuments} 와 같되 본문을 읽지 않는다 — {@code body} 가 {@code null} 이다. 동의 확인이
-     * 통과를 판정하는 데만 쓰고 응답에 싣지 않는다.
+     * {@link #listLatestDocuments} 와 같되 본문을 읽지 않는다 — {@code body} 가 {@code null} 이다. 판정에만
+     * 쓰고 응답에 싣지 않는다.
      */
     List<ConsentDocument> listLatestDocumentsWithoutBody();
 

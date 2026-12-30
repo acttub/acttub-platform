@@ -10,9 +10,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -40,15 +42,29 @@ class VideoServiceOutcomeTest {
     final VideoService service = new VideoService(videos, storage, cleanup, clock, VideoUploadWarmup.NONE);
     final UUID user = UUID.randomUUID();
     final UUID intent = UUID.randomUUID();
+    final UUID copyCleanup = UUID.randomUUID();
 
     VideoView video(String posterKey, Instant purgedAt) {
         return new VideoView(UUID.randomUUID(), "videos/u/r.mp4", "video/mp4", 100, 9000, false, purgedAt, clock.instant(), 0, 0,
                 null, null, posterKey, null);
     }
 
+    IntentView intent(boolean pending, UUID videoId) {
+        return new IntentView("videos/u/r.mp4", "video/mp4", 100, clock.instant().plusSeconds(60), pending, videoId);
+    }
+
+    /** 기기가 올린 파일. */
+    static VideoStorage.Uploaded uploaded(long byteSize, String start) {
+        return new VideoStorage.Uploaded(new VideoStorage.Stored(byteSize, "etag"), "video/mp4", start.getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    static final VideoStorage.Uploaded MP4 = uploaded(100, "\0\0\0\u0018ftypisom");
+
     void completesWith(CompleteOutcome outcome, VideoView video) {
-        when(videos.findIntent(user, intent)).thenReturn(new IntentView("videos/u/r.mp4", clock.instant().plusSeconds(60), null, null));
-        when(storage.head("videos/u/r.mp4")).thenReturn(new VideoStorage.Stored(100, "etag"));
+        when(videos.findIntent(user, intent)).thenReturn(intent(true, null));
+        when(storage.open("videos/u/r.mp4")).thenReturn(MP4);
+        when(videos.scheduleCopyCleanup(any(), any(), any())).thenReturn(copyCleanup);
+        when(storage.copy(any(), any(), any())).thenReturn(new VideoStorage.Stored(100, "copied"));
         when(videos.complete(eq(user), eq(intent), any(), anyLong(), any())).thenReturn(new Completed(outcome, video, List.of()));
     }
 
@@ -72,54 +88,62 @@ class VideoServiceOutcomeTest {
         rejects(() -> service.completeIntent(user, false, intent, false), 422, "upload_expired");
     }
 
-    @Test void anIntentWhoseVideoWasRemovedIsCompletedAgain() {
-        UUID gone = UUID.randomUUID();
-        when(videos.findIntent(user, intent)).thenReturn(new IntentView("videos/u/r.mp4", clock.instant().plusSeconds(60), gone, null));
-        when(videos.find(user, gone)).thenReturn(null);
-        when(storage.head("videos/u/r.mp4")).thenReturn(new VideoStorage.Stored(100, "etag"));
-        VideoView created = video(null, null);
-        when(videos.complete(eq(user), eq(intent), any(), anyLong(), any())).thenReturn(new Completed(CompleteOutcome.CREATED, created, List.of()));
-        assertThat(service.completeIntent(user, false, intent, false).created()).isTrue();
-    }
-
-    /** 시한이 지난 뒤의 재전송이다 — 앱 큐가 자리를 다시 받아 다시 올리는 때가 그렇다(SOMA-1137). */
-    void finalized(VideoView video, VideoStorage.Stored object) {
-        when(videos.findIntent(user, intent))
-                .thenReturn(new IntentView("videos/u/r.mp4", clock.instant().minusSeconds(60), video.id(), "etag"));
-        when(videos.find(user, video.id())).thenReturn(video);
-        when(storage.head("videos/u/r.mp4")).thenReturn(object);
-    }
-
-    @Test void aReplayOfTheSameObjectWritesNothing() {
-        VideoView video = video(null, null);
-        finalized(video, new VideoStorage.Stored(100, "etag"));
-        assertThat(service.completeIntent(user, false, intent, false)).isEqualTo(new VideoService.Completion(false, video));
-        verify(videos, never()).restamp(any(), any(), any(), any());
-    }
-
-    @Test void aReplayAfterTheSameKeyGotAnotherFileRestampsTheEtagOrTheSize() {
-        VideoView video = video(null, null);
-        VideoView restamped = new VideoView(video.id(), "videos/u/r.mp4", "video/mp4", 120, 9000, false, null, clock.instant(),
-                0, 0, null, null, null, null);
-        for (VideoStorage.Stored object : List.of(new VideoStorage.Stored(100, "etag-2"), new VideoStorage.Stored(120, "etag"))) {
-            finalized(video, object);
-            when(videos.restamp(user, intent, object, clock.instant())).thenReturn(restamped);
-            assertThat(service.completeIntent(user, false, intent, false))
-                    .isEqualTo(new VideoService.Completion(false, restamped));
-            verify(videos).restamp(user, intent, object, clock.instant());
+    @Test void aFileThatIsNotAVideoIsNotCompleted() {
+        completesWith(CompleteOutcome.CREATED, video(null, null));
+        for (String head : List.of("<?xml version=", "#EXTM3U\n#EXT", "", "\0\0\0")) {
+            when(storage.open("videos/u/r.mp4")).thenReturn(uploaded(100, head));
+            rejects(() -> service.completeIntent(user, false, intent, false), 422, "video_not_ready");
+        }
+        verify(videos, never()).complete(any(), any(), any(), anyLong(), any());
+        // 폰이 찍은 mp4·mov 와, ftyp 상자가 없는 옛 QuickTime 파일은 받는다.
+        for (String box : List.of("ftypqt  ", "ftypmp42", "moov", "mdat", "wide", "free", "skip")) {
+            when(storage.open("videos/u/r.mp4")).thenReturn(uploaded(100, "\0\0\0\u0014" + box));
+            assertThat(service.completeIntent(user, false, intent, false).created()).isTrue();
         }
     }
 
-    @Test void aPurgedVideoOrAMissingObjectIsLeftAsItIs() {
-        VideoView purged = video(null, clock.instant());
-        finalized(purged, new VideoStorage.Stored(100, "etag-2"));
-        assertThat(service.completeIntent(user, false, intent, false).video()).isEqualTo(purged);
-        verify(storage, never()).head(any());
+    @Test void aClosedIntentIsNeitherReadNorCopied() {
+        // 닫힌 예약, 그리고 영상을 지운 예약이다.
+        for (UUID gone : java.util.Arrays.asList(null, UUID.randomUUID())) {
+            when(videos.findIntent(user, intent)).thenReturn(intent(false, gone));
+            rejects(() -> service.completeIntent(user, false, intent, false), 422, "upload_expired");
+        }
+        verify(storage, never()).open(any());
+        verify(storage, never()).copy(any(), any(), any());
+    }
 
-        VideoView video = video(null, null);
-        finalized(video, null);
-        assertThat(service.completeIntent(user, false, intent, false).video()).isEqualTo(video);
-        verify(videos, never()).restamp(any(), any(), any(), any());
+    /** 응답을 못 받은 기기가 다시 올린 뒤다. 올린 자리에 무엇이 있든 처음 만든 영상 그대로다. */
+    @Test void aReplayReturnsTheVideoWithoutLookingAtTheStorage() {
+        for (VideoView finished : List.of(video(null, null), video(null, clock.instant()))) {
+            when(videos.findIntent(user, intent)).thenReturn(intent(false, finished.id()));
+            when(videos.find(user, finished.id())).thenReturn(finished);
+            assertThat(service.completeIntent(user, false, intent, false)).isEqualTo(new VideoService.Completion(false, finished));
+        }
+        verify(storage, never()).open(any());
+    }
+
+    @Test void theVideoIsACopyWhoseCleanupWasScheduledFirst() {
+        completesWith(CompleteOutcome.CREATED, video(null, null));
+        service.completeIntent(user, false, intent, false);
+        var key = org.mockito.ArgumentCaptor.forClass(String.class);
+        var copy = org.mockito.ArgumentCaptor.forClass(VideoRepository.Copy.class);
+        var order = org.mockito.Mockito.inOrder(videos, storage);
+        order.verify(videos).scheduleCopyCleanup(eq(user), key.capture(), eq(clock.instant()));
+        order.verify(storage).copy("videos/u/r.mp4", MP4, key.getValue());
+        order.verify(videos).complete(eq(user), eq(intent), copy.capture(), anyLong(), any());
+        assertThat(copy.getValue()).isEqualTo(new VideoRepository.Copy(
+                copy.getValue().videoId(), key.getValue(), new VideoStorage.Stored(100, "copied"), copyCleanup));
+        assertThat(key.getValue()).isEqualTo("videos/" + copy.getValue().videoId() + ".mp4");
+    }
+
+    @Test void aFileOfAnotherSizeOrOneReplacedWhileCopyingIsNotCompleted() {
+        completesWith(CompleteOutcome.CREATED, video(null, null));
+        when(storage.copy(any(), any(), any())).thenReturn(null);
+        rejects(() -> service.completeIntent(user, false, intent, false), 422, "video_not_ready");
+        when(storage.open("videos/u/r.mp4")).thenReturn(uploaded(99, "\0\0\0\u0018ftypisom"));
+        rejects(() -> service.completeIntent(user, false, intent, false), 422, "video_not_ready");
+        verify(videos, never()).complete(any(), any(), any(), anyLong(), any());
+        verify(storage, times(1)).copy(any(), any(), any());
     }
 
     @Test void purgingAFileThatAPublicEntryUsesOrAMissingFileIsRejected() {
@@ -152,11 +176,11 @@ class VideoServiceOutcomeTest {
         VideoService warming = new VideoService(videos, storage, cleanup, clock, warmup);
         completesWith(CompleteOutcome.CREATED, video(null, null));
         assertThat(warming.completeIntent(user, false, intent, false).created()).isTrue();
-        verify(warmup).uploaded("videos/u/r.mp4", "etag", "video/mp4");
+        verify(warmup).uploaded(eq(user), startsWith("videos/"), eq("copied"), eq("video/mp4"));
 
         completesWith(CompleteOutcome.REPLAYED, video(null, null));
         assertThat(warming.completeIntent(user, false, intent, false).created()).isFalse();
-        verify(warmup, times(1)).uploaded(any(), any(), any());
+        verify(warmup, times(1)).uploaded(any(), any(), any(), any());
     }
 
     /** 얼굴 가리기를 켜고 올린 영상은 원본으로 미리 올리기를 하지 않는다 — 원본이 코치 AI 쪽으로 가지 않는다(practice.start). */
@@ -165,15 +189,15 @@ class VideoServiceOutcomeTest {
         VideoService warming = new VideoService(videos, storage, cleanup, clock, warmup);
         completesWith(CompleteOutcome.CREATED, video(null, null));
         assertThat(warming.completeIntent(user, false, intent, true).created()).isTrue();
-        verify(warmup, never()).uploaded(any(), any(), any());
+        verify(warmup, never()).uploaded(any(), any(), any(), any());
 
         assertThat(warming.completeIntent(user, false, intent, false).created()).isTrue();
-        verify(warmup).uploaded("videos/u/r.mp4", "etag", "video/mp4");
+        verify(warmup).uploaded(eq(user), startsWith("videos/"), eq("copied"), eq("video/mp4"));
     }
 
     @Test void aFailingPreparationDoesNotBreakTheUpload() {
         VideoUploadWarmup warmup = mock(VideoUploadWarmup.class);
-        doThrow(new IllegalStateException("gemini down")).when(warmup).uploaded(any(), any(), any());
+        doThrow(new IllegalStateException("gemini down")).when(warmup).uploaded(any(), any(), any(), any());
         completesWith(CompleteOutcome.CREATED, video(null, null));
         assertThat(new VideoService(videos, storage, cleanup, clock, warmup).completeIntent(user, false, intent, false).created()).isTrue();
         assertThat(new VideoService(videos, storage, cleanup, clock, null).completeIntent(user, false, intent, false).created()).isTrue();

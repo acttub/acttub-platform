@@ -15,6 +15,15 @@ interface EntryRankingSnapshotJpaRepository extends Repository<EntryRankingSnaps
     /** 그 보는 사람이 그 챌린지에서 굳힌 순서. 남의 것이나 다른 챌린지의 것은 없다. */
     Optional<EntryRankingSnapshotEntity> findByIdAndChallengeIdAndViewerId(UUID id, UUID challengeId, UUID viewerId);
 
+    /** 그 보는 사람이 그 챌린지·기준에서 마지막으로 굳힌 순서. */
+    Optional<EntryRankingSnapshotEntity> findFirstByChallengeIdAndViewerIdAndBasisOrderByCreatedAtDesc(UUID challengeId, UUID viewerId,
+            String basis);
+
+    /** 같은 순서를 지금부터 다시 굳힌다. 그 사이 정리됐으면 0행이다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update EntryRankingSnapshotEntity s set s.createdAt = :now where s.id = :id")
+    int hold(UUID id, Instant now);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             insert into EntryRankingSnapshotEntity (id, challengeId, viewerId, basis, entryIds, ranks, createdAt)

@@ -11,20 +11,22 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.account.auth.app.AdvisorFiles;
 import com.acttub.actingapi.platform.web.NoCredentialsError;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.junit.jupiter.api.Test;
 
 class AdminServiceTest {
+    private static final AdvisorFiles NO_ADVISORS = new AdvisorFiles("/admin/no-advisors");
 
     @Test
     void challengePlaybackUsesMockSignerWithFixedTtlAndAllExclusions() {
         AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
         AdminPlayback playback = mock(AdminPlayback.class);
-        AdminService service = new AdminService(metrics, playback, "Team@Acttub.com", "");
+        AdminService service = new AdminService(metrics, playback, "Team@Acttub.com", NO_ADVISORS);
         UUID entryId = UUID.randomUUID();
         List<String> actors = List.of("1234abcd");
-        when(metrics.challengeVideoObjectKey(entryId, List.of("Team@Acttub.com"), actors))
+        when(metrics.challengeVideoObjectKey(entryId, new TeamFilter(List.of("Team@Acttub.com"), actors)))
                 .thenReturn(Optional.of("challenge/take.mp4"));
         when(playback.requiredUrl("challenge/take.mp4", 600)).thenReturn("https://signed.test/video");
 
@@ -37,9 +39,9 @@ class AdminServiceTest {
     void challengePlaybackUsesTheSameNotFoundForMissingOrExcludedRows() {
         AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
         AdminPlayback playback = mock(AdminPlayback.class);
-        AdminService service = new AdminService(metrics, playback, "team@acttub.com", "");
+        AdminService service = new AdminService(metrics, playback, "team@acttub.com", NO_ADVISORS);
         UUID entryId = UUID.randomUUID();
-        when(metrics.challengeVideoObjectKey(entryId, List.of("team@acttub.com"), List.of()))
+        when(metrics.challengeVideoObjectKey(entryId, new TeamFilter(List.of("team@acttub.com"), List.of())))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.challengeVideoPlayback(entryId, List.of()))
@@ -64,10 +66,10 @@ class AdminServiceTest {
     void uploadOnlyPlaybackUsesRequiredSignerWithSixHundredSecondTtlAndAllExclusions() {
         AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
         AdminPlayback playback = mock(AdminPlayback.class);
-        AdminService service = new AdminService(metrics, playback, "Team@Acttub.com", "");
+        AdminService service = new AdminService(metrics, playback, "Team@Acttub.com", NO_ADVISORS);
         UUID uploadId = UUID.randomUUID();
         List<String> actors = List.of("1234abcd");
-        when(metrics.uploadOnlyVideoObjectKey(uploadId, List.of("Team@Acttub.com"), actors))
+        when(metrics.uploadOnlyVideoObjectKey(uploadId, new TeamFilter(List.of("Team@Acttub.com"), actors)))
                 .thenReturn(Optional.of("videos/u/take.mp4"));
         when(playback.requiredUrl("videos/u/take.mp4", 600)).thenReturn("https://signed.test/upload");
 
@@ -79,9 +81,9 @@ class AdminServiceTest {
     void uploadOnlyPlaybackHidesMissingRowsWithoutSigning() {
         AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
         AdminPlayback playback = mock(AdminPlayback.class);
-        AdminService service = new AdminService(metrics, playback, "", "");
+        AdminService service = new AdminService(metrics, playback, "", NO_ADVISORS);
         UUID uploadId = UUID.randomUUID();
-        when(metrics.uploadOnlyVideoObjectKey(uploadId, List.of(), List.of())).thenReturn(Optional.empty());
+        when(metrics.uploadOnlyVideoObjectKey(uploadId, new TeamFilter(List.of(), List.of()))).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.uploadOnlyVideoPlayback(uploadId, List.of()))
                 .isInstanceOfSatisfying(ApiException.class, failure -> {
@@ -95,10 +97,10 @@ class AdminServiceTest {
     void readingPlaybackUsesRequiredSignerWithSixHundredSecondTtl() {
         AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
         AdminPlayback playback = mock(AdminPlayback.class);
-        AdminService service = new AdminService(metrics, playback, "Team@Acttub.com", "");
+        AdminService service = new AdminService(metrics, playback, "Team@Acttub.com", NO_ADVISORS);
         UUID recordingId = UUID.randomUUID();
         List<String> actors = List.of("1234abcd");
-        when(metrics.readingRecordingObjectKey(recordingId, List.of("Team@Acttub.com"), actors))
+        when(metrics.readingRecordingObjectKey(recordingId, new TeamFilter(List.of("Team@Acttub.com"), actors)))
                 .thenReturn(Optional.of("reading/session/line/take.m4a"));
         when(playback.requiredUrl("reading/session/line/take.m4a", 600))
                 .thenReturn("https://signed.test/audio");
@@ -112,9 +114,9 @@ class AdminServiceTest {
     void readingPlaybackUsesTheSameNotFoundForMissingOrExcludedRows() {
         AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
         AdminPlayback playback = mock(AdminPlayback.class);
-        AdminService service = new AdminService(metrics, playback, "team@acttub.com", "");
+        AdminService service = new AdminService(metrics, playback, "team@acttub.com", NO_ADVISORS);
         UUID recordingId = UUID.randomUUID();
-        when(metrics.readingRecordingObjectKey(recordingId, List.of("team@acttub.com"), List.of()))
+        when(metrics.readingRecordingObjectKey(recordingId, new TeamFilter(List.of("team@acttub.com"), List.of())))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.readingRecordingPlayback(recordingId, List.of()))
@@ -129,10 +131,10 @@ class AdminServiceTest {
     void readingPlaybackMapsSigningFailureToServiceUnavailable() {
         AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
         AdminPlayback playback = mock(AdminPlayback.class);
-        AdminService service = new AdminService(metrics, playback, "", "");
+        AdminService service = new AdminService(metrics, playback, "", NO_ADVISORS);
         UUID recordingId = UUID.randomUUID();
         IllegalStateException cause = new IllegalStateException("signing failed");
-        when(metrics.readingRecordingObjectKey(recordingId, List.of(), List.of()))
+        when(metrics.readingRecordingObjectKey(recordingId, new TeamFilter(List.of(), List.of())))
                 .thenReturn(Optional.of("reading/session/line/take.m4a"));
         when(playback.requiredUrl("reading/session/line/take.m4a", 600)).thenThrow(cause);
 
@@ -147,9 +149,9 @@ class AdminServiceTest {
     private static void assertPlaybackUnavailable(RuntimeException cause) {
         AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
         AdminPlayback playback = mock(AdminPlayback.class);
-        AdminService service = new AdminService(metrics, playback, "", "");
+        AdminService service = new AdminService(metrics, playback, "", NO_ADVISORS);
         UUID entryId = UUID.randomUUID();
-        when(metrics.challengeVideoObjectKey(entryId, List.of(), List.of()))
+        when(metrics.challengeVideoObjectKey(entryId, new TeamFilter(List.of(), List.of())))
                 .thenReturn(Optional.of("challenge/take.mp4"));
         when(playback.requiredUrl("challenge/take.mp4", 600)).thenThrow(cause);
 
@@ -161,26 +163,10 @@ class AdminServiceTest {
                 });
     }
 
-    /** 자문위원 목록은 코치 성격 배정과 같은 파일을 읽는다. 해시 모양인 줄만 쓰고, 빈 경로면 아무도 없다. */
-    @Test
-    void advisorListReadsTheSharedPersonaFileAndSkipsCommentsAndBlankPaths() {
-        assertThat(AdminService.advisorEmailHashes(AdminService.ADVISORS_RESOURCE))
-                .isNotEmpty()
-                .allMatch(hash -> hash.matches("[0-9a-f]{64}"));
-        assertThat(AdminService.advisorEmailHashes("/admin/test-advisors.txt"))
-                .as("해시만 있는 줄과 '해시 사람-id' 줄을 같이 읽고, 모양이 틀린 줄은 버린다")
-                .containsExactlyInAnyOrder(
-                        "11d6d7223550b8edd504d86e14a4db458c8356ba1a5fceab66f5d2e387470d71",
-                        "e".repeat(64));
-        assertThat(AdminService.advisorEmailHashes("")).isEmpty();
-        assertThatThrownBy(() -> AdminService.advisorEmailHashes("/admin/no-such-advisors.txt"))
-                .isInstanceOf(IllegalStateException.class);
-    }
-
     @Test
     void advisorSessionsWithoutAnAdvisorListReportZeroAccountsAndPassAnEmptySet() {
         AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
-        AdminService service = new AdminService(metrics, mock(AdminPlayback.class), "", "");
+        AdminService service = new AdminService(metrics, mock(AdminPlayback.class), "", NO_ADVISORS);
         when(metrics.advisorSessions(100, java.util.Set.of())).thenReturn(List.of());
 
         AdminMetrics.AdminAdvisorSessions page = service.advisorSessions(100);
@@ -193,7 +179,7 @@ class AdminServiceTest {
     void advisorSessionsSignOneHourPlaybackOnlyWhenAVideoRemains() {
         AdminMetricsRepository metrics = mock(AdminMetricsRepository.class);
         AdminPlayback playback = mock(AdminPlayback.class);
-        AdminService service = new AdminService(metrics, playback, "", "");
+        AdminService service = new AdminService(metrics, playback, "", NO_ADVISORS);
         var turns = List.<AdminMetrics.AdminTurn>of();
         var at = java.time.OffsetDateTime.parse("2026-10-13T00:00:00Z");
         var withVideo = new AdminMetrics.AdminAdvisorSession("s1", at, "abcd1234", "h", "a", "closed", null,

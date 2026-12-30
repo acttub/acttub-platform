@@ -1,6 +1,5 @@
 package com.acttub.actingapi.integration.slack;
 
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -11,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -31,7 +29,7 @@ public class SupportSlackChannel {
 
     @Autowired
     public SupportSlackChannel(@Value("${SUPPORT_SLACK_WEBHOOK_URL:}") String webhookUrl) {
-        this(webhookUrl, builder(), Executors.newSingleThreadExecutor(r -> {
+        this(webhookUrl, RestClients.builder(TIMEOUT, TIMEOUT), Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "support-slack");
             t.setDaemon(true);
             return t;
@@ -42,15 +40,6 @@ public class SupportSlackChannel {
         this.webhookUrl = webhookUrl == null ? "" : webhookUrl.strip();
         this.http = http.build();
         this.sender = sender;
-    }
-
-    private static RestClient.Builder builder() {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(TIMEOUT)
-                .build());
-        factory.setReadTimeout(TIMEOUT);
-        return RestClients.builder().requestFactory(factory);
     }
 
     public boolean enabled() {
@@ -78,11 +67,16 @@ public class SupportSlackChannel {
         }
     }
 
-    /** 앞 {@code max} 글자(코드포인트)만 남기고 잘렸으면 「…」를 붙인 뒤, 줄마다 Slack 인용(>)을 붙인다. */
+    /** 앞 {@code max} 글자(코드포인트)만 남기고 잘렸으면 「…」를 붙인 뒤, 글자로 바꿔({@link #plain}) 줄마다 Slack 인용(>)을 붙인다. */
     public static String quote(String text, int max) {
         String body = text == null ? "" : text.strip();
         int[] cps = body.codePoints().toArray();
         String preview = cps.length > max ? new String(cps, 0, max) + "…" : body;
-        return "> " + preview.replace("\n", "\n> ");
+        return "> " + plain(preview).replace("\n", "\n> ");
+    }
+
+    /** 사용자가 쓴 글을 Slack 이 멘션·링크로 읽지 않게 바꾼다. */
+    public static String plain(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 }

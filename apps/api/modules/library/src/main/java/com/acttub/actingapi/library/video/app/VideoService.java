@@ -1,12 +1,13 @@
 package com.acttub.actingapi.library.video.app;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 import com.acttub.actingapi.library.video.app.VideoRepository.Completed;
+import com.acttub.actingapi.library.video.app.VideoRepository.Copy;
 import com.acttub.actingapi.library.video.app.VideoRepository.IntentView;
 import com.acttub.actingapi.library.video.app.VideoRepository.NewIntent;
 import com.acttub.actingapi.library.video.app.VideoRepository.Removed;
@@ -72,7 +73,7 @@ public class VideoService {
                 new NewIntent(
                         requestId,
                         fingerprint(contentType, byteSize, durationMs),
-                        VideoRules.objectKey(userId, requestId, contentType),
+                        VideoRules.slotKey(userId, requestId, contentType),
                         contentType,
                         byteSize,
                         durationMs,
@@ -84,16 +85,19 @@ public class VideoService {
             case MISMATCH -> throw new ApiException(422, "request_fingerprint_mismatch");
             default -> { }
         }
-        // 재전송이면 먼저 예약한 키로 주소를 다시 만든다 — 기기가 올리다 만 객체를 이어 올린다.
-        String uploadUrl = storage.presignUpload(
-                reserved.objectKey(), contentType, byteSize, Math.toIntExact(VideoRules.INTENT_TTL.toSeconds()));
+        // 재전송이면 먼저 예약한 키로 주소를 다시 만든다 — 기기가 올리다 만 객체를 이어 올린다. 끝난 예약이면 버릴 자리다.
+        long seconds = Math.max(1, Duration.between(now, reserved.addressExpiresAt()).toSeconds());
+        String uploadUrl = storage.presignUpload(reserved.objectKey(), contentType, byteSize, Math.toIntExact(seconds));
         return new NewUpload(reserved.intentId(), uploadUrl, reserved.expiresAt());
     }
 
     /**
      * 올라온 것을 확인하고 보관함에 영상을 만든다. 판정 순서가 응답을 가른다 — 이미 확정된 예약은 시한을 보기
      * 전에 같은 영상을 돌려주고(응답만 유실된 마무리의 재시도), 시한이 지난 예약은 저장소에 묻기 전에 치운다.
-     * 확정된 예약도 저장소를 다시 본다 — {@link #restamped} 가 그 이유다.
+     *
+     * <p>영상은 올린 자리가 아니라 <b>새 키로 복사한 파일</b>을 쓴다. 올린 자리는 주소의 시한까지 다시 쓸 수 있지만 새 키는 주소가 나간
+     * 적이 없다. 방금 확인한 파일 그대로일 때만 복사하고, 겹친 마무리는 서로 다른 키에 복사하므로 확정된 파일은 바뀌지 않는다. 촬영 위치와
+     * 기기 정보는 이 복사에서 빠지므로 보관함의 영상에는 남지 않는다.
      *
      * @param faceMosaic 얼굴 가리기를 켜고 올린 영상(practice.start). 첫 질문용 미리 올리기를 시작하지 않는다 — 원본이 코치 AI 쪽으로
      *                   잠깐이라도 가지 않는다. 그 영상으로 만든 얼굴 가리기 회차는 분석 작업이 만든 가린 사본만 쓴다
@@ -108,55 +112,45 @@ public class VideoService {
         if (intent.videoId() != null) {
             VideoView already = videos.find(userId, intent.videoId());
             if (already != null) {
-                return new Completion(false, playback(restamped(userId, intentId, intent, already, now)));
+                return new Completion(false, playback(already));
             }
         }
-        if (!now.isBefore(intent.expiresAt())) {
+        if (!intent.pending() || !now.isBefore(intent.expiresAt())) {
+            // 이미 닫힌 예약이면 치울 것이 없다. 영상을 지운 예약으로도 다시 만들지 않는다.
             cleanup.attemptObjectDelete(videos.expireIntent(userId, intentId, now));
             throw new ApiException(422, "upload_expired");
         }
-        VideoStorage.Stored stored = storage.head(intent.objectKey());
-        if (stored == null) {
+        VideoStorage.Uploaded uploaded = storage.open(intent.objectKey());
+        if (uploaded == null || uploaded.stored().byteSize() != intent.byteSize()
+                || !VideoRules.looksLikeVideo(uploaded.start())) {
             throw new ApiException(422, "video_not_ready");
         }
-        Completed completed = videos.complete(userId, intentId, stored, VideoRules.quotaBytes(guest), now);
+        UUID videoId = UUID.randomUUID();
+        String objectKey = VideoRules.objectKey(videoId, intent.contentType());
+        UUID copyCleanup = videos.scheduleCopyCleanup(userId, objectKey, now);
+        VideoStorage.Stored copied = storage.copy(intent.objectKey(), uploaded, objectKey);
+        if (copied == null) {
+            throw new ApiException(422, "video_not_ready");
+        }
+        Completed completed = videos.complete(
+                userId, intentId, new Copy(videoId, objectKey, copied, copyCleanup), VideoRules.quotaBytes(guest), now);
         cleanup.attemptObjectDelete(completed.cleanupOperationIds());
         return switch (completed.outcome()) {
             case CREATED -> {
-                if (!faceMosaic) warm(intent.objectKey(), stored.etag(), completed.video());
+                if (!faceMosaic) warm(userId, objectKey, copied.etag(), completed.video());
                 yield new Completion(true, playback(completed.video()));
             }
             case REPLAYED -> new Completion(false, playback(completed.video()));
             case NOT_FOUND -> throw new ApiException(404, "upload_intent_not_found");
             case EXPIRED -> throw new ApiException(422, "upload_expired");
             case QUOTA -> throw new ApiException(422, "video_quota");
-            case SIZE_MISMATCH -> throw new ApiException(422, "video_not_ready");
         };
     }
 
-    /**
-     * 확정된 예약의 객체가 바뀌었으면 검증값·크기를 그 객체의 것으로 고쳐 적는다(SOMA-1137). 같은 요청 id 로 자리를 다시 받으면
-     * 확정된 예약이라도 같은 키의 올리기 주소가 다시 나가고, 기기는 다시 압축한 파일을 그 키에 올린 뒤 마무리를 다시 부른다.
-     * 고치지 않으면 분석·코치가 내려받은 파일의 검증값이 적어 둔 값과 달라 그 영상을 쓰지 못한다. 파기된 영상과 객체가 없는
-     * 키는 그대로 둔다.
-     */
-    private VideoView restamped(UUID userId, UUID intentId, IntentView intent, VideoView video, Instant now) {
-        if (video.purgedAt() != null) {
-            return video;
-        }
-        VideoStorage.Stored stored = storage.head(intent.objectKey());
-        if (stored == null
-                || (stored.byteSize() == video.byteSize() && Objects.equals(stored.etag(), intent.etag()))) {
-            return video;
-        }
-        VideoView restamped = videos.restamp(userId, intentId, stored, now);
-        return restamped == null ? video : restamped;
-    }
-
     /** 첫 질문용 영상 준비를 뒤에서 시작한다(SOMA-780). 덧붙이 일이라 실패해도 올리기 완료는 그대로다. */
-    private void warm(String objectKey, String etag, VideoView video) {
+    private void warm(UUID userId, String objectKey, String etag, VideoView video) {
         try {
-            warmup.uploaded(objectKey, etag, video == null ? null : video.contentType());
+            warmup.uploaded(userId, objectKey, etag, video == null ? null : video.contentType());
         } catch (RuntimeException ignored) {
             // 분석 작업이나 첫 질문이 직접 준비한다.
         }

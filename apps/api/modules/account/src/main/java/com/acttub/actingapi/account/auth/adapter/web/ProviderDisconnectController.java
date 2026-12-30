@@ -39,6 +39,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/v2/auth/providers")
 @Access(AccessLevel.OUTSIDE_GATE)
 class ProviderDisconnectController {
+    /** 알림의 본문은 짧은 값 네댓 개다. 보낸 쪽을 확인하기 전에 풀어야 하므로 그만큼만 받는다. */
+    private static final int MAX_NOTICE_BYTES = 16 * 1024;
+
     private final AuthService auth;
     private final NaverDisconnectNotice naver;
     private final KakaoUnlinkNotice kakao;
@@ -114,8 +117,11 @@ class ProviderDisconnectController {
             return values;
         }
         try {
-            String body = new String(request.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            for (String pair : body.split("&")) {
+            byte[] body = request.getInputStream().readNBytes(MAX_NOTICE_BYTES + 1);
+            if (body.length > MAX_NOTICE_BYTES) {
+                throw new ApiException(413, "upload_too_large");
+            }
+            for (String pair : new String(body, StandardCharsets.UTF_8).split("&")) {
                 int split = pair.indexOf('=');
                 if (split > 0) {
                     values.put(

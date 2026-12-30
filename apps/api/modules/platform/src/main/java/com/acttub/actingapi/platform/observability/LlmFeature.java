@@ -11,13 +11,10 @@ public enum LlmFeature {
     PRACTICE_ANALYZE("practice.analyze", true),
     PRACTICE_COACH("practice.coach", true),
     PRACTICE_NOTE("practice.note", true),
-    PRACTICE_JOURNAL("practice.journal", true),
     PRACTICE_MEMORY("practice.memory", true),
-    READING_SCRIPT("reading.script", true),
     READING_CAST("reading.cast", true),
     READING_COCREATE("reading.cocreate", false),
     READING_CLOUD_VOICE("reading.cloud-voice", false),
-    CHALLENGE_AI_REPORT("challenge.ai-report", false),
     /** 공개 참여작 AI 검사(SOMA-907). 스펙은 신고(challenge.report)에 있다. */
     CHALLENGE_REPORT("challenge.report", false);
 

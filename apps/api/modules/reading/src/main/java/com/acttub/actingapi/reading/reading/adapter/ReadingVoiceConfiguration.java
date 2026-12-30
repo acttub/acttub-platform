@@ -37,10 +37,10 @@ public class ReadingVoiceConfiguration {
     /** 소리 재기는 발음 채점 서비스(apps/pron)의 {@code /measure} 를 쓴다. 주소가 없으면 재지 않고 코치는 대본으로만 묻는다. */
     @Bean
     RecordingSounds recordingSounds(
-            @Value("${PRON_SCORER_URL:}") String scorerUrl, ObjectProvider<ObjectStorage> storage, ObjectMapper mapper) {
+            @Value("${PRON_SCORER_URL:}") String scorerUrl, ObjectMapper mapper) {
         if (scorerUrl == null || scorerUrl.isBlank()) {
             return RecordingSounds.NONE;
         }
-        return new HttpRecordingSounds(scorerUrl, storage::getObject, mapper);
+        return new HttpRecordingSounds(scorerUrl, mapper);
     }
 }

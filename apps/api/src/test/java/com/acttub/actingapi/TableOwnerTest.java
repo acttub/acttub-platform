@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import com.acttub.actingapi.support.MainSources;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -47,6 +48,7 @@ import org.junit.jupiter.api.Test;
  * 변수로 붙이는 SQL({@code "DELETE FROM " + table})을 위해, DB 를 다루는 파일에서는 통째로 표 이름인 리터럴도 센다 —
  * {@code @Table(name = "users")} 도 여기서 잡힌다.
  */
+@Tag("docs")
 class TableOwnerTest {
 
     /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. */
@@ -67,7 +69,7 @@ class TableOwnerTest {
      *
      * <p>늘려야 할 것 같으면 먼저 주인의 {@code app} 층에 Port 를 두거나 주인을 다시 정한다.
      */
-    private static final int EXCEPTION_CEILING = 178;
+    private static final int EXCEPTION_CEILING = 170;
 
     /** 쓰기 예외 목록의 줄 수. 0 이 됐다. 늘리지 않는다 — 남의 테이블에 쓰는 문장은 주인의 app 층 Port 로 옮긴다. */
     private static final int WRITE_EXCEPTION_CEILING = 0;

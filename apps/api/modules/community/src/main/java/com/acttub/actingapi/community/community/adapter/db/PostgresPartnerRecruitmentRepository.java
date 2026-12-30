@@ -54,13 +54,15 @@ class PostgresPartnerRecruitmentRepository implements PartnerRecruitmentReposito
 
     @Override
     public CommunityPost create(
-            UUID authorId, String title, String body, String roles, String timeSlots, String practiceMode) {
+            UUID authorId, String title, String body, String roles, String timeSlots, String practiceMode,
+            CommunityRepository.WriteRequest request) {
         return transaction.execute(status -> {
             // 탈퇴가 잡는 것과 같은 계정 행을 먼저 잡는다. 쓰기가 먼저면 탈퇴가 마감하고, 탈퇴가 먼저면 쓰지 않는다.
             if (!accounts.lockActive(authorId)) {
                 throw new AuthorNotActive();
             }
-            CommunityPost post = community.createPost(authorId, CATEGORY_SLUG, title, body, false, List.of());
+            CommunityPost post = community.createPost(authorId,
+                    new CommunityRepository.NewPost(CATEGORY_SLUG, title, body, false, List.of(), null), request);
             recruitments.saveAndFlush(new PartnerRecruitmentEntity(post.id(), roles, timeSlots, practiceMode));
             return post;
         });

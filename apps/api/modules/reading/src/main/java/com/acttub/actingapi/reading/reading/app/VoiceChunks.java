@@ -6,6 +6,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * 화면의 한 줄을 엔진에 보낼 조각으로 나눈다(cloud-voice.md 「규칙·제약」). 두 엔진이 같은 규칙을 쓴다. 조각이 짧아야 긴 줄도 앱의
@@ -31,15 +32,28 @@ final class VoiceChunks {
         return out;
     }
 
-    /** 조각마다 {@code make} 를 동시에 부르고 조각 순서대로 모은다. 실패한 조각이 있으면 앞 조각의 실패를 그대로 던진다. */
-    static <T> List<T> each(String text, Function<String, T> make) {
+    /**
+     * 조각마다 {@code make} 를 동시에 부르고 조각 순서대로 모은다. 실패한 조각이 있으면 앞 조각의 실패를 그대로 던진다. 그때 돈을 쓰고
+     * 만든 조각이 있으면 {@link VoiceEngine.Spent} 로 싸서 던진다.
+     *
+     * @param paid 만든 조각이 돈을 썼는지
+     */
+    static <T> List<T> each(String text, Function<String, T> make, Predicate<T> paid) {
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<T>> parts = split(text).stream().map(part -> pool.submit(() -> make.apply(part))).toList();
             List<T> out = new ArrayList<>(parts.size());
-            for (Future<T> part : parts) out.add(part.get());
-            return out;
-        } catch (ExecutionException error) {
-            throw error.getCause() instanceof RuntimeException cause ? cause : new IllegalStateException(error.getCause());
+            RuntimeException failure = null;
+            for (Future<T> part : parts) {
+                try {
+                    out.add(part.get());
+                } catch (ExecutionException error) {
+                    if (failure == null) {
+                        failure = error.getCause() instanceof RuntimeException cause ? cause : new IllegalStateException(error.getCause());
+                    }
+                }
+            }
+            if (failure == null) return out;
+            throw out.stream().anyMatch(paid) ? new VoiceEngine.Spent(failure) : failure;
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(error);

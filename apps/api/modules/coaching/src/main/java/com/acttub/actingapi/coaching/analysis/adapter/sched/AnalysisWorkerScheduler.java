@@ -1,10 +1,13 @@
 package com.acttub.actingapi.coaching.analysis.adapter.sched;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.acttub.actingapi.coaching.analysis.app.AnalysisWorker;
+import com.acttub.actingapi.coaching.practice.app.AnalysisQueue;
+import com.acttub.actingapi.coaching.practice.app.PracticeVideoPurge;
 import com.acttub.actingapi.platform.observability.DrainOnClose;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
@@ -32,7 +35,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
         name = "ANALYSIS_WORKER_ENABLED",
         havingValue = "true",
         matchIfMissing = true)
-class AnalysisWorkerScheduler {
+class AnalysisWorkerScheduler implements AnalysisQueue {
     private static final Logger LOGGER =
             Logger.getLogger(AnalysisWorkerScheduler.class.getName());
 
@@ -41,18 +44,22 @@ class AnalysisWorkerScheduler {
       * 워커는 SOMA-1140 에서 지웠다.
       */
     private final java.util.List<AnalysisWorker> workers;
+    private final ObjectProvider<PracticeVideoPurge> videoPurge;
     private final ThreadPoolTaskExecutor executor;
     private final FailureReporter failureReporter;
     private final DrainOnClose drain;
+    private final AtomicBoolean added = new AtomicBoolean();
 
     AnalysisWorkerScheduler(
             ObjectProvider<AnalysisWorker> worker,
+            ObjectProvider<PracticeVideoPurge> videoPurge,
             @Qualifier("analysisWorkerExecutor") ThreadPoolTaskExecutor executor,
             FailureReporter failureReporter,
             // compose stop_grace_period(40초) 안에서 HTTP 마무리와 겹쳐 기다리고 반납할 시간을 남긴다.
             @org.springframework.beans.factory.annotation.Value(
                     "${ANALYSIS_WORKER_DRAIN_SEC:20}") double drainSeconds) {
         this.workers = worker.orderedStream().toList();
+        this.videoPurge = videoPurge;
         this.executor = executor;
         this.failureReporter = failureReporter;
         this.drain = new DrainOnClose(
@@ -91,6 +98,13 @@ class AnalysisWorkerScheduler {
         return positiveMillis(seconds);
     }
 
+    /** 작업이 들어왔다. 워커가 큐를 비우는 끝에 걸렸어도 놓치지 않게 표시를 먼저 남긴다. */
+    @Override
+    public void added() {
+        added.set(true);
+        poll();
+    }
+
     @Scheduled(
             fixedDelayString = "#{@analysisWorkerPollIntervalMillis}",
             initialDelayString = "0")
@@ -114,18 +128,30 @@ class AnalysisWorkerScheduler {
     void sweep() {
         // Python 풀의 index 0 역할이다. maintenance tick은 이 단일 메서드만 소유한다.
         for (AnalysisWorker worker : workers) {
-            try {
-                worker.sweep();
-            } catch (Exception exception) {
-                LOGGER.log(Level.WARNING, "analysis maintenance sweep failed", exception);
-                failureReporter.report(
-                        exception,
-                        new FailureContext("AnalysisWorkerScheduler.sweep"));
-            }
+            sweep(worker::sweep);
+        }
+        // 코칭이 끝나면 지우기로 한 영상(practice.start). 분석을 닫는 일이 실패해도 돈다.
+        videoPurge.ifAvailable(purge -> sweep(purge::run));
+    }
+
+    private void sweep(Runnable task) {
+        try {
+            task.run();
+        } catch (Exception exception) {
+            LOGGER.log(Level.WARNING, "analysis maintenance sweep failed", exception);
+            failureReporter.report(
+                    exception,
+                    new FailureContext("AnalysisWorkerScheduler.sweep"));
         }
     }
 
     private void drainQueue() {
+        do {
+            drainOnce();
+        } while (added.getAndSet(false) && !drain.stopping());
+    }
+
+    private void drainOnce() {
         for (AnalysisWorker worker : workers) {
             try {
                 // 일감이 있는 동안은 대기하지 않는다.

@@ -24,6 +24,11 @@ public class CanonicalJson {
         this.mapper = mapper;
     }
 
+    /** 요청 지문 — {@link #bytes} 의 SHA-256(16진수 64자). 저장된 값과 견주므로 바꾸지 않는다. */
+    public String fingerprint(Object value) {
+        return Hashing.sha256Hex(bytes(value));
+    }
+
     public byte[] bytes(Object value) {
         Object sortable = value instanceof JsonNode node
                 ? mapper.convertValue(node, Object.class)

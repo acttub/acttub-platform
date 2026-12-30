@@ -56,8 +56,10 @@ public interface ConversationRepository {
     /**
      * 시작 응답(코치의 첫 말)을 저장한다. 같은 대화에 이미 턴이 있으면 아무것도 쓰지 않는다 — 시작 재전송이
      * 턴을 늘리지 않는다. closeReason이 있으면 첫 안내와 함께 대화와 회차도 닫는다.
+     *
+     * @param note 닫으며 남기는 노트. 없으면 {@code null}. 저장은 {@link #appendTurn} 과 같다
      */
-    void saveOpening(UUID conversationId, String coachMessage, JsonNode state, String closeReason, Instant now);
+    void saveOpening(UUID conversationId, String coachMessage, JsonNode state, String closeReason, NewNote note, Instant now);
 
     /**
      * 같은 요청 id 가 이미 만든 턴. 지문이 다르면 {@link Replay#mismatch()} 가 참이다.
@@ -74,6 +76,9 @@ public interface ConversationRepository {
      * 배우 메시지와 코치 응답을 한 턴으로 저장하고 상태를 갈아 끼운다.
      *
      * @param expectedRevision 엔진을 부르기 전에 읽은 값. 저장 시점에 다르면 아무것도 쓰지 않는다
+     * @param note 닫으며 남기는 노트. 없으면 {@code null}. 답과 한 트랜잭션에서 써서 닫힌 대화에 노트만 빠지지 않게 한다.
+     *             이어 가던 대화가 다시 정리되면 있던 노트를 고친다(SOMA-782) — 노트 id·만든 시각은 그대로여서 일지 연결과
+     *             도움됨 평가가 끊기지 않고, 대사별 메모는 비운다
      * @return 충돌이면 {@code null}
      */
     Saved appendTurn(
@@ -86,6 +91,7 @@ public interface ConversationRepository {
             JsonNode state,
             String status,
             String closeReason,
+            NewNote note,
             Instant now);
 
     record Saved(long revision, String status, String closeReason, int coachReplyCount) {
@@ -105,23 +111,12 @@ public interface ConversationRepository {
     }
 
     /**
-     * 노트를 한 번 만든다. 이미 있으면 그것을 돌려주고 새로 쓰지 않는다 — 재생성 요청이 같은 노트를 준다.
-     */
-    NoteView saveNote(UUID conversationId, NewNote note, Instant now);
-
-    /**
      * 노트에 「대사별로 본 것」을 붙인다(SOMA-900, Pro). 노트가 이미 저장된 뒤 따로 부른다. 노트가 없으면 아무것도 쓰지
      * 않는다.
      *
      * @param lineNotes {@code [{line, seen, try}]}
      */
     void saveLineNotes(UUID conversationId, JsonNode lineNotes);
-
-    /**
-     * 이어 가던 대화가 다시 정리되면 그 노트를 새 내용으로 고친다(SOMA-782). 노트 id·만든 시각은 그대로여서
-     * 일지 연결과 도움됨 평가가 끊기지 않는다. 노트가 아직 없으면 새로 만든다.
-     */
-    NoteView replaceNote(UUID conversationId, NewNote note, Instant now);
 
     /**
      * 닫힌 대화를 같은 대화로 다시 연다(SOMA-782 대화 이어하기). 상태를 열림으로, 회차를 대화 중으로 돌리고
@@ -140,49 +135,15 @@ public interface ConversationRepository {
     }
 
     /**
-     * @param title 초점 문구 원문. 초점 없이 끝난 {@code record_only} 는 {@code null}
-     * @param legacyReport 기존 갈래의 원문. 신형이면 {@code null}
+     * 대화가 닫힐 때 남기는 노트(practice.note).
+     *
+     * @param kind {@code action}(제안 있음)·{@code observation}(제목만)·{@code record_only}(둘 다 없음)
+     * @param title 이번 버릇. 없으면 {@code null}
+     * @param summaryQuotes 배우의 말과 코치가 본 것의 인용 {@code [{quote, kind, source_ref}]}
+     * @param nextTake 다음 촬영 제안. 없으면 {@code null}
+     * @param corrections 배우가 아니라고 한 것(정정·반박)
      */
-    record NewNote(
-            String format,
-            String kind,
-            String title,
-            JsonNode summaryQuotes,
-            String nextTake,
-            JsonNode actorWords,
-            JsonNode corrections,
-            JsonNode tags,
-            boolean fallback,
-            long sourceRevision,
-            JsonNode legacyReport) {
-
-        /** 기존 갈래(legacy) 노트. 종류와 응답 모양을 현행 그대로 두고 원문 보고서를 보존한다. */
-        static NewNote legacy(String kind, String title, long sourceRevision, JsonNode report) {
-            return new NewNote("legacy", kind, title, emptyArray(), null, emptyArray(), emptyArray(), emptyArray(), false,
-                    sourceRevision, report);
-        }
-
-        /** 3층 노트(v2). 배우 말·정정·태그는 비고, 폴백이 아니며, 원문 보고서가 없다. 다른 칸은 {@code with…}로 채운다. */
-        static NewNote threeLayers(String kind, String title, JsonNode summaryQuotes, String nextTake, long sourceRevision) {
-            return new NewNote("v2", kind, title, summaryQuotes, nextTake, emptyArray(), emptyArray(), emptyArray(), false,
-                    sourceRevision, null);
-        }
-
-        /** 배우가 아니라고 한 것(정정·반박). */
-        NewNote withCorrections(JsonNode value) {
-            return new NewNote(format, kind, title, summaryQuotes, nextTake, actorWords, value, tags, fallback, sourceRevision,
-                    legacyReport);
-        }
-
-        /** 노트를 만든 보고서 원문과, 확인된 것만 담은 폴백인지. */
-        NewNote withReport(JsonNode report, boolean isFallback) {
-            return new NewNote(format, kind, title, summaryQuotes, nextTake, actorWords, corrections, tags, isFallback,
-                    sourceRevision, report);
-        }
-
-        private static JsonNode emptyArray() {
-            return tools.jackson.databind.node.JsonNodeFactory.instance.arrayNode();
-        }
+    record NewNote(String kind, String title, JsonNode summaryQuotes, String nextTake, JsonNode corrections, long sourceRevision) {
     }
 
     /** 노트 하나. 없으면 {@code null}. */
@@ -222,7 +183,6 @@ public interface ConversationRepository {
             UUID practiceId,
             String status,
             String closeReason,
-            String experienceVersion,
             long revision,
             Instant createdAt,
             List<Turn> turns,
@@ -235,14 +195,9 @@ public interface ConversationRepository {
             answerExamples = answerExamples == null ? List.of() : List.copyOf(answerExamples);
         }
 
-        public ConversationView(UUID id, UUID practiceId, String status, String closeReason, String experienceVersion,
-                long revision, Instant createdAt, List<Turn> turns, PurposeView purpose) {
-            this(id, practiceId, status, closeReason, experienceVersion, revision, createdAt, turns, purpose, List.of());
-        }
-
-        public ConversationView(UUID id, UUID practiceId, String status, String closeReason, String experienceVersion,
-                long revision, Instant createdAt, List<Turn> turns) {
-            this(id, practiceId, status, closeReason, experienceVersion, revision, createdAt, turns, null, List.of());
+        public ConversationView(UUID id, UUID practiceId, String status, String closeReason, long revision,
+                Instant createdAt, List<Turn> turns) {
+            this(id, practiceId, status, closeReason, revision, createdAt, turns, null, List.of());
         }
     }
 

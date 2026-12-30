@@ -26,14 +26,14 @@ class NotificationEvents {
     }
 
     /**
-     * 게시판 댓글·답글 알림. 자기 자신, 차단 관계(어느 쪽으로든, 옛 게시판 차단 포함)에는 남기지 않는다. 익명으로 쓴 사람은 알림 행에
-     * 남기지 않아(actor 비움) 알림함·푸시 어디서도 신원이 드러나지 않는다 — 차단은 쓴 순간에 한 번 본다.
+     * 게시판 댓글·답글 알림. 자기 자신, 실명으로 쓴 사람과의 차단 관계(어느 쪽으로든, 옛 게시판 차단 포함)에는 남기지 않는다. 익명으로
+     * 쓴 사람은 알림 행에 남기지 않고(actor 비움) 차단 관계여도 알린다 — 알림이 오고 안 오는 차이가 쓴 사람을 알려 주지 않게 한다.
      * 푸시 토글은 챌린지 알림 토글(notify_challenge)을 함께 쓴다.
      */
     void recordCommunity(UUID recipient, String kind, UUID actor, boolean anonymousActor, UUID postId, UUID groupTarget,
                          UUID commentId, String eventKey, Instant now) {
         if (recipient.equals(actor)) return;
-        boolean blocked = !NativeTuples.list(em.createNativeQuery("""
+        boolean blocked = !anonymousActor && !NativeTuples.list(em.createNativeQuery("""
                 SELECT 1 AS blocked WHERE EXISTS(SELECT 1 FROM user_blocks b
                        WHERE (b.blocker_id=:recipient AND b.blocked_id=:actor) OR (b.blocker_id=:actor AND b.blocked_id=:recipient))
                    OR EXISTS(SELECT 1 FROM community_blocks l WHERE l.blocker_id=:recipient AND l.blocked_id=:actor)

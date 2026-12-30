@@ -58,7 +58,6 @@ import com.acttub.actingapi.platform.json.LenientJson;
         "BILLING_WEB_ENABLED=true",
         "BILLING_WEB_RETURN_URL=https://acttub.com/pricing/result",
         "BILLING_FREE_LIMITS_ENABLED=true",
-        "BILLING_LEGACY_SIGNUP_BEFORE=2000-01-01T00:00:00Z",
         "BILLING_PUBLIC_ORIGIN=https://billing.acttub.test",
         "BILLING_TOSS_CLIENT_KEY=test_ck_fakefakefake1234",
         "BILLING_TOSS_SECRET_KEY=test_sk_fakefakefake1234",
@@ -112,6 +111,8 @@ class BillingEndpointIT {
         when(gateway.issue(anyString(), anyString()))
                 .thenReturn(new PgReviewGateway.IssuedKey("bk_plain_secret", "신한", "43301234****123*"));
         approveAll();
+        doThrow(new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.UNKNOWN,
+                AppBillingGateway.ORDER_NOT_FOUND)).when(gateway).lookup(anyString());
     }
 
     private void approveAll() {
@@ -244,8 +245,7 @@ class BillingEndpointIT {
 
         doThrow(new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.REJECTED, "REJECT_CARD"))
                 .when(gateway).approve(anyString(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
-        // 기록 시각은 DB 의 now() 일 수 있다. 다시 묻는 차례(10분 뒤)를 지금 기준으로 넘긴다.
-        clock.set(Instant.now().plus(Duration.ofMinutes(15)));
+        passTheRecheckDelay();
         assertThat(worker.runOnce()).isTrue();
 
         assertThat(jdbc.queryForObject("SELECT status FROM billing_payments", String.class)).isEqualTo("failed");
@@ -254,7 +254,7 @@ class BillingEndpointIT {
     }
 
     @Test
-    @DisplayName("자동결제 — 성공하면 다음 기간, 거절되면 past_due 와 재시도, 재시도가 성공하면 active, 결과 모르면 같은 주문으로 다시 묻는다")
+    @DisplayName("자동결제 — 성공하면 다음 기간, 거절되면 past_due 와 재시도, 재시도가 성공하면 active, 결과를 모르고 토스에도 없는 주문이면 같은 주문으로 다시 승인한다")
     void renewals() throws Exception {
         subscribe();
         clock.set(Instant.parse("2026-11-23T01:00:01Z"));
@@ -294,7 +294,7 @@ class BillingEndpointIT {
     }
 
     @Test
-    @DisplayName("결제 기록은 승인 전에 unknown 으로 들어간다 — 승인이 예상 밖 예외로 끊겨도 결과 모름으로 남아 같은 키로 다시 묻는다")
+    @DisplayName("결제 기록은 승인 전에 unknown 으로 들어간다 — 승인이 예상 밖 예외로 끊겨도 결과 모름으로 남아 같은 주문을 다시 묻는다")
     void aPaymentInterruptedBeforeTheAnswerStaysUnknownAndIsRechecked() throws Exception {
         subscribe();
         clock.set(Instant.parse("2026-11-23T01:00:01Z"));
@@ -307,8 +307,7 @@ class BillingEndpointIT {
         assertThat(worker.runOnce()).as("결과를 모르는 동안 새로 결제하지 않는다").isFalse();
 
         approveAll();
-        // 승인 전 기록의 시각은 DB 의 now() 다. 다시 묻는 차례(10분 뒤)를 그 시각 기준으로 넘긴다.
-        clock.set(Instant.now().plus(Duration.ofMinutes(15)));
+        passTheRecheckDelay();
         assertThat(worker.runOnce()).isTrue();
         assertThat(jdbc.queryForList("SELECT status FROM billing_payments WHERE kind='renewal'", String.class))
                 .containsExactly("done");
@@ -406,6 +405,36 @@ class BillingEndpointIT {
     }
 
     @Test
+    @DisplayName("그만둔 코칭을 다시 분석한 것도 하루 코칭 3번에 든다 — 다 쓰면 429 이고 회차는 닫힌 그대로다. "
+            + "분석이 실패한 회차를 다시 분석하는 것은 세지 않고 한도를 다 썼어도 된다")
+    void freeCoachingLimitCountsReanalysisAfterGivingUp() throws Exception {
+        UUID video = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO videos(id,user_id,object_key,content_type,byte_size,duration_ms)
+                VALUES (?,?,?,'video/mp4',1000,12000)
+                """, video, USER, "videos/" + USER + "/" + video + ".mp4");
+        String practice = LenientJson.asText(json(post("/v2/practices").content(
+                "{\"request_id\":\"%s\",\"video_id\":\"%s\"}".formatted(UUID.randomUUID(), video)), 201).path("id"));
+        String again = "{\"request_id\":\"%s\"}";
+
+        jdbc.update("UPDATE practices SET stage='closed',close_reason='analysis_failed' WHERE id=?", UUID.fromString(practice));
+        json(post("/v2/practices/{id}/analyze", practice).content(again.formatted(UUID.randomUUID())), 201);
+        for (int index = 0; index < 2; index++) {
+            json(post("/v2/practices/{id}/cancel", practice), 200);
+            json(post("/v2/practices/{id}/analyze", practice).content(again.formatted(UUID.randomUUID())), 201);
+        }
+        json(post("/v2/practices/{id}/cancel", practice), 200);
+
+        assertThat(LenientJson.asText(json(post("/v2/practices/{id}/analyze", practice)
+                .content(again.formatted(UUID.randomUUID())), 429).path("detail"))).contains("free_daily_coaching_limit");
+        assertThat(jdbc.queryForObject("SELECT stage || '/' || close_reason FROM practices", String.class)).isEqualTo("closed/cancelled");
+        json(post("/v2/practices").content("{\"request_id\":\"%s\",\"session_purpose\":\"concern\"}".formatted(UUID.randomUUID())), 429);
+
+        jdbc.update("UPDATE practices SET close_reason='analysis_failed' WHERE id=?", UUID.fromString(practice));
+        json(post("/v2/practices/{id}/analyze", practice).content(again.formatted(UUID.randomUUID())), 201);
+    }
+
+    @Test
     @DisplayName("무료 한도가 켜져 있으면 Pro 가 아닌 사람은 리딩 대본 3개까지 보관하고 네 번째는 403 free_script_limit")
     void freeScriptLimit() throws Exception {
         for (int index = 0; index < 3; index++) {
@@ -475,4 +504,11 @@ class BillingEndpointIT {
         return body.isEmpty() ? mapper.nullNode() : mapper.readTree(body);
     }
 
+
+    /** 결과를 모르는 결제를 다시 묻는 차례(10분 뒤)로 넘긴다. 승인 전 기록의 시각은 DB 의 now() 라 먼저 테스트의 시계에 맞춘다. */
+    private void passTheRecheckDelay() {
+        jdbc.update("UPDATE billing_payments SET updated_at=? WHERE status='unknown'",
+                OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        clock.advance(Duration.ofMinutes(15));
+    }
 }

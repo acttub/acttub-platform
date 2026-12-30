@@ -134,17 +134,25 @@ class PostgresConsentRepository implements ConsentRepository {
                 .orElse(null);
     }
 
-    /** 판의 종류·필수 여부는 같은 질의로 읽는다. 행위마다 문서를 다시 읽으면 동의 기록 수만큼 질의가 는다. */
+    /**
+     * 판의 종류·필수 여부는 같은 질의로 읽는다. 행위마다 문서를 다시 읽으면 동의 기록 수만큼 질의가 는다.
+     *
+     * <p>보호 요청마다 도는 조회라 문서마다 마지막 결정 하나만 색인으로 찾는다. 결정은 지우지 않고 쌓이므로, 회원의 결정을 모두
+     * 읽어 추리면 결정을 자주 바꾼 회원의 요청이 그만큼 느려진다.
+     */
     @Override
     public List<CurrentConsent> currentConsentsOf(UUID userId) {
         return list(entityManager.createNativeQuery("""
-                SELECT DISTINCT ON(c.document_id)
-                       c.id,c.user_id,c.document_id,c.action,c.occurred_at,
+                SELECT c.id,c.user_id,c.document_id,c.action,c.occurred_at,
                        d.type AS document_type,d.required AS document_required
-                FROM user_consents c
-                JOIN consent_documents d ON d.id = c.document_id
-                WHERE c.user_id=:userId
-                ORDER BY c.document_id,c.occurred_at DESC,c.id DESC
+                FROM consent_documents d
+                CROSS JOIN LATERAL (
+                    SELECT id,user_id,document_id,action,occurred_at
+                    FROM user_consents
+                    WHERE user_id=:userId AND document_id=d.id
+                    ORDER BY occurred_at DESC,id DESC
+                    LIMIT 1) c
+                ORDER BY c.document_id
                 """, Tuple.class)
                 .setParameter("userId", userId)).stream()
                 .map(row -> new CurrentConsent(

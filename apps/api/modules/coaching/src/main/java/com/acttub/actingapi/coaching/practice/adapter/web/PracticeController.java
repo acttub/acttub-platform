@@ -84,7 +84,7 @@ class PracticeController {
                     보관함의 영상으로 새 묶음의 첫 회차를 만든다 — 회차 하나와 분석 작업 하나가 한 트랜잭션이다.
                     상황·인물·목표와 막힘은 모두 선택이고 시작 뒤에는 바꾸지 않는다. 제목(선택, 200자)을 적으면 앞뒤
                     공백을 떼어 묶음 제목이 되고 공백뿐이면 없는 것이다 — 뒤에 바꾸는 길은 묶음 속성 수정이다. 영상이 없거나 남의 것이거나
-                    파일이 파기됐으면 422 video_not_ready, 게스트가 하루 세 번을 넘기면 429
+                    파일이 파기됐으면 422 video_not_ready, 게스트가 하루 한도를 넘기면 429
                     guest_daily_analysis_limit, 같은 요청 id 에 다른 본문이면 422 request_fingerprint_mismatch 다.""",
             operationId = "start_practice_v2_practices_post",
             tags = "v2-practices",
@@ -102,7 +102,6 @@ class PracticeController {
     PracticeResponse start(
             @Valid @RequestBody CreateRequest body,
             @RequestHeader(name = "X-Request-Id", required = false) String requestIdHeader,
-            @RequestHeader(name = "X-Acttub-Contract", required = false) String contract,
             HttpServletRequest request) {
         RequestIdHeader.requireMatching(requestIdHeader, body.requestId());
         requireBlockagePair(body.blockage());
@@ -112,9 +111,9 @@ class PracticeController {
                     practices.startFromReading(user.id(), body.requestId(), body.readingSessionId()), coachingProgress);
         }
         return PracticeResponse.of(practices.start(
-                user.id(), user.guest(), contract,
+                user.id(), user.guest(),
                 draft(body.requestId(), body.videoId(), body.scene(), body.blockage(), body.title(), body.sessionPurpose(),
-                        body.faceMosaic())), coachingProgress);
+                        body.faceMosaic(), body.purgeVideoAfterCoaching())), coachingProgress);
     }
 
     @Operation(
@@ -140,23 +139,23 @@ class PracticeController {
             @PathVariable("practice_id") UUID practiceId,
             @Valid @RequestBody ContinueRequest body,
             @RequestHeader(name = "X-Request-Id", required = false) String requestIdHeader,
-            @RequestHeader(name = "X-Acttub-Contract", required = false) String contract,
             HttpServletRequest request) {
         RequestIdHeader.requireMatching(requestIdHeader, body.requestId());
         requireBlockagePair(body.blockage());
         AuthenticatedUser user = auth.gatedUser(request);
         return PracticeResponse.of(practices.continueGroup(
-                user.id(), user.guest(), contract, practiceId,
-                draft(body.requestId(), body.videoId(), body.scene(), body.blockage(), null, null, body.faceMosaic())),
-                coachingProgress);
+                user.id(), user.guest(), practiceId,
+                draft(body.requestId(), body.videoId(), body.scene(), body.blockage(), null, null, body.faceMosaic(),
+                        body.purgeVideoAfterCoaching())), coachingProgress);
     }
 
     @Operation(
             summary = "Retry Practice Analysis",
             description = """
                     실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중
-                    회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed 다.
-                    게스트의 하루 세 번을 한 번 쓴다.""",
+                    회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed,
+                    영상 파일이 파기됐으면 422 video_not_ready 다. 게스트의 하루 한도를 한 번 쓰고(429
+                    guest_daily_analysis_limit), 무료 코칭 한도는 그만둔 회차일 때만 쓴다(429 free_daily_coaching_limit).""",
             operationId = "retry_practice_analysis_v2_practices__practice_id__analyze_post",
             tags = "v2-practices",
             security = @SecurityRequirement(name = "HTTPBearer"))
@@ -210,7 +209,8 @@ class PracticeController {
             summary = "List Practice Days",
             description = """
                     연습한 날짜(한국 시간 YYYY-MM-DD, 오래된 순). 노트가 생긴 코칭 회차·끝까지 읽은 리딩 회차·올린 참여작을 \
-                    센다. 숨긴 기록도 센다. 홈의 연속일·주간 원·누적 연습일이 쓴다(SOMA-1003).""",
+                    센다. 숨긴 기록도 센다. `counts` 는 같은 날들의 종류별 횟수다. 홈의 연속일·주간 원·누적 연습일과 프로필의 \
+                    이번 달 연습이 쓴다(SOMA-1003).""",
             operationId = "list_practice_days_v2_practices_days_get",
             tags = "v2-practices",
             security = @SecurityRequirement(name = "HTTPBearer"))
@@ -220,9 +220,7 @@ class PracticeController {
             content = @Content(schema = @Schema(implementation = PracticeDaysResponse.class)))
     @GetMapping("/days")
     PracticeDaysResponse days(HttpServletRequest request) {
-        return new PracticeDaysResponse(practices.practiceDays(auth.gatedUser(request).id()).stream()
-                .map(java.time.LocalDate::toString)
-                .toList());
+        return PracticeDaysResponse.of(practices.practiceDays(auth.gatedUser(request).id()));
     }
 
     @Operation(
@@ -273,6 +271,23 @@ class PracticeController {
     }
 
     @Operation(
+            summary = "Get Practice Group",
+            description = """
+                    묶음 하나 — 모양은 목록의 한 묶음과 같다. 목록과 달리 숨긴 묶음도 준다. 없는 것과 남의 것, 첫 회차 id 가 아닌 것은
+                    같은 404 practice_not_found.""",
+            operationId = "get_practice_group_v2_practices__root_id__group_get",
+            tags = "v2-practices",
+            security = @SecurityRequirement(name = "HTTPBearer"))
+    @ApiResponse(
+            responseCode = "200",
+            description = "Successful Response",
+            content = @Content(schema = @Schema(implementation = GroupResponse.class)))
+    @GetMapping("/{root_id}/group")
+    GroupResponse group(@PathVariable("root_id") UUID rootId, HttpServletRequest request) {
+        return GroupResponse.of(practices.group(auth.gatedUser(request).id(), rootId), coachingProgress);
+    }
+
+    @Operation(
             summary = "Update Practice Group",
             description = """
                     묶음 속성 — 즐겨찾기·숨김·제목. 보낸 것만 바꾼다. 숨김은 묶음 전체이고(개별 회차 숨김은 없다) 노트·대화·
@@ -318,7 +333,7 @@ class PracticeController {
 
     private static PracticeService.Draft draft(
             UUID requestId, UUID videoId, SceneInput scene, BlockageInput blockage, String title, String sessionPurpose,
-            Boolean faceMosaic) {
+            Boolean faceMosaic, Boolean purgeVideo) {
         return new PracticeService.Draft(
                 requestId,
                 videoId,
@@ -330,7 +345,8 @@ class PracticeController {
                 blockage == null ? null : blockage.note(),
                 title,
                 sessionPurpose,
-                faceMosaic);
+                faceMosaic,
+                purgeVideo);
     }
 
     /** 막힘의 큰 갈래와 세부는 조합이 맞아야 한다 — DB 가 거부할 값을 먼저 422 배열로 답한다. */

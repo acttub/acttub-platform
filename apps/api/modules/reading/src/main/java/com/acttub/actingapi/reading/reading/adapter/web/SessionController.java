@@ -93,7 +93,8 @@ class SessionController {
                     있다). 같은 request_id 가 다시 오면 먼저 만든 회차를 200 으로 돌려주고, 속성이 다르면
                     422 request_fingerprint_mismatch. 내 배역이 없거나 그 대본의 배역이 아니면 422 invalid_characters,
                     구간의 줄이 그 대본의 대사 줄이 아니면 422 invalid_line, 시작 줄이 끝 줄 뒤이거나 구간 안에 내 대사가
-                    없으면 422 empty_range. current_line_id 는 구간의 첫 대사 줄이다.""",
+                    없으면 422 empty_range, 이 대본의 회차가 이미 1,000개면 422 session_limit. current_line_id 는 구간의 첫
+                    대사 줄이다.""",
             operationId = "start_reading_session_v2_reading_scripts__script_id__sessions_post",
             tags = "v2-reading",
             security = @SecurityRequirement(name = "HTTPBearer"))

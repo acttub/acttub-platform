@@ -26,6 +26,7 @@ import java.util.function.IntSupplier;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.reading.reading.app.SessionRepository;
+import com.acttub.actingapi.reading.reading.domain.SessionPlan;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.MutableClock;
@@ -945,6 +946,25 @@ class ReadingSessionIT {
             }
         }
         return body;
+    }
+
+    @Test
+    @DisplayName("reading.session: 한 대본의 회차가 상한이면 새 회차는 422 session_limit 이고, 하나를 지우면 다시 시작한다")
+    void readingSession_startStopsAtTheSessionLimit() throws Exception {
+        UUID session = UUID.fromString(startSession(List.of(script.nina)).path("id").stringValue(null));
+        jdbc.update("""
+                INSERT INTO reading_sessions(id,script_id,user_id,my_character_ids,mode,start_line_id,end_line_id,advance,record,status,
+                                             current_line_id,elapsed_seconds,progress_seq,line_results,started_at,updated_at)
+                SELECT gen_random_uuid(),script_id,user_id,my_character_ids,mode,start_line_id,end_line_id,advance,record,status,
+                       current_line_id,elapsed_seconds,progress_seq,line_results,started_at,updated_at
+                FROM reading_sessions, generate_series(2, ?) WHERE id=?
+                """, SessionPlan.SESSIONS_MAX, session);
+        String body = start(UUID.randomUUID(), List.of(script.nina), "read", script.dialogue(1), script.dialogue(8), "silence", true).toString();
+
+        assertThat(json(post("/v2/reading/scripts/{id}/sessions", script.id).content(body), 422).path("detail").stringValue(null))
+                .isEqualTo("session_limit");
+        jdbc.update("DELETE FROM reading_sessions WHERE id=?", session);
+        json(post("/v2/reading/scripts/{id}/sessions", script.id).content(body), 201);
     }
 
     /** 이 테스트의 회원이 전체 구간·읽어주기·침묵 감지·녹음 켬으로 시작한다. */

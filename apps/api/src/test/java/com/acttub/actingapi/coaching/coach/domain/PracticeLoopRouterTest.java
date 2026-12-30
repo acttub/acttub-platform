@@ -35,7 +35,7 @@ class PracticeLoopRouterTest {
     }
 
     static Before at(int stage, int reply, String lastDoing, Kind lastKind) {
-        return new Before(reply, lastDoing, lastKind, new Tally(0, 0, 0), List.of(), false, false, false, false, stage);
+        return LoopBefore.of(reply, lastDoing, lastKind, new Tally(0, 0, 0), List.of(), false, false, false, false, stage);
     }
 
     @Test void aQuestionRightAfterTheWrapUpIsAnsweredAndTheNextMessageCloses() {
@@ -53,7 +53,7 @@ class PracticeLoopRouterTest {
         assertThat(route(Kind.SHORT, afterWrap)).as("\"네\"처럼 짧은 말도 바로 닫는다").isEqualTo(PracticeLoopRouter.END);
         var ackThenAsk = PracticeLoopRouter.forRouting(PracticeLoopRouter.classify(List.of("answered", "ack", "question")), afterWrap);
         assertThat(PracticeLoopRouter.route(ackThenAsk, afterWrap, 0)).as("맞장구 뒤에 물었으면 답한다").isEqualTo("답하기");
-        var answered = new Before(7, "답하기", Kind.QUESTION, new Tally(0, 0, 0), List.of(), false, false, false, true, 4);
+        var answered = LoopBefore.of(7, "답하기", Kind.QUESTION, new Tally(0, 0, 0), List.of(), false, false, false, true, 4);
         assertThat(route(Kind.ANSWER, answered)).as("답한 다음 말이 물음이 아니면 닫는다").isEqualTo(PracticeLoopRouter.END);
         assertThat(route(Kind.SHORT, answered)).isEqualTo(PracticeLoopRouter.END);
         assertThat(PracticeLoopRouter.route(PracticeLoopRouter.classify(List.of("answered", "ack")), answered, 0)).isEqualTo(PracticeLoopRouter.END);
@@ -61,7 +61,7 @@ class PracticeLoopRouterTest {
 
     @Test void aQuestionAfterTheLastAnswerIsAnsweredBeforeClosing() {
         // 2026-10-11 17:56 운영: 정리 → "나한테 상대역이 없는데?"에 답함 → "?반응을 어케봐?"에 대꾸 없이 "오늘은 여기까지 해요"로 닫혔다.
-        var answered = new Before(5, "답하기", Kind.QUESTION, new Tally(0, 0, 0), List.of(), false, false, false, true, 4);
+        var answered = LoopBefore.of(5, "답하기", Kind.QUESTION, new Tally(0, 0, 0), List.of(), false, false, false, true, 4);
         assertThat(route(Kind.QUESTION, answered)).isEqualTo("답하기");
         assertThat(PracticeLoopRouter.closesNext(code(Kind.QUESTION), answered)).as("또 답한 다음 말에서 다시 닫기를 본다").isTrue();
         assertThat(route(Kind.METHOD, answered)).isEqualTo("답하기");
@@ -74,7 +74,7 @@ class PracticeLoopRouterTest {
         assertThat(PracticeLoopRouter.closesNext(code(Kind.ANSWER), answered)).isFalse();
         assertThat(PracticeLoopRouter.closesNext(code(Kind.STOP), answered)).isFalse();
         assertThat(route(Kind.STOP, answered)).as("그만은 바로 닫는다").isEqualTo(PracticeLoopRouter.END);
-        var atLimit = new Before(ReplyBudget.THREE_LAYERS, "답하기", Kind.QUESTION, new Tally(0, 0, 0), List.of(), false, false, false, true, 4);
+        var atLimit = LoopBefore.of(ReplyBudget.THREE_LAYERS, "답하기", Kind.QUESTION, new Tally(0, 0, 0), List.of(), false, false, false, true, 4);
         assertThat(route(Kind.QUESTION, atLimit)).as("상한에서는 물어도 닫는다").isEqualTo(PracticeLoopRouter.END);
     }
 
@@ -108,9 +108,9 @@ class PracticeLoopRouterTest {
         assertThat(PracticeLoopRouter.stageAfter("짚어주기", b)).isEqualTo(3);
         assertThat(route(Kind.METHOD, b)).as("방법을 물으면 정리에서 행동을 준다").isEqualTo(PracticeLoopRouter.WRAP_UP);
         assertThat(route(Kind.METHOD, at(2, 2, "비추기", null))).as("문제를 보여 주기 전이면 먼저 보여 준다").isEqualTo(PracticeLoopRouter.GAP);
-        var dropped = new Before(4, "내려놓기", Kind.CORRECTION, new Tally(0, 0, 0), List.of("고개"), true, false, false, false, 2);
+        var dropped = LoopBefore.of(4, "내려놓기", Kind.CORRECTION, new Tally(0, 0, 0), List.of("고개"), true, false, false, false, 2);
         assertThat(route(Kind.EVALUATION, dropped)).as("정정 뒤에도 평가를 물으면 판단을 준다(10/20 운영)").isEqualTo("짚어주기");
-        var pushedBack = new Before(4, "짚어주기(다른 쪽)", Kind.PUSHBACK, new Tally(0, 0, 0), List.of("고개"), true, false, false, false, 2);
+        var pushedBack = LoopBefore.of(4, "짚어주기(다른 쪽)", Kind.PUSHBACK, new Tally(0, 0, 0), List.of("고개"), true, false, false, false, 2);
         assertThat(route(Kind.PUSHBACK, pushedBack)).as("반박이 이어지면 같은 할 일을 되풀이하지 않는다(10/17 운영)").isEqualTo("짚어주기");
     }
 
@@ -144,7 +144,7 @@ class PracticeLoopRouterTest {
         var afterWrap = at(4, 6, PracticeLoopRouter.WRAP_UP, Kind.ANSWER);
         assertThat(route(Kind.PUSHBACK, afterWrap)).isEqualTo("답하기");
         assertThat(route(Kind.CORRECTION, afterWrap)).as("정리를 아니라고 하면 새 해석 대신 배우 해석을 묻는다(10/20 운영)").isEqualTo("내려놓기");
-        var letGoAfterWrap = new Before(8, "내려놓기", Kind.CORRECTION, new Tally(0, 0, 0), List.of(), true, false, false, true, 4);
+        var letGoAfterWrap = LoopBefore.of(8, "내려놓기", Kind.CORRECTION, new Tally(0, 0, 0), List.of(), true, false, false, true, 4);
         assertThat(route(Kind.ANSWER, letGoAfterWrap)).as("배우가 해석을 말하면 그 말로 다시 정리한다").isEqualTo(PracticeLoopRouter.WRAP_UP);
         assertThat(route(Kind.SHORT, letGoAfterWrap)).isEqualTo(PracticeLoopRouter.END);
         var withReading = PracticeLoopRouter.classify(List.of("answered", "correction", "want"));
@@ -181,7 +181,7 @@ class PracticeLoopRouterTest {
         assertThat(PracticeLoopRouter.closesNext(c, afterWrap)).as("답한 다음 말에서 닫는다").isTrue();
         assertThat(PracticeLoopRouter.unsureAfterWrap(shortReply, afterWrap, "I'm not sure").kind()).isEqualTo(Kind.METHOD);
 
-        var answeredOnce = new Before(7, "답하기", Kind.METHOD, new Tally(0, 0, 0), List.of(), false, false, false, true, 4);
+        var answeredOnce = LoopBefore.of(7, "답하기", Kind.METHOD, new Tally(0, 0, 0), List.of(), false, false, false, true, 4);
         var again = PracticeLoopRouter.unsureAfterWrap(shortReply, answeredOnce, "잘 모르겠어요");
         assertThat(again.kind()).as("한 번 받아 준 뒤 또 모르겠다면 그대로 닫는다").isEqualTo(Kind.SHORT);
         assertThat(PracticeLoopRouter.route(again, answeredOnce, 0)).isEqualTo(PracticeLoopRouter.END);
@@ -250,7 +250,7 @@ class PracticeLoopRouterTest {
 
     @Test
     void theQuestionCapSendsTheConversationToTheClosingOnceReached() throws Exception {
-        Before stage2 = new Before(3, "어긋남 보기", Kind.ANSWER, new Tally(0, 0, 0), List.of(), false, false, false, false, 3);
+        Before stage2 = LoopBefore.of(3, "어긋남 보기", Kind.ANSWER, new Tally(0, 0, 0), List.of(), false, false, false, false, 3);
         Classified shortAnswer = new Classified(Kind.SHORT, false, "code");
         assertThat(PracticeLoopRouter.route(shortAnswer, stage2, 0, null, 3)).isEqualTo(PracticeLoopRouter.EASY);
         assertThat(PracticeLoopRouter.route(shortAnswer, stage2, 0, 4, 3)).isEqualTo(PracticeLoopRouter.EASY);

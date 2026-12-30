@@ -15,7 +15,6 @@ import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import com.acttub.actingapi.platform.web.CanonicalJson;
-import com.acttub.actingapi.platform.web.Hashing;
 import org.springframework.stereotype.Service;
 
 /**
@@ -42,7 +41,7 @@ public class EntryService {
         // 얼굴 모자이크를 켠 요청만 지문에 더한다 — 이 필드 전에 보낸 요청의 재전송이 같은 지문으로 맞는다.
         var body = new java.util.ArrayList<>(Arrays.asList(challengeId.toString(), videoId.toString(), caption, visibility));
         if (faceMosaic) body.add("face_mosaic");
-        String fingerprint = fingerprint(body);
+        String fingerprint = canonical.fingerprint(body);
         var replay = entries.replay(owner, requestId);
         if (replay != null) {
             if (!fingerprint.equals(replay.fingerprint())) throw new ApiException(422, "request_fingerprint_mismatch");
@@ -72,7 +71,7 @@ public class EntryService {
 
     public void delete(UUID owner, UUID entryId) { entries.delete(owner, entryId, clock.instant()); }
 
-    public void view(UUID viewer, UUID entryId, UUID eventId) { entries.view(viewer, entryId, eventId, clock.instant()); }
+    public void view(UUID viewer, UUID entryId) { entries.view(viewer, entryId, clock.instant()); }
 
     public EntryPage list(UUID viewer, UUID challengeId, String sort, String cursor, UUID fromEntry) {
         if (!Set.of("likes", "latest").contains(sort)) {
@@ -111,9 +110,5 @@ public class EntryService {
         if (value == null || !VISIBILITIES.contains(value)) {
             throw ApiValidationException.valueError(List.of("body", "visibility"), "Value error, invalid visibility", value);
         }
-    }
-
-    private String fingerprint(Object body) {
-        return Hashing.sha256Hex(canonical.bytes(body));
     }
 }

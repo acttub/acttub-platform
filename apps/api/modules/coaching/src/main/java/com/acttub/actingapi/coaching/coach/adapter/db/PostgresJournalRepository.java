@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.IntSupplier;
 
+import com.acttub.actingapi.account.transfer.app.JournalOwnership;
 import com.acttub.actingapi.coaching.coach.app.JournalRepository;
 import com.acttub.actingapi.platform.persistence.NativeTuples;
 import jakarta.persistence.EntityManager;
@@ -21,14 +22,14 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 늘 {@code user_id} 를 함께 건다 — 남의 일지는 없는 것과 같다.
  */
 @Repository
-class PostgresJournalRepository implements JournalRepository {
+class PostgresJournalRepository implements JournalRepository, JournalOwnership {
 
     /**
      * 일지와 화면 머리에 쓸 회차 정보 — 제목(사람·AI 가 붙인 장면 이름), 목적, 배역 이름(AI 가 영상에서 알아본 인물, 없으면 배우가
      * 적은 짧은 인물 칸). 영상 없는 회차의 목적도 저장된 값 그대로다.
      */
     private static final String SELECT = """
-            SELECT j.id,j.practice_id,j.conversation_id,j.answers,j.draft,j.draft_status,j.model,j.edited_at,j.created_at,j.updated_at,
+            SELECT j.id,j.practice_id,j.conversation_id,j.answers,j.draft,j.draft_status,j.edited_at,j.created_at,j.updated_at,
                    COALESCE(NULLIF(btrim(p.title),''),NULLIF(btrim(root.title),'')) AS title,
                    p.session_purpose AS purpose,
                    COALESCE(NULLIF(btrim(c.state->'purpose_loop'->'scene'->>'character'),''),
@@ -74,18 +75,18 @@ class PostgresJournalRepository implements JournalRepository {
     }
 
     @Override
-    public boolean insertPending(UUID id, UUID userId, UUID practiceId, UUID conversationId, String answers, Instant now) {
-        return changed(() -> journals.insertPending(id, userId, practiceId, conversationId, answers, now)) == 1;
-    }
-
-    @Override
-    public void complete(UUID id, String status, String draft, String model, Instant now) {
-        changed(() -> journals.complete(id, status, draft, model, now));
+    public boolean insert(UUID id, UUID userId, UUID practiceId, UUID conversationId, String answers, Instant now) {
+        return changed(() -> journals.insert(id, userId, practiceId, conversationId, answers, now)) == 1;
     }
 
     @Override
     public Row update(UUID userId, UUID practiceId, String answers, String draft, Instant now) {
         return changed(() -> journals.edit(userId, practiceId, answers, draft, now)) == 1 ? find(userId, practiceId) : null;
+    }
+
+    @Override
+    public void reassign(UUID from, UUID to) {
+        journals.reassign(from, to);
     }
 
     /** 쓰기 한 문장을 제 트랜잭션에서 돌린다(부르는 쪽이 열어 둔 것이 있으면 거기에 참여한다). */
@@ -105,7 +106,6 @@ class PostgresJournalRepository implements JournalRepository {
                 row.get("answers", String.class),
                 row.get("draft", String.class),
                 row.get("draft_status", String.class),
-                row.get("model", String.class),
                 row.get("edited_at", Instant.class),
                 row.get("created_at", Instant.class),
                 row.get("updated_at", Instant.class),

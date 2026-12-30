@@ -26,38 +26,40 @@ import java.util.stream.Stream;
 
 import com.acttub.actingapi.support.MainSources;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import com.acttub.actingapi.account.portfolio.domain.CreditRules;
+import com.acttub.actingapi.billing.billing.app.PgReviewResult;
+import com.acttub.actingapi.billing.billing.app.PgReviewService;
+import com.acttub.actingapi.billing.billing.app.PgReviewSessions;
+import com.acttub.actingapi.coaching.coach.app.ConversationService;
+import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
+import com.acttub.actingapi.coaching.practice.domain.PracticeRules;
+import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
+import com.acttub.actingapi.community.community.app.CommunityImageService;
 import com.acttub.actingapi.content.ads.domain.AdRules;
 import com.acttub.actingapi.content.ads.domain.AdSize;
 import com.acttub.actingapi.content.ads.domain.AdSlot;
 import com.acttub.actingapi.content.audition.domain.AuditionRules;
-import com.acttub.actingapi.billing.billing.app.PgReviewResult;
-import com.acttub.actingapi.billing.billing.app.PgReviewService;
-import com.acttub.actingapi.billing.billing.app.PgReviewSessions;
-import com.acttub.actingapi.community.challenge.domain.ChallengeReportRules;
-import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
-import com.acttub.actingapi.coaching.coach.app.ConversationService;
-import com.acttub.actingapi.community.community.app.CommunityImageService;
-import com.acttub.actingapi.account.portfolio.domain.CreditRules;
-import com.acttub.actingapi.coaching.practice.domain.PracticeRules;
-import com.acttub.actingapi.reading.reading.app.ScriptPlan;
-import com.acttub.actingapi.reading.reading.domain.CocreateRules;
-import com.acttub.actingapi.reading.reading.domain.LineMatch;
-import com.acttub.actingapi.reading.reading.domain.ReadingVoiceMaterial;
-import com.acttub.actingapi.reading.reading.domain.RecordingRules;
-import com.acttub.actingapi.reading.reading.domain.ScriptFileRules;
-import com.acttub.actingapi.reading.reading.domain.ScriptRules;
-import com.acttub.actingapi.reading.reading.domain.ScriptSplitRules;
 import com.acttub.actingapi.content.support.app.SupportInquiryRules;
 import com.acttub.actingapi.library.video.domain.VideoRules;
 import com.acttub.actingapi.platform.schema.AccountCleanupKind;
 import com.acttub.actingapi.platform.schema.PgEnum;
 import com.acttub.actingapi.platform.schema.PortfolioCreditKind;
 import com.acttub.actingapi.platform.security.AccessGate;
-import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
+import com.acttub.actingapi.reading.reading.app.RetranscribeWorker;
+import com.acttub.actingapi.reading.reading.app.script.ScriptPlan;
+import com.acttub.actingapi.reading.reading.domain.LineMatch;
+import com.acttub.actingapi.reading.reading.domain.ReadingVoiceMaterial;
+import com.acttub.actingapi.reading.reading.domain.RecordingRules;
+import com.acttub.actingapi.reading.reading.domain.SessionPlan;
+import com.acttub.actingapi.reading.reading.domain.script.CocreateRules;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptFileRules;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptRules;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptSplitRules;
 
 /**
  * 스펙이 글로 적은 한도 숫자·값 목록이 코드의 값과 같다. 값을 쓰는 것은 코드이고 스펙은 그 값을 사람이 읽는 말로 옮긴다.
@@ -75,6 +77,7 @@ import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
  *
  * <p>상태 값 목록은 {@code ValueCheckCatalogIT} 가, 오류 코드는 {@link SpecErrorCodeTest} 가 묶는다.
  */
+@Tag("docs")
 class SpecValueTest {
 
     /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. 파일 경로는 저장소 루트에서 센다. */
@@ -139,6 +142,7 @@ class SpecValueTest {
     private static final String PRACTICE = "docs/specs/practice/";
 
     private static final String READING = "docs/specs/reading/";
+    private static final String DOCUMENT = "integration.document.DocumentText";
     private static final String S3_PRO = "reading.reading.app.S3ProVoiceEngine";
     private static final String CLOUD_VOICE = "reading.reading.app.CloudVoiceService";
 
@@ -153,7 +157,6 @@ class SpecValueTest {
     private static List<Binding> bindings() {
         long guest = PracticeRules.GUEST_DAILY_ANALYSES;
         long free = PracticeRules.FREE_DAILY_COACHING_SESSIONS;
-        long legacy = ConversationService.LEGACY_REPLY_LIMIT;
         long threeLayers = ReplyBudget.THREE_LAYERS;
         long freeReplies = Long.parseLong(property("COACHING_FREE_REPLY_LIMIT"));
         long purposeCap = ReplyBudget.PURPOSE;
@@ -174,6 +177,10 @@ class SpecValueTest {
                 number(PRACTICE + "analyze.md", "하루 코칭 회차 (\\d+)개 한도", free),
                 number(PRACTICE + "analyze.md", "`ANALYSIS_LEASE_SEC`, 기본 (\\d+)분",
                         exact(Long.parseLong(property("ANALYSIS_LEASE_SEC")), 60)),
+                number(PRACTICE + "analyze.md", "긴 변 (\\d+)px", longConstant("integration.media.Ffmpeg", "MAX_SIDE")),
+                number(PRACTICE + "analyze.md", "화소 (\\d+)개", longConstant("integration.media.Ffmpeg", "MAX_PIXELS")),
+                number(PRACTICE + "analyze.md", "소리의 표본율이 ([\\d,]+)~", longConstant("integration.media.Ffmpeg", "MIN_SAMPLE_RATE")),
+                number(PRACTICE + "analyze.md", "소리의 표본율이 [\\d,]+~([\\d,]+)Hz", longConstant("integration.media.Ffmpeg", "MAX_SAMPLE_RATE")),
                 number(PRACTICE + "start.md", "게스트의 하루 (\\d+)번째 시작", guest + 1),
                 number(PRACTICE + "start.md", "게스트 (\\d+)번째: 429", guest + 1),
                 number(PRACTICE + "start.md", "하루 (\\d+)회를 쓴 게스트", guest),
@@ -181,12 +188,9 @@ class SpecValueTest {
                 number(PRACTICE + "resume.md", "게스트가 하루 (\\d+)회를 쓴 뒤", guest),
 
                 // practice.coach — 코치 응답 상한, 무료 코칭 길이, 목적별 코칭, 배우 답 길이
-                number(PRACTICE + "coach.md", "코치 응답 수로 기존 갈래 (\\d+)개", legacy),
-                number(PRACTICE + "coach.md", "기존 갈래 \\d+개, 신형 (\\d+)개", threeLayers),
-                number(PRACTICE + "coach.md", "코치 응답 (\\d+)개가 저장된", legacy - 1),
-                number(PRACTICE + "coach.md", "(\\d+)번째 응답으로 마무리하고", legacy),
-                number(PRACTICE + "coach.md", "신형은 (\\d+)개 뒤", threeLayers - 1),
-                number(PRACTICE + "coach.md", "신형에서 (\\d+)개 뒤 답", threeLayers - 1),
+                number(PRACTICE + "coach.md", "코치 응답 수로 (\\d+)개다", threeLayers),
+                number(PRACTICE + "coach.md", "(\\d+)개 뒤 다음 응답으로 마무리한다", threeLayers - 1),
+                number(PRACTICE + "coach.md", "코치 응답 (\\d+)개가 저장된 대화에 답", threeLayers - 1),
                 number(PRACTICE + "coach.md", "답: (\\d+)번째가 마무리", threeLayers),
                 number(PRACTICE + "coach.md", "다시 열기는 코치 응답이 (\\d+)개 이상이면", threeLayers - 2),
                 number(PRACTICE + "coach.md", "코치 응답 (\\d+)개인 닫힌 대화", threeLayers - 2),
@@ -222,16 +226,21 @@ class SpecValueTest {
                 number(PRACTICE + "record.md", "게스트 (\\d+)MiB: 같다", exact(VideoRules.GUEST_QUOTA_BYTES, MIB)),
                 number(PRACTICE + "record.md", "올릴 자리는 (\\d+)분 뒤 만료", intentMinutes),
                 number(PRACTICE + "record.md", "받고 (\\d+)분 뒤 마무리", intentMinutes + 1),
+                number(PRACTICE + "record.md", "올리기 주소의 시한\\((\\d+)분\\)", intentMinutes),
                 number(PRACTICE + "record.md", "확정 뒤 (\\d+)분이 지나", intentMinutes + 1),
                 number(PRACTICE + "record.md", "`UPLOAD_INTENT_SWEEP_INTERVAL_MS`, 기본 (\\d+)초",
                         exact(Long.parseLong(property("UPLOAD_INTENT_SWEEP_INTERVAL_MS")), 1000)),
 
                 // reading.recording — 녹음 크기·길이·총량·재생 주소
                 number(READING + "recording.md", "파일 ([\\d,]+)바이트\\(올린 원본 기준\\)", RecordingRules.FILE_MAX_BYTES),
+                number(READING + "recording.md", "한 사람의 녹음은 하루 ([\\d,]+)번까지", RetranscribeWorker.USER_DAILY_LIMIT),
+                number(READING + "recording.md", "전사 ([\\d,]+)자 초과", RecordingRules.TRANSCRIPT_MAX),
                 number(READING + "recording.md", "파일이 ([\\d,]+)바이트를 넘으면 기기가", RecordingRules.FILE_MAX_BYTES),
                 number(READING + "recording.md", "([\\d,]+)바이트 파일: 422 recording_too_long", RecordingRules.FILE_MAX_BYTES + 1),
                 number(READING + "recording.md", "길이 (\\d+)초를 넘으면 422 recording_too_long",
                         exact(RecordingRules.DURATION_MAX_MS, 1000)),
+                number(READING + "recording.md", "한도보다 (\\d+)초 넘게 길면",
+                        exact(RecordingRules.MEASURED_MAX_MS - RecordingRules.DURATION_MAX_MS, 1000)),
                 number(READING + "recording.md", "(\\d+)초에 이르면 녹음을 멈추고", exact(RecordingRules.DURATION_MAX_MS, 1000)),
                 number(READING + "recording.md", "정확히 (\\d+)초: 저장되고", exact(RecordingRules.DURATION_MAX_MS, 1000)),
                 number(READING + "recording.md", "행 없음\\. (\\d+)초: 422 recording_too_long",
@@ -251,6 +260,17 @@ class SpecValueTest {
                 number(READING + "script.md", "뽑은 글이 ([\\d,]+)자를", ScriptRules.TEXT_MAX),
                 number(READING + "script.md", "본문 총량이 ([\\d,]+)자를", ScriptRules.TEXT_MAX),
                 number(READING + "script.md", "총량도 같은 ([\\d,]+)자로", ScriptRules.TEXT_MAX),
+                number(READING + "script.md", "줄은 ([\\d,]+)개\\(원문은", ScriptRules.LINES_MAX),
+                number(READING + "session.md", "한 번에 ([\\d,]+)개까지", ScriptRules.LINES_MAX),
+                number(READING + "session.md", "한 대본의 회차는 ([\\d,]+)개까지", SessionPlan.SESSIONS_MAX),
+                number(READING + "session.md", "회차가 ([\\d,]+)개인 대본에서", SessionPlan.SESSIONS_MAX),
+                number(READING + "script.md", "줄이 ([\\d,]+)개인 대본에", ScriptRules.LINES_MAX),
+                number(READING + "script.md", "저장된다\\. 줄 ([\\d,]+)개나", ScriptRules.LINES_MAX + 1),
+                number(READING + "script.md", "배역은 ([\\d,]+)개까지", ScriptRules.CHARACTERS_MAX),
+                number(READING + "script.md", "개나 배역 ([\\d,]+)개: 422", ScriptRules.CHARACTERS_MAX + 1),
+                number(READING + "script.md", "배역 이름은 (\\d+)자까지", ScriptRules.NAME_MAX),
+                number(READING + "script.md", "title\\??\\((\\d+)자\\)", ScriptRules.TITLE_MAX),
+                number(READING + "script.md", "키·(\\d+)자를 넘는 제목", ScriptRules.TITLE_MAX),
                 number(READING + "script.md", "대본 수는 회원 (\\d+)개", ScriptRules.MEMBER_SCRIPT_MAX),
                 number(READING + "script.md", "이관으로 회원이 (\\d+)개를", ScriptRules.MEMBER_SCRIPT_MAX),
                 number(READING + "script.md", "한도\\(대본 (\\d+)개\\)", ScriptRules.MEMBER_SCRIPT_MAX),
@@ -263,21 +283,30 @@ class SpecValueTest {
                 number(READING + "script.md", "올리기 주소의 시한\\((\\d+)분\\)", minutes(ScriptFileRules.UPLOAD_TTL)),
                 number(READING + "README.md", "올리기 주소 시한\\((\\d+)분\\)", minutes(ScriptFileRules.UPLOAD_TTL)),
                 number(READING + "script.md", "읽기 자리가 (\\d+)초", ScriptFileRules.READ_WAIT.toSeconds()),
+                number(READING + "script.md", "24시간에 (\\d+)개 초과", ScriptFileRules.DAILY_UPLOADS),
+                number(READING + "script.md", "24시간 동안 (\\d+)개까지", ScriptFileRules.DAILY_UPLOADS),
+                number(READING + "script.md", "올릴 자리를 (\\d+)번째", ScriptFileRules.DAILY_UPLOADS + 1),
+                number(READING + "script.md", "한\\s+사람에 (\\d+)개까지", ScriptFileRules.FAILED_KEPT),
                 number(READING + "script.md", "받기와 뽑기 (\\d+)초", ScriptFileRules.READ_TIMEOUT.toSeconds()),
                 number(READING + "script.md", "받기와 뽑기가 (\\d+)초를", ScriptFileRules.READ_TIMEOUT.toSeconds()),
-                number(READING + "script.md", "모델을 부를 수 있는 작업은 (\\d+)개", ScriptSplitRules.DAILY_IMPORTS),
-                number(READING + "script.md", "(\\d+)줄 조각", ScriptSplitRules.CHUNK_LINES),
-                number(READING + "script.md", "빠진 줄은 (\\d+)줄씩", ScriptSplitRules.CHUNK_LINES),
-                number(READING + "script.md", "줄씩 묶어 (\\S+) 번까지 다시 묻고", ScriptSplitRules.MISSING_ROUNDS),
-                number(READING + "script.md", "빠진 줄마다 앞뒤 (\\d+)줄", ScriptSplitRules.MISSING_CONTEXT_LINES),
-                number(READING + "script.md", "동시에 보내는 호출은 (\\d+)개까지", ScriptSplitRules.PARALLEL_CALLS),
-                number(READING + "script.md", "서버 전체는 동시 (\\d+)개까지", ScriptSplitRules.REVIEW_IN_FLIGHT),
-                number(READING + "script.md", "앞 (\\d+)줄로 말하는", ScriptSplitRules.ROSTER_LINES),
-                number(READING + "script.md", "호출은 앞 (\\d+)줄만", ScriptSplitRules.ROSTER_LINES),
-                number(READING + "script.md", "\\(앞 (\\d+)줄 뒤에", ScriptSplitRules.ROSTER_LINES),
+                number(READING + "script.md", "적어 보내는 줄 하나는 ([\\d,]+)자", ScriptRules.LINE_MAX),
+                number(READING + "script.md", "각 ([\\d,]+)자\\)", ScriptRules.LINE_MAX),
+                number(READING + "script.md", "비거나 ([\\d,]+)자 초과면", ScriptRules.LINE_MAX),
+                number(READING + "script.md", "힙을 (\\d+)MB까지", (int) constant("integration.document.DocumentProcess", "HEAP_MB")),
+                number(READING + "script.md", "XML 하나가 (\\d+)MB", exact((long) constant(DOCUMENT, "XML_MAX_BYTES"), 1 << 20)),
+                number(READING + "script.md", "서로 다른 이름은 ([\\d,]+)개", (int) constant(DOCUMENT, "XML_MAX_NAMES")),
+                number(READING + "script.md", "본문을 더해 (\\d+)MB까지", exact((long) constant(DOCUMENT, "HWP_MAX_BYTES"), 1 << 20)),
+                number(READING + "script.md", "객체 묶음을 각각 (\\d+)MB까지", exact((long) constant(DOCUMENT, "PDF_MAX_BYTES"), 1 << 20)),
+                number(READING + "script.md", "([\\d,]+)만 픽셀", exact((long) constant(DOCUMENT, "OCR_MAX_PIXELS"), 10_000)),
+                number(READING + "script.md", "(\\d+)쪽까지만 읽고", (int) constant(DOCUMENT, "OCR_MAX_PAGES")),
+                number(READING + "script.md", "하루\\(한국 날짜\\)에 나눌 수 있는 글은 (\\d+)개", ScriptSplitRules.DAILY_IMPORTS),
+                number(READING + "script.md", "서버가 한꺼번에 (\\d+)개까지, 한 사람은 하나씩", ScriptSplitRules.CONCURRENCY),
+                number(READING + "script.md", "나누기 자리를 (\\d+)초 기다리고", ScriptSplitRules.WAIT.toSeconds()),
+                number(READING + "script.md", "글 하나를 나누는\\s+시간은 (\\d+)초까지", ScriptSplitRules.SPLIT_MAX.toSeconds()),
+                number(READING + "script.md", "나누기로 넣는 글은 한 줄이\\s+([\\d,]+)자까지", ScriptSplitRules.LINE_MAX),
 
-                // reading.memorization·voice-coaching·cloud-voice·cocreate
-                number(READING + "memorization.md", "유사도가 ([\\d.]+) 이상이면 통과", LineMatch.PASS_THRESHOLD),
+                // reading.session·voice-coaching·cloud-voice·cocreate
+                number(READING + "session.md", "유사도가 ([\\d.]+) 이상이면 통과", LineMatch.PASS_THRESHOLD),
                 number(READING + "voice-coaching.md", "받아쓰기가 없으면 ([\\d.]+)초보다 길다",
                         ReadingVoiceMaterial.SILENT_MAX_MS / 1000.0),
                 number(READING + "voice-coaching.md", "대본 순서대로 (\\d+)줄", ReadingVoiceMaterial.MAX_CLIPS),
@@ -292,6 +321,10 @@ class SpecValueTest {
                 number(READING + "cloud-voice.md", "서비스 전체 월 ([\\d,]+)줄",
                         Long.parseLong(property("READING_VOICE_MONTHLY_LINE_CAP"))),
                 number(READING + "cloud-voice.md", "기존 일 (\\d+)줄", Long.parseLong(property("READING_VOICE_DAILY_LINE_CAP"))),
+                number(READING + "cloud-voice.md", "일 (\\d+)줄을 다 써도", Long.parseLong(property("READING_VOICE_DAILY_LINE_CAP"))),
+                number(READING + "cloud-voice.md", "서버 전체는 ([\\d,]+)자", longConstant(CLOUD_VOICE, "SERVER_CHARS")),
+                number(READING + "cloud-voice.md", "한 사람은 ([\\d,]+)자까지", longConstant(CLOUD_VOICE, "MAX_CHARS")),
+                number(READING + "cloud-voice.md", "짧은 줄도 (\\d+)자로", longConstant(CLOUD_VOICE, "LINE_MIN_CHARS")),
                 number(READING + "cloud-voice.md", "기본 (\\d+)초에 100자마다", duration(S3_PRO, "BASE_TIMEOUT").toSeconds()),
                 number(READING + "cloud-voice.md", "기본 \\d+초에 100자마다 (\\d+)초", duration(S3_PRO, "TIMEOUT_PER_100_CHARS").toSeconds()),
                 number(READING + "cloud-voice.md", "(\\d+)초 안에 끝낸다", duration(CLOUD_VOICE, "REQUEST_DEADLINE").toSeconds()),
@@ -309,7 +342,8 @@ class SpecValueTest {
                 number(READING + "cloud-voice.md", "봉우리가 (-\\d+) dBFS", longConstant("reading.reading.app.Loudness", "PEAK_CEILING_DBFS")),
                 number(READING + "cloud-voice.md", "\\| 402와 400이 아닌 그 밖의 4xx \\| 다음 단계 \\| (\\d+)분 \\|",
                         minutes(duration(S3_PRO, "CLIENT_ERROR_CLOSE"))),
-                number(READING + "cloud-voice.md", "\\| 5xx, 시간 초과, 연결 실패 \\| 다음 단계 \\| (\\d+)분 \\|",
+                number(READING + "cloud-voice.md", "마지막 단계는 성공 없이 (\\d+)번 이어질", longConstant(S3_PRO, "LAST_STAGE_FAILURES")),
+                number(READING + "cloud-voice.md", "\\| 5xx, 시간 초과, 연결 실패 \\| 다음 단계 \\| (\\d+)분\\.",
                         minutes(duration(S3_PRO, "SERVER_ERROR_CLOSE"))),
                 number(READING + "cocreate.md", "배역 수 1~(\\d+)", CocreateRules.MAX_CHARACTERS),
                 list(READING + "cocreate.md", "분량 ([\\d·]+)분", CocreateRules.LENGTHS),
@@ -319,6 +353,8 @@ class SpecValueTest {
                 number(READING + "cocreate.md", "무료 한도 꺼짐\\)은 하루 (\\d+)개까지", CocreateRules.PRO_DAILY_SCRIPTS),
                 number(READING + "cocreate.md", "무료 한도가 걸리는 회원이 하루 (\\d+)개 초과", CocreateRules.FREE_DAILY_SCRIPTS),
                 number(READING + "cocreate.md", "그 밖의 회원이 하루 (\\d+)개 초과", CocreateRules.PRO_DAILY_SCRIPTS),
+                number(READING + "cocreate.md", "하루\\(한국 시간\\) (\\d+)번 실패하면", CocreateRules.FAILED_DAILY),
+                number(READING + "cocreate.md", "실패한 것이 (\\d+)번", CocreateRules.FAILED_DAILY),
                 number(BILLING + "subscription.md", "하루 만들기 한도가 무료 (\\d+)개", CocreateRules.FREE_DAILY_SCRIPTS),
                 number(BILLING + "subscription.md", "만들기 한도가 무료 \\d+개·Pro (\\d+)개", CocreateRules.PRO_DAILY_SCRIPTS),
                 number(READING + "cocreate.md", "분량은 대사 (\\d+)자 = 1초", CocreateRules.CHARS_PER_SECOND),
@@ -328,6 +364,7 @@ class SpecValueTest {
 
                 // account.portfolio·withdraw·consent
                 list(ACCOUNT + "portfolio.md", "저장 값은 ([a-z·]+)다", dbValues(PortfolioCreditKind.values())),
+                number(ACCOUNT + "login.md", "현재 판 모든 문서, (\\d+)개까지", longConstant("account.auth.adapter.web.AuthDtos", "DECISIONS_MAX")),
                 number(ACCOUNT + "portfolio.md", "소개글은 ([\\d,]+)자", CreditRules.INTRO_MAX),
                 number(ACCOUNT + "portfolio.md", "각 1~(\\d+)자", CreditRules.TEXT_MAX),
                 number(ACCOUNT + "portfolio.md", "경력은 (\\d+)개까지", CreditRules.CREDIT_MAX),
@@ -343,6 +380,8 @@ class SpecValueTest {
                 number(ACCOUNT + "consent.md", "묻기 시작부터 3주\\((\\d+)일\\)",
                         days((Duration) constant("account.consent.app.ConsentService", "GATE_AFTER_ASKING"))),
 
+                number(ACCOUNT + "notification.md", "가장 최근에 등록한 (\\d+)개만 두고",
+                        longConstant("notification.push.adapter.db.PostgresPushTokenRepository", "MAX_TOKENS_PER_USER")),
                 // account.notification 의 푸시 영수증 확인(SOMA-1238)
                 number(ACCOUNT + "notification.md", "보낸 지 (\\d+)분 지난 ticket",
                         minutes((Duration) constant("notification.push.app.PushReceiptService", "WAIT"))),
@@ -355,7 +394,7 @@ class SpecValueTest {
                 number("apps/api/CONTRACT.md", "개인정보 수집·이용 동의 v(\\d+) 이상에 동의했으면", privacyCoversReading),
                 number("apps/api/CONTRACT.md", "개인정보 v(\\d+) 이상에 동의하지 않은 게스트", privacyCoversReading),
 
-                // challenge.browse·ai-report·report
+                // challenge.browse·report
                 number(CHALLENGE + "browse.md", "대사 목록 응답: visible이고 삭제하지 않은 챌린지만 (\\d+)개씩",
                         longConstant("community.challenge.adapter.db.PostgresChallengeBrowse", "PAGE_SIZE")),
                 number(CHALLENGE + "browse.md", "참여작 목록은 (\\d+)개씩", ChallengeRules.ENTRY_PAGE),
@@ -368,15 +407,8 @@ class SpecValueTest {
                 number(CHALLENGE + "browse.md", "세어 \\d+·(\\d+)·\\d+번째 칸", boostGap * 2),
                 number(CHALLENGE + "browse.md", "세어 \\d+·\\d+·(\\d+)번째 칸", boostGap * boostSlots),
                 number(CHALLENGE + "browse.md", "앞쪽 (\\d+)칸 밖", boostGap * boostSlots),
-                number(CHALLENGE + "ai-report.md", "회원은 하루 (\\d+)회의 새 생성", ChallengeReportRules.DAILY_REQUESTS),
-                number(CHALLENGE + "ai-report.md", "최대 (\\d+)번 실행", ChallengeReportRules.MAX_RUNS),
-                number(CHALLENGE + "ai-report.md", "실행 (\\d+)번 (?:소진|실패)", ChallengeReportRules.MAX_RUNS),
-                number(CHALLENGE + "ai-report.md", "(?:failed, |\\()attempt_count (\\d+)", ChallengeReportRules.MAX_RUNS),
-                number(CHALLENGE + "ai-report.md", "attempt_count 0~(\\d+)", ChallengeReportRules.MAX_RUNS),
-                number(CHALLENGE + "ai-report.md", "published_at 최근 (\\d+)개", ChallengeReportRules.MAX_SAMPLES),
-                number(CHALLENGE + "ai-report.md", "작성자의 최근 (\\d+)개만", ChallengeReportRules.MAX_SAMPLES),
-                number(CHALLENGE + "ai-report.md", "표본이 (\\d+)개 미만", ChallengeReportRules.MIN_SAMPLES),
-                text(CHALLENGE + "ai-report.md", "관찰만 만들고 \"([^\"]+)\"를 쓴다", ChallengeReportRules.TOO_FEW_SAMPLES),
+                number(CHALLENGE + "entry.md", "합쳐 (\\d+)번까지", ChallengeRules.DAILY_RECHECKS),
+                number(CHALLENGE + "entry.md", "캡션을 하루 (\\d+)번째로 바꾸기", ChallengeRules.DAILY_RECHECKS + 1),
                 number(CHALLENGE + "report.md", "note\\((\\d+)자", ChallengeRules.REPORT_NOTE_MAX),
                 number(CHALLENGE + "report.md", "메모 (\\d+)자: 200", ChallengeRules.REPORT_NOTE_MAX),
                 number(CHALLENGE + "report.md", "200\\. (\\d+)자: 422", ChallengeRules.REPORT_NOTE_MAX + 1),
@@ -428,12 +460,17 @@ class SpecValueTest {
                 number(BILLING + "subscription.md", "보관 대본이 (\\d+)개면 새 대본", ScriptPlan.FREE_SCRIPTS),
                 number(BILLING + "subscription.md", "무료는 대본 (\\d+)개까지", ScriptPlan.FREE_SCRIPTS),
                 number(BILLING + "subscription.md", "여러 개를 넣으면 (\\d+)개를 넘을", ScriptPlan.FREE_SCRIPTS),
-                number(BILLING + "subscription.md", "리딩 대본 (\\d+)개\\)", ScriptPlan.FREE_SCRIPTS),
                 number(BILLING + "subscription.md", "회원 한도\\((\\d+)\\)", ScriptRules.MEMBER_SCRIPT_MAX),
                 number(BILLING + "subscription.md", "`COACHING_FREE_REPLY_LIMIT`번\\(기본 (\\d+),", freeReplies),
 
                 // 공통 규칙 — 분당 한도, 강제 업데이트 문장
                 number("docs/specs/common.md", "계정마다 분당 (\\d+)회", AccessGate.PER_USER_PER_MINUTE),
+                number("docs/specs/common.md", "목록 하나는 항목 ([\\d,]+)개",
+                        longConstant("platform.web.RequestBodyValidationInterceptor", "MAX_ITEMS")),
+                number("docs/specs/common.md", "토큰\\(괄호·이름·값\\) ([\\d,]+)개",
+                        longConstant("platform.web.RequestBodyValidationInterceptor", "MAX_TOKENS")),
+                number("docs/specs/common.md", "422 배열은 앞에서부터 ([\\d,]+)개만",
+                        longConstant("platform.web.ApiErrorAdvice", "MAX_ERRORS")),
                 text("docs/specs/common.md", "\\{\"detail\":\"([^\"]+)\"}",
                         (String) constant("platform.security.ClientVersionFilter", "UPGRADE_NOTICE")),
 

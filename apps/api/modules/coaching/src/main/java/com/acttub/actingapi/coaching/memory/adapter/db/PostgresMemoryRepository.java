@@ -1,10 +1,11 @@
 package com.acttub.actingapi.coaching.memory.adapter.db;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,8 +34,6 @@ import com.acttub.actingapi.platform.json.LenientJson;
  */
 @Repository
 public class PostgresMemoryRepository implements CoachMemory {
-    /** 차수 날짜는 배우가 보는 시간대로 적는다 — 자정 직전 연습이 "다른 날" 이 되면 어색하다. */
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private final EntityManager entityManager;
     private final ObjectMapper mapper;
@@ -95,6 +94,9 @@ public class PostgresMemoryRepository implements CoachMemory {
                 ORDER BY member.ordinal
                 """, Tuple.class)
                 .setParameter("practiceId", practiceId).setParameter("userId", userId));
+        Map<UUID, List<PracticeLoopRound.Turn>> turns = turnsOf(rounds.stream()
+                .filter(round -> isLoop(round.get("state", String.class)) && "v2".equals(round.get("format", String.class)))
+                .map(round -> round.get("conversation_id", UUID.class)).toList());
         List<String> history = new ArrayList<>();
         List<String> pending = List.of();
         // 같은 장면 비교는 바로 앞 회차 대사하고만 한다. 이어서 하는 연습 지시가 쓰는 지난 시도·대화도 바로 앞 회차 것이다
@@ -121,7 +123,7 @@ public class PostgresMemoryRepository implements CoachMemory {
                 String suggestion = round.get("next_take", String.class);
                 // 연습 루프 회차는 목표·이유·아니라고 한 것까지 한 줄로 넘긴다(세션.md, SOMA-602).
                 String loopLine = loopLine(round.get("ordinal", Integer.class), title, suggestion,
-                        round.get("state", String.class), round.get("conversation_id", UUID.class));
+                        round.get("state", String.class), turns.getOrDefault(round.get("conversation_id", UUID.class), List.of()));
                 if (loopLine != null) {
                     history.add(loopLine);
                 } else if (title != null && !title.isBlank()) {
@@ -134,19 +136,31 @@ public class PostgresMemoryRepository implements CoachMemory {
         return new PriorContext(memory, excerpt, false, pending, history, previousLines);
     }
 
-    private String loopLine(int ordinal, String title, String suggestion, String stateText, UUID conversationId) {
-        if (stateText == null || !stateText.contains("practice_loop")) return null;
+    private static boolean isLoop(String stateText) {
+        return stateText != null && stateText.contains("practice_loop");
+    }
+
+    /** 여러 대화의 말을 한 번에 읽는다. */
+    private Map<UUID, List<PracticeLoopRound.Turn>> turnsOf(List<UUID> conversationIds) {
+        Map<UUID, List<PracticeLoopRound.Turn>> turns = new LinkedHashMap<>();
+        if (conversationIds.isEmpty()) return turns;
+        NativeTuples.list(entityManager.createNativeQuery("""
+                SELECT conversation_id,role,text FROM coach_messages WHERE conversation_id IN (:ids)
+                ORDER BY conversation_id,turn_index
+                """, Tuple.class).setParameter("ids", conversationIds))
+                .forEach(row -> turns.computeIfAbsent(row.get("conversation_id", UUID.class), id -> new ArrayList<>())
+                        .add(new PracticeLoopRound.Turn(row.get("role", String.class), row.get("text", String.class))));
+        return turns;
+    }
+
+    private String loopLine(int ordinal, String title, String suggestion, String stateText, List<PracticeLoopRound.Turn> turns) {
+        if (!isLoop(stateText)) return null;
         JsonNode state;
         try {
             state = mapper.readTree(stateText);
         } catch (JacksonException failure) {
             return null;
         }
-        List<PracticeLoopRound.Turn> turns = NativeTuples.list(entityManager.createNativeQuery("""
-                SELECT role,text FROM coach_messages WHERE conversation_id=:id ORDER BY turn_index
-                """, Tuple.class).setParameter("id", conversationId)).stream()
-                .map(row -> new PracticeLoopRound.Turn(row.get("role", String.class), row.get("text", String.class)))
-                .toList();
         return PracticeLoopRound.line(ordinal, title, suggestion, state, turns);
     }
 
@@ -197,6 +211,7 @@ public class PostgresMemoryRepository implements CoachMemory {
         StringBuilder line = new StringBuilder();
         line.append(ordinal).append("차");
         if (createdAt != null) {
+            // 차수 날짜는 배우가 보는 시간대로 적는다 — 자정 직전 연습이 "다른 날" 이 되면 어색하다.
             OffsetDateTime seoul = createdAt.atZoneSameInstant(SEOUL).toOffsetDateTime();
             line.append('(').append(seoul.getMonthValue()).append('/')
                     .append(seoul.getDayOfMonth()).append(')');

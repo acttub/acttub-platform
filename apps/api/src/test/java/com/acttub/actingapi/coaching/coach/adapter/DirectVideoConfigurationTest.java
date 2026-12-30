@@ -32,6 +32,7 @@ class DirectVideoConfigurationTest {
             .withBean(Clock.class, Clock::systemUTC)
             .withBean(FailureReporter.class, () -> mock(FailureReporter.class))
             .withBean(AccessGate.class, () -> mock(AccessGate.class))
+            .withBean(com.acttub.actingapi.coaching.analysis.app.DurationResolver.class, () -> path -> 1_000)
             .withBean(com.acttub.actingapi.coaching.coach.app.CoachVideoSource.class,
                     () -> mock(com.acttub.actingapi.coaching.coach.app.CoachVideoSource.class))
             .withBean(com.acttub.actingapi.integration.storage.ObjectStorage.class,
@@ -82,7 +83,7 @@ class DirectVideoConfigurationTest {
             when(context.getBean(CoachVideoSource.class).find(any(), any()))
                     .thenReturn(new CoachVideoSource.Video("owned/video.mov", "video/quicktime", null, true));
             var coach = context.getBean(DirectVideoCoach.class);
-            Thread request = Thread.ofVirtual().start(() -> catchThrowable(() -> coach.turn(session(), null, UUID.randomUUID())));
+            Thread request = Thread.ofVirtual().start(() -> catchThrowable(() -> coach.turn(session(), null, UUID.randomUUID(), null)));
             request.join();
             assertThat(virtual).containsExactly(false);
         });

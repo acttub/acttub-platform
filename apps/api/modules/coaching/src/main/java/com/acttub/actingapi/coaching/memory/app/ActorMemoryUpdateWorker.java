@@ -9,13 +9,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.coaching.coach.app.CoachProfile;
 import com.acttub.actingapi.coaching.memory.domain.ActorMemoryFields;
 import com.acttub.actingapi.integration.llm.TextGenerator;
 import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
+import com.acttub.actingapi.platform.observability.ActorNameRedaction;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.platform.observability.LlmCall;
 import com.acttub.actingapi.platform.observability.LlmPrompt;
+import com.acttub.actingapi.platform.observability.LlmRecorder;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import com.acttub.actingapi.platform.observability.LlmTokens;
@@ -39,31 +42,22 @@ public class ActorMemoryUpdateWorker {
 
     private final ActorMemoryUpdates updates;
     private final MemoryExtractor extractor;
+    private final CoachProfile profiles;
     private final TextGenerator generator;
     private final Clock clock;
     private final FailureReporter failureReporter;
     private final LlmTelemetry telemetry;
-    private final CoachingProfileWriter profileWriter;
+    private final CoachingProfileWriter profileWriter = new CoachingProfileWriter();
 
     public ActorMemoryUpdateWorker(
             ActorMemoryUpdates updates,
             MemoryExtractor extractor,
+            CoachProfile profiles,
             TextGenerator generator,
             Clock clock,
             FailureReporter failureReporter,
             LlmTelemetry telemetry) {
-        this(updates, extractor, generator, clock, failureReporter, telemetry, new CoachingProfileWriter());
-    }
-
-    public ActorMemoryUpdateWorker(
-            ActorMemoryUpdates updates,
-            MemoryExtractor extractor,
-            TextGenerator generator,
-            Clock clock,
-            FailureReporter failureReporter,
-            LlmTelemetry telemetry,
-            CoachingProfileWriter profileWriter) {
-        this.profileWriter = profileWriter;
+        this.profiles = profiles;
         this.updates = updates;
         this.extractor = extractor;
         this.generator = generator;
@@ -76,13 +70,13 @@ public class ActorMemoryUpdateWorker {
         return runOnce(clock.instant());
     }
 
-    /** 말이 끊긴 열린 회차를 보는 간격. 큐를 비우는 폴(2초)마다 보지 않는다. */
+    /** 말이 끊긴 회차를 보는 간격. 큐를 비우는 폴(2초)마다 보지 않는다. */
     static final Duration IDLE_SWEEP_INTERVAL = Duration.ofMinutes(10);
     private volatile Instant lastIdleSweep = Instant.EPOCH;
 
     /**
-     * 배우가 두 번 이상 답하고 떠난 열린 회차도 기억에 넣는다(SOMA-603) — 다시 말하지 않을 것을 덧붙이고, 갱신 차례면
-     * 작업을 예약한다. 닫힌 회차는 대화가 닫힐 때 같은 일을 한다.
+     * 배우가 두 번 이상 답하고 떠난 열린 회차도 기억에 넣는다(SOMA-603) — 다시 말하지 않을 것을 덧붙이고 작업을 예약한다.
+     * 닫힌 회차는 대화가 닫힐 때 같은 일을 하고, 그때 놓친 것만 여기서 줍는다.
      *
      * @return 이번에 본 회차 수. 간격이 덜 찼으면 0
      */
@@ -181,25 +175,26 @@ public class ActorMemoryUpdateWorker {
             LOG.info("기억 갱신 재료가 없다(회차가 지워졌거나 숨겨졌다): {}", claimed.jobId());
             return Map.of();
         }
+        String actorName = profiles.nameToRedact(material.userId());
         Map<String, String> written = new LinkedHashMap<>(extractor.extract(
                 material,
                 updates.current(material.userId(), claimed.practiceId()),
-                (system, user) -> recorded(material, system, user, claimed.jobId(), "fields", MemoryExtractor.TEMPLATE),
+                (system, user) -> recorded(material, actorName, system, user, claimed.jobId(), "fields", MemoryExtractor.TEMPLATE),
                 claimed.jobId()));
-        profile(claimed, material).ifPresent(text -> written.put(ActorMemoryFields.COACHING_PROFILE, text));
+        profile(claimed, material, actorName).ifPresent(text -> written.put(ActorMemoryFields.COACHING_PROFILE, text));
         return written;
     }
 
     /**
      * 맞춤 코칭을 다시 쓴다(SOMA-795). 칸 갱신과 따로 실패한다 — 이게 실패해도 목표·말투 갱신은 저장한다.
      */
-    private Optional<String> profile(ActorMemoryUpdates.Claimed claimed, MemoryUpdateMaterial material) {
+    private Optional<String> profile(ActorMemoryUpdates.Claimed claimed, MemoryUpdateMaterial material, String actorName) {
         if (!ActorMemoryFields.contains(ActorMemoryFields.COACHING_PROFILE)) return Optional.empty();
         try {
             ProfileMaterial profile = updates.profileMaterial(material.userId(), clock.instant());
             if (profile == null) return Optional.empty();
             return profileWriter.write(profile,
-                    (system, user) -> recorded(material, system, user, claimed.jobId(), "coaching_profile", CoachingProfileWriter.TEMPLATE));
+                    (system, user) -> recorded(material, actorName, system, user, claimed.jobId(), "coaching_profile", CoachingProfileWriter.TEMPLATE));
         } catch (RuntimeException failure) {
             if (cutOffByShutdown(failure)) {
                 // 서버가 꺼지며 끊겼다 — 여기서 삼키면 맞춤 코칭 없이 완료로 닫힌다. 바깥에서 대기로 돌린다(SOMA-1332).
@@ -212,45 +207,17 @@ public class ActorMemoryUpdateWorker {
         }
     }
 
-    /** 기억을 뽑는 호출 한 번을 남긴다 — 람다가 이미 이음매라 추출기는 문자열만 안다. */
-    private String recorded(MemoryUpdateMaterial material, String system, String user, UUID jobId, String part, LlmPrompt template) {
-        Instant startedAt = Instant.now();
-        try {
-            var generated = generator.generate(system, user);
-            telemetry.record(new LlmCall(
-                    LlmStep.MEMORY_EXTRACTION,
-                    material.practiceSessionId(),
-                    material.userId(),
-                    generated.model(),
-                    system + "\n\n" + user,
-                    generated.text(),
-                    generated.usage() == null ? LlmTokens.unknown() : LlmTokens.of(
-                            generated.usage().prompt(),
-                            generated.usage().completion(),
-                            generated.usage().total()),
-                    startedAt,
-                    Duration.between(startedAt, Instant.now()),
-                    null,
-                    LlmCall.metadata("blockage_kind", material.blockageKind(), "operation_id", jobId.toString(),
-                            "memory_part", part))
-                    .withPrompt(template));
-            return generated.text();
-        } catch (RuntimeException failure) {
-            telemetry.record(new LlmCall(
-                    LlmStep.MEMORY_EXTRACTION,
-                    material.practiceSessionId(),
-                    material.userId(),
-                    "",
-                    system + "\n\n" + user,
-                    "",
-                    LlmTokens.unknown(),
-                    startedAt,
-                    Duration.between(startedAt, Instant.now()),
-                    failure.getClass().getSimpleName(),
-                    LlmCall.metadata("blockage_kind", material.blockageKind(), "operation_id", jobId.toString(),
-                            "memory_part", part))
-                    .withPrompt(template));
-            throw failure;
-        }
+    /** 기억을 뽑는 호출 한 번을 남긴다 — 람다가 이미 이음매라 추출기는 문자열만 안다. 기록에서는 배우 이름을 가린다. */
+    private String recorded(MemoryUpdateMaterial material, String actorName, String system, String user, UUID jobId, String part,
+            LlmPrompt template) {
+        return new LlmRecorder(telemetry).call(
+                new LlmRecorder.Request(LlmStep.MEMORY_EXTRACTION, material.practiceSessionId(), material.userId(), "",
+                        ActorNameRedaction.mask(system + "\n\n" + user, actorName), template,
+                        LlmCall.metadata("blockage_kind", material.blockageKind(), "operation_id", jobId.toString(), "memory_part", part)),
+                () -> generator.generate(system, user),
+                generated -> new LlmRecorder.Result(generated.model(), ActorNameRedaction.mask(generated.text(), actorName),
+                        generated.usage() == null ? LlmTokens.unknown() : LlmTokens.of(generated.usage().prompt(),
+                                generated.usage().completion(), generated.usage().total())))
+                .text();
     }
 }

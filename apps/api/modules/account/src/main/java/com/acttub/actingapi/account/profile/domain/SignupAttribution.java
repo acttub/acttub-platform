@@ -1,6 +1,7 @@
 package com.acttub.actingapi.account.profile.domain;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 가입 계정의 최초 유입 출처 (SOMA-588·SOMA-591). 앱은 Airbridge 설치 귀속을, 웹은 개인정보 수집·이용
@@ -43,5 +44,36 @@ public record SignupAttribution(
     public static final int MAX_LENGTH = 200;
     /** 웹 UTM 값 하나의 최대 길이와 허용 문자. apps/web의 store-links 정책과 같다. */
     public static final int WEB_MAX_LENGTH = 64;
-    public static final String WEB_VALUE_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._-]*$";
+    private static final Pattern WEB_VALUE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]*$");
+
+    /**
+     * 웹 가입에 함께 온 {@code utm_*} 값. 못 쓰는 선택 값은 비우고, {@code source} 가 없거나 못 쓰는 값이면 유입으로 보지 않아
+     * {@code null} 이다.
+     */
+    public static SignupAttribution ofWebUtm(
+            String source, String medium, String campaign, String content, String term) {
+        String channel = webValue(source);
+        if (channel == null) {
+            return null;
+        }
+        return new SignupAttribution(
+                WEB_SOURCE,
+                WEB_PLATFORM,
+                channel,
+                webValue(medium),
+                webValue(campaign),
+                null,
+                null,
+                webValue(content),
+                webValue(term),
+                null);
+    }
+
+    private static String webValue(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String value = raw.strip();
+        return value.length() <= WEB_MAX_LENGTH && WEB_VALUE.matcher(value).matches() ? value : null;
+    }
 }

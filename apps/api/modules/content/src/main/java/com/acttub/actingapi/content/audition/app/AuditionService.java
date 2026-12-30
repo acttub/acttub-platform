@@ -1,5 +1,7 @@
 package com.acttub.actingapi.content.audition.app;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -12,6 +14,7 @@ import java.util.logging.Logger;
 
 import com.acttub.actingapi.content.audition.domain.AuditionPosting;
 import com.acttub.actingapi.content.audition.domain.AuditionRules;
+import com.acttub.actingapi.platform.observability.ExternalFailure;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureKind;
 import com.acttub.actingapi.platform.observability.FailureReporter;
@@ -77,33 +80,58 @@ public final class AuditionService {
             List<String> stored = new ArrayList<>();
             List<String> failed = new ArrayList<>();
             for (String source : settings.sources()) {
-                List<AuditionPosting> read;
+                AuditionSources.Reading reading;
                 try {
-                    read = sources.read(source, today);
+                    reading = sources.read(source, today);
                 } catch (RuntimeException failure) {
                     failed.add(source);
                     failures.report(failure, FailureKind.EXTERNAL,
                             new FailureContext("AuditionService.collect." + source));
                     continue;
                 }
-                List<AuditionPosting> kept = read.stream()
-                        .filter(posting -> source.equals(posting.source()))
-                        .filter(posting -> !AuditionRules.containsPersonalContact(posting))
-                        .toList();
-                if (kept.size() < read.size()) {
-                    LOGGER.info("audition " + source + ": dropped " + (read.size() - kept.size())
-                            + " postings with contact-like text");
+                if (reading.suspicious()) {
+                    // 읽을 수 있는 공고는 저장하고, 칸 모양이 바뀐 것은 사람이 보게 알린다.
+                    failures.report(new AuditionFormatChanged(source, reading), FailureKind.EXTERNAL,
+                            new FailureContext("AuditionService.collect." + source));
                 }
-                if (!kept.isEmpty()) {
-                    postings.upsert(kept, clock.instant().truncatedTo(ChronoUnit.MICROS));
+                try {
+                    stored.add(source + "=" + store(source, reading.postings()));
+                } catch (RuntimeException failure) {
+                    failed.add(source);
+                    failures.report(failure, FailureKind.UNEXPECTED,
+                            new FailureContext("AuditionService.collect." + source));
                 }
-                stored.add(source + "=" + kept.size());
             }
             int deleted = postings.deleteExpired(today);
             LOGGER.info("audition collect: " + stored + " failed=" + failed + " deleted=" + deleted);
             return new CollectResult(List.copyOf(stored), List.copyOf(failed), deleted);
         } finally {
             collecting.set(false);
+        }
+    }
+
+    /** 남의 연락처나 지나치게 긴 글이 든 공고를 빼고 저장한다. 긴 글을 먼저 뺀다. 저장한 수를 준다. */
+    private int store(String source, List<AuditionPosting> read) {
+        List<AuditionPosting> kept = read.stream()
+                .filter(posting -> source.equals(posting.source()))
+                .filter(posting -> !AuditionRules.hasOverlongText(posting))
+                .filter(posting -> !AuditionRules.containsPersonalContact(posting))
+                .toList();
+        if (kept.size() < read.size()) {
+            LOGGER.info("audition " + source + ": dropped " + (read.size() - kept.size())
+                    + " postings with contact-like or overlong text");
+        }
+        if (!kept.isEmpty()) {
+            postings.upsert(kept, clock.instant().truncatedTo(ChronoUnit.MICROS));
+        }
+        return kept.size();
+    }
+
+    /** 목록은 읽었지만 마감일을 못 읽었거나 버린 줄이 절반을 넘는다. */
+    private static final class AuditionFormatChanged extends RuntimeException implements ExternalFailure {
+        AuditionFormatChanged(String source, AuditionSources.Reading reading) {
+            super("audition " + source + " columns may have changed: unread deadlines " + reading.unreadDeadlines()
+                    + ", dropped rows " + reading.dropped() + " of " + reading.candidates());
         }
     }
 
@@ -122,6 +150,6 @@ public final class AuditionService {
     }
 
     private LocalDate today() {
-        return LocalDate.ofInstant(clock.instant(), AuditionRules.KST);
+        return LocalDate.ofInstant(clock.instant(), SEOUL);
     }
 }

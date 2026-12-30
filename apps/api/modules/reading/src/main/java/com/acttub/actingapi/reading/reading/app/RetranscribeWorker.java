@@ -7,7 +7,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -21,7 +22,11 @@ import java.util.logging.Logger;
  */
 public class RetranscribeWorker {
     private static final Logger LOGGER = Logger.getLogger(RetranscribeWorker.class.getName());
-    private static final Duration DAY = Duration.ofHours(24);
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    /** 한 사람의 녹음으로 하루에 모델을 부르는 최대 횟수. 넘은 녹음은 다음 날 받아쓴다 — 한 사람이 모두의 하루 한도와 줄을 다 쓰지 않게. */
+    public static final int USER_DAILY_LIMIT = 300;
+    /** 기기가 잰 길이와 파일의 길이가 조금 다른 것은 봐준다. */
+    private static final Duration LENGTH_SLACK = Duration.ofMillis(500);
 
     private final RetranscribeRepository queue;
     private final PronunciationAudio storage;
@@ -44,7 +49,8 @@ public class RetranscribeWorker {
             return false;
         }
         UUID token = UUID.randomUUID();
-        Claimed claimed = queue.claimNext(token, settings.lease(), settings.maxAttempts(), clock.instant());
+        LocalDate today = LocalDate.now(clock.withZone(SEOUL));
+        Claimed claimed = queue.claimNext(token, settings.lease(), settings.maxAttempts(), today, USER_DAILY_LIMIT, clock.instant());
         if (claimed == null) {
             return false;
         }
@@ -60,25 +66,32 @@ public class RetranscribeWorker {
             queue.finish(claimed.recordingId(), token, "too_short", null, clock.instant());
             return true;
         }
-        Instant now = clock.instant();
-        if (queue.transcribedSince(now.minus(DAY)) >= settings.dailyLimit()) {
-            queue.release(claimed.recordingId(), token, now);
+        if (queue.transcribedOn(today) >= settings.dailyLimit()) {
+            queue.release(claimed.recordingId(), token, clock.instant());
             return false;
         }
         Path temp = null;
+        Path wav = null;
         try {
             // 배우의 목소리라 주인만 읽고 쓰게 만든다.
             temp = Files.createTempFile("retranscribe-", ".m4a",
                     PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             storage.download(claimed.objectKey(), temp);
-            double peak = audio.peakDb(temp);
-            Double stored = Double.isFinite(peak) ? peak : null;
-            if (peak < settings.minPeakDb()) {
+            Duration longest = Duration.ofMillis(settings.maxDurationMs());
+            RetranscribeAudio.Sound sound = audio.extract(temp, longest.plus(LENGTH_SLACK).plus(LENGTH_SLACK));
+            wav = sound.wav();
+            Double stored = Double.isFinite(sound.peakDb()) ? sound.peakDb() : null;
+            // 기기가 알려 준 길이는 실제와 다를 수 있어 파일로 다시 본다.
+            if (sound.length().compareTo(longest.plus(LENGTH_SLACK)) > 0) {
+                queue.finish(claimed.recordingId(), token, "too_long", stored, clock.instant());
+                return true;
+            }
+            if (sound.peakDb() < settings.minPeakDb()) {
                 queue.finish(claimed.recordingId(), token, "silent", stored, clock.instant());
                 return true;
             }
-            queue.markTranscribing(claimed.recordingId(), token, clock.instant());
-            String text = audio.transcribe(temp);
+            queue.markTranscribing(claimed.recordingId(), token, today, clock.instant());
+            String text = audio.transcribe(wav);
             if (text == null || text.isBlank()) {
                 queue.finish(claimed.recordingId(), token, "empty", stored, clock.instant());
                 return true;
@@ -94,13 +107,19 @@ public class RetranscribeWorker {
             // 바깥 서비스가 죽었으면 쌓인 것을 한꺼번에 실패시키지 않게 이번 주기는 여기서 멈춘다.
             return false;
         } finally {
-            if (temp != null) {
-                try {
-                    Files.deleteIfExists(temp);
-                } catch (IOException ignored) {
-                    // 임시 파일은 다음 기동의 정리에 맡긴다.
-                }
-            }
+            deleteQuietly(temp);
+            deleteQuietly(wav);
+        }
+    }
+
+    private static void deleteQuietly(Path file) {
+        if (file == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException ignored) {
+            // 임시 파일은 다음 기동의 정리에 맡긴다.
         }
     }
 

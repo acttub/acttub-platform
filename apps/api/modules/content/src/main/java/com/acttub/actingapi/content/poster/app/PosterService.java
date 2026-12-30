@@ -53,7 +53,7 @@ public final class PosterService {
                 .toList();
     }
 
-    /** 앱 공지사항 목록. 지금 떠 있는 것과 이미 끝난 것을 공지한 날 늦은 순으로 낸다. */
+    /** 앱 공지사항 목록. 지금 떠 있는 것과 이미 끝난 것을 공지한 날 늦은 순으로 낸다. 켠 적 없는 초안은 내지 않는다. */
     public List<AppNotice> notices(String platform, String locale) {
         Instant now = clock.instant();
         return posters.history(platform, locale, now, MAX_NOTICES).stream()

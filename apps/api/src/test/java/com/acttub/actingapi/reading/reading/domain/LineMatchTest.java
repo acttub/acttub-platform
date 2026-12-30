@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class LineMatchTest {
 
     @Test
-    @DisplayName("reading.memorization: 대조는 정규화(괄호 안 제거, 문자·숫자만, 소문자) 뒤 자모 편집거리 유사도 0.72 이상이면 통과다")
+    @DisplayName("reading.session: 대조는 정규화(괄호 안 제거, 문자·숫자만, 소문자) 뒤 자모 편집거리 유사도 0.72 이상이면 통과다")
     void normalizesThenPassesAtTheThreshold() {
         assertThat(LineMatch.normalize("(웃으며) 그런가, 정말?")).isEqualTo("그런가정말");
         assertThat(LineMatch.compare("여기 있을 줄 알았어", "여기 있을 줄 알았어.")).isEqualTo(LineMatch.Result.PASS);
@@ -19,7 +19,7 @@ class LineMatchTest {
     }
 
     @Test
-    @DisplayName("reading.memorization: 유사도 0.72는 통과, 0.71은 미달이다(경계)")
+    @DisplayName("reading.session: 유사도 0.72는 통과, 0.71은 미달이다(경계)")
     void boundary() {
         String target = "가나다라마바사아자차카타파하";
         assertThat(LineMatch.similarity(target, target)).isEqualTo(1.0);
@@ -74,6 +74,21 @@ class LineMatchTest {
             String a = randomText(random, letters, random.nextInt(200));
             String b = randomText(random, letters, random.nextInt(200));
             assertThat(LineMatch.levenshtein(a, b)).as(a + " / " + b).isEqualTo(tableDistance(a, b));
+        }
+    }
+
+    @Test
+    @DisplayName("대사 뒤에 덧붙인 말을 떼고 잰 가까움은 말한 것의 앞부분마다 표로 잰 거리 가운데 가장 가까운 것이다")
+    void closestPrefixEqualsTheTableDefinition() {
+        Random random = new Random(727);
+        for (int round = 0; round < 300; round++) {
+            String target = randomText(random, "abcde", 1 + random.nextInt(90));
+            String said = randomText(random, "abcde", target.length() + 1 + random.nextInt(60));
+            double best = 0;
+            for (int end = 1; end <= said.length(); end++) {
+                best = Math.max(best, 1 - (double) tableDistance(said.substring(0, end), target) / Math.max(target.length(), end));
+            }
+            assertThat(LineMatch.saidThenMore(said, target)).as(said + " / " + target).isEqualTo(best);
         }
     }
 

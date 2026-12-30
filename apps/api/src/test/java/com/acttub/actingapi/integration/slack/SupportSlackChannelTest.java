@@ -51,4 +51,11 @@ class SupportSlackChannelTest {
         assertThat(SupportSlackChannel.quote("😀".repeat(5), 3)).isEqualTo("> " + "😀".repeat(3) + "…");
         assertThat(SupportSlackChannel.quote(null, 3)).isEqualTo("> ");
     }
+
+    @Test
+    void whatUsersWroteIsNeverReadAsMentionsOrLinks() {
+        assertThat(SupportSlackChannel.quote("<!channel>\n<https://a.b|확인> & &lt;", 100))
+                .isEqualTo("> &lt;!channel&gt;\n> &lt;https://a.b|확인&gt; &amp; &amp;lt;");
+        assertThat(SupportSlackChannel.quote("<<<<", 3)).as("자른 뒤에 바꾼다").isEqualTo("> &lt;&lt;&lt;…");
+    }
 }

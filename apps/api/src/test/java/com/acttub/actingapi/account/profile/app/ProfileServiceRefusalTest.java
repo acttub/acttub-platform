@@ -15,7 +15,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.PendingConsent;
 import com.acttub.actingapi.account.auth.app.PendingConsentDocuments;
 import com.acttub.actingapi.account.profile.domain.Account;
 import com.acttub.actingapi.account.profile.domain.DiscoveryAnswer;
@@ -33,12 +32,15 @@ import org.junit.jupiter.api.Test;
  */
 class ProfileServiceRefusalTest {
     final ProfileRepository profiles = mock(ProfileRepository.class);
+    final AccountClosure closure = mock(AccountClosure.class);
+    final SignupAttributionRepository attributions = mock(SignupAttributionRepository.class);
     final ProfilePhotoStorage photos = mock(ProfilePhotoStorage.class);
     final AccountCleanupLedger cleanup = mock(AccountCleanupLedger.class);
     final AirbridgeAttributionClient airbridge = mock(AirbridgeAttributionClient.class);
     final PendingConsentDocuments consents = mock(PendingConsentDocuments.class);
     final MutableClock clock = new MutableClock(Instant.parse("2026-10-20T00:00:00Z"));
-    final ProfileService service = new ProfileService(profiles, photos, cleanup, clock, airbridge, consents, "v9");
+    final ProfileService service = new ProfileService(profiles, closure, photos, cleanup, clock);
+    final SignupAttributionService signups = new SignupAttributionService(attributions, service, airbridge, consents, "v9");
     final UUID user = UUID.randomUUID();
     final Profile adult = new Profile("김배우", "선택 안 함", LocalDate.of(2000, 1, 1), List.of("매체(TV·영화)"), "5년 이상", "전문 배우", null, null);
 
@@ -55,9 +57,9 @@ class ProfileServiceRefusalTest {
         deactivated();
         rejects(() -> service.saveProfile(user, adult, null), 403, "account_deactivated");
         rejects(() -> service.updateNotificationSettings(user, true, null, null), 403, "account_deactivated");
-        rejects(() -> service.recordSignupAttribution(user,
+        rejects(() -> signups.recordSignupAttribution(user,
                 new SignupAttribution("google", "ios", null, null, null, null, null, null, null, null), "sdk"), 403, "account_deactivated");
-        rejects(() -> service.recordDiscoveryAnswer(user, new DiscoveryAnswer("instagram", null, null)), 403, "account_deactivated");
+        rejects(() -> signups.recordDiscoveryAnswer(user, new DiscoveryAnswer("instagram", null, null)), 403, "account_deactivated");
         when(profiles.clearPhoto(eq(user), any())).thenReturn(null);
         rejects(() -> service.deletePhoto(user), 403, "account_deactivated");
     }
@@ -71,22 +73,19 @@ class ProfileServiceRefusalTest {
     }
 
     @Test void theAirbridgeDeviceIsOnlyKeptWhenEnabledAndTheConsentCoversIt() {
-        PendingConsent privacy = mock(PendingConsent.class);
-        when(privacy.type()).thenReturn("privacy");
-        when(privacy.version()).thenReturn("v8");
-        when(consents.currentDocuments()).thenReturn(List.of(privacy));
+        when(consents.currentVersionOf("privacy")).thenReturn("v8");
         when(airbridge.enabled()).thenReturn(false);
-        service.recordAirbridgeDevice(user, "ios", "device-1");
+        signups.recordAirbridgeDevice(user, "ios", "device-1");
         when(airbridge.enabled()).thenReturn(true);
-        service.recordAirbridgeDevice(user, "ios", "device-1");
-        verify(profiles, never()).recordAirbridgeDevice(any(), anyString(), anyString());
+        signups.recordAirbridgeDevice(user, "ios", "device-1");
+        verify(attributions, never()).recordAirbridgeDevice(any(), anyString(), anyString());
 
-        when(privacy.version()).thenReturn("v9");
+        when(consents.currentVersionOf("privacy")).thenReturn("v9");
         deactivated();
-        rejects(() -> service.recordAirbridgeDevice(user, "ios", "device-1"), 403, "account_deactivated");
-        when(profiles.recordAirbridgeDevice(user, "ios", "device-1")).thenReturn(true);
-        service.recordAirbridgeDevice(user, "ios", "device-1");
-        verify(profiles, org.mockito.Mockito.times(2)).recordAirbridgeDevice(user, "ios", "device-1");
+        rejects(() -> signups.recordAirbridgeDevice(user, "ios", "device-1"), 403, "account_deactivated");
+        when(attributions.recordAirbridgeDevice(user, "ios", "device-1")).thenReturn(true);
+        signups.recordAirbridgeDevice(user, "ios", "device-1");
+        verify(attributions, org.mockito.Mockito.times(2)).recordAirbridgeDevice(user, "ios", "device-1");
     }
 
     @Test void aPhotoUploadCannotStartOrFinishForAWithdrawnAccount() {
@@ -95,6 +94,7 @@ class ProfileServiceRefusalTest {
         rejects(() -> service.beginPhotoUpload(user, "image/jpeg", java.math.BigInteger.valueOf(1000)), 403, "account_deactivated");
         when(profiles.pendingPhotoUpload(user)).thenReturn(new ProfileRepository.PhotoUpload("users/p.jpg", "image/jpeg", 1000, clock.instant().plusSeconds(60)));
         when(photos.sizeOf("users/p.jpg")).thenReturn(1000L);
+        when(photos.removeMetadata("users/p.jpg", "image/jpeg", 1000L)).thenReturn(true);
         when(profiles.completePhotoUpload(eq(user), eq("users/p.jpg"), any())).thenReturn(null);
         rejects(() -> service.completePhotoUpload(user), 403, "account_deactivated");
         verify(cleanup, never()).attempt(any());
@@ -103,7 +103,7 @@ class ProfileServiceRefusalTest {
     @Test void anUnderageSignupWhoseAccountIsAlreadyGoneStillGetsTheClosedAnswer() {
         when(profiles.find(user)).thenReturn(new Account(user, null, "active", "member", null));
         // 닫으려는 사이에 계정이 없어졌다.
-        when(profiles.closeUnderage(eq(user), any(), any())).thenReturn(null);
+        when(closure.closeUnderage(eq(user), any(), any())).thenReturn(null);
         Profile child = new Profile("어린이", "선택 안 함", LocalDate.of(2020, 1, 1), List.of("매체(TV·영화)"), "1년 미만", "취미", null, null);
         rejects(() -> service.saveProfile(user, child, null), 422, "under_14_account_closed");
         verify(cleanup, never()).attempt(any());

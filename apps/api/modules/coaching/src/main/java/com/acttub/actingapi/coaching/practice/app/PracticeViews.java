@@ -1,6 +1,7 @@
 package com.acttub.actingapi.coaching.practice.app;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import com.acttub.actingapi.coaching.practice.domain.ObservationPack;
@@ -80,7 +81,7 @@ public final class PracticeViews {
     /**
      * 그 회차의 마지막 분석 작업.
      *
-     * @param failureReason {@code failed} 일 때의 분류(timeout·parse·cancelled 등). 그 밖에는 {@code null}
+     * @param failureReason 실패했거나 다시 기다리게 된 까닭. 값 목록은 응답 {@code PracticeJob.failure_reason} 에 있다. 없으면 {@code null}
      */
     public record JobView(UUID id, String status, String failureReason, int attemptCount) {
     }
@@ -109,6 +110,10 @@ public final class PracticeViews {
             return new GroupView(rootId, title, ordinalCount, lastConversationAt, tags, favorite, hiddenAt,
                     inProgressPracticeId, replaced, practicedCount);
         }
+    }
+
+    /** 연습한 날 하루(한국 시간)와 그날 한 「연습 1회」의 종류별 횟수(SOMA-773). 셋 가운데 하나는 1 이상이다. */
+    public record PracticeDayView(LocalDate day, int coaching, int reading, int challenge) {
     }
 
     /** 회차의 진행 상태만. 화면이 폴링한다(앱 4초·웹 10초). */

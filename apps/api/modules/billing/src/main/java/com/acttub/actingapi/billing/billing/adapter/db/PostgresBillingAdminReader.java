@@ -1,8 +1,7 @@
 package com.acttub.actingapi.billing.billing.adapter.db;
 
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import static com.acttub.actingapi.platform.persistence.NativeTuples.instant;
+
 import java.util.List;
 import java.util.Locale;
 
@@ -104,43 +103,11 @@ class PostgresBillingAdminReader implements BillingAdminReader {
                 .toList();
     }
 
-    @Override
-    public Headcount signedUpBefore(Instant cutoff, List<String> teamEmails, List<String> teamActors) {
-        Query query = entityManager.createNativeQuery("WITH " + TEAM + """
-                SELECT count(*) AS users, count(*) FILTER (WHERE u.id IN (SELECT id FROM team)) AS team
-                FROM users AS u
-                WHERE u.created_at < CAST(:cutoff AS timestamptz)
-                  AND u.deactivated_at IS NULL
-                  AND u.retention_purged_at IS NULL
-                """, Tuple.class);
-        bindTeam(query, teamEmails, teamActors);
-        query.setParameter("cutoff", cutoff.atOffset(ZoneOffset.UTC));
-        Tuple row = NativeTuples.list(query).get(0);
-        return new Headcount(((Number) row.get("users")).intValue(), ((Number) row.get("team")).intValue());
-    }
-
     private static void bindTeam(Query query, List<String> teamEmails, List<String> teamActors) {
         query.setParameter("teamEmails", String.join(",", teamEmails.stream()
                 .map(email -> email.strip().toLowerCase(Locale.ROOT))
                 .filter(email -> !email.isEmpty())
                 .toList()));
         query.setParameter("teamActors", String.join(",", teamActors));
-    }
-
-    private static Instant instant(Tuple row, String column) {
-        Object value = row.get(column);
-        if (value == null) {
-            return null;
-        }
-        if (value instanceof OffsetDateTime offset) {
-            return offset.toInstant();
-        }
-        if (value instanceof Instant direct) {
-            return direct;
-        }
-        if (value instanceof java.sql.Timestamp timestamp) {
-            return timestamp.toInstant();
-        }
-        throw new IllegalStateException("unexpected timestamp type for " + column + ": " + value.getClass());
     }
 }

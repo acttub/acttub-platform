@@ -54,7 +54,7 @@ class CoachingProfileWriterTest {
         var coaching = settings(json);
         assertThat(coaching.stuck()).isEqualTo("propose_one");
         assertThat(coaching.firstQuestion()).isEqualTo("[인물]은 [상대]한테서 뭘 얻고 싶었어요?");
-        assertThat(coaching.closing()).startsWith("처음엔 [행동1]");
+        assertThat(json).as("정리 틀은 옛 틀이 답에 남아 있어도 저장하지 않는다").doesNotContain("closing");
         assertThat(coaching.neverSay()).containsExactly("확인하며");
         assertThat(coaching.reasonsFirst()).isTrue();
         assertThat(coaching.answerDirectly()).isTrue();
@@ -71,13 +71,11 @@ class CoachingProfileWriterTest {
     void templatesThatBreakTheBansOrLeakTheSceneAreLeftAtTheCommonDefault() {
         String json = respond(GOOD
                         .replace("[인물]은 [상대]한테서 뭘 얻고 싶었어요?", "따질래요, 달랠래요?")
-                        .replace("처음엔 [행동1], ", "아버지에게서 인정받으려는 마음으로 해 보세요. ")
                         .replace("\"stuck\": \"propose_one\"", "\"stuck\": \"sometimes\""),
                 material(List.of(conversation(2, null, List.of()), conversation(3, null, List.of())),
                         List.of("아버지에게서 인정받으려는 마음을 숨긴다")));
         var coaching = settings(json);
         assertThat(coaching.firstQuestion()).as("양자택일 틀").isNull();
-        assertThat(coaching.closing()).as("장면 내용·시키는 말").isNull();
         assertThat(coaching.stuck()).as("모르는 값").isNull();
         assertThat(coaching.maxQuestions()).isEqualTo(3);
     }

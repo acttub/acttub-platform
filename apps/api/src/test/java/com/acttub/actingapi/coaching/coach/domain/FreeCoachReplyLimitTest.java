@@ -20,11 +20,11 @@ class FreeCoachReplyLimitTest {
     static final int FREE_CAP = 8;
 
     static Before free(int reply, String lastDoing, int stage) {
-        return new Before(reply, lastDoing, Kind.ANSWER, new Tally(0, 0, 0), List.of(), false, false, false, false, stage, ReplyBudget.threeLayers(FREE_CAP));
+        return LoopBefore.of(reply, lastDoing, Kind.ANSWER, new Tally(0, 0, 0), List.of(), false, false, false, false, stage, ReplyBudget.threeLayers(FREE_CAP));
     }
 
     static Before pro(int reply, String lastDoing, int stage) {
-        return new Before(reply, lastDoing, Kind.ANSWER, new Tally(0, 0, 0), List.of(), false, false, false, false, stage);
+        return LoopBefore.of(reply, lastDoing, Kind.ANSWER, new Tally(0, 0, 0), List.of(), false, false, false, false, stage);
     }
 
     /** 코치 응답 7번(시작 포함)의 상태 칸. 마지막 둘은 {@code sixth}·{@code seventh}(빈 문자열이면 그 칸 없음). */
@@ -66,12 +66,8 @@ class FreeCoachReplyLimitTest {
         assertThat(PracticeLoopRouterTest.route(Kind.STOP, seventh)).isEqualTo(PracticeLoopRouter.END);
         assertThat(PracticeLoopRouter.closesNext(PracticeLoopRouterTest.code(Kind.QUESTION), seventh))
                 .as("상한 응답 뒤에 받아 줄 차례는 없다").isFalse();
-        assertThat(PracticeLoopRouter.routeAlready(PracticeLoopRouterTest.code(Kind.ANSWER), seventh, PracticeLoopRouter.WRAP_UP, false, false))
-                .isEqualTo(PracticeLoopRouter.WRAP_UP);
         Before proAtLimit = pro(ReplyBudget.THREE_LAYERS, PracticeLoopRouter.WRAP_UP, 4);
         assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, proAtLimit)).as("Pro 상한(24)은 지금처럼 코치 AI 없이 닫는다")
-                .isEqualTo(PracticeLoopRouter.END);
-        assertThat(PracticeLoopRouter.routeAlready(PracticeLoopRouterTest.code(Kind.ANSWER), proAtLimit, "답하기", false, false))
                 .isEqualTo(PracticeLoopRouter.END);
     }
 
@@ -93,8 +89,6 @@ class FreeCoachReplyLimitTest {
         assertThat(PracticeLoopRouterTest.route(Kind.CORRECTION, last)).as("마지막 말이라 배우 해석을 되묻지 않는다").isEqualTo("답하기");
         assertThat(PracticeLoopRouterTest.route(Kind.STOP, last)).isEqualTo(PracticeLoopRouter.END);
         assertThat(PracticeLoopRouter.closesNext(PracticeLoopRouterTest.code(Kind.STOP), last)).isFalse();
-        assertThat(PracticeLoopRouter.routeAlready(PracticeLoopRouterTest.code(Kind.ANSWER), last, "답하기", false, false))
-                .isEqualTo("답하기");
     }
 
     @Test
@@ -151,17 +145,5 @@ class FreeCoachReplyLimitTest {
         assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, pro(22, PracticeLoopRouter.GAP, 3))).isEqualTo(PracticeLoopRouter.FIND);
         assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, pro(23, PracticeLoopRouter.GAP, 3))).isEqualTo(PracticeLoopRouter.WRAP_UP);
         assertThat(PracticeLoopRouterTest.route(Kind.ANSWER, pro(24, PracticeLoopRouter.GAP, 3))).isEqualTo(PracticeLoopRouter.END);
-
-        var already = new PracticeLoopRouter.Classified(Kind.CORRECTION, false, "model").withAlready(true);
-        assertThat(PracticeLoopRouter.routeAlready(already, pro(22, PracticeLoopRouter.FIND, 4), "답하기", false, false))
-                .isEqualTo(PracticeLoopRouter.ASK_DONE);
-        assertThat(PracticeLoopRouter.routeAlready(already, pro(23, PracticeLoopRouter.FIND, 4), "답하기", false, false))
-                .isEqualTo(PracticeLoopRouter.WRAP_DONE);
-        assertThat(PracticeLoopRouter.routeAlready(already, free(FREE_CAP - 2, PracticeLoopRouter.FIND, 4), "답하기", false, false))
-                .isEqualTo(PracticeLoopRouter.ASK_DONE);
-        assertThat(PracticeLoopRouter.routeAlready(already, free(FREE_CAP - 1, PracticeLoopRouter.FIND, 4), "답하기", false, false))
-                .isEqualTo(PracticeLoopRouter.WRAP_DONE);
-        assertThat(PracticeLoopRouter.routeAlready(already, free(FREE_CAP, PracticeLoopRouter.FIND, 4), "답하기", false, false))
-                .as("무료 상한에서는 대조 쪽 할 일 그대로").isEqualTo("답하기");
     }
 }

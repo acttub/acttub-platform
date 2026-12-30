@@ -1,8 +1,9 @@
 package com.acttub.actingapi.community.challenge.domain;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
 
 /** 챌린지는 대사와 기간이다. 길이는 유니코드 코드 포인트로 센다. */
 public final class ChallengeRules {
@@ -13,6 +14,11 @@ public final class ChallengeRules {
     public static final int DAILY_ENTRIES = 3;
     /** 지운 것까지 센 하루 시도 상한. 올리고 지우기를 끝없이 되풀이해 AI 검사·모자이크 비용이 쌓이지 않게 한다. */
     public static final int DAILY_ENTRY_ATTEMPTS = 6;
+    /**
+     * 한 사람이 하루에 이미 공개한 적이 있는 참여작을 다시 검사하게 하는 횟수. 캡션을 바꿀 때마다 유료 AI 검사를 처음부터 다시
+     * 부르므로 묶는다.
+     */
+    public static final int DAILY_RECHECKS = 20;
     public static final int CAPTION_MAX = 300;
     /** 참여작 목록·피드 한 쪽. */
     public static final int ENTRY_PAGE = 20;
@@ -32,12 +38,16 @@ public final class ChallengeRules {
     public static final int MOSAIC_MAX_ATTEMPTS = 3;
     /** 공개 참여작 AI 검사를 집는 횟수의 상한. 넘으면 실패로 닫고 운영 확인으로 올린다(영상은 보이게 둔다). */
     public static final int MODERATION_MAX_ATTEMPTS = 3;
+    /** 모자이크 만들기·AI 검사가 처음 실패한 뒤, 또 실패한 뒤 다시 집기까지 기다리는 시간. 집은 때부터 센다. */
+    public static final java.time.Duration RETRY_SOON = java.time.Duration.ofMinutes(1);
+    public static final java.time.Duration RETRY_LATER = java.time.Duration.ofMinutes(10);
+    /** 만든 모자이크본·공유 프레임이 이 시간 안에 참여작에 붙지 않으면 지운다. 만들기에 걸리는 시간보다 넉넉히 길다. */
+    public static final Duration RENDER_HOLD = Duration.ofHours(6);
     /**
      * AI 검사를 통과한 참여작은 처리되지 않은 사람 신고가 서로 다른 이만큼의 사람에게서 모여야 숨긴다. 검사 전·실패·애매
      * 판정의 참여작은 지금처럼 신고 하나에 숨긴다.
      */
     public static final int PASSED_ENTRY_REPORT_THRESHOLD = 2;
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private ChallengeRules() { }
 
     /** 하루 한도를 세기 시작하는 때 — 한국 시간으로 {@code now} 가 속한 날의 자정. */
@@ -81,12 +91,13 @@ public final class ChallengeRules {
     }
 
     /**
-     * 얼굴 모자이크본은 원본 영상 옆이다 — {@code videos/{사용자}/{요청}.mosaic-{참여작}.mp4}. 같은 영상으로 다른 챌린지에
-     * 낸 참여작은 자기 사본을 갖는다(하나를 지워도 다른 것이 남는다).
+     * 얼굴 모자이크본은 원본 영상 옆이다 — {@code videos/{영상}.mosaic-{참여작}-{만들 때마다 새 id}.mp4}. 같은 영상으로 다른
+     * 챌린지에 낸 참여작은 자기 사본을 갖는다(하나를 지워도 다른 것이 남는다). 껐다 켜면 앞 사본은 정리 장부가 늦게 지우므로,
+     * 이름이 같으면 새로 만든 것까지 지운다.
      */
-    public static String mosaicKey(String objectKey, java.util.UUID entryId) {
+    public static String mosaicKey(String objectKey, java.util.UUID entryId, java.util.UUID made) {
         int dot = objectKey.lastIndexOf('.');
         int slash = objectKey.lastIndexOf('/');
-        return (dot > slash ? objectKey.substring(0, dot) : objectKey) + ".mosaic-" + entryId + ".mp4";
+        return (dot > slash ? objectKey.substring(0, dot) : objectKey) + ".mosaic-" + entryId + "-" + made + ".mp4";
     }
 }

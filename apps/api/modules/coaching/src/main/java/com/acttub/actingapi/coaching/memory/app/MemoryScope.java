@@ -42,7 +42,7 @@ public final class MemoryScope {
             // 다시 말하지 않을 것은 코드가 배우 원문으로 쓰고, 맞춤 코칭은 따로 검사한다.
             if (!row.writtenByActor() && !"avoid".equals(row.field())
                     && !ActorMemoryFields.COACHING_PROFILE.equals(row.field())
-                    && MeaningfulMemoryValue.problem(row.field(), row.value()).isPresent()) continue;
+                    && MeaningfulMemoryValue.problem(row.value()).isPresent()) continue;
             if (!ActorMemoryFields.sceneScoped(row.field())) {
                 if (row.sceneRootId() == null) general.putIfAbsent(row.field(), row.value());
                 continue;

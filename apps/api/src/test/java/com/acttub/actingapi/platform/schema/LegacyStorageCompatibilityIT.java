@@ -20,10 +20,11 @@ import java.util.UUID;
 
 import com.acttub.actingapi.ActingApiApplication;
 import com.acttub.actingapi.content.admin.app.AdminMetricsRepository;
+import com.acttub.actingapi.content.admin.app.TeamFilter;
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.coaching.coach.app.CoachMemory;
 import com.acttub.actingapi.coaching.memory.app.ActorMemoryStore;
-import com.acttub.actingapi.account.profile.app.ProfileRepository;
+import com.acttub.actingapi.account.auth.app.IdleGuests;
 import com.acttub.actingapi.notification.push.app.PushTokenRepository;
 import com.acttub.actingapi.account.transfer.app.MemoryOwnership;
 import com.acttub.actingapi.support.AccountFixtures;
@@ -181,23 +182,24 @@ class LegacyStorageCompatibilityIT {
         MemoryOwnership ownership = context.getBean(MemoryOwnership.class);
         ports.put("member has memory", ownership.hasMemory(MEMBER));
         ports.put("other has memory", ownership.hasMemory(OTHER));
-        ProfileRepository profiles = context.getBean(ProfileRepository.class);
+        IdleGuests idleGuests = context.getBean(IdleGuests.class);
         // 매일 도는 일이 쓰는 기준(30일)이다. 옛 연습은 모두 그보다 오래돼 게스트는 언제 돌려도 쉰 게스트다.
         ports.set("idle guests", MAPPER.valueToTree(
-                tx.execute(status -> profiles.idleGuests(Instant.now().minus(java.time.Duration.ofDays(30))))));
+                tx.execute(status -> idleGuests.find(Instant.now().minus(java.time.Duration.ofDays(30))))));
         ports.set("analysis done targets", MAPPER.valueToTree(
                 tx.execute(status -> context.getBean(PushTokenRepository.class).analysisDoneTargets(FIRST))));
 
         AdminMetricsRepository admin = context.getBean(AdminMetricsRepository.class);
-        ports.set("admin sessions", MAPPER.valueToTree(tx.execute(status -> admin.sessions(50, List.of(), List.of()))));
+        TeamFilter noTeam = new TeamFilter(List.of(), List.of());
+        ports.set("admin sessions", MAPPER.valueToTree(tx.execute(status -> admin.sessions(50, noTeam, List.of()))));
         ports.set("admin sessions by id", MAPPER.valueToTree(tx.execute(status ->
-                admin.sessions(50, List.of(), List.of(FIRST_OLDEST, SECOND_LATEST)))));
+                admin.sessions(50, noTeam, List.of(FIRST_OLDEST, SECOND_LATEST)))));
         Set<String> advisors = Set.of(sha256(MEMBER_EMAIL));
         ports.set("admin advisor sessions", MAPPER.valueToTree(tx.execute(status -> admin.advisorSessions(50, advisors))));
         String uploadOnly = tx.execute(status ->
-                admin.uploadOnlyVideoObjectKey(FIRST_UPLOAD, List.of(), List.of()).orElse("(없음)"));
+                admin.uploadOnlyVideoObjectKey(FIRST_UPLOAD, noTeam).orElse("(없음)"));
         ports.put("admin upload-only video of a legacy practice", uploadOnly);
-        String opsCore = tx.execute(status -> admin.opsCore(List.of(), List.of()));
+        String opsCore = tx.execute(status -> admin.opsCore(noTeam));
         JsonNode core = MAPPER.readTree(opsCore);
         ObjectNode kept = MAPPER.createObjectNode();
         // 오늘 날짜로 구간을 잡는 칸(일별 활동·주간 목표 등)은 뺀다. 심은 자료는 모두 몇 달 전이라 아래 칸은 날이 바뀌어도 같다.

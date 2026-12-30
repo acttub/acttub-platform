@@ -35,11 +35,10 @@ public final class PosterFrameExtractor {
      */
     public Path extract(Path video, int durationMs) {
         try {
-            return Ffmpeg.produce(runner, TIMEOUT, video, "acttub-poster-", ".jpg", output -> List.of(
-                    "ffmpeg", "-y", "-threads", "1", "-ss", durationMs >= 1_000 ? "0.5" : "0",
-                    "-i", video.toString(),
-                    "-frames:v", "1", "-vf", "scale='min(" + MAX_WIDTH + ",iw)':-2", "-q:v", "4", "-an",
-                    "-threads", "1", output.toString()), "ffmpeg produced an empty poster");
+            return Ffmpeg.produce(runner, FfmpegLock.BACKGROUND_WAIT, TIMEOUT, video, "acttub-poster-", ".jpg", output -> Ffmpeg.command(
+                    List.of("ffmpeg", "-y", "-ss", durationMs >= 1_000 ? "0.5" : "0"), Ffmpeg.video(video.toString()),
+                    List.of("-frames:v", "1", "-vf", "scale='min(" + MAX_WIDTH + ",iw)':-2", "-q:v", "4", "-an",
+                            "-threads", "1", output.toString())), "ffmpeg produced an empty poster");
         } catch (Exception exception) {
             throw new ExtractionFailed(exception);
         }

@@ -2,67 +2,62 @@ package com.acttub.actingapi.reading.reading.adapter;
 
 import java.net.http.HttpClient;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.acttub.actingapi.reading.reading.app.RetranscribeRepository;
-import com.acttub.actingapi.reading.reading.app.RetranscribeSettings;
+import com.acttub.actingapi.integration.document.DocumentText;
+import com.acttub.actingapi.integration.llm.OpenAiTextGenerators;
+import com.acttub.actingapi.integration.media.AudioTranscoder;
+import com.acttub.actingapi.platform.ledger.AiJobLedger;
+import com.acttub.actingapi.platform.observability.FailureReporter;
+import com.acttub.actingapi.platform.observability.LlmTelemetry;
+import com.acttub.actingapi.platform.web.CanonicalJson;
+import com.acttub.actingapi.reading.reading.adapter.voice.FfmpegMp3;
+import com.acttub.actingapi.reading.reading.adapter.voice.FishVoiceStage;
+import com.acttub.actingapi.reading.reading.adapter.voice.GeminiVoiceSynthesizer;
+import com.acttub.actingapi.reading.reading.adapter.voice.OpenRouterVoiceStage;
+import com.acttub.actingapi.reading.reading.adapter.voice.SpeechCall;
 import com.acttub.actingapi.reading.reading.app.CloudVoiceRepository;
 import com.acttub.actingapi.reading.reading.app.CloudVoiceService;
 import com.acttub.actingapi.reading.reading.app.CloudVoiceSettings;
 import com.acttub.actingapi.reading.reading.app.CloudVoiceStorage;
-import com.acttub.actingapi.reading.reading.adapter.decision.OpenRouterLineDecider;
-import com.acttub.actingapi.reading.reading.app.LineDecider;
+import com.acttub.actingapi.reading.reading.app.GeminiVoiceEngine;
 import com.acttub.actingapi.reading.reading.app.MemorizationRepository;
 import com.acttub.actingapi.reading.reading.app.MemorizationService;
 import com.acttub.actingapi.reading.reading.app.ReadingCompletionListener;
-import com.acttub.actingapi.reading.reading.app.ReadingExampleRepository;
-import com.acttub.actingapi.reading.reading.app.ReadingExampleService;
 import com.acttub.actingapi.reading.reading.app.ReadingRecordingCleanup;
 import com.acttub.actingapi.reading.reading.app.RecordingPlayback;
 import com.acttub.actingapi.reading.reading.app.RecordingRepository;
 import com.acttub.actingapi.reading.reading.app.RecordingService;
 import com.acttub.actingapi.reading.reading.app.RecordingStorage;
 import com.acttub.actingapi.reading.reading.app.RecordingUploadMetrics;
-import com.acttub.actingapi.reading.reading.app.ScriptFileCleanup;
-import com.acttub.actingapi.reading.reading.app.ScriptFileStorage;
-import com.acttub.actingapi.reading.reading.app.ScriptImportRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptImportService;
-import com.acttub.actingapi.reading.reading.app.ScriptPlan;
-import com.acttub.actingapi.reading.reading.app.VoicePlan;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptService;
-import com.acttub.actingapi.reading.reading.app.ScriptSplitListener;
-import com.acttub.actingapi.reading.reading.app.ScriptSplitWorker;
-import com.acttub.actingapi.reading.reading.app.ScriptUploadRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptUploadService;
+import com.acttub.actingapi.reading.reading.app.RetranscribeRepository;
+import com.acttub.actingapi.reading.reading.app.RetranscribeSettings;
+import com.acttub.actingapi.reading.reading.app.S3ProVoiceEngine;
 import com.acttub.actingapi.reading.reading.app.SessionRatingService;
 import com.acttub.actingapi.reading.reading.app.SessionRatingStore;
 import com.acttub.actingapi.reading.reading.app.SessionRepository;
-import com.acttub.actingapi.reading.reading.adapter.voice.SessionUpcomingVoiceLines;
 import com.acttub.actingapi.reading.reading.app.SessionService;
+import com.acttub.actingapi.reading.reading.app.UpcomingVoiceLines;
+import com.acttub.actingapi.reading.reading.app.VoiceEngine;
 import com.acttub.actingapi.reading.reading.app.VoiceModelService;
 import com.acttub.actingapi.reading.reading.app.VoiceModelStorage;
-import com.acttub.actingapi.reading.reading.app.GeminiVoiceEngine;
-import com.acttub.actingapi.reading.reading.app.S3ProVoiceEngine;
-import com.acttub.actingapi.reading.reading.app.VoiceEngine;
+import com.acttub.actingapi.reading.reading.app.VoicePlan;
 import com.acttub.actingapi.reading.reading.app.VoiceStage;
-import com.acttub.actingapi.reading.reading.adapter.voice.FfmpegMp3;
-import com.acttub.actingapi.reading.reading.adapter.voice.FishVoiceStage;
-import com.acttub.actingapi.reading.reading.adapter.voice.OpenRouterVoiceStage;
-import com.acttub.actingapi.reading.reading.adapter.voice.SpeechCall;
-import com.acttub.actingapi.reading.reading.domain.ScriptFileRules;
-import com.acttub.actingapi.reading.reading.domain.ScriptSplitMode;
-import com.acttub.actingapi.reading.reading.domain.ScriptSplitRules;
-import com.acttub.actingapi.integration.llm.OpenAiTextGenerators;
-import com.acttub.actingapi.integration.media.AudioTranscoder;
-import com.acttub.actingapi.platform.ledger.AiJobLedger;
-import com.acttub.actingapi.platform.observability.FailureReporter;
-import com.acttub.actingapi.platform.observability.LlmTelemetry;
-import com.acttub.actingapi.reading.reading.adapter.voice.GeminiVoiceSynthesizer;
-import com.acttub.actingapi.platform.web.CanonicalJson;
+import com.acttub.actingapi.reading.reading.app.script.CastTraitsWorker;
+import com.acttub.actingapi.reading.reading.app.script.ReadingExampleRepository;
+import com.acttub.actingapi.reading.reading.app.script.ReadingExampleService;
+import com.acttub.actingapi.reading.reading.app.script.ScriptFileCleanup;
+import com.acttub.actingapi.reading.reading.app.script.ScriptFileStorage;
+import com.acttub.actingapi.reading.reading.app.script.ScriptImportRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptImportService;
+import com.acttub.actingapi.reading.reading.app.script.ScriptPlan;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptService;
+import com.acttub.actingapi.reading.reading.app.script.ScriptUploadRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptUploadService;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptFileRules;
 import tools.jackson.databind.ObjectMapper;
 import com.google.genai.Client;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -129,11 +124,9 @@ class ReadingConfiguration {
     @Bean
     CloudVoiceService cloudVoiceService(CloudVoiceRepository repository, CloudVoiceStorage storage,
             VoiceEngine engine, CloudVoiceSettings settings, Clock clock, ObjectProvider<VoicePlan> plan,
-            SessionRepository sessions, ScriptRepository scripts,
-            com.acttub.actingapi.platform.observability.LlmTelemetry telemetry) {
-        // 회차의 다음 상대 대사를 미리 만든다(SOMA-949).
+            UpcomingVoiceLines upcoming, com.acttub.actingapi.platform.observability.LlmTelemetry telemetry) {
         return new CloudVoiceService(repository, storage, engine, settings, clock,
-                plan.getIfAvailable(() -> VoicePlan.NONE), new SessionUpcomingVoiceLines(sessions, scripts), null, telemetry);
+                plan.getIfAvailable(() -> VoicePlan.NONE), upcoming, null, telemetry);
     }
 
     @Bean
@@ -152,30 +145,21 @@ class ReadingConfiguration {
     @Bean
     ScriptUploadService scriptUploadService(ScriptUploadRepository uploads, ScriptImportRepository imports,
             ScriptFileStorage storage, ScriptFileCleanup cleanup, Clock clock) {
+        DocumentText.prepare();
         return new ScriptUploadService(uploads, imports, storage, cleanup, clock, new ScriptUploadService.ReadLimits(
                 ScriptFileRules.READ_CONCURRENCY, ScriptFileRules.READ_WAIT, ScriptFileRules.READ_TIMEOUT));
     }
 
     @Bean
     ScriptImportService scriptImportService(ScriptImportRepository imports, ScriptUploadService uploads,
-            CanonicalJson canonical, Clock clock, ObjectProvider<ScriptPlan> plan) {
-        return new ScriptImportService(imports, uploads, canonical, clock, plan.getIfAvailable(() -> ScriptPlan.UNLIMITED));
+            CanonicalJson canonical, Clock clock, ObjectProvider<ScriptPlan> plan, FailureReporter failures) {
+        return new ScriptImportService(imports, uploads, canonical, clock, plan.getIfAvailable(() -> ScriptPlan.UNLIMITED), failures);
     }
 
-    /** 줄 두 번째 의견(SOMA-663 J1). 키가 없으면 그 단계를 건너뛴다. */
     @Bean
-    ScriptSplitWorker scriptSplitWorker(AiJobLedger ledger, ScriptImportRepository imports, OpenAiTextGenerators generators,
-            LlmTelemetry telemetry, FailureReporter failures, Clock clock, ObjectMapper json,
-            @Value("${OPENROUTER_SCRIPT_REVIEW_API_KEY:}") String reviewKey,
-            @Value("${SCRIPT_REVIEW_MODEL:" + ScriptSplitRules.REVIEW_MODEL + "}") String reviewModel,
-            @Value("${SCRIPT_SPLIT_MODE:llm}") String splitMode,
-            ObjectProvider<ScriptSplitListener> listener) {
-        LineDecider decider = reviewKey.isBlank() ? null
-                : new OpenRouterLineDecider(json,
-                reviewModel.isBlank() ? ScriptSplitRules.REVIEW_MODEL : reviewModel.strip(), reviewKey.strip(), Duration.ofSeconds(20),
-                ScriptSplitRules.REVIEW_IN_FLIGHT);
-        return new ScriptSplitWorker(ledger, imports, generators.scriptSplit(), telemetry, failures, clock, decider,
-                ScriptSplitRules.REVIEW, ScriptSplitRules.SAME_SPEAKER_MIN, listener.getIfAvailable(), ScriptSplitMode.parse(splitMode));
+    CastTraitsWorker castTraitsWorker(AiJobLedger ledger, ScriptImportRepository imports, OpenAiTextGenerators generators,
+            LlmTelemetry telemetry, FailureReporter failures, Clock clock) {
+        return new CastTraitsWorker(ledger, imports, generators.scriptSplit(), telemetry, failures, clock);
     }
 
     @Bean

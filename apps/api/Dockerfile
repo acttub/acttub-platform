@@ -7,8 +7,7 @@
 # 설정은 전부 런타임 env 로 받는다(deploy/home/compose.yml, .env.example). 구운 커밋만 빌드 인자로 굽는다(아래).
 FROM eclipse-temurin:25-jre-noble
 
-# ffmpeg·ffprobe 는 영상 압축(GeminiVideoCompressor)·음성 추출(AudioExtractor)·영상 청크(VideoRecordChunks)·
-# 리딩 녹음 변환(AudioTranscoder)·길이 측정(VideoDurationProbe)·보관함 포스터(PosterFrameExtractor)가 PATH 에서 찾는다. 문서에 없던 호스트 의존을 이미지에 넣는다.
+# ffmpeg·ffprobe 는 음성 추출(AudioExtractor)·리딩 녹음 변환(AudioTranscoder)·길이 측정(VideoProbe)·보관함 포스터(PosterFrameExtractor)가 PATH 에서 찾는다. 문서에 없던 호스트 의존을 이미지에 넣는다.
 # tesseract(한국어 포함)는 글자 없는 그림 PDF 대본의 글자 인식(DocumentText)이 PATH 에서 찾는다.
 # curl 은 compose healthcheck 와 배포 스크립트의 /health 확인이 쓴다.
 RUN apt-get update \
@@ -18,7 +17,8 @@ RUN apt-get update \
 # non-root. 고정 uid 라 볼륨을 붙이더라도 호스트 쪽 소유권을 예측할 수 있다.
 RUN useradd --system --uid 10001 --user-group --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app
-COPY --chown=app:app build/libs/acting-api.jar /app/acting-api.jar
+# jar 는 root 것이라 읽기만 된다. 올린 문서를 읽는 자식(DocumentProcess)도 같은 사용자로 돌아, 거기서 뚫려도 서버의 코드는 바뀌지 않는다.
+COPY build/libs/acting-api.jar /app/acting-api.jar
 USER app
 
 # 이 이미지를 구운 커밋. /health 의 commit(HealthController, 앞 7자)과 Sentry 릴리스가 된다. 이미지 이름은 커밋이 아니라

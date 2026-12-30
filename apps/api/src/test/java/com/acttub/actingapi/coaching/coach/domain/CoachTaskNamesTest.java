@@ -15,10 +15,10 @@ class CoachTaskNamesTest {
     @Test void practiceLoopTaskNamesAreTheStoredText() {
         assertThat(List.of(PracticeLoopRouter.WANT, PracticeLoopRouter.GAP, PracticeLoopRouter.FIND, PracticeLoopRouter.EASY,
                 PracticeLoopRouter.REASK, PracticeLoopRouter.PROPOSE, PracticeLoopRouter.POINT_OUT, PracticeLoopRouter.POINT_OUT_OTHER,
-                PracticeLoopRouter.ANSWER, PracticeLoopRouter.LET_GO, PracticeLoopRouter.ASK_DONE, PracticeLoopRouter.WRAP_UP,
-                PracticeLoopRouter.WRAP_DONE, PracticeLoopRouter.END, PracticeLoopRouter.SHOW))
+                PracticeLoopRouter.ANSWER, PracticeLoopRouter.LET_GO, PracticeLoopRouter.WRAP_UP, PracticeLoopRouter.END,
+                PracticeLoopRouter.SHOW))
                 .containsExactly("원하는 것 묻기", "어긋남 보기", "스스로 찾기", "쉽게 묻기", "다시 묻기", "답 제안하기", "짚어주기",
-                        "짚어주기(다른 쪽)", "답하기", "내려놓기", "한 일 묻기", "정리하기", "정리하기(다르게)", "끝", "비추기");
+                        "짚어주기(다른 쪽)", "답하기", "내려놓기", "정리하기", "끝", "비추기");
     }
 
     @Test void oldStatusNamesStayReadable() {

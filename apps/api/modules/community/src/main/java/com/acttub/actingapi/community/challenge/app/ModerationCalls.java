@@ -19,11 +19,11 @@ final class ModerationCalls {
     }
 
     static EntryModerationModel.Output judge(EntryModerationModel model, LlmTelemetry telemetry,
-            AiReportRepository.Video video, String instruction) {
+            EntryModerationModel.Video video, String instruction, String material) {
         Instant started = Instant.now();
         long start = System.nanoTime();
         try {
-            EntryModerationModel.Output output = model.judge(video, instruction);
+            EntryModerationModel.Output output = model.judge(video, instruction, material);
             telemetry.record(new LlmCall(LlmStep.CHALLENGE_MODERATION, null, null, output.model(), "", "", output.tokens(),
                     started, Duration.ofNanos(System.nanoTime() - start), null, Map.of()));
             return output;

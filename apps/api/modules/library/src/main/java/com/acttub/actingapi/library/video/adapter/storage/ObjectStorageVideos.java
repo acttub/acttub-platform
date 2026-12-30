@@ -6,6 +6,7 @@ import com.acttub.actingapi.library.video.app.VideoStorage;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.platform.web.NoCredentialsError;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
+import com.acttub.actingapi.integration.storage.UploadedVideo;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -41,12 +42,21 @@ class ObjectStorageVideos implements VideoStorage {
     }
 
     @Override
-    public Stored head(String objectKey) {
-        ObjectStorage available = storage.getIfAvailable();
-        if (available == null) {
-            return null;
-        }
-        StoredObjectMetadata metadata = available.head(objectKey);
+    public Uploaded open(String objectKey) {
+        requireConfigured();
+        ObjectStorage.Opened opened = storage.getObject().open(objectKey, UploadedVideo.START_BYTES);
+        return opened == null ? null : new Uploaded(stored(opened.metadata()), opened.metadata().contentType(), opened.start());
+    }
+
+    @Override
+    public Stored copy(String sourceKey, Uploaded source, String targetKey) {
+        requireConfigured();
+        var metadata = new StoredObjectMetadata(source.stored().byteSize(), source.contentType(), source.stored().etag());
+        return stored(UploadedVideo.copyWithoutMetadata(
+                storage.getObject(), sourceKey, new ObjectStorage.Opened(metadata, source.start()), targetKey));
+    }
+
+    private static Stored stored(StoredObjectMetadata metadata) {
         return metadata == null ? null : new Stored(metadata.sizeBytes(), metadata.etag());
     }
 

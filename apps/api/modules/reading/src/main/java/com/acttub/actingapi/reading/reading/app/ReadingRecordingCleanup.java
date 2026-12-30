@@ -25,6 +25,6 @@ public interface ReadingRecordingCleanup {
      */
     UUID schedule(UUID userId, List<String> objectKeys, Instant now);
 
-    /** 방금 올린 것을 커밋 뒤에 바로 한 번 시도한다. 어떤 실패도 밖으로 나가지 않는다. */
+    /** 방금 올린 것을 커밋 뒤에 바로 한 번 시도한다. 끝나기를 기다리지 않고, 어떤 실패도 밖으로 나가지 않는다. */
     void attempt(List<UUID> operationIds);
 }

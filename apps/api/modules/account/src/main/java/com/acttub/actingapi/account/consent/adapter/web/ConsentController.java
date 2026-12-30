@@ -19,6 +19,7 @@ import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.schema.ConsentAction;
 import com.acttub.actingapi.platform.security.AccessLevel;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -101,10 +103,13 @@ class ConsentController {
             description = "Successful Response",
             content = @Content(schema = @Schema(implementation = ConsentEntryResponse.class)))
     @GetMapping("/entry")
-    ConsentEntryResponse getEntry(HttpServletRequest request) {
+    ConsentEntryResponse getEntry(
+            @Parameter(description = "false 면 문서 본문을 빈 글로 준다. 판정만 다시 볼 때 쓴다.")
+            @RequestParam(name = "include_body", defaultValue = "true") boolean includeBody,
+            HttpServletRequest request) {
         // 게스트에게도 열려 있다 — 웹은 이 응답의 privacy 행 하나로 계측을 켠다.
         var user = auth.rateLimitedUser(request);
-        return entry(consents.entryFor(user.id(), user.guest()));
+        return entry(consents.entryFor(user.id(), user.guest()), includeBody);
     }
 
     @Operation(
@@ -163,20 +168,20 @@ class ConsentController {
                 .toList());
     }
 
-    private static ConsentEntryResponse entry(ConsentEntry entry) {
+    private static ConsentEntryResponse entry(ConsentEntry entry, boolean includeBody) {
         ConsentEntryStatus status = switch (entry.status()) {
             case ALLOWED -> ConsentEntryStatus.allowed;
             case DECISION_REQUIRED -> ConsentEntryStatus.decision_required;
         };
         return new ConsentEntryResponse(
                 status,
-                entry.documents().stream().map(ConsentController::entryDocument).toList(),
+                entry.documents().stream().map(row -> entryDocument(row, includeBody)).toList(),
                 entry.undecidedDocuments().stream()
-                        .map(ConsentController::entryDocument)
+                        .map(row -> entryDocument(row, includeBody))
                         .toList());
     }
 
-    private static ConsentEntryDocument entryDocument(ConsentEntry.DocumentDecision row) {
+    private static ConsentEntryDocument entryDocument(ConsentEntry.DocumentDecision row, boolean includeBody) {
         ConsentDocument document = row.document();
         String currentDecision = row.isUndecided() ? null : row.currentDecision().action();
         return new ConsentEntryDocument(
@@ -184,7 +189,7 @@ class ConsentController {
                 document.type(),
                 document.version(),
                 document.title(),
-                document.body(),
+                includeBody ? document.body() : "",
                 document.required(),
                 document.publishedAt(),
                 currentDecision,

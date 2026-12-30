@@ -212,9 +212,10 @@ class AuditionEndpointIT {
         final List<String> calls = new ArrayList<>();
 
         @Override
-        public List<AuditionPosting> read(String source, LocalDate today) {
+        public Reading read(String source, LocalDate today) {
             calls.add(source);
-            return postings.getOrDefault(source, List.of());
+            List<AuditionPosting> read = postings.getOrDefault(source, List.of());
+            return new Reading(read, read.size(), 0, 0);
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.acttub.actingapi.notification.push.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -28,7 +29,7 @@ class PracticeReminderServiceTest {
     private static final UUID OTHER = UUID.fromString("00000000-0000-0000-0000-0000000000a2");
 
     private static Instant kst(String dateTime) {
-        return LocalDateTime.parse(dateTime).atZone(PracticeReminderPolicy.SEOUL).toInstant();
+        return LocalDateTime.parse(dateTime).atZone(SEOUL).toInstant();
     }
 
     /** 메모리 저장소. 회원 상태를 직접 적어 두고, 보낸 기록(선점)을 쌓는다. */
@@ -103,7 +104,7 @@ class PracticeReminderServiceTest {
             @Override public void register(UUID userId, String token, String platform, String appVersion) { throw new AssertionError(); }
             @Override public void unregister(String token) { }
             @Override public List<PushTarget> analysisDoneTargets(UUID sessionId) { return List.of(); }
-            @Override public List<PushTarget> scriptSplitTargets(UUID userId) { return List.of(); }
+            @Override public List<PushTarget> inviteRewardTargets(UUID userId) { return List.of(); }
             @Override public List<PushTarget> pronunciationReportTargets(UUID userId, String minAppVersion) { return List.of(); }
             @Override public List<PushTarget> directMessageTargets(UUID userId) { return List.of(); }
         };
@@ -116,7 +117,7 @@ class PracticeReminderServiceTest {
             @Override public void register(UUID userId, String token, String platform, String appVersion) { throw new AssertionError(); }
             @Override public void unregister(String token) { unregistered.add(token); }
             @Override public List<PushTarget> analysisDoneTargets(UUID sessionId) { return List.of(); }
-            @Override public List<PushTarget> scriptSplitTargets(UUID userId) { return List.of(); }
+            @Override public List<PushTarget> inviteRewardTargets(UUID userId) { return List.of(); }
             @Override public List<PushTarget> pronunciationReportTargets(UUID userId, String minAppVersion) { return List.of(); }
             @Override public List<PushTarget> directMessageTargets(UUID userId) { return List.of(); }
         };
@@ -141,6 +142,16 @@ class PracticeReminderServiceTest {
         run("2026-10-21T21:00");
         assertThat(sent).hasSize(1);
         assertThat(repo.claims).hasSize(1);
+    }
+
+    @Test
+    void neverLooksForCandidatesAtNight() {
+        repo.failCandidates = true;
+        run("2026-10-21T23:00");
+        run("2026-10-22T08:59");
+        assertThat(failures.contexts()).isEmpty();
+        run("2026-10-22T09:00");
+        assertThat(failures.contexts()).hasSize(1);
     }
 
     @Test

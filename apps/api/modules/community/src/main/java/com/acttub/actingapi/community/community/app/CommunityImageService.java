@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.acttub.actingapi.community.community.app.CommunityImageRepository.LegacyImage;
 import com.acttub.actingapi.community.community.app.CommunityImageRepository.PendingImage;
 import com.acttub.actingapi.integration.storage.PhotoUploadType;
 import com.acttub.actingapi.platform.web.ApiException;
@@ -31,6 +32,7 @@ public class CommunityImageService {
     static final Duration UPLOAD_TTL = Duration.ofMinutes(30);
     /** 글에 붙지 않은 올리기는 이만큼 지나면 매시 일이 지운다. */
     static final Duration UNATTACHED_TTL = Duration.ofHours(24);
+    static final int RENAME_BATCH = 100;
     public static final int VIEW_SECONDS = 60 * 60;
 
     private final CommunityImageRepository images;
@@ -58,8 +60,7 @@ public class CommunityImageService {
         Instant now = clock.instant();
         Instant expiresAt = now.plus(UPLOAD_TTL);
         UUID imageId = UUID.randomUUID();
-        String objectKey = "community/" + userId + "/" + imageId.toString().replace("-", "")
-                + PhotoUploadType.objectSuffix(mimeType);
+        String objectKey = CommunityImageKeys.of(imageId, PhotoUploadType.objectSuffix(mimeType));
         long size = sizeBytes.longValueExact();
         if (!images.begin(new PendingImage(imageId, userId, null, objectKey, mimeType, size, expiresAt, false),
                 PENDING_LIMIT, now)) {
@@ -88,6 +89,9 @@ public class CommunityImageService {
             if (stored != pending.sizeBytes()) {
                 throw new ApiException(409, "upload_size_mismatch");
             }
+            if (!storage.removeMetadata(pending.objectKey(), pending.mimeType(), stored)) {
+                throw new ApiException(415, "unsupported_media_type");
+            }
             images.markUploaded(imageId, now);
         }
         return new ImageView(imageId, storage.viewUrl(pending.objectKey(), VIEW_SECONDS));
@@ -114,7 +118,8 @@ public class CommunityImageService {
             if (!pending.uploaded()) {
                 storage.requireConfigured();
                 Long stored = storage.sizeOf(pending.objectKey());
-                if (stored == null || stored != pending.sizeBytes()) {
+                if (stored == null || stored != pending.sizeBytes()
+                        || !storage.removeMetadata(pending.objectKey(), pending.mimeType(), stored)) {
                     throw invalidImage();
                 }
                 images.markUploaded(imageId, clock.instant());
@@ -140,6 +145,39 @@ public class CommunityImageService {
         List<UUID> scheduled = images.sweepUnattached(now.minus(UNATTACHED_TTL), now);
         attemptCleanup(scheduled);
         return scheduled.size();
+    }
+
+    /**
+     * 익명 글에 붙은 사진 가운데 옛 키로 남은 것을 새 키로 옮긴다: 새 키로 복사해 촬영 정보를 지우고, 행의 키를 바꾸면서 옛 객체의 삭제를 장부에
+     * 올린다. 새 키가 정해져 있어 여러 번 돌거나 도중에 꺼져도 결과가 같다. 하나가 실패해도 나머지는 옮기고, 실패했거나 그사이 원본이 바뀐 것은 다음 차례에
+     * 다시 한다. 자주 도는 일이 부른다 — 배포 전에 받은 자리의 사진이 나중에 익명 글에 붙을 수 있다.
+     *
+     * @return 옮긴 수
+     */
+    public int renameAnonymous() {
+        int renamed = 0;
+        RuntimeException failed = null;
+        for (LegacyImage image : images.legacyAnonymous(RENAME_BATCH)) {
+            try {
+                String target = CommunityImageKeys.withoutUploader(image.objectKey());
+                // 객체가 이미 없으면 옮길 것이 없다. 키만 바꿔 다시 집히지 않게 한다.
+                if (!storage.copyWithoutMetadata(image.objectKey(), target)) {
+                    continue;
+                }
+                attemptCleanup(images.rename(image, target, clock.instant()));
+                renamed++;
+            } catch (RuntimeException exception) {
+                if (failed == null) {
+                    failed = exception;
+                } else {
+                    failed.addSuppressed(exception);
+                }
+            }
+        }
+        if (failed != null) {
+            throw failed;
+        }
+        return renamed;
     }
 
     static ApiException invalidImage() {

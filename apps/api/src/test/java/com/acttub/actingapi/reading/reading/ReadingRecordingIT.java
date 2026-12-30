@@ -38,6 +38,7 @@ import com.acttub.actingapi.integration.media.AudioTranscoder;
 import com.acttub.actingapi.integration.media.Ffmpeg;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
+import com.acttub.actingapi.support.M4aFile;
 import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import tools.jackson.databind.JsonNode;
@@ -64,6 +65,7 @@ import org.springframework.test.web.servlet.request.AbstractMockHttpServletReque
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.reading.reading.domain.RecordingRules;
 
 /**
  * reading.recording 의 "검증 방법" 가운데 서버가 맡는 항목을 HTTP 와 실제 Postgres 로 본다. 오브젝트 스토리지는 메모리의
@@ -80,7 +82,7 @@ class ReadingRecordingIT {
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
     private static final long TRANSFER_GATE = 546_004L;
     private static final OffsetDateTime PUBLISHED = OffsetDateTime.of(2026, 10, 1, 0, 0, 0, 0, ZoneOffset.UTC);
-    private static final byte[] M4A = java.util.Arrays.copyOf("m4a-bytes".getBytes(StandardCharsets.UTF_8), 2048);
+    private static final byte[] M4A = M4aFile.of(Duration.ofSeconds(1), 2048);
 
     @Value("${spring.datasource.url}")
     private String databaseUrl;
@@ -132,6 +134,7 @@ class ReadingRecordingIT {
         }
         storage.clear();
         ffmpeg.failing.set(false);
+        ffmpeg.commands.clear();
         clock.set(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
         address = "10.50.0." + ADDRESSES.incrementAndGet();
         member = member();
@@ -187,7 +190,7 @@ class ReadingRecordingIT {
         storage.failing.add(firstKey);
 
         UUID second = UUID.randomUUID();
-        JsonNode take2 = upload(bearer, session, second, script.dialogue(1), 2, "audio/mp4", java.util.Arrays.copyOf("retake".getBytes(StandardCharsets.UTF_8), 2100), 1200,
+        JsonNode take2 = upload(bearer, session, second, script.dialogue(1), 2, "audio/mp4", M4aFile.of(Duration.ofSeconds(1), 2100), 1200,
                 "none", null, null, 201);
 
         String secondKey = "reading/" + member + "/" + session + "/" + script.dialogue(1) + "/" + second + ".m4a";
@@ -301,10 +304,34 @@ class ReadingRecordingIT {
         assertThat(count("reading_recordings")).isZero();
         assertThat(storage.objects).isEmpty();
 
-        JsonNode limit = upload(bearer, session, UUID.randomUUID(), script.dialogue(1), 1, "audio/mp4", new byte[10_000_000], 180_000, "none",
+        JsonNode limit = upload(bearer, session, UUID.randomUUID(), script.dialogue(1), 1, "audio/mp4", M4aFile.of(Duration.ofSeconds(180), 10_000_000), 180_000, "none",
                 null, null, 201);
         assertThat(LenientJson.longValue(limit.path("byte_size"))).isEqualTo(10_000_000L);
         assertThat(LenientJson.intValue(limit.path("duration_ms"))).isEqualTo(180_000);
+    }
+
+    @Test
+    @DisplayName("reading.recording: m4a 의 길이는 서버가 파일에서 잰다 — 한도를 넘으면 기기가 적은 길이와 상관없이 422 recording_too_long 이고 행·객체가 없다. 조금 넘은 것은 저장한다. 길이를 읽지 못한 것은 변환해 저장하고, 변환도 안 되면 503 이다")
+    void readingRecording_theServerMeasuresTheLengthOfAnM4a() throws Exception {
+        assertThat(upload(bearer, session, UUID.randomUUID(), script.dialogue(1), 1, "audio/mp4",
+                M4aFile.of(Duration.ofSeconds(200), 2048), 1000, "none", null, null, 422))
+                .isEqualTo(mapper.readTree("{\"detail\":\"recording_too_long\"}"));
+        assertThat(count("reading_recordings")).isZero();
+        assertThat(storage.objects).isEmpty();
+
+        upload(bearer, session, UUID.randomUUID(), script.dialogue(1), 1, "audio/mp4",
+                M4aFile.of(Duration.ofSeconds(182), 2048), 180_000, "none", null, null, 201);
+        assertThat(ffmpeg.commands).as("길이를 읽은 m4a 는 변환하지 않는다").isEmpty();
+
+        byte[] unreadable = java.util.Arrays.copyOf("m4a-bytes".getBytes(StandardCharsets.UTF_8), 2048);
+        assertThat(LenientJson.longValue(upload(bearer, session, UUID.randomUUID(), script.dialogue(3), 1, "audio/mp4", unreadable, 1000,
+                "none", null, null, 201).path("byte_size"))).isEqualTo(FakeFfmpeg.OUTPUT.length);
+        assertThat(ffmpeg.commands).singleElement().asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.list(String.class))
+                .containsSequence("-t", "180000ms");
+        ffmpeg.failing.set(true);
+        assertThat(upload(bearer, session, UUID.randomUUID(), script.dialogue(3), 2, "audio/mp4", unreadable, 1000, "none", null, null, 503))
+                .isEqualTo(mapper.readTree("{\"detail\":\"audio_conversion_failed\"}"));
+        assertThat(count("reading_recordings")).isEqualTo(2);
     }
 
     @Test
@@ -427,6 +454,10 @@ class ReadingRecordingIT {
 
         JsonNode rejected = upload(bearer, session, UUID.randomUUID(), script.dialogue(1), 3, "audio/mp4", M4A, 1000, "none", "글자", null, 422);
         assertThat(rejected.path("detail").isArray()).isTrue();
+        String longest = "가".repeat(RecordingRules.TRANSCRIPT_MAX);
+        upload(bearer, session, UUID.randomUUID(), script.dialogue(1), 3, "audio/mp4", M4A, 1000, "stt", longest, null, 201);
+        assertThat(upload(bearer, session, UUID.randomUUID(), script.dialogue(1), 4, "audio/mp4", M4A, 1000, "stt", longest + "가", null, 422)
+                .path("detail").isArray()).as("받아쓴 글의 글자 수 상한").isTrue();
     }
 
     @Test

@@ -14,8 +14,12 @@ import tools.jackson.databind.annotation.JsonNaming;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 final class AuthDtos {
+    /** 가입 제출 하나에 싣는 결정의 수. 동의 문서 수보다 넉넉하다. */
+    static final int DECISIONS_MAX = 50;
+
     private AuthDtos() {
     }
 
@@ -48,9 +52,26 @@ final class AuthDtos {
     @Schema(name = "SignupRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     record SignupRequest(
             @NotNull @CredentialField @JsonProperty("signup_token") String signupToken,
-            @NotNull List<@NotNull @Valid SignupDecisionInput> decisions,
+            @NotNull @Size(max = DECISIONS_MAX) List<@NotNull @Valid SignupDecisionInput> decisions,
             @Schema(description = "\"만 14세 이상이에요\" 확인. true면 확인 시각을 남긴다. 다음 단계에서 필수가 된다.")
-            @JsonProperty("age_confirmed") Boolean ageConfirmed) {
+            @JsonProperty("age_confirmed") Boolean ageConfirmed,
+            @Valid SignupUtmInput utm) {
+    }
+
+    /** 칸 이름은 주소의 {@code utm_*} 에서 앞 글자를 뺀 것이다. 못 쓰는 값이 와도 가입은 막지 않는다. */
+    @Schema(
+            name = "SignupUtm",
+            description = """
+                    웹 가입의 광고 표시 값(선택). 새 계정의 최초 유입 출처로 계정과 함께 저장한다. 값은 영문·숫자로
+                    시작하고 영문·숫자·점·밑줄·하이픈만 쓴 1~64자다. 어긋난 칸은 비우고, source가 없거나
+                    어긋나면 출처를 남기지 않는다. 어느 쪽이든 가입은 된다.""",
+            additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    record SignupUtmInput(
+            @Schema(nullable = true, example = "instagram") String source,
+            @Schema(nullable = true, example = "paid_social") String medium,
+            @Schema(nullable = true) String campaign,
+            @Schema(nullable = true) String content,
+            @Schema(nullable = true) String term) {
     }
 
     @Schema(name = "SignupDecision", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)

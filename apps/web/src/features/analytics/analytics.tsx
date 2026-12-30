@@ -20,12 +20,7 @@ import {
   stopPostHog,
   trackScreenViewed,
 } from "@/lib/analytics/posthog";
-import {
-  activateWebAttribution,
-  captureInitialWebAttribution,
-  pauseWebAttribution,
-  watchWebAttributionSession,
-} from "@/lib/analytics/web-attribution";
+import { captureSignupUtm } from "@/lib/analytics/signup-utm";
 import { createAnalyticsMeasurementSwitch } from "./measurement-switch";
 
 /**
@@ -44,11 +39,9 @@ export const analyticsConsentGate: AnalyticsConsentGate = createAnalyticsConsent
     grant: grantAnalyticsConsent,
     startPostHog,
     setAnalyticsUser,
-      activateAttribution: activateWebAttribution,
     revoke: revokeAnalyticsConsent,
     clearAnalyticsUser,
     stopPostHog,
-    pauseAttribution: pauseWebAttribution,
   }),
 );
 
@@ -68,11 +61,8 @@ let firstCheck: Promise<boolean> | null = null;
  */
 export function Analytics() {
   const pathname = usePathname();
-  // 자식 화면의 redirect effect보다 먼저 실제 최초 URL을 잡는다. 모듈 안에서 첫 호출만 받으며,
-  // 이때 이미 게스트가 있으면 재방문 UTM을 가입 출처 후보로 만들지 않는다.
-  if (typeof window !== "undefined") {
-    captureInitialWebAttribution(window.location.search);
-  }
+  // 자식 화면의 redirect effect보다 먼저 실제 최초 URL을 잡는다. 가입할 때 이 값을 함께 보낸다.
+  if (typeof window !== "undefined") captureSignupUtm(window.location.search);
 
   useEffect(() => {
     startAnalytics();
@@ -93,11 +83,9 @@ export function Analytics() {
     // 게스트의 끝(앱으로 옮겨진 것 포함)과 새 게스트의 시작에는 묻지 않고 끈다. 다른 탭에서
     // 일어난 것도 같다.
     const unsubscribeGuest = watchGuestSession(analyticsConsentGate);
-    const unsubscribeAttribution = watchWebAttributionSession();
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       unsubscribeGuest();
-      unsubscribeAttribution();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);

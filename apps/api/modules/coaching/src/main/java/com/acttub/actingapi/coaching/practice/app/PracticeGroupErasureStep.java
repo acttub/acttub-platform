@@ -6,7 +6,7 @@ package com.acttub.actingapi.coaching.practice.app;
  * <p><b>적힌 순서가 실행 순서다.</b> 자리마다 그 표의 주인이 {@link PracticeGroupErasurePart} 로 맡는다.
  */
 public enum PracticeGroupErasureStep {
-    /** 진행 중인 분석·기억 갱신을 멈추고 작업 행을 사람과 끊는다. */
+    /** 진행 중인 분석·기억 갱신을 멈추고 작업 행을 사람과 끊는다. 다른 연습의 도는 기억 갱신은 다시 읽게 한다. */
     AI_JOBS,
     /** 배우가 직접 쓴 일지를 지운다. */
     ACTOR_JOURNALS,

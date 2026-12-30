@@ -133,8 +133,8 @@ public class PortfolioService {
         Instant now = clock.instant();
         Instant expiresAt = now.plus(PHOTO_UPLOAD_TTL);
         UUID photoId = UUID.randomUUID();
-        String objectKey = "users/" + userId + "/portfolio/"
-                + photoId.toString().replace("-", "") + PhotoUploadType.objectSuffix(contentType);
+        // 공유 링크를 받은 사람에게 이 이름이 든 주소가 나간다. 회원 번호를 넣지 않는다.
+        String objectKey = "portfolio/" + photoId.toString().replace("-", "") + PhotoUploadType.objectSuffix(contentType);
         PortfolioRepository.PhotoSlot slot = activeOnly(() -> portfolios.beginPhoto(
                 userId,
                 new PendingPhoto(photoId, objectKey, contentType, sizeBytes.longValueExact(), expiresAt, false),
@@ -171,6 +171,9 @@ public class PortfolioService {
         }
         if (stored != pending.sizeBytes()) {
             throw new ApiException(409, "upload_size_mismatch");
+        }
+        if (!photos.removeMetadata(pending.objectKey(), pending.mimeType(), stored)) {
+            throw new ApiException(415, "unsupported_media_type");
         }
         return activeOnly(() -> {
             portfolios.completePhoto(userId, photoId, now);

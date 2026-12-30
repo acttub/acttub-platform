@@ -12,29 +12,26 @@ import java.util.regex.Pattern;
 public final class CoachReplyText {
     private CoachReplyText() { }
 
-    private static final Pattern DESIGN = Pattern.compile("(?s)<설계>\\s*(.*?)\\s*</설계>");
-    private static final Pattern STATUS = Pattern.compile("(?s)<상태>\\s*(.*?)\\s*</상태>");
-    private static final Pattern COACH = Pattern.compile("(?s)<코치>\\s*(.*?)\\s*(?:</코치>|$)");
-    // 숨은 메모 태그 이름. 모델이 <생각> 대신 영어 <thought>·<think>로 쓰는 일이 있다(2026-10-11 00:59 운영, 배우 화면에 "<thought>"가 나갔다).
-    private static final String THINKING_NAME = "(?:생각|thought|think|thinking)";
-    private static final Pattern STRAY_TAG = Pattern.compile("(?iu)</?(?:설계|상태|코치|다음 테이크|보기|카드|인물 카드|장면|" + THINKING_NAME + ")>");
+    // 칸 안쪽의 앞뒤 공백은 꺼낸 뒤에 걷는다. 식 안에 공백 반복을 겹쳐 두면 닫지 않은 칸 뒤의 긴 공백에서 되짚느라 아주 느려진다.
+    private static final Pattern DESIGN = Pattern.compile("(?s)<설계>(.*?)</설계>");
+    private static final Pattern STATUS = Pattern.compile("(?s)<상태>(.*?)</상태>");
+    private static final Pattern COACH = Pattern.compile("(?s)<코치>(.*?)(?:</코치>|$)");
     /** 목적별 코칭(SOMA-719)의 숨은 칸. 서버가 응답의 버튼·결과 카드·인물 카드·장면으로 따로 내보내고 코치 말에서는 뗀다. 닫지 않았으면 끝까지 칸이다. */
     public static final Pattern PURPOSE_BLOCK = Pattern.compile("(?s)<(보기|카드|인물 카드|장면)>.*?(?:</\\1>|$)");
     // 둘째 응답부터 코치가 말하기 전에 적는 숨은 메모. 배우 화면·저장 대화에 넣지 않는다.
-    private static final Pattern THINKING = Pattern.compile("(?isu)<(" + THINKING_NAME + ")>.*?</\\1>");
-    private static final Pattern THINKING_OPEN = Pattern.compile("(?iu)<" + THINKING_NAME + ">");
-    private static final Pattern THINKING_CLOSE = Pattern.compile("(?iu)</" + THINKING_NAME + ">");
+    private static final Pattern THINKING = Pattern.compile("(?isu)<(" + HiddenBlocks.THINKING + ")>.*?</\\1>");
+    private static final Pattern THINKING_OPEN = Pattern.compile("(?iu)<" + HiddenBlocks.THINKING + ">");
     /**
      * 꺾쇠를 닫지 않은 메모 태그만 있는 줄("<thought" 다음 줄바꿈). 그 아래가 배우에게 할 말이었다.
      * 2026-10-14~10-22 운영에서 8번, 배우 화면 맨 앞에 "<thought"가 그대로 나갔다(닫는 꺾쇠가 없어 위 태그 패턴에 안 걸렸다).
      */
     static final Pattern UNCLOSED_THINKING_LINE = Pattern.compile(
-            "(?imu)^[ \\t]*</?" + THINKING_NAME + "(?![\\p{L}\\p{N}_>-])[^>\\n]*$\\R?");
+            "(?imu)^[ \\t]*</?" + HiddenBlocks.THINKING + "(?![\\p{L}\\p{N}_>-])[^>\\n]*$\\R?");
     // 닫는 태그를 빠뜨렸을 때 메모의 칸 줄만 걷어낸다.
     private static final Pattern THINKING_LINE = Pattern.compile(
-            "(?imu)^\\s*(?:<" + THINKING_NAME + ">\\s*$|(?:배우가 한 말|배우가 지금 원하는 것|이번 목표|내 대답|끝 질문|글자 수)\\s*:.*$)\\R?");
+            "(?imu)^\\s*(?:<" + HiddenBlocks.THINKING + ">\\s*$|" + HiddenBlocks.MEMO_HEAD + ".*$)\\R?");
     // 마무리2 에서 모델이 건넨 행동을 노트에 남기려고 쓰게 하는 숨은 줄. 배우에게는 보이지 않는다.
-    private static final Pattern NEXT_TAKE_TAG = Pattern.compile("(?s)<다음 테이크>\\s*(.*?)\\s*</다음 테이크>");
+    private static final Pattern NEXT_TAKE_TAG = Pattern.compile("(?s)<다음 테이크>(.*?)</다음 테이크>");
     /** 닫는 꺾쇠가 빠진 숨은 줄 끝("</다음 테이크"). 2026-10-21 재생: 정리 말에 "~좋아요.</다음 테이크"가 그대로 보였다. */
     private static final Pattern NEXT_TAKE_OPEN_CLOSE = Pattern.compile("</다음 테이크(?!>)");
 
@@ -80,15 +77,15 @@ public final class CoachReplyText {
         rest = THINKING.matcher(rest).replaceAll("");
         rest = PURPOSE_BLOCK.matcher(rest).replaceAll("");
         // 여는 태그 없이 </생각>만 남았으면 그 앞은 모두 메모다(실험에서 실제로 나왔다).
-        Matcher close = THINKING_CLOSE.matcher(rest);
+        Matcher close = HiddenBlocks.THINKING_CLOSE.matcher(rest);
         int strayClose = -1;
         while (close.find()) strayClose = close.end();
         if (strayClose >= 0) rest = rest.substring(strayClose);
         if (THINKING_OPEN.matcher(rest).find()) rest = THINKING_LINE.matcher(rest).replaceAll("");
         rest = UNCLOSED_THINKING_LINE.matcher(rest).replaceAll("");
         Matcher coach = COACH.matcher(rest);
-        String message = coach.find() ? coach.group(1) : rest;
-        message = STRAY_TAG.matcher(message).replaceAll("");
+        String message = coach.find() ? coach.group(1).trim() : rest;
+        message = HiddenBlocks.STRAY_TAG.matcher(message).replaceAll("");
         return new Parsed(design, status, TRAILING_JAMO.matcher(message).replaceAll("").strip());
     }
 
@@ -363,12 +360,14 @@ public final class CoachReplyText {
         return "";
     }
 
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\[(상대|인물)\\]");
+    private static final java.util.Map<String, String> PLACEHOLDERS = java.util.Map.of("상대", "상대", "인물", "이 인물",
+            "partner", "the other person", "character", "this person");
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\[(상대|인물|partner|character)\\]");
 
-    /** 첫 질문 모양의 자리표시가 그대로 남았으면 말로 바꾼다. "[상대]" → "상대", "[인물]" → "이 인물". */
+    /** 첫 질문 모양의 자리표시가 그대로 남았으면 말로 바꾼다. "[상대]" → "상대", "[인물]" → "이 인물"(영어 지시문은 partner·character). */
     public static String withoutPlaceholders(String text) {
         if (text == null || text.indexOf('[') < 0) return text;
-        return PLACEHOLDER.matcher(text).replaceAll(m -> "상대".equals(m.group(1)) ? "상대" : "이 인물");
+        return PLACEHOLDER.matcher(text).replaceAll(m -> PLACEHOLDERS.get(m.group(1)));
     }
 
     public static final java.util.Locale UNDECIDED = java.util.Locale.ROOT;
@@ -492,14 +491,15 @@ public final class CoachReplyText {
     }
 
     /**
-     * 코치가 지은 연습용 대사라고 밝힌 따옴표 대사(SOMA-1291, talk/direct). 「연습용」이라는 말 바로 뒤(60자 안)에서 시작하는
+     * 코치가 지은 연습용 대사라고 밝힌 따옴표 대사(SOMA-1291, talk/direct). 「연습용」(영어 답은 practice line) 바로 뒤(60자 안)에서 시작하는
      * 따옴표만, 두 개까지 돌려준다. 이것만 {@link #withoutUngroundedQuotes} 의 근거에 더하고, 응답의 다른 따옴표(기억으로 꺼낸
      * 작품 대사 등)는 그대로 뗀다. 없으면 빈 목록.
      */
     public static java.util.List<String> practiceLines(String shown) {
         if (shown == null) return java.util.List.of();
-        int at = shown.indexOf("연습용");
-        if (at < 0) return java.util.List.of();
+        Matcher said = PRACTICE_LINE.matcher(shown);
+        if (!said.find()) return java.util.List.of();
+        int at = said.start();
         var lines = new ArrayList<String>();
         Matcher quote = QUOTE.matcher(shown);
         int from = at;
@@ -511,6 +511,7 @@ public final class CoachReplyText {
         return java.util.List.copyOf(lines);
     }
 
+    private static final Pattern PRACTICE_LINE = Pattern.compile("연습용|(?i:practice lines?)");
     private static final Pattern READING_LINE = Pattern.compile("(?m)^- 녹음 \\d+: \\S+ \"(.+)\"$");
     private static final Pattern TAKE_ACTION = Pattern.compile("[\"”」]\\s*에서\\s*(.+)$", Pattern.DOTALL);
 

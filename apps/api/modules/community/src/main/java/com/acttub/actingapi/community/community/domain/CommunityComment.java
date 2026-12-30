@@ -76,10 +76,6 @@ public record CommunityComment(
         return anonymous ? alias : authorNickname;
     }
 
-    public boolean isDeleted() {
-        return DELETED.equals(status);
-    }
-
     public CommunityComment withStatus(String value) {
         return new CommunityComment(
                 id, postId, authorId, anonymous, authorNickname, body, mine,

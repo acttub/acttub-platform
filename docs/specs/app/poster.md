@@ -14,7 +14,7 @@
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
 | `GET /v2/app/posters` | 헤더 `Authorization`(회원·게스트), 질의 `platform`(ios·android, 필수), `locale`(두 글자, 선택), `app_version`(점으로 이은 숫자 64자까지, 선택) | `AppPosterList` 200: 띄울 수 있는 포스터 최대 5장 | 질의 값이 빠지거나 틀리면 422(배열) |
-| `GET /v2/app/notices` | 헤더 `Authorization`(회원·게스트), 질의 `platform`(ios·android, 필수), `locale`(두 글자, 선택) | `AppNoticeList` 200: 아직 시작 전이 아닌 모든 포스터(꺼진 것·기간이 끝난 것 포함)를 공지한 날(`starts_at`, 없으면 만든 날) 늦은 순으로 최대 50건. 건마다 `live`(켜져 있고 기간 안), `published_at`, `ends_at` 과 팝업과 같은 제목·본문·이미지·버튼 | 질의 값이 빠지거나 틀리면 422(배열) |
+| `GET /v2/app/notices` | 헤더 `Authorization`(회원·게스트), 질의 `platform`(ios·android, 필수), `locale`(두 글자, 선택) | `AppNoticeList` 200: 한 번이라도 켰고 시작 전이 아닌 모든 포스터(꺼진 것·기간이 끝난 것 포함, 켠 적 없는 초안은 뺀다)를 공지한 날(`starts_at`, 없으면 만든 날) 늦은 순으로 최대 50건. 건마다 `live`(켜져 있고 기간 안), `published_at`, `ends_at` 과 팝업과 같은 제목·본문·이미지·버튼 | 질의 값이 빠지거나 틀리면 422(배열) |
 | `GET /v2/admin/posters` | 헤더 `Authorization: Bearer $ADMIN_OPS_TOKEN` | `{posters: AdminPoster[]}` 200: 꺼진 것까지 전부, 저장된 값 그대로 | 토큰이 없거나 틀리면 401 `Unauthorized` |
 | `POST /v2/admin/posters` | 운영 토큰, 본문 `AdminPosterFields`(아래 「필드」, id·revision·시각 제외, 모르는 칸은 422) | `AdminPoster` 201 | 같은 (slug, locale) `duplicate_poster` 422, 칸 규칙 위반 422(배열), 401 |
 | `PATCH /v2/admin/posters/{id}` | 운영 토큰, 바꿀 칸만 담은 객체, 선택 `bump_revision: true` | `AdminPoster` 200 | 없으면 `poster_not_found` 404, `duplicate_poster` 422, 칸 규칙 위반·모르는 칸 422(배열), 401 |

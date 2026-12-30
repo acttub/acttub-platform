@@ -116,6 +116,12 @@ class AccountWithdrawIT {
                     INSERT INTO consent_documents(id,type,version,title,body,required,published_at)
                     VALUES (?,?,'v1',?,?,?,?)
                     """, id, type, type + " 제목", type + " 본문", !"retention".equals(type), PUBLISHED);
+            // 발행기는 번역본을 한국어 문서 뒤에 넣는다. 결정은 한국어 문서에만 적힌다.
+            jdbc.update("""
+                    INSERT INTO consent_documents(id,type,version,locale,title,body,required,published_at)
+                    VALUES (?,?,'v1','en',?,?,?,?)
+                    """, UUID.randomUUID(), type, type + " title", type + " body", !"retention".equals(type),
+                    PUBLISHED.plusSeconds(1));
         }
         address = "10.4.0." + ADDRESSES.incrementAndGet();
         clock.set(Instant.now().truncatedTo(ChronoUnit.SECONDS));
@@ -212,7 +218,9 @@ class AccountWithdrawIT {
                 .containsExactly("media", "stage");
 
         assertThat(storage.objects).as("사진 객체는 보관 동의와 무관하게 지운다").isEmpty();
-        assertThat(count("account_cleanup_operations")).as("끝난 정리는 장부에 남지 않는다").isZero();
+        clock.advance(Duration.ofMinutes(31));
+        cleanup.runDue();
+        assertThat(count("account_cleanup_operations")).as("올리기 주소가 죽은 뒤 한 번 더 지우고 나면 장부에 남지 않는다").isZero();
     }
 
     @Test

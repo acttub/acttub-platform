@@ -11,7 +11,9 @@ import java.util.Map;
 import com.acttub.actingapi.account.auth.app.AuthService;
 import com.acttub.actingapi.account.auth.app.LoginCredentials;
 import com.acttub.actingapi.account.auth.app.PendingConsent;
+import com.acttub.actingapi.account.auth.app.SessionTokens;
 import com.acttub.actingapi.account.auth.app.SignupDecision;
+import com.acttub.actingapi.account.auth.app.SignupUtm;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.security.AccessLevel;
@@ -46,13 +48,16 @@ import org.springframework.web.bind.annotation.RestController;
 @Access(AccessLevel.OUTSIDE_GATE)
 public class AuthController {
     private final AuthService auth;
+    private final SessionTokens sessions;
     private final CurrentUserService users;
     private final FixedWindowRateLimiter limiter;
     private final ClientAddress addresses;
 
     public AuthController(
-            AuthService auth, CurrentUserService users, FixedWindowRateLimiter limiter, ClientAddress addresses) {
+            AuthService auth, SessionTokens sessions, CurrentUserService users, FixedWindowRateLimiter limiter,
+            ClientAddress addresses) {
         this.auth = auth;
+        this.sessions = sessions;
         this.users = users;
         this.limiter = limiter;
         this.addresses = addresses;
@@ -133,7 +138,14 @@ public class AuthController {
                 .map(decision -> new SignupDecision(decision.documentId(), decision.action().name()))
                 .toList();
         return signedIn(
-                auth.signup(body.signupToken(), decisions, Boolean.TRUE.equals(body.ageConfirmed())), request);
+                auth.signup(body.signupToken(), decisions, Boolean.TRUE.equals(body.ageConfirmed()), utm(body.utm())),
+                request);
+    }
+
+    private static SignupUtm utm(SignupUtmInput input) {
+        return input == null
+                ? null
+                : new SignupUtm(input.source(), input.medium(), input.campaign(), input.content(), input.term());
     }
 
     @Operation(
@@ -154,7 +166,7 @@ public class AuthController {
             throw new ApiException(429, "rate limit exceeded");
         }
         AuthenticatedUser guest = auth.createGuest();
-        AuthService.TokenPair tokens = auth.issueTokens(guest.id(), request.getHeader("user-agent"));
+        SessionTokens.TokenPair tokens = sessions.issue(guest.id(), request.getHeader("user-agent"));
         return ResponseEntity.status(201).body(new GuestResponse(
                 tokens.accessToken(),
                 tokens.refreshToken(),
@@ -178,9 +190,9 @@ public class AuthController {
     @PostMapping("/refresh")
     RefreshTokenResponse refresh(@Valid @RequestBody RefreshRequest body, HttpServletRequest request) {
         ipLimit("auth-ip:", request);
-        AuthService.RefreshAttempt attempt = auth.beginRefresh(body.refreshToken());
+        SessionTokens.RefreshAttempt attempt = sessions.begin(body.refreshToken());
         userLimit(attempt.user());
-        AuthService.TokenPair tokens = auth.rotateTokens(
+        SessionTokens.TokenPair tokens = sessions.rotate(
                 attempt.user().id(), body.refreshToken(), request.getHeader("user-agent"), attempt.now());
         return new RefreshTokenResponse(
                 tokens.accessToken(), tokens.refreshToken(), "bearer", tokens.expiresIn());
@@ -202,12 +214,12 @@ public class AuthController {
     ResponseEntity<Void> logout(@Valid @RequestBody LogoutRequest body, HttpServletRequest request) {
         AuthenticatedUser user = users.require(request);
         userLimit(user);
-        auth.revokeRefresh(user.id(), body.refreshToken());
+        sessions.revoke(user.id(), body.refreshToken());
         return ResponseEntity.noContent().build();
     }
 
     private SignedInResponse signedIn(AuthenticatedUser user, HttpServletRequest request) {
-        AuthService.TokenPair tokens = auth.issueTokens(user.id(), request.getHeader("user-agent"));
+        SessionTokens.TokenPair tokens = sessions.issue(user.id(), request.getHeader("user-agent"));
         return new SignedInResponse(
                 "signed_in",
                 tokens.accessToken(),

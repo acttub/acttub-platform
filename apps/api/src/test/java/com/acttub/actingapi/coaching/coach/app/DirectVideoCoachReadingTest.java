@@ -61,7 +61,7 @@ class DirectVideoCoachReadingTest {
     DirectVideoCoachReadingTest() {
         when(model.model()).thenReturn("gemini-3-flash-preview");
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
-        when(model.upload(any(), eq("audio/wav"))).thenReturn(uploaded);
+        when(model.upload(any(), eq("audio/wav"), any(), any())).thenReturn(uploaded);
         when(model.ready(uploaded)).thenReturn(true);
     }
 
@@ -96,12 +96,12 @@ class DirectVideoCoachReadingTest {
 
     @Test void theOpeningUploadsTheJoinedRecordingAndAsksOneShortQuestion() {
         when(model.reply(eq(uploaded), anyList(), anyString())).thenReturn(OPENING);
-        var result = coach(audio()).turn(fresh(), null, UUID.randomUUID());
+        var result = coach(audio()).turn(fresh(), null, UUID.randomUUID(), null);
 
         assertThat(result.reply().message())
                 .isEqualTo("\"가지 마\"는 다른 대사들보다 빨라요. 이 말을 할 때 민수는 지혜한테서 무슨 말을 듣고 싶었어요?");
         verifyNoInteractions(videos, storage);
-        verify(model).upload(any(), eq("audio/wav"));
+        verify(model).upload(any(), eq("audio/wav"), any(), any());
         var prompts = ArgumentCaptor.forClass(String.class);
         verify(model).reply(eq(uploaded), anyList(), prompts.capture());
         assertThat(prompts.getValue()).contains("[리딩 녹음으로 하는 코칭]", "[이번 첫 응답: 리딩 녹음", "[리딩 녹음]",
@@ -118,7 +118,7 @@ class DirectVideoCoachReadingTest {
     @Test void anOpeningOnTwoLinesKeepsWhatWasHeard() {
         when(model.reply(eq(uploaded), anyList(), anyString())).thenReturn(OPENING.replace(
                 "\"가지 마\"는 다른 대사들보다 빨라요. 이 말을", "\"가지 마\"는 다른 대사들보다 빨라요.\n이 말을"));
-        var result = coach(audio()).turn(fresh(), null, UUID.randomUUID());
+        var result = coach(audio()).turn(fresh(), null, UUID.randomUUID(), null);
         assertThat(result.reply().message())
                 .isEqualTo("\"가지 마\"는 다른 대사들보다 빨라요.\n이 말을 할 때 민수는 지혜한테서 무슨 말을 듣고 싶었어요?");
     }
@@ -127,8 +127,8 @@ class DirectVideoCoachReadingTest {
         when(model.reply(eq(uploaded), anyList(), anyString())).thenReturn(OPENING,
                 "붙잡고 싶었다면, \"가지 마\"가 빠른 건 그 마음과 달라요. 다시 읽을 때 지혜한테 무엇을 하면서 말해 볼래요?\n"
                         + "<보기>\n달래면서 말해 볼래요\n따지면서 말해 볼래요\n부탁하듯 말해 볼래요\n</보기>");
-        var opened = coach(audio()).turn(fresh(), null, UUID.randomUUID());
-        var result = coach(audio()).turn(opened.session(), "남아 줄게", UUID.randomUUID());
+        var opened = coach(audio()).turn(fresh(), null, UUID.randomUUID(), null);
+        var result = coach(audio()).turn(opened.session(), "남아 줄게", UUID.randomUUID(), null);
 
         var prompts = ArgumentCaptor.forClass(String.class);
         verify(model, times(2)).reply(eq(uploaded), anyList(), prompts.capture());
@@ -140,9 +140,9 @@ class DirectVideoCoachReadingTest {
 
     @Test void stoppingClosesWithTheVideoInvitation() {
         when(model.reply(eq(uploaded), anyList(), anyString())).thenReturn(OPENING);
-        var opened = coach(audio()).turn(fresh(), null, UUID.randomUUID());
+        var opened = coach(audio()).turn(fresh(), null, UUID.randomUUID(), null);
         org.mockito.Mockito.clearInvocations(model);
-        var done = coach(audio()).turn(opened.session(), "그만", UUID.randomUUID());
+        var done = coach(audio()).turn(opened.session(), "그만", UUID.randomUUID(), null);
 
         assertThat(done.reply().message()).isEqualTo("오늘은 여기까지 해요. 그 한 줄을 영상으로 올리면 이어서 더 깊게 볼게요.");
         assertThat(done.session().closeReason()).isEqualTo("actor_finished");
@@ -153,13 +153,13 @@ class DirectVideoCoachReadingTest {
         when(model.reply(eq(uploaded), anyList(), anyString())).thenReturn(OPENING.replace(
                 "\"가지 마\"는 다른 대사들보다 빨라요. 이 말을",
                 "\"가지 마\"는 다른 대사들보다 빨라요. \"너 없으면 안 돼\"처럼 들려요. 이 말을"));
-        var result = coach(audio()).turn(fresh(), null, UUID.randomUUID());
+        var result = coach(audio()).turn(fresh(), null, UUID.randomUUID(), null);
         assertThat(result.reply().message()).contains("\"가지 마\"는 다른 대사들보다 빨라요.").doesNotContain("너 없으면");
     }
 
     @Test void withoutTheRecordingTheReplyIsUnavailable() {
-        assertThatThrownBy(() -> coach(CoachReadingAudio.NONE).turn(fresh(), null, UUID.randomUUID()))
+        assertThatThrownBy(() -> coach(CoachReadingAudio.NONE).turn(fresh(), null, UUID.randomUUID(), null))
                 .isInstanceOf(CoachReplyUnavailable.class);
-        verify(model, never()).upload(any(), anyString());
+        verify(model, never()).upload(any(), anyString(), any(), any());
     }
 }

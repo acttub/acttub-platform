@@ -262,7 +262,58 @@ class AccountHousekeepingIT {
                 .doesNotContain(expired);
     }
 
+    @Test
+    @DisplayName("account.profile·account.portfolio: 올리다 만 사진은 시한이 하루 지나면 자리와 객체가 없다. 하루가 안 된 것과 올린 사진은 그대로다")
+    void abandonedPhotoUploadsGoADayAfterTheyExpire() {
+        Instant longGone = now.minus(Duration.ofHours(25));
+        Instant recent = now.minus(Duration.ofHours(23));
+        UUID abandoned = user("active", null);
+        profilePhotoUpload(abandoned, "profile/kept.jpg", "profile/abandoned.jpg", longGone);
+        UUID uploading = user("active", null);
+        profilePhotoUpload(uploading, null, "profile/recent.jpg", recent);
+        portfolioPhoto(abandoned, "portfolio/abandoned.jpg", longGone, null);
+        portfolioPhoto(abandoned, "portfolio/recent.jpg", recent, null);
+        portfolioPhoto(abandoned, "portfolio/uploaded.jpg", longGone, longGone.minusSeconds(60));
+
+        housekeeping.runDaily();
+
+        assertThat(storage.objects.keySet()).containsExactlyInAnyOrder(
+                "profile/kept.jpg", "profile/recent.jpg", "portfolio/recent.jpg", "portfolio/uploaded.jpg");
+        assertThat(jdbc.queryForMap("SELECT photo_key,photo_upload_key,photo_upload_mime_type,photo_upload_size_bytes,"
+                + "photo_upload_expires_at FROM user_profiles WHERE user_id=?", abandoned))
+                .containsEntry("photo_key", "profile/kept.jpg")
+                .containsEntry("photo_upload_key", null).containsEntry("photo_upload_mime_type", null)
+                .containsEntry("photo_upload_size_bytes", null).containsEntry("photo_upload_expires_at", null);
+        assertThat(jdbc.queryForObject("SELECT photo_upload_key FROM user_profiles WHERE user_id=?", String.class, uploading))
+                .isEqualTo("profile/recent.jpg");
+        assertThat(jdbc.queryForList("SELECT object_key FROM portfolio_photos ORDER BY object_key", String.class))
+                .containsExactly("portfolio/recent.jpg", "portfolio/uploaded.jpg");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM account_cleanup_operations", Integer.class)).isZero();
+    }
+
     // ---- helpers ----
+
+    private void profilePhotoUpload(UUID owner, String photoKey, String uploadKey, Instant expiresAt) {
+        jdbc.update("""
+                INSERT INTO user_profiles(user_id,photo_key,photo_upload_key,photo_upload_mime_type,photo_upload_size_bytes,
+                                          photo_upload_expires_at)
+                VALUES (?,?,?,'image/jpeg',100,?)
+                """, owner, photoKey, uploadKey, at(expiresAt));
+        if (photoKey != null) {
+            storage.objects.put(photoKey, 100L);
+        }
+        storage.objects.put(uploadKey, 100L);
+    }
+
+    private void portfolioPhoto(UUID owner, String objectKey, Instant expiresAt, Instant uploadedAt) {
+        jdbc.update("INSERT INTO portfolios(user_id) VALUES (?) ON CONFLICT DO NOTHING", owner);
+        jdbc.update("""
+                INSERT INTO portfolio_photos(id,user_id,object_key,mime_type,size_bytes,sort_order,expires_at,uploaded_at)
+                VALUES (?,?,?,'image/jpeg',100,?,?,?)
+                """, UUID.randomUUID(), owner, objectKey, uploadedAt == null ? null : 0, at(expiresAt),
+                uploadedAt == null ? null : at(uploadedAt));
+        storage.objects.put(objectKey, 100L);
+    }
 
     private UUID user(String status, Instant createdAt) {
         UUID id = UUID.randomUUID();

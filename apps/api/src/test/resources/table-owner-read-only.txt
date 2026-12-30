@@ -29,7 +29,6 @@ content/ads/adapter/db/PostgresAdRepository.java reading_sessions
 coaching/analysis/adapter/db/PostgresPracticeAnalysisStore.java ai_jobs
 coaching/analysis/adapter/db/PostgresPracticeAnalysisStore.java practices
 coaching/analysis/adapter/db/PostgresPracticeAnalysisStore.java upload_intents
-coaching/analysis/adapter/db/PostgresPracticeAnalysisStore.java users
 coaching/analysis/adapter/db/PostgresPracticeAnalysisStore.java videos
 billing/billing/adapter/db/PostgresBillingAdminReader.java user_profiles
 billing/billing/adapter/db/PostgresBillingAdminReader.java users
@@ -45,9 +44,6 @@ community/challenge/adapter/db/EntryCards.java videos
 community/challenge/adapter/db/NotificationEvents.java push_tokens
 community/challenge/adapter/db/NotificationEvents.java user_profiles
 community/challenge/adapter/db/NotificationEvents.java community_blocks
-community/challenge/adapter/db/PostgresAiReportRepository.java ai_jobs
-community/challenge/adapter/db/PostgresAiReportRepository.java users
-community/challenge/adapter/db/PostgresAiReportRepository.java videos
 community/challenge/adapter/db/PostgresChallengeBrowse.java user_profiles
 community/challenge/adapter/db/PostgresChallengeBrowse.java users
 community/challenge/adapter/db/PostgresEntryModerationRepository.java users
@@ -75,7 +71,6 @@ coaching/coach/adapter/db/PostgresNoteRatingStore.java practices
 community/community/adapter/db/CommunityVisibilitySpecification.java user_blocks
 community/community/adapter/db/PostgresCommunityRepository.java user_profiles
 community/community/adapter/db/PostgresCommunityRepository.java users
-coaching/feedback/adapter/db/PostgresExitSurveyStore.java users
 coaching/memory/adapter/db/PostgresActorMemoryStore.java ai_jobs
 coaching/memory/adapter/db/PostgresActorMemoryStore.java analyses
 coaching/memory/adapter/db/PostgresActorMemoryStore.java coach_conversations
@@ -102,12 +97,11 @@ coaching/practice/adapter/db/PostgresPracticeRepository.java reading_sessions
 coaching/practice/adapter/db/PostgresPracticeRepository.java videos
 coaching/practice/adapter/db/PostgresPracticeStageTransitions.java ai_jobs
 coaching/practice/adapter/db/PostgresPracticeStageTransitions.java coach_conversations
-account/profile/adapter/db/PostgresProfileRepository.java line_memorization
-account/profile/adapter/db/PostgresProfileRepository.java reading_recordings
-account/profile/adapter/db/PostgresProfileRepository.java reading_sessions
-account/profile/adapter/db/PostgresProfileRepository.java refresh_tokens
-account/profile/adapter/db/PostgresProfileRepository.java scripts
-account/profile/adapter/db/PostgresProfileRepository.java upload_intents
+account/auth/adapter/db/PostgresAccountHousekeeping.java line_memorization
+account/auth/adapter/db/PostgresAccountHousekeeping.java reading_recordings
+account/auth/adapter/db/PostgresAccountHousekeeping.java reading_sessions
+account/auth/adapter/db/PostgresAccountHousekeeping.java scripts
+account/auth/adapter/db/PostgresAccountHousekeeping.java upload_intents
 account/profile/adapter/db/PostgresProfileRepository.java user_identities
 account/profile/adapter/db/PostgresProfileRepository.java users
 notification/push/adapter/db/PostgresPracticeReminderRepository.java actor_journals
@@ -130,9 +124,7 @@ reading/reading/adapter/db/PostgresRetranscribeRepository.java users
 reading/reading/adapter/db/PostgresScriptImportRepository.java ai_jobs
 reading/reading/adapter/db/PostgresScriptImportRepository.java consent_documents
 reading/reading/adapter/db/PostgresScriptImportRepository.java user_consents
-reading/reading/adapter/db/PostgresScriptImportRepository.java user_identities
 reading/reading/adapter/db/PostgresScriptImportRepository.java users
-reading/reading/adapter/db/PostgresScriptUploadRepository.java ai_jobs
 library/video/adapter/db/PostgresPracticeGroupVideos.java practices
 library/video/adapter/db/PostgresVideoRepository.java challenge_entries
 library/video/adapter/db/PostgresVideoRepository.java practices

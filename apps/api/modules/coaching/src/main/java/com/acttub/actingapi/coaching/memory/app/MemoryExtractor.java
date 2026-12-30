@@ -5,9 +5,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
+import com.acttub.actingapi.integration.llm.StructuredJson;
 import com.acttub.actingapi.integration.llm.TextValidation;
 import com.acttub.actingapi.integration.llm.TextValidator;
 import com.acttub.actingapi.coaching.memory.domain.ActorMemoryFields;
@@ -46,8 +45,6 @@ public final class MemoryExtractor {
     /** 목표 칸에서만 통과시키는 결과 어휘 (`acting-llm/forbidden.py:ACTOR_GOAL_ALLOWED`). */
     private static final List<String> ACTOR_GOAL_ALLOWED = List.of("합격");
 
-    private static final Pattern FENCED_JSON =
-            Pattern.compile("^```(?:json)?\\s*(.*?)\\s*```$", Pattern.DOTALL);
 
     private static final LinkedHashMap<String, String> FIELD_LABELS = new LinkedHashMap<>();
 
@@ -59,6 +56,9 @@ public final class MemoryExtractor {
         FIELD_LABELS.put("avoid", "다시 말하지 않을 것");
         FIELD_LABELS.put("tone", "말투");
     }
+
+    /** 저장하는 출처. 모델은 칸마다 그 내용이 어디서 왔는지 함께 적고, 배우에게서 나온 것만 남긴다. */
+    private static final String ACTOR_WORDS = "actor_words";
 
     static final String SYSTEM_PROMPT = """
             너는 배우의 연습 기록을 정리하는 사람이다.
@@ -93,10 +93,11 @@ public final class MemoryExtractor {
                 말 내용은 적지 않는다
             - wants·tone·habits·blockage 는 **배우 전체에 붙는 칸**이라 다른 대본의 연습에도 실린다. 인물 이름, 대사,
               상황처럼 이 대본에만 해당하는 내용을 적지 않는다.
-            - **배우에 대한 말만 적는다.** 아래 같은 값은 값이 아니다 — 칸을 뺀다.
-              - 배우가 화면에서 무엇을 골랐는지: "~을 골랐다", "~지점을 골랐다", "~을 선택지로"
-              - 코치가 무엇을 했는지: "~지적이 있었고", "코치가 ~를 다뤘다", "피드백을 받았다"
-              - 없다는 말: "없음", "특정되지 않음", "드러나지 않았다"
+            - **칸마다 그 내용이 어디서 왔는지 source 에 적는다.** 어느 말로 쓰든 셋 중 하나다. actor_words 만 기억으로 남는다.
+              - actor_words: 배우가 말하거나 적은 것, 배우가 맞다고 받아들인 것, 배우의 말투에서 드러난 것
+              - app_choice: 배우가 앱 화면에서 고른 항목이나 버튼을 옮긴 것
+              - coach_words: 코치가 말하거나 한 일, 이번 대화가 어떻게 흘러갔는지
+            - 없다는 말("없음", "특정되지 않음")은 값이 아니다. 칸을 뺀다.
             - [지금까지 쌓인 기억]은 지난 연습들의 정리다. **이번 연습이 더 최근이다.** 이번 연습에서 배우의 말투나
               바라는 것이 달라 보이면 이번 것을 따라 고쳐 쓴다. 이전 값을 글자만 바꿔 다시 적지 않는다.
             - 배우가 한 말 앞의 괄호("(평가 요청)", "(정정)" 등)는 코치가 대화 중에 붙인 분류다. 배우의 말이 아니다.
@@ -107,7 +108,9 @@ public final class MemoryExtractor {
 
             아래 JSON 만 출력한다. 적을 칸이 없으면 {} 를 출력한다.
 
-            {"goal": "...", "blockage": "...", "wants": "...", "habits": "...", "tone": "..."}
+            {"goal": {"value": "...", "source": "actor_words"}, "blockage": {"value": "...", "source": "..."},
+             "wants": {"value": "...", "source": "..."}, "habits": {"value": "...", "source": "..."},
+             "tone": {"value": "...", "source": "..."}}
             """;
 
     static final LlmPrompt TEMPLATE = new LlmPrompt("memory.extraction", SYSTEM_PROMPT);
@@ -223,12 +226,13 @@ public final class MemoryExtractor {
                 .toList();
     }
 
+    /** 모델 응답의 JSON 글. 앞뒤 공백은 파이썬과 같게 걷는다. */
+    static String unfenced(String raw) {
+        return PythonText.strip(StructuredJson.unfenced(PythonText.strip(raw == null ? "" : raw)));
+    }
+
     private JsonNode parse(String rawText, UUID operationId) {
-        String text = PythonText.strip(rawText == null ? "" : rawText);
-        Matcher fenced = FENCED_JSON.matcher(text);
-        if (fenced.matches()) {
-            text = PythonText.strip(fenced.group(1));
-        }
+        String text = unfenced(rawText);
         try {
             JsonNode candidate = MAPPER.readTree(text);
             if (candidate == null || candidate.isMissingNode()) {
@@ -276,9 +280,14 @@ public final class MemoryExtractor {
             if (!ActorMemoryFields.EXTRACTED.contains(name)) {
                 return;
             }
-            JsonNode value = candidate.get(name);
+            JsonNode value = candidate.get(name).path("value");
             if (!value.isString()) {
                 rejected.put(name, "문자열이 아님");
+                return;
+            }
+            String source = LenientJson.asText(candidate.get(name).path("source"), "");
+            if (!ACTOR_WORDS.equals(source)) {
+                rejected.put(name, "배우의 말이 아님: " + source);
                 return;
             }
             String text = PythonText.strip(LenientJson.asText(value));
@@ -298,9 +307,9 @@ public final class MemoryExtractor {
                 rejected.put(name, "검사 실패: " + String.join(", ", failures));
                 return;
             }
-            var meaningless = MeaningfulMemoryValue.problem(name, text);
+            var meaningless = MeaningfulMemoryValue.problem(text);
             if (meaningless.isPresent()) {
-                rejected.put(name, "배우에 대한 말이 아님: " + meaningless.get());
+                rejected.put(name, "남길 내용이 아님: " + meaningless.get());
                 return;
             }
             updates.put(name, text);

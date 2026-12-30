@@ -55,9 +55,9 @@ class GeminiDirectVideoAudioUploadTest {
             assertThat(facts.hasAudioSignal()).isFalse();
             assertThat(facts.emptyInput()).isFalse();
             assertThat(facts.unusableAudio()).isTrue();
-            assertThatThrownBy(() -> model.upload(source, "video/mp4", facts)).hasMessageContaining("silent audio");
-            assertThatThrownBy(() -> model.upload(source, "video/mp4")).hasMessageContaining("silent audio");
-            assertThatThrownBy(() -> model.upload(source, "video/mp4", new DirectVideoModel.InputInspection(true, null)))
+            assertThatThrownBy(() -> model.upload(source, "video/mp4", facts, null)).hasMessageContaining("silent audio");
+            assertThatThrownBy(() -> model.upload(source, "video/mp4", null, null)).hasMessageContaining("silent audio");
+            assertThatThrownBy(() -> model.upload(source, "video/mp4", new DirectVideoModel.InputInspection(true, null), null))
                     .hasMessageContaining("silent audio");
             assertThat(calls.get()).isZero();
         } finally { server.stop(0); }
@@ -71,8 +71,8 @@ class GeminiDirectVideoAudioUploadTest {
                     path -> false, path -> { throw new IllegalStateException("audio decoder failed"); });
             Path source = directory.resolve("damaged-audio.mp4");
             assertThatThrownBy(() -> model.inspect(source)).hasMessageContaining("audio decoder failed");
-            assertThatThrownBy(() -> model.upload(source, "video/mp4")).hasMessageContaining("audio decoder failed");
-            assertThatThrownBy(() -> model.upload(source, "video/mp4", new DirectVideoModel.InputInspection(true, null)))
+            assertThatThrownBy(() -> model.upload(source, "video/mp4", null, null)).hasMessageContaining("audio decoder failed");
+            assertThatThrownBy(() -> model.upload(source, "video/mp4", new DirectVideoModel.InputInspection(true, null), null))
                     .hasMessageContaining("audio decoder failed");
             assertThat(calls.get()).isZero();
         } finally { server.stop(0); }
@@ -88,7 +88,7 @@ class GeminiDirectVideoAudioUploadTest {
             Path source = Files.write(directory.resolve("sound.mp4"), new byte[]{1, 2, 3});
             var facts = model.inspect(source);
             assertThat(facts.hasAudioSignal()).isTrue();
-            assertThat(model.upload(source, "video/mp4", facts).hasAudioTrack()).isTrue();
+            assertThat(model.upload(source, "video/mp4", facts, null).hasAudioTrack()).isTrue();
             assertThat(signals.get()).isEqualTo(1);
             assertThat(calls.get()).isEqualTo(1);
         } finally { server.stop(0); }
@@ -101,12 +101,12 @@ class GeminiDirectVideoAudioUploadTest {
         try (var client = fakeClient(server)) {
             Path source = generateLocalClip(directory.resolve("silent-aac.mp4"), true,
                     "anullsrc=r=48000:cl=stereo:d=0.2");
-            assertThat(new com.acttub.actingapi.integration.media.VideoRecordChunks().hasAudio(source)).isTrue();
+            assertThat(new com.acttub.actingapi.integration.media.VideoProbe().hasAudio(source)).isTrue();
             var model = new GeminiDirectVideoModel(client, "gemini-3-flash-preview");
             var facts = model.inspect(source);
             assertThat(facts.unusableAudio()).isTrue();
-            assertThatThrownBy(() -> model.upload(source, "video/mp4", facts)).hasMessageContaining("silent audio");
-            assertThatThrownBy(() -> model.upload(source, "video/mp4")).hasMessageContaining("silent audio");
+            assertThatThrownBy(() -> model.upload(source, "video/mp4", facts, null)).hasMessageContaining("silent audio");
+            assertThatThrownBy(() -> model.upload(source, "video/mp4", null, null)).hasMessageContaining("silent audio");
             assertThat(calls.get()).isZero();
         } finally { server.stop(0); }
     }
@@ -119,7 +119,7 @@ class GeminiDirectVideoAudioUploadTest {
             Path source = directory.resolve("empty.mp4");
             var facts = model.inspect(source);
             assertThat(facts.emptyInput()).isTrue();
-            assertThatThrownBy(() -> model.upload(source, "video/mp4", facts))
+            assertThatThrownBy(() -> model.upload(source, "video/mp4", facts, null))
                     .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("empty input");
             assertThat(externalUploadCalls.get()).isZero();
         } finally { server.stop(0); }
@@ -137,7 +137,7 @@ class GeminiDirectVideoAudioUploadTest {
             Path source = Files.write(directory.resolve("silent-acting.mp4"), new byte[]{1, 2, 3});
             var facts = model.inspect(source);
             assertThat(facts.emptyInput()).isFalse();
-            assertThat(model.upload(source, "video/mp4", facts).hasAudioTrack()).isFalse();
+            assertThat(model.upload(source, "video/mp4", facts, null).hasAudioTrack()).isFalse();
             assertThat(audioCalls.get()).isEqualTo(1);
             assertThat(externalUploadCalls.get()).isEqualTo(1);
         } finally { server.stop(0); }
@@ -177,7 +177,7 @@ class GeminiDirectVideoAudioUploadTest {
         try (var client = fakeClient(server)) {
             var model = new GeminiDirectVideoModel(client, "gemini-3-flash-preview", path -> true, new com.acttub.actingapi.integration.media.VideoFrameEvidence()::entirelyBlack, path -> true);
             Path source = Files.write(directory.resolve("take.mp4"), new byte[]{1, 2, 3});
-            DirectVideoModel.Video video = model.upload(source, "video/mp4");
+            DirectVideoModel.Video video = model.upload(source, "video/mp4", null, null);
             assertThat(video.hasAudioTrack()).isTrue();
             assertThat(externalUploadCalls.get()).isEqualTo(1);
         } finally {
@@ -191,7 +191,7 @@ class GeminiDirectVideoAudioUploadTest {
         try (var client = fakeClient(server)) {
             var model = new GeminiDirectVideoModel(client, "gemini-3-flash-preview", path -> false, new com.acttub.actingapi.integration.media.VideoFrameEvidence()::entirelyBlack, path -> true);
             Path source = Files.write(directory.resolve("silent.mp4"), new byte[]{1, 2, 3});
-            DirectVideoModel.Video video = model.upload(source, "video/mp4");
+            DirectVideoModel.Video video = model.upload(source, "video/mp4", null, null);
             assertThat(video.hasAudioTrack()).isFalse();
             assertThat(externalUploadCalls.get()).isEqualTo(1);
         } finally {
@@ -207,7 +207,7 @@ class GeminiDirectVideoAudioUploadTest {
                 throw new IllegalStateException("audio track probe failed");
             }, new com.acttub.actingapi.integration.media.VideoFrameEvidence()::entirelyBlack, path -> true);
             Path source = Files.write(directory.resolve("unreadable.mp4"), new byte[]{1, 2, 3});
-            assertThatThrownBy(() -> model.upload(source, "video/mp4"))
+            assertThatThrownBy(() -> model.upload(source, "video/mp4", null, null))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("audio track probe failed");
             assertThat(externalUploadCalls.get()).isZero();
@@ -218,7 +218,7 @@ class GeminiDirectVideoAudioUploadTest {
 
     /**
      * Real ffprobe path (no fake Predicate): generates genuinely silent vs. audible local MP4s
-     * with ffmpeg and runs them through the production default constructor's VideoRecordChunks probe.
+     * with ffmpeg and runs them through the production default constructor's VideoProbe.
      * In CI this must run for real, never skip; locally it skips only when the native tools are absent.
      */
     @Test void realFfprobeMarksASyntheticSilentClipAsHavingNoAudioTrack() throws Exception {
@@ -228,7 +228,7 @@ class GeminiDirectVideoAudioUploadTest {
         try (var client = fakeClient(server)) {
             var model = new GeminiDirectVideoModel(client, "gemini-3-flash-preview");
             Path source = generateLocalClip(directory.resolve("silent-real.mp4"), false);
-            DirectVideoModel.Video video = model.upload(source, "video/mp4");
+            DirectVideoModel.Video video = model.upload(source, "video/mp4", null, null);
             assertThat(video.hasAudioTrack()).isFalse();
             assertThat(externalUploadCalls.get()).isEqualTo(1);
         } finally {
@@ -243,7 +243,7 @@ class GeminiDirectVideoAudioUploadTest {
         try (var client = fakeClient(server)) {
             var model = new GeminiDirectVideoModel(client, "gemini-3-flash-preview");
             Path source = generateLocalClip(directory.resolve("audible-real.mp4"), true);
-            DirectVideoModel.Video video = model.upload(source, "video/mp4");
+            DirectVideoModel.Video video = model.upload(source, "video/mp4", null, null);
             assertThat(video.hasAudioTrack()).isTrue();
             assertThat(externalUploadCalls.get()).isEqualTo(1);
         } finally {
@@ -260,7 +260,7 @@ class GeminiDirectVideoAudioUploadTest {
             // Not a real container; ffprobe must exit non-zero against this, not guess an answer.
             Path source = Files.write(directory.resolve("garbage.mp4"),
                     "this is not a video file".getBytes(StandardCharsets.UTF_8));
-            assertThatThrownBy(() -> model.upload(source, "video/mp4"))
+            assertThatThrownBy(() -> model.upload(source, "video/mp4", null, null))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("audio track probe failed");
             assertThat(externalUploadCalls.get()).isZero();

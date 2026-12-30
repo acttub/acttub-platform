@@ -35,7 +35,7 @@ public class EntryModerationWorker {
         if (job == null) return false;
         try {
             var output = ModerationCalls.judge(model, telemetry, job.video(),
-                    EntryModerationPrompt.instruction(job.line(), job.caption()));
+                    EntryModerationPrompt.instruction(), EntryModerationPrompt.material(job.line(), job.caption()));
             moderations.judged(job, EntryModerationParser.parse(output.text()), output.model(), clock.instant());
         } catch (RuntimeException failure) {
             failures.report(failure, new FailureContext("EntryModerationWorker.judge", job.entryId()));

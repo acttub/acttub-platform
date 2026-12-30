@@ -24,9 +24,9 @@ class PostgresProGrants implements ProGrants {
     @Override
     public void grantMonth(UUID userId, String reason, Instant now) {
         entityManager.createNativeQuery("""
-                        INSERT INTO billing_pro_grants(id,user_id,starts_at,ends_at,reason)
+                        INSERT INTO billing_pro_grants(id,user_id,starts_at,ends_at,reason,created_at)
                         SELECT CAST(:id AS uuid), CAST(:userId AS uuid), base.starts_at, base.starts_at + interval '1 month',
-                               CAST(:reason AS text)
+                               CAST(:reason AS text), CAST(:now AS timestamptz)
                         FROM (SELECT GREATEST(CAST(:now AS timestamptz),
                                               COALESCE((SELECT max(ends_at) FROM billing_pro_grants WHERE user_id=:userId),
                                                        CAST(:now AS timestamptz))) AS starts_at) AS base
@@ -45,6 +45,19 @@ class PostgresProGrants implements ProGrants {
                         Long.class)
                 .setParameter("userId", userId)
                 .setParameter("reason", reason)
+                .getSingleResult()
+                .intValue();
+    }
+
+    @Override
+    public int countSince(UUID userId, String reason, Instant since) {
+        return entityManager.createQuery("""
+                        select count(g) from BillingProGrantEntity g
+                        where g.userId = :userId and g.reason = :reason and g.createdAt >= :since
+                        """, Long.class)
+                .setParameter("userId", userId)
+                .setParameter("reason", reason)
+                .setParameter("since", since)
                 .getSingleResult()
                 .intValue();
     }

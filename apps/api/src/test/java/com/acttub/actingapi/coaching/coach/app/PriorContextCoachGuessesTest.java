@@ -25,7 +25,7 @@ class PriorContextCoachGuessesTest {
         assertThat(kept.memory()).containsOnlyKeys("goal", "avoid");
         assertThat(kept.earlierConversation()).isEqualTo("지난 대화");
         assertThat(kept.pendingTakes()).containsExactly("달래 보기");
-        String block = CoachPrompt.priorContextBlock(kept, true, false);
+        String block = CoachPrompt.priorContextBlock(kept);
         assertThat(block).doesNotContain("혼자 감정에 빠지").contains("다시 꺼내지 않는다");
     }
 }

@@ -20,4 +20,7 @@ public interface ProGrants {
 
     /** 이 사람이 이 사유로 받은 기간의 수. */
     int count(UUID userId, String reason);
+
+    /** 이 사람이 {@code since} 부터 이 사유로 받은 기간의 수. 기간의 시작이 아니라 받은 시각으로 센다. */
+    int countSince(UUID userId, String reason, Instant since);
 }

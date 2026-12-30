@@ -61,6 +61,9 @@ public class CoachStoreFixture {
         return new Tools(jdbc, transactionManager, databaseUrl);
     }
 
+    /** 회원 확인이 동의와 프로필을 읽는 읽기 전용 트랜잭션 하나. 보호 요청 전체를 재면 문장을 덜어 내도 수에는 남는다. */
+    static final int GATE_TRANSACTION = 1;
+
     /** @param transactions 이 스레드가 새로 연 트랜잭션 수 */
     record Sent(int transactions, List<String> statements) {
         Sent withoutPrefix(List<String> prefix) {

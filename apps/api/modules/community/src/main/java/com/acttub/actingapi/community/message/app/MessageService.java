@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -21,7 +22,6 @@ import com.acttub.actingapi.platform.text.InputCharset;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
 import com.acttub.actingapi.platform.web.CanonicalJson;
-import com.acttub.actingapi.platform.web.Hashing;
 import org.springframework.stereotype.Service;
 
 /**
@@ -73,7 +73,9 @@ public class MessageService {
         if (originPostId != null && community.postHeadline(originPostId, me).isEmpty()) {
             throw new ApiException(404, "post_not_found");
         }
-        Started started = messages.start(me, partnerId, originPostId, clock.instant());
+        // 상대가 실명으로 쓴 글이나 실명 댓글을 단 글만 시작 글로 남긴다. 아니면 글 없이 연다.
+        UUID origin = originPostId != null && community.writtenOpenlyBy(originPostId, partnerId) ? originPostId : null;
+        Started started = messages.start(me, partnerId, origin, clock.instant());
         return new StartResult(detail(me, started.conversation()), started.created());
     }
 
@@ -83,7 +85,9 @@ public class MessageService {
 
     public SummaryPage conversations(UUID me, String cursor, Integer limit) {
         PageOf<Summary> page = messages.conversations(me, cursor, MessageRules.pageSize(limit));
-        return new SummaryPage(page.items().stream().map(row -> summary(me, row)).toList(), page.nextCursor());
+        Map<UUID, MessagePeople.Person> partners = people.find(
+                page.items().stream().map(row -> row.conversation().partnerOf(me)).toList());
+        return new SummaryPage(page.items().stream().map(row -> summary(me, row, partners)).toList(), page.nextCursor());
     }
 
     public MessagePage messages(UUID me, UUID conversationId, String cursor, Integer limit) {
@@ -98,8 +102,8 @@ public class MessageService {
         if (!MessageRules.bodyLength(body)) {
             throw ApiValidationException.valueError(List.of("body", "body"), "Value error, invalid length", rawBody);
         }
-        String fingerprint = Hashing.sha256Hex(canonical.bytes(Arrays.asList(conversationId.toString(), body)));
-        Sent sent = messages.send(me, conversationId, requestId, fingerprint, body, clock.instant());
+        String fingerprint = canonical.fingerprint(Arrays.asList(conversationId.toString(), body));
+        Sent sent = messages.send(me, conversationId, requestId, fingerprint, body);
         if (sent.pushDue()) {
             MessagePeople.Person sender = people.find(me);
             push.onDirectMessage(sent.recipientId(), conversationId,
@@ -108,8 +112,9 @@ public class MessageService {
         return new SendResult(view(me, sent.message()), sent.created());
     }
 
-    public void markRead(UUID me, UUID conversationId) {
-        messages.markRead(me, conversationId, clock.instant());
+    /** @param upTo 화면에 보인 마지막 메시지. 옛 앱은 보내지 않는다({@code null}, 지금까지 온 것을 모두 읽은 것으로 둔다) */
+    public void markRead(UUID me, UUID conversationId, UUID upTo) {
+        messages.markRead(me, conversationId, upTo, clock.instant());
     }
 
     public long unreadTotal(UUID me) {
@@ -146,12 +151,12 @@ public class MessageService {
                 conversation.createdAt(), conversation.lastMessageAt());
     }
 
-    private SummaryView summary(UUID me, Summary row) {
+    private static SummaryView summary(UUID me, Summary row, Map<UUID, MessagePeople.Person> partners) {
         UUID partnerId = row.conversation().partnerOf(me);
         Message last = row.last();
         return new SummaryView(
                 row.conversation().id(),
-                partner(partnerId, people.find(partnerId)),
+                partner(partnerId, partners.get(partnerId)),
                 last == null ? null : new LastMessage(MessageRules.preview(last.body()), me.equals(last.senderId()), last.createdAt()),
                 row.unread(),
                 row.conversation().lastMessageAt());

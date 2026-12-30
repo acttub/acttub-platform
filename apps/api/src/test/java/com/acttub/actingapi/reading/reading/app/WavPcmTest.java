@@ -1,11 +1,13 @@
 package com.acttub.actingapi.reading.reading.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 class WavPcmTest {
@@ -53,6 +55,18 @@ class WavPcmTest {
         ByteBuffer.wrap(returned).order(ByteOrder.LITTLE_ENDIAN).putInt(40, 1_000);
 
         assertThat(WavPcm.wrap(returned)).hasSize(48).endsWith(1, 2, 3, 4);
+    }
+
+    @Test
+    void measuresLengthAndPeak() {
+        byte[] pcm = new byte[32_000];
+        ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).putShort(100, (short) -16_384).putShort(200, (short) 8_000);
+
+        WavPcm.Level level = WavPcm.level(wavWith(16_000, pcm, chunk("LIST", new byte[] {127, 127})));
+
+        assertThat(level.length()).isEqualTo(Duration.ofSeconds(1));
+        assertThat(level.peakDb()).isCloseTo(-6.02, within(0.01));
+        assertThat(WavPcm.level(wavWith(16_000, new byte[320], new byte[0])).peakDb()).isEqualTo(Double.NEGATIVE_INFINITY);
     }
 
     private static byte[] wavWith(int rate, byte[] pcm, byte[] trailing) {

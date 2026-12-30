@@ -47,4 +47,8 @@ interface PracticeReminderSendJpaRepository extends Repository<PracticeReminderS
             group by s.templateId
             """)
     List<TemplateDay> lastDayByTemplateSince(UUID userId, LocalDate since);
+
+    @Modifying
+    @Query("delete from PracticeReminderSendEntity s where s.day < :before and s.conversationId is null")
+    int deleteBefore(LocalDate before);
 }

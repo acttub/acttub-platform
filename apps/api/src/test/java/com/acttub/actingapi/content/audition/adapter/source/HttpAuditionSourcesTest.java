@@ -4,13 +4,20 @@ import static com.acttub.actingapi.content.audition.adapter.source.AuditionParse
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 
 import com.acttub.actingapi.content.audition.domain.AuditionPosting;
+import com.sun.net.httpserver.HttpServer;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,7 +40,7 @@ class HttpAuditionSourcesTest {
     @Test
     @DisplayName("OTR 은 1~3쪽을 2초 간격으로 열고, 쪽마다 되풀이되는 고정글은 한 번만 남긴다")
     void otrReadsThreePagesWithGaps() {
-        List<AuditionPosting> postings = sources("otr.html").read("otr", TODAY);
+        List<AuditionPosting> postings = sources("otr.html").read("otr", TODAY).postings();
 
         assertThat(fetched).extracting(URI::toString).containsExactly(
                 "https://otr.co.kr/audition/?mode=list&board_page=1",
@@ -73,6 +80,58 @@ class HttpAuditionSourcesTest {
     void userAgentNamesTheBot() {
         assertThat(HttpAuditionSources.USER_AGENT)
                 .isEqualTo("Mozilla/5.0 (compatible; ActtubBot/1.0; +https://acttub.com)");
+    }
+
+    @Test
+    @DisplayName("상한까지는 받고, 한 바이트라도 넘으면 그 출처의 실패다")
+    void pagesOverTheLimitFail() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            int size = Integer.parseInt(exchange.getRequestURI().getQuery());
+            exchange.sendResponseHeaders(200, 0);
+            try (var body = exchange.getResponseBody()) {
+                body.write("a".repeat(size).getBytes(StandardCharsets.US_ASCII));
+            } catch (IOException closedByReader) {
+                // 상한을 넘으면 받는 쪽이 먼저 끊는다.
+            }
+        });
+        server.start();
+        try {
+            int limit = (int) HttpAuditionSources.MAX_BYTES;
+            String page = "http://127.0.0.1:" + server.getAddress().getPort() + "/?";
+            assertThat(HttpAuditionSources.jdkFetcher(Duration.ofSeconds(20)).fetch(URI.create(page + limit))).hasSize(limit);
+            assertThatThrownBy(() -> HttpAuditionSources.jdkFetcher(Duration.ofSeconds(20)).fetch(URI.create(page + (limit + 1))))
+                    .isInstanceOf(AuditionSourceFailure.class);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("본문을 끝내지 않는 출처는 정한 시간 뒤에 실패한다")
+    void pagesThatNeverFinishFail() throws Exception {
+        CountDownLatch done = new CountDownLatch(1);
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write('a');
+            exchange.getResponseBody().flush();
+            try {
+                done.await();
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        server.start();
+        try {
+            URI page = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
+            assertThatThrownBy(() -> HttpAuditionSources.jdkFetcher(Duration.ofSeconds(1)).fetch(page))
+                    .isInstanceOf(AuditionSourceFailure.class).hasMessageContaining("in time");
+        } finally {
+            done.countDown();
+            server.stop(0);
+        }
     }
 
     @Test

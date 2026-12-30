@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.integration.llm.StructuredJson;
+import com.acttub.actingapi.platform.json.LenientJson;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
@@ -44,7 +45,7 @@ class DirectVideoPracticeLoopRoundTest {
         assertThat(note.nextTake()).isEqualTo("끝을 짧게");
         assertThat(note.kind()).isEqualTo("action");
         assertThat(note.corrections().toString()).isEqualTo("[\"웃음: \\\"웃는 거 아니야!\\\"\"]");
-        assertThat(note.summaryQuotes()).isEmpty();
+        assertThat(LenientJson.asText(note.summaryQuotes().path(0).path("quote"))).as("한 줄도 이유도 없으면 마지막 말 하나를 남긴다").isEqualTo("이거 괜찮아?");
     }
 
     @Test void aLongHabitTitleIsCutAtAWordBoundary() {

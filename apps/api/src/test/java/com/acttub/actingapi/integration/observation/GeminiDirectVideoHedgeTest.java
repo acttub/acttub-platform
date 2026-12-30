@@ -193,7 +193,7 @@ class GeminiDirectVideoHedgeTest {
         assertThat(LenientJson.asText(bodies.getFirst().path("file").path("displayName"))).isEqualTo("acttub-coach:prod:practice:abc:a1");
 
         bodies.clear();
-        model.upload(source, "video/mp4");
+        model.upload(source, "video/mp4", null, null);
         assertThat(bodies.getFirst().path("file").has("displayName")).as("이름표 없이 올리면 예전과 같다").isFalse();
     }
 

@@ -6,6 +6,7 @@ import com.acttub.actingapi.community.community.app.CommunityImageStorage;
 import com.acttub.actingapi.platform.web.NoCredentialsError;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
+import com.acttub.actingapi.integration.storage.UploadedPhoto;
 import org.springframework.stereotype.Component;
 
 /**
@@ -34,6 +35,26 @@ class ObjectStorageCommunityImages implements CommunityImageStorage {
     public Long sizeOf(String objectKey) {
         StoredObjectMetadata metadata = storage().head(objectKey);
         return metadata == null ? null : metadata.sizeBytes();
+    }
+
+    @Override
+    public boolean removeMetadata(String objectKey, String mimeType, long sizeBytes) {
+        return UploadedPhoto.accept(storage(), objectKey, mimeType, sizeBytes);
+    }
+
+    /** 사진으로 읽히지 않는 옛 파일은 고치지 못하므로 그대로 옮긴다 — 이름에 든 사용자 id 를 없애는 것이 먼저다. */
+    @Override
+    public boolean copyWithoutMetadata(String fromKey, String toKey) {
+        StoredObjectMetadata source = storage().head(fromKey);
+        if (source == null) {
+            return true;
+        }
+        StoredObjectMetadata copied = storage().copy(fromKey, source, toKey);
+        if (copied == null) {
+            return false;
+        }
+        UploadedPhoto.removeMetadata(storage(), toKey, copied.contentType(), copied.sizeBytes());
+        return true;
     }
 
     @Override

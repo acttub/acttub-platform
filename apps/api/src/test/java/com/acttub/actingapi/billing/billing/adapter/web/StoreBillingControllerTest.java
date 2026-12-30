@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 import com.acttub.actingapi.billing.billing.adapter.store.RevenueCatWebhookAuth;
@@ -32,8 +33,13 @@ class StoreBillingControllerTest {
     final StoreBillingService service = mock(StoreBillingService.class);
     final AccessGate gate = mock(AccessGate.class);
     final FixedWindowRateLimiter limiter = mock(FixedWindowRateLimiter.class);
-    final StoreBillingController controller = new StoreBillingController(service, gate, limiter, new RevenueCatWebhookAuth(SECRET));
+    final StoreBillingController controller = new StoreBillingController(
+            service, gate, limiter, new RevenueCatWebhookAuth(SECRET), new ObjectMapper());
     final JsonNode body = new ObjectMapper().createObjectNode().set("event", new ObjectMapper().createObjectNode().put("type", "RENEWAL"));
+
+    static byte[] sent(JsonNode body) {
+        return body.toString().getBytes(StandardCharsets.UTF_8);
+    }
 
     static MockHttpServletRequest withAuth(String value) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/v2/billing/store-notify/revenuecat");
@@ -46,16 +52,27 @@ class StoreBillingControllerTest {
     @Test
     void webhookRejectsMissingOrWrongAuthorizationBeforeTouchingTheService() {
         for (String wrong : new String[] {null, "", "Bearer rc-webhook-secreT", "rc-webhook-secret", SECRET + "x"}) {
-            assertThatThrownBy(() -> controller.revenueCat(body, withAuth(wrong)))
+            assertThatThrownBy(() -> controller.revenueCat(sent(body), withAuth(wrong)))
                     .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(401));
         }
         verify(service, never()).handleRevenueCatEvent(any());
     }
 
     @Test
+    void webhookReadsTheBodyOnlyAfterTheHeaderIsAccepted() {
+        byte[] broken = "{".getBytes(StandardCharsets.UTF_8);
+        when(service.handleRevenueCatEvent(null)).thenThrow(new StoreException(StoreException.Kind.INVALID, "x"));
+
+        assertThatThrownBy(() -> controller.revenueCat(broken, withAuth("Bearer nope")))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(401));
+        assertThatThrownBy(() -> controller.revenueCat(broken, withAuth(SECRET)))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(400));
+    }
+
+    @Test
     void webhookAcceptsTheExactHeader() {
         when(service.handleRevenueCatEvent(body)).thenReturn(NotificationResult.APPLIED);
-        assertThat(controller.revenueCat(body, withAuth(SECRET))).containsEntry("result", "applied");
+        assertThat(controller.revenueCat(sent(body), withAuth(SECRET))).containsEntry("result", "applied");
     }
 
     @Test
@@ -63,8 +80,8 @@ class StoreBillingControllerTest {
         RevenueCatWebhookAuth none = new RevenueCatWebhookAuth("  ");
         assertThat(none.accepts("")).isFalse();
         assertThat(none.accepts("Bearer anything")).isFalse();
-        StoreBillingController closed = new StoreBillingController(service, gate, limiter, none);
-        assertThatThrownBy(() -> closed.revenueCat(body, withAuth("Bearer anything")))
+        StoreBillingController closed = new StoreBillingController(service, gate, limiter, none, new ObjectMapper());
+        assertThatThrownBy(() -> closed.revenueCat(sent(body), withAuth("Bearer anything")))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(401));
     }
 
@@ -72,15 +89,15 @@ class StoreBillingControllerTest {
     void webhookFailuresBecomeRetryableOrFinalStatuses() {
         MockHttpServletRequest ok = withAuth(SECRET);
         when(service.handleRevenueCatEvent(body)).thenThrow(new StoreException(StoreException.Kind.INVALID, "x"));
-        assertThatThrownBy(() -> controller.revenueCat(body, ok))
+        assertThatThrownBy(() -> controller.revenueCat(sent(body), ok))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(400));
         JsonNode down = new ObjectMapper().createObjectNode().put("down", 1);
         when(service.handleRevenueCatEvent(down)).thenThrow(new StoreException(StoreException.Kind.UPSTREAM, "x"));
-        assertThatThrownBy(() -> controller.revenueCat(down, ok))
+        assertThatThrownBy(() -> controller.revenueCat(sent(down), ok))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(502));
         JsonNode off = new ObjectMapper().createObjectNode().put("x", 1);
         when(service.handleRevenueCatEvent(off)).thenThrow(new StoreException(StoreException.Kind.UNAVAILABLE, "x"));
-        assertThatThrownBy(() -> controller.revenueCat(off, ok))
+        assertThatThrownBy(() -> controller.revenueCat(sent(off), ok))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(503));
     }
 

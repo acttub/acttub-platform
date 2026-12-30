@@ -39,6 +39,12 @@ class SlackSupportInquiryNotifierTest {
     }
 
     @Test
+    void theAppNameIsPlainTextToo() {
+        assertThat(SlackSupportInquiryNotifier.message(new Notice(ID, "bug", "본문", true, "<!here>"))).contains("앱 &lt;!here&gt;")
+                .doesNotContain("<!here>");
+    }
+
+    @Test
     void postsToWebhookAndSwallowsFailures() throws Exception {
         RestClient.Builder builder = RestClients.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();

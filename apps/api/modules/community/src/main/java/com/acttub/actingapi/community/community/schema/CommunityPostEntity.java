@@ -6,6 +6,8 @@ import jakarta.persistence.*;
 
 import com.acttub.actingapi.platform.schema.AppGeneratedUuidEntity;
 import com.acttub.actingapi.platform.schema.ContentStatus;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "community_posts")
@@ -48,21 +50,19 @@ public class CommunityPostEntity extends AppGeneratedUuidEntity {
     @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
     Instant updatedAt;
 
+    @Column(name = "request_id")
+    UUID requestId;
+
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "request_fingerprint", columnDefinition = "char(64)")
+    String requestFingerprint;
+
     protected CommunityPostEntity() {
     }
 
+    /** @param requestId 앱이 만든 요청 id. 보내지 않은 쓰기면 지문과 함께 {@code null} */
     public CommunityPostEntity(UUID id, UUID categoryId, UUID authorId, String title, String body,
-            ContentStatus status) {
-        this(id, categoryId, authorId, title, body, false, status);
-    }
-
-    public CommunityPostEntity(UUID id, UUID categoryId, UUID authorId, String title, String body,
-            boolean anonymous, ContentStatus status) {
-        this(id, categoryId, authorId, title, body, anonymous, null, status);
-    }
-
-    public CommunityPostEntity(UUID id, UUID categoryId, UUID authorId, String title, String body,
-            boolean anonymous, UUID challengeId, ContentStatus status) {
+            boolean anonymous, UUID challengeId, ContentStatus status, UUID requestId, String requestFingerprint) {
         super(id);
         this.challengeId = challengeId;
         this.categoryId = categoryId;
@@ -71,5 +71,7 @@ public class CommunityPostEntity extends AppGeneratedUuidEntity {
         this.body = body;
         this.anonymous = anonymous;
         this.status = status;
+        this.requestId = requestId;
+        this.requestFingerprint = requestFingerprint;
     }
 }

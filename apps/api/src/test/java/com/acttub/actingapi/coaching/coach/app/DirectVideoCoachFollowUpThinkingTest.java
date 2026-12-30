@@ -40,7 +40,7 @@ class DirectVideoCoachFollowUpThinkingTest {
             Files.writeString(path, "original video bytes");
             return new StoredObjectMetadata(20, "video/mp4", "\"etag\"");
         });
-        when(model.upload(any(), eq("video/mp4"))).thenReturn(file);
+        when(model.upload(any(), eq("video/mp4"), any(), any())).thenReturn(file);
         when(model.ready(file)).thenReturn(true);
         when(model.model()).thenReturn("gemini-3-flash-preview");
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
@@ -55,12 +55,12 @@ class DirectVideoCoachFollowUpThinkingTest {
     }
 
     @Test void aFollowUpReplyAsksForMinimalThinking() {
-        coach().turn(DirectVideoCoachBranchTest.looped("버릇: 말끝", List.of(""), "a", "첫 질문"), "붙잡고 싶었어", UUID.randomUUID());
+        coach().turn(DirectVideoCoachBranchTest.looped("버릇: 말끝", List.of(""), "a", "첫 질문"), "붙잡고 싶었어", UUID.randomUUID(), null);
         assertThat(minimalRequests).containsExactly(true);
     }
 
     @Test void theFirstQuestionKeepsTheUsualThinking() {
-        coach().turn(DirectVideoCoachBranchTest.looped("버릇: 말끝", List.of(""), "a"), "", UUID.randomUUID());
+        coach().turn(DirectVideoCoachBranchTest.looped("버릇: 말끝", List.of(""), "a"), "", UUID.randomUUID(), null);
         assertThat(minimalRequests).containsExactly(false);
     }
 }

@@ -2,6 +2,7 @@ package com.acttub.actingapi.notification.push.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -15,11 +16,11 @@ import org.junit.jupiter.api.Test;
 /** 연습 알림의 시각 규칙 — 모두 한국 시간 (account.notification). */
 class PracticeReminderPolicyTest {
     private static Instant kst(String dateTime) {
-        return java.time.LocalDateTime.parse(dateTime).atZone(PracticeReminderPolicy.SEOUL).toInstant();
+        return java.time.LocalDateTime.parse(dateTime).atZone(SEOUL).toInstant();
     }
 
     private static String kstText(Instant instant) {
-        return instant.atZone(PracticeReminderPolicy.SEOUL).toLocalDateTime().toString();
+        return instant.atZone(SEOUL).toLocalDateTime().toString();
     }
 
     @Test
@@ -186,7 +187,7 @@ class PracticeReminderPolicyTest {
         // UTC 15:00 = 서울 다음 날 00:00
         assertThat(PracticeReminderPolicy.kstDate(Instant.parse("2026-10-20T14:59:59Z"))).isEqualTo(LocalDate.of(2026, 10, 20));
         assertThat(PracticeReminderPolicy.kstDate(Instant.parse("2026-10-20T15:00:00Z"))).isEqualTo(LocalDate.of(2026, 10, 21));
-        assertThat(ZonedDateTime.now(PracticeReminderPolicy.SEOUL).getZone().getId()).isEqualTo("Asia/Seoul");
+        assertThat(ZonedDateTime.now(SEOUL).getZone().getId()).isEqualTo("Asia/Seoul");
     }
 
     @Test

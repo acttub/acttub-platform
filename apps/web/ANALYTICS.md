@@ -129,10 +129,7 @@ PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의
 
 `turn_count`는 **실측이 유일한 진실**이다. 코치 응답 상한([practice.coach 「규칙·제약」](../../docs/specs/practice/coach.md#규칙제약))은 마지막 자리일 뿐이고, 배우가 먼저 끝내거나 코치가 먼저 마무리하면 더 일찍 닫히므로 실제 턴 수는 세션마다 다르다.
 
-`report_type`의 `blocked`는 대화를 시작했지만 노트를 만들 근거가 부족한 경우다.
-판정은
-[ReportEngine](../api/modules/coaching/src/main/java/com/acttub/actingapi/coaching/report/app/ReportEngine.java)의
-`buildReportInput`이 모델 입력을 만들지 못할 때(`generateReport`가 `blockedReport`를 낼 때)다.
+`report_type`의 `blocked`는 대화를 시작했지만 노트를 만들 근거가 부족한 경우다. 판정은 서버가 한다.
 
 `practice_dialogue_turn_failed`는 `workspace-app.tsx:send`의 답장 실패 catch에서 발생한다.
 화면에는 연결 실패 안내 말풍선이 표시되므로, 이 이벤트로 답장 실패를 대화 내용과 구분해 센다.

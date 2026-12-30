@@ -15,4 +15,12 @@ public interface DirectVideoWarmup {
     DirectVideoWarmup NONE = (context, file) -> { };
 
     void warm(AnalysisContext context, Path file);
+
+    /**
+     * 올리기가 끝날 때 이 회차의 원본을 받아 확인했으면 그때 잰 길이(밀리초). 받는 중이면 끝나기를 기다린다.
+     * 받은 적이 없거나, 쓸 수 없는 영상이거나, 이 회차에 파일이 더 필요하면(얼굴 가리기, 1층 관찰) null 이다.
+     */
+    default Integer checkedDuration(AnalysisContext context) {
+        return null;
+    }
 }

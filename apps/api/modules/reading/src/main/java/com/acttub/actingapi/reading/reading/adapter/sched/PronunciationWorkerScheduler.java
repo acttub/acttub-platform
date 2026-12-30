@@ -1,5 +1,7 @@
 package com.acttub.actingapi.reading.reading.adapter.sched;
 
+import java.time.Duration;
+
 import com.acttub.actingapi.reading.reading.app.PronunciationWorker;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.platform.observability.SingleThreadDrain;
@@ -31,8 +33,9 @@ class PronunciationWorkerScheduler {
         thread.drain();
     }
 
+    /** 채점하던 보고서를 다시 줄 세우고 끝낸다 — DB 연결이 닫히기 전에 저장되게 잠깐 기다린다. */
     @PreDestroy
     void shutdown() {
-        thread.shutdown();
+        thread.shutdown(Duration.ofSeconds(5));
     }
 }

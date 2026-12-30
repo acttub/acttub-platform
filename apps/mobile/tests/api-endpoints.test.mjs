@@ -103,7 +103,7 @@ const CASES = [
   ['importScript', () => api.importScript({ request_id: id(8), source: 'paste', raw_text: '니나: 나는 갈매기', allow_duplicate: false, skip_script_check: true }),
     { method: 'post', path: '/v2/reading/imports',
       body: { request_id: id(8), source: 'paste', raw_text: '니나: 나는 갈매기', allow_duplicate: false, skip_script_check: true } },
-    { status: 202, body: { import_id: id(8), duplicate_script_id: null } }],
+    { status: 202, body: sample('ReadingImportTicket') }],
   ['getScriptImport', () => api.getScriptImport(id(8)),
     { method: 'get', path: `/v2/reading/imports/${id(8)}` }, { body: sample('ReadingImport') }],
   ['createReadingScript', () => api.createReadingScript(scriptBody),

@@ -8,8 +8,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.acttub.actingapi.community.community.app.CommunityImageKeys;
 import com.acttub.actingapi.community.community.app.CommunityImageService;
+import com.acttub.actingapi.community.community.app.CommunityRepository;
 import com.acttub.actingapi.community.community.app.CommunityService;
+import com.acttub.actingapi.community.community.app.Written;
 import com.acttub.actingapi.community.community.app.FeedbackRequestService;
 import com.acttub.actingapi.community.community.app.Page;
 import com.acttub.actingapi.community.community.app.PartnerRecruitmentService;
@@ -179,10 +182,11 @@ class CommunityController {
         validateLimit(limit);
         Page<CommunityPost> page = community.listPosts(
                 viewerId, category, challengeId, cursor, limit, recruiting);
-        Map<UUID, PartnerRecruitment> recruitment =
-                recruitments.find(page.items().stream().map(CommunityPost::id).toList());
+        List<UUID> ids = page.items().stream().map(CommunityPost::id).toList();
+        Map<UUID, PartnerRecruitment> recruitment = recruitments.find(ids);
+        Map<UUID, String> shares = feedback.shareStatuses(ids);
         return new PostListResponse(
-                page.items().stream().map(post -> postPayload(post, recruitment)).toList(),
+                page.items().stream().map(post -> postPayload(post, recruitment, shares)).toList(),
                 page.nextCursor());
     }
 
@@ -196,21 +200,26 @@ class CommunityController {
             tags = "v2-community",
             security = @SecurityRequirement(name = "HTTPBearer"))
     @ApiResponse(
+            responseCode = "200",
+            description = "Replay",
+            content = @Content(schema = @Schema(implementation = PostPayload.class)))
+    @ApiResponse(
             responseCode = "201",
             description = "Created",
             content = @Content(schema = @Schema(implementation = PostPayload.class)))
     @PostMapping(value = "/partner-recruitments", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PostPayload> createPartnerRecruitment(
             @Valid @RequestBody PartnerRecruitmentWriteRequest body, HttpServletRequest request) {
-        UUID authorId = authorId(request);
-        CommunityPost post = recruitments.create(
+        UUID authorId = viewerId(request);
+        Written<CommunityPost> written = recruitments.create(
                 authorId,
                 trimmed("title", body.title()),
                 trimmed("body", body.body()),
                 trimmed("roles", body.roles()),
                 trimmed("time_slots", body.timeSlots()),
-                body.practiceMode());
-        return ResponseEntity.status(201).body(postPayload(post));
+                body.practiceMode(),
+                body.requestId());
+        return written(written, postPayload(written.value()));
     }
 
     @Operation(
@@ -228,7 +237,7 @@ class CommunityController {
     @PostMapping("/posts/{post_id}/recruitment/close")
     PartnerRecruitmentPayload closePartnerRecruitment(
             @PathVariable("post_id") UUID postId, HttpServletRequest request) {
-        return recruitmentPayload(recruitments.close(postId, authorId(request)));
+        return recruitmentPayload(recruitments.close(postId, viewerId(request)));
     }
 
     @Operation(
@@ -237,6 +246,10 @@ class CommunityController {
             tags = "v2-community",
             security = @SecurityRequirement(name = "HTTPBearer"))
     @ApiResponses({
+        @ApiResponse(
+                responseCode = "200",
+                description = "Replay",
+                content = @Content(schema = @Schema(implementation = PostPayload.class))),
         @ApiResponse(
                 responseCode = "201",
                 description = "Successful Response",
@@ -250,18 +263,20 @@ class CommunityController {
     ResponseEntity<PostPayload> createPost(
             @Valid @RequestBody PostWriteRequest body,
             HttpServletRequest request) {
-        UUID authorId = authorId(request);
+        UUID authorId = viewerId(request);
         String title = optionalTitle(body.title());
         String postBody = trimmed("body", body.body());
-        CommunityPost post = community.createPost(
+        Written<CommunityPost> written = community.createPost(
                 authorId,
-                body.categorySlug(),
-                title,
-                postBody,
-                body.anonymous(),
-                body.imageIds(),
-                body.challengeId());
-        return ResponseEntity.status(201).body(postPayload(post));
+                new CommunityRepository.NewPost(
+                        body.categorySlug(),
+                        title,
+                        postBody,
+                        body.anonymous(),
+                        body.imageIds() == null ? List.of() : body.imageIds(),
+                        body.challengeId()),
+                body.requestId());
+        return written(written, postPayload(written.value()));
     }
 
     @Operation(
@@ -306,7 +321,7 @@ class CommunityController {
             @PathVariable("post_id") UUID postId,
             @Valid @RequestBody PostUpdateRequest body,
             HttpServletRequest request) {
-        UUID authorId = authorId(request);
+        UUID authorId = viewerId(request);
         return postPayload(community.updatePost(
                 postId,
                 authorId,
@@ -331,7 +346,7 @@ class CommunityController {
     ResponseEntity<Void> deletePost(
             @PathVariable("post_id") UUID postId,
             HttpServletRequest request) {
-        community.deletePost(postId, authorId(request));
+        community.deletePost(postId, viewerId(request));
         return ResponseEntity.noContent().build();
     }
 
@@ -354,7 +369,7 @@ class CommunityController {
     LikeResponse likePost(
             @PathVariable("post_id") UUID postId,
             HttpServletRequest request) {
-        return new LikeResponse(community.likePost(postId, authorId(request)), true);
+        return new LikeResponse(community.likePost(postId, viewerId(request)), true);
     }
 
     @Operation(
@@ -376,7 +391,7 @@ class CommunityController {
     LikeResponse unlikePost(
             @PathVariable("post_id") UUID postId,
             HttpServletRequest request) {
-        return new LikeResponse(community.unlikePost(postId, authorId(request)), false);
+        return new LikeResponse(community.unlikePost(postId, viewerId(request)), false);
     }
 
     @Operation(
@@ -424,6 +439,10 @@ class CommunityController {
             security = @SecurityRequirement(name = "HTTPBearer"))
     @ApiResponses({
         @ApiResponse(
+                responseCode = "200",
+                description = "Replay",
+                content = @Content(schema = @Schema(implementation = CommentPayload.class))),
+        @ApiResponse(
                 responseCode = "201",
                 description = "Successful Response",
                 content = @Content(schema = @Schema(implementation = CommentPayload.class))),
@@ -437,13 +456,14 @@ class CommunityController {
             @PathVariable("post_id") UUID postId,
             @Valid @RequestBody CommentWriteRequest body,
             HttpServletRequest request) {
-        CommunityComment comment = community.createComment(
+        Written<CommunityComment> written = community.createComment(
                 postId,
-                authorId(request),
+                viewerId(request),
                 trimmed("body", body.body()),
                 body.anonymous(),
-                body.parentCommentId());
-        return ResponseEntity.status(201).body(commentPayload(comment));
+                body.parentCommentId(),
+                body.requestId());
+        return written(written, commentPayload(written.value()));
     }
 
     @Operation(
@@ -462,7 +482,7 @@ class CommunityController {
     ResponseEntity<Void> deleteComment(
             @PathVariable("comment_id") UUID commentId,
             HttpServletRequest request) {
-        community.deleteComment(commentId, authorId(request));
+        community.deleteComment(commentId, viewerId(request));
         return ResponseEntity.noContent().build();
     }
 
@@ -485,7 +505,7 @@ class CommunityController {
         validateEnum("target_type", body.targetType(), REPORT_TARGETS, "'post' or 'comment'");
         validateEnum("reason", body.reason(), REPORT_REASONS, REPORT_REASONS_EXPECTED);
         community.createReport(
-                authorId(request),
+                viewerId(request),
                 body.targetType(),
                 body.targetId(),
                 body.reason(),
@@ -509,7 +529,7 @@ class CommunityController {
     ResponseEntity<Void> blockUser(
             @Valid @RequestBody BlockRequest body,
             HttpServletRequest request) {
-        community.blockUser(authorId(request), body.userId());
+        community.blockUser(viewerId(request), body.userId());
         return ResponseEntity.noContent().build();
     }
 
@@ -522,12 +542,14 @@ class CommunityController {
         return auth.gatedUser(request).id();
     }
 
-    private UUID authorId(HttpServletRequest request) {
-        return viewerId(request);
+    /** 새로 썼으면 201, 재전송이면 처음 쓴 것을 200 으로. */
+    private static <T> ResponseEntity<T> written(Written<?> written, T payload) {
+        return ResponseEntity.status(written.created() ? 201 : 200).body(payload);
     }
 
     private PostPayload postPayload(CommunityPost post) {
-        return postPayload(post, recruitments.find(List.of(post.id())));
+        List<UUID> id = List.of(post.id());
+        return postPayload(post, recruitments.find(id), feedback.shareStatuses(id));
     }
 
     private static PartnerRecruitmentPayload recruitmentPayload(PartnerRecruitment recruitment) {
@@ -539,8 +561,10 @@ class CommunityController {
                 recruitment.closedAt());
     }
 
-    private PostPayload postPayload(CommunityPost post, Map<UUID, PartnerRecruitment> recruitment) {
+    private PostPayload postPayload(
+            CommunityPost post, Map<UUID, PartnerRecruitment> recruitment, Map<UUID, String> shares) {
         PartnerRecruitment partner = recruitment.get(post.id());
+        String share = shares.get(post.id());
         AuthorPayload author = post.anonymous()
                 ? new AuthorPayload(null, null, "익명")
                 : new AuthorPayload(post.authorId(), post.authorNickname(), null);
@@ -561,11 +585,13 @@ class CommunityController {
                 post.mine(),
                 post.mine(),
                 post.images().stream()
+                        // 옛 키에는 올린 사람의 id 가 있다. 새 키로 옮길 때까지 익명 글의 사진은 글쓴이에게만 보낸다.
+                        .filter(image -> !post.anonymous() || post.mine() || !CommunityImageKeys.namesUploader(image.objectKey()))
                         .map(image -> new PostImagePayload(image.id(), images.viewUrl(image.objectKey())))
                         .toList(),
                 post.createdAt(),
                 post.updatedAt(),
-                feedback.shareStatus(post.id()).map(FeedbackRequestPayload::new).orElse(null),
+                share == null ? null : new FeedbackRequestPayload(share),
                 post.challenge() == null
                         ? null
                         : new ChallengeLinePayload(

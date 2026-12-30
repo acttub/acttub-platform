@@ -78,7 +78,7 @@ interface NotificationJpaRepository extends Repository<NotificationEntity, UUID>
                         where l.id = case when n.kind = ENTRY_LIKED then cast(substring(n.eventKey, 6) as java.util.UUID) end))
                 or (n.kind = ENTRY_COMMENTED and exists (select 1 from EntryCommentEntity c
                         where c.id = n.commentId and c.deletedAt is null and c.status = VISIBLE))
-                or n.kind in (CHALLENGE_ENDED, ENTRY_AI_REPORT_READY))
+                or n.kind = CHALLENGE_ENDED)
               and (n.actorUserId is null or not exists (select 1 from UserBlockEntity b
                         where (b.blockerId = n.userId and b.blockedId = n.actorUserId)
                            or (b.blockerId = n.actorUserId and b.blockedId = n.userId)))

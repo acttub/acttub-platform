@@ -14,8 +14,8 @@
 # Flyway(빈 Postgres 에서 V1 부터)·배포 스크립트의 대기·대조 논리가 함께 걸린다.
 #
 # 무엇을 판정하나 (SOMA-489 조각 01·02·03·06 수락 조건) — 번호는 아래 본문의 절 번호와 같다
-#   1. apps/api 의 jar 로 API 이미지가 빌드되고(구운 커밋을 담는다) ffmpeg·ffprobe·curl·tesseract(한국어) 가 안에 있으며
-#      non-root 로 돈다
+#   1. apps/api 의 jar 로 API 이미지가 빌드되고(구운 커밋을 담는다) ffmpeg·ffprobe·curl·tesseract(한국어) 가 안에 있고
+#      자식 자바로 문서를 읽으며 non-root 로 돈다
 #   2. 저장소 루트를 컨텍스트로 웹 이미지가 build-arg(사이트 URL·Sentry·PostHog·커밋)를 받아 빌드되고,
 #      안에는 standalone·.next/static·public 만 있다 — 소스 트리·.env 가 없고 prebuild 산출물(Pretendard)이
 #      들어 있으며 non-root 로 돈다
@@ -167,6 +167,22 @@ image_has curl --version
 langs="$(docker run --rm --entrypoint tesseract "$IMAGE" --list-langs 2>/dev/null)" || fail "이미지 안에 tesseract 가 없다"
 grep -qx kor <<<"$langs" || fail "이미지 안에 tesseract 한국어 데이터가 없다"
 echo "  tesseract kor"
+# 문서를 읽는 자식 자바(DocumentProcess)는 실행 jar 안의 라이브러리를 풀어 띄운다. 시험은 펼친 클래스로 돌아 이 길을 밟지 않는다 — 여기서 잡는다.
+read_document='cat > /tmp/sample.pdf && java -Dloader.main=com.acttub.actingapi.integration.document.DocumentText -cp /app/acting-api.jar org.springframework.boot.loader.launch.PropertiesLauncher /tmp/sample.pdf'
+document="$(docker run --rm -i --entrypoint sh "$IMAGE" -c "$read_document" 2>/dev/null <<'PDF'
+%PDF-1.4
+1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj
+2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>> endobj
+4 0 obj <</Length 34>> stream
+BT /F 12 Tf 9 99 Td (acttub) Tj ET
+endstream endobj
+5 0 obj <</Type/Font/Subtype/Type1/BaseFont/Helvetica>> endobj
+trailer <</Root 1 0 R>>
+PDF
+)" || fail "이미지 안에서 문서를 읽지 못한다"
+[ "$document" = $'text\nacttub' ] || fail "이미지 안에서 읽은 글이 다르다: $document"
+echo "  문서 읽기(자식 자바)"
 # assert_non_root <이미지> → uid 를 찍고 0 이면 fail. api·web 이미지가 같은 검사를 받는다.
 assert_non_root() {
   local uid

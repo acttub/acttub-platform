@@ -7,13 +7,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.coaching.analysis.app.AnalysisContext;
 import com.acttub.actingapi.coaching.analysis.app.AnalysisResult;
 import com.acttub.actingapi.coaching.analysis.app.PracticeAnalysisStore;
 import com.acttub.actingapi.coaching.practice.app.PracticeStageTransitions;
 import com.acttub.actingapi.library.video.app.AnalyzedVideos;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
-import com.acttub.actingapi.platform.ledger.ExternalOperationExecution;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -39,7 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>자기 표({@code analyses})를 쓰는 기록 넣기만 HQL 이다. 다른 기능의 표에 쓰는 일은 그 주인의 Port 가 한다: 회차의 단계는
  * {@link PracticeStageTransitions}, 영상 길이와 받아쓰기는 {@link AnalyzedVideos}, 작업은 {@link AiJobLedger}. 다른 기능의 표
- * ({@code ai_jobs}·{@code practices}·{@code videos}·{@code upload_intents}·{@code users})를 읽거나 잠그는 문장은 native SQL 로
+ * ({@code ai_jobs}·{@code practices}·{@code videos}·{@code upload_intents})를 읽거나 잠그는 문장은 native SQL 로
  * 둔다 — 다른 feature 의 Schema Entity 를 import 하지 않는다(apps/api/CONTRACT.md §5-1·§5-9).
  */
 @Repository
@@ -52,22 +52,18 @@ class PostgresPracticeAnalysisStore implements PracticeAnalysisStore {
     private final AiJobLedger jobs;
     private final PracticeStageTransitions stages;
     private final AnalyzedVideos videos;
+    private final AccountRowLock accountRows;
 
     PostgresPracticeAnalysisStore(EntityManager entityManager, AnalysisJpaRepository analyses,
             PlatformTransactionManager transactionManager, AiJobLedger jobs, PracticeStageTransitions stages,
-            AnalyzedVideos videos) {
+            AnalyzedVideos videos, AccountRowLock accountRows) {
+        this.accountRows = accountRows;
         this.stages = stages;
         this.videos = videos;
         this.entityManager = entityManager;
         this.analyses = analyses;
         this.transaction = new TransactionTemplate(transactionManager);
         this.jobs = jobs;
-    }
-
-    /** 이 원장에는 작업별 계측 범위를 두지 않는다 — 옛 원장의 모니터링 스키마에 매여 있다. */
-    @Override
-    public ExternalOperationExecution execution(UUID jobId, UUID leaseToken) {
-        return ExternalOperationExecution.unobserved();
     }
 
     /** 집은 워커가 죽어 lease 가 지난 작업도 다시 집는다. 앞 워커가 뒤늦게 끝내면 토큰이 달라 그 완료는 되돌아간다. */
@@ -119,11 +115,11 @@ class PostgresPracticeAnalysisStore implements PracticeAnalysisStore {
     @Override
     public UUID complete(UUID jobId, UUID leaseToken, AnalysisResult result, String model, Instant now) {
         return transaction.execute(tx -> {
+            boolean active = lockOwner(jobId);
             List<Tuple> rows = list(entityManager.createNativeQuery("""
-                    SELECT p.id AS practice_id,p.user_id,p.video_id,p.experience_version,u.status
+                    SELECT p.id AS practice_id,p.video_id
                     FROM ai_jobs j
                     JOIN practices p ON p.id=j.target_id
-                    JOIN users u ON u.id=p.user_id
                     WHERE j.id=:jobId
                     FOR UPDATE OF p
                     """, Tuple.class)
@@ -138,7 +134,7 @@ class PostgresPracticeAnalysisStore implements PracticeAnalysisStore {
                 return null;
             }
             // 탈퇴가 먼저 끝났으면 결과를 저장하지 않고 작업만 닫는다 — 닫힌 계정에 분석이 남지 않는다.
-            if (!"active".equals(row.get("status", String.class))) {
+            if (!active) {
                 jobs.fail(jobId, leaseToken, "account_deactivated", now);
                 return null;
             }
@@ -173,13 +169,45 @@ class PostgresPracticeAnalysisStore implements PracticeAnalysisStore {
         videos.keepTranscript(videoId, JSON.valueToTree(result.observationPack().speech()), now);
     }
 
+    /**
+     * 회차의 지금 주인을 잠그고 활성인지 본다. 이관·연습 삭제도 계정 행부터 잡으므로 여기서 줄을 선다(apps/api/CONTRACT.md §5-2).
+     * 기다리는 사이에 주인이 바뀌었으면 새 주인을 잡는다.
+     */
+    private boolean lockOwner(UUID jobId) {
+        while (true) {
+            UUID owner = currentOwner(jobId);
+            boolean active = accountRows.lockActive(owner);
+            if (owner.equals(currentOwner(jobId))) {
+                return active;
+            }
+        }
+    }
+
+    private UUID currentOwner(UUID jobId) {
+        List<Tuple> rows = list(entityManager.createNativeQuery("""
+                SELECT p.user_id FROM ai_jobs j JOIN practices p ON p.id=j.target_id WHERE j.id=:jobId
+                """, Tuple.class).setParameter("jobId", jobId));
+        if (rows.isEmpty()) {
+            throw new IllegalStateException("ai job not found: " + jobId);
+        }
+        return rows.getFirst().get("user_id", UUID.class);
+    }
+
+    /**
+     * 작업과 회차를 <b>한 트랜잭션에서</b> 닫는다({@link #sweepMaxAttempts} 도 같다) — 사이에서 끊기면 failed 작업 옆에 analyzing
+     * 회차가 남아 갇힌다. 그만두기와 같이 회차 → 작업 순서로 잡고, 내 작업이 아니면 회차도 되돌린다. 닫힌 회차는 배우가 다시
+     * 시도하면 되살아난다.
+     */
     @Override
     public boolean fail(UUID jobId, UUID leaseToken, String errorCode, String classification, Instant now) {
-        boolean closed = jobs.fail(jobId, leaseToken, errorCode, now);
-        if (closed) {
-            closePractice(jobId, now);
-        }
-        return closed;
+        return transaction.execute(tx -> {
+            stages.analysisFailed(jobId, now);
+            boolean closed = jobs.fail(jobId, leaseToken, errorCode, now);
+            if (!closed) {
+                tx.setRollbackOnly();
+            }
+            return closed;
+        });
     }
 
     @Override
@@ -187,28 +215,13 @@ class PostgresPracticeAnalysisStore implements PracticeAnalysisStore {
         jobs.release(jobId, leaseToken, classification, now);
     }
 
-    /**
-     * 시도를 소진한 작업을 닫고, 그 회차도 함께 닫는다(분석이 없으면 배우에게 보여 줄 것이 없다). 마지막 시도의 워커가 죽어
-     * lease 가 지난 running 작업도 여기서 닫는다.
-     */
+    /** 시도를 다 써서 다시 집히지 않을 작업을 그 회차와 함께 닫는다(분석이 없으면 배우에게 보여 줄 것이 없다). */
     @Override
     public int sweepMaxAttempts(Instant now) {
-        List<UUID> exhausted = jobs.exhaustedPending("analyze");
-        int swept = jobs.sweepMaxAttempts(now);
-        for (UUID jobId : exhausted) {
-            closePractice(jobId, now);
-        }
-        // 작업과 회차를 한 트랜잭션에서 닫는다 — 사이에서 끊기면 failed 작업 옆에 analyzing 회차가 남아 다시 갇힌다.
-        int abandoned = transaction.execute(tx -> {
-            List<UUID> closed = jobs.failExpired("analyze", now);
-            closed.forEach(jobId -> closePractice(jobId, now));
+        return transaction.execute(tx -> {
+            List<UUID> closed = jobs.failExhausted("analyze", now);
+            closed.forEach(jobId -> stages.analysisFailed(jobId, now));
             return closed.size();
         });
-        return swept + abandoned;
-    }
-
-    /** 분석이 최종 실패한 회차는 닫힌다. 배우가 명시적으로 다시 시도하면 PA2 의 재시도가 되살린다. */
-    private void closePractice(UUID jobId, Instant now) {
-        transaction.executeWithoutResult(tx -> stages.analysisFailed(jobId, now));
     }
 }

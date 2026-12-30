@@ -1,15 +1,16 @@
 package com.acttub.actingapi.content.admin.app;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
+import com.acttub.actingapi.account.auth.app.AdvisorFiles;
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminAdvisorSession;
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminAdvisorSessions;
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminChallenge;
@@ -28,7 +29,6 @@ import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminUploadPlayback;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
-import com.acttub.actingapi.platform.resource.AppResources;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -69,15 +69,7 @@ public class AdminService {
     /** 업로드만 한 영상 전용 재생 주소의 고정 수명. */
     public static final int UPLOAD_PLAYBACK_TTL_SECONDS = 600;
 
-    /** ops 화면이 날짜를 한국 시각으로 끊는다. 수집기 백업 경로의 as_of 와 같은 모양으로 낸다. */
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
-
-    /**
-     * 자문위원 이메일 해시 목록. 코치 성격 배정(SOMA-622)이 읽는 파일과 <b>같은 파일</b>을 읽는다 —
-     * 자문위원을 가르는 목록이 두 벌이 되면 서로 어긋난다.
-     */
-    public static final String ADVISORS_RESOURCE = "/coaching/direct-video/personas/advisors.txt";
 
     private final AdminMetricsRepository metrics;
     private final AdminPlayback playback;
@@ -88,34 +80,24 @@ public class AdminService {
             AdminMetricsRepository metrics,
             AdminPlayback playback,
             @Value("${ADMIN_OPS_EXCLUDE_EMAILS:}") String excludeEmails,
-            @Value("${ADMIN_ADVISORS_RESOURCE:" + ADVISORS_RESOURCE + "}") String advisorsResource) {
+            AdvisorFiles advisors) {
         this.metrics = metrics;
         this.playback = playback;
         this.excludeEmails = Arrays.stream(excludeEmails.split(","))
                 .map(String::strip)
                 .filter(value -> !value.isEmpty())
                 .toList();
-        this.advisorEmailHashes = advisorEmailHashes(advisorsResource);
-    }
-
-    /**
-     * 빈 경로면 자문위원이 없다. 한 줄은 해시 하나이거나 "해시 사람-id" 다(자문위원별 프롬프트로 바뀌며 id 가 붙는다).
-     * 앞 64자 해시만 쓰고, 주석(#)·빈 줄·이 모양이 아닌 줄은 건너뛴다.
-     */
-    static Set<String> advisorEmailHashes(String resource) {
-        if (resource == null || resource.isBlank()) {
-            return Set.of();
-        }
-        return AppResources.text(resource).lines()
-                .map(String::strip)
-                .filter(line -> line.matches("[0-9a-f]{64}(\\s+[a-z][a-z-]*)?"))
-                .map(line -> line.substring(0, 64))
-                .collect(Collectors.toUnmodifiableSet());
+        this.advisorEmailHashes = advisors.emailHashes();
     }
 
     /** ops 검색용 가명 → 프로필 이름. 이름이 있는 활성 계정만. */
     public AdminMetrics.AdminActorNames actorNames() {
         return new AdminMetrics.AdminActorNames(metrics.actorNames());
+    }
+
+    /** 세션 화면에 자문위원 이름표를 붙이기 위한 가명 → 자문위원 해시. */
+    public AdminMetrics.AdminAdvisorActors advisorActors() {
+        return new AdminMetrics.AdminAdvisorActors(metrics.advisorActors(advisorEmailHashes));
     }
 
     /** 자문위원 계정의 코치 대화만, 최신순. 영상은 세션 목록과 같은 1시간 재생 주소를 붙인다. */
@@ -131,9 +113,9 @@ public class AdminService {
         return new AdminAdvisorSessions(List.copyOf(sessions), advisorEmailHashes.size(), PLAYBACK_TTL_SECONDS);
     }
 
-    public AdminSessions sessions(int limit, List<UUID> ids) {
+    public AdminSessions sessions(int limit, List<UUID> ids, List<String> excludeActors) {
         List<AdminSession> sessions = new ArrayList<>();
-        for (AdminMetricsRepository.SessionRow row : metrics.sessions(limit, excludeEmails, ids)) {
+        for (AdminMetricsRepository.SessionRow row : metrics.sessions(limit, team(excludeActors), ids)) {
             sessions.add(new AdminSession(
                     row.coachSessionId().toString(),
                     row.createdAt(),
@@ -152,12 +134,12 @@ public class AdminService {
     }
 
     public AdminFeedbackPage feedback(int limit, List<String> excludeActors, boolean includeTeam) {
-        var rows = metrics.feedback(limit + 1, excludeEmails, excludeActors, includeTeam);
+        var rows = metrics.feedback(limit + 1, team(excludeActors), includeTeam);
         return new AdminFeedbackPage(rows.stream().limit(limit).toList(), limit, rows.size() > limit);
     }
 
     public AdminChallengePage challenges(int limit, List<String> excludeActors) {
-        List<AdminChallenge> rows = metrics.challenges(limit, excludeEmails, excludeActors);
+        List<AdminChallenge> rows = metrics.challenges(limit, team(excludeActors));
         return new AdminChallengePage(rows, rows.size());
     }
 
@@ -166,41 +148,25 @@ public class AdminService {
             List<String> excludeActors,
             String visibility) {
         List<AdminChallengeVideo> entries = metrics.challengeVideos(
-                limit, excludeEmails, excludeActors, visibility);
+                limit, team(excludeActors), visibility);
         return new AdminChallengeVideoPage(entries, entries.size());
     }
 
     public AdminMetrics.AdminChallengeCommentPage challengeComments(int limit, List<String> excludeActors) {
-        List<AdminMetrics.AdminChallengeComment> rows = metrics.challengeComments(limit, excludeEmails, excludeActors);
+        List<AdminMetrics.AdminChallengeComment> rows = metrics.challengeComments(limit, team(excludeActors));
         return new AdminMetrics.AdminChallengeCommentPage(rows, rows.size());
     }
 
     public AdminChallengePlayback challengeVideoPlayback(UUID entryId, List<String> excludeActors) {
-        String objectKey = metrics.challengeVideoObjectKey(entryId, excludeEmails, excludeActors)
+        String objectKey = metrics.challengeVideoObjectKey(entryId, team(excludeActors))
                 .orElseThrow(() -> new ApiException(404, "challenge_video_not_found"));
-        try {
-            String playbackUrl = playback.requiredUrl(objectKey, CHALLENGE_PLAYBACK_TTL_SECONDS);
-            if (playbackUrl == null || playbackUrl.isBlank()) {
-                throw new IllegalStateException("admin playback signer returned no URL");
-            }
-            return new AdminChallengePlayback(playbackUrl, CHALLENGE_PLAYBACK_TTL_SECONDS);
-        } catch (Exception failure) {
-            throw ApiException.external(503, "playback_unavailable", failure);
-        }
+        return new AdminChallengePlayback(playbackUrl(objectKey, CHALLENGE_PLAYBACK_TTL_SECONDS), CHALLENGE_PLAYBACK_TTL_SECONDS);
     }
 
     public AdminUploadPlayback uploadOnlyVideoPlayback(UUID uploadIntentId, List<String> excludeActors) {
-        String objectKey = metrics.uploadOnlyVideoObjectKey(uploadIntentId, excludeEmails, excludeActors)
+        String objectKey = metrics.uploadOnlyVideoObjectKey(uploadIntentId, team(excludeActors))
                 .orElseThrow(() -> new ApiException(404, "upload_video_not_found"));
-        try {
-            String playbackUrl = playback.requiredUrl(objectKey, UPLOAD_PLAYBACK_TTL_SECONDS);
-            if (playbackUrl == null || playbackUrl.isBlank()) {
-                throw new IllegalStateException("admin playback signer returned no URL");
-            }
-            return new AdminUploadPlayback(playbackUrl, UPLOAD_PLAYBACK_TTL_SECONDS);
-        } catch (Exception failure) {
-            throw ApiException.external(503, "playback_unavailable", failure);
-        }
+        return new AdminUploadPlayback(playbackUrl(objectKey, UPLOAD_PLAYBACK_TTL_SECONDS), UPLOAD_PLAYBACK_TTL_SECONDS);
     }
 
     public AdminReadingSessionPage readingSessions(
@@ -208,30 +174,19 @@ public class AdminService {
             String status,
             List<String> excludeActors) {
         List<AdminReadingSession> sessions = metrics.readingSessions(
-                limit, status, excludeEmails, excludeActors);
+                limit, status, team(excludeActors));
         return new AdminReadingSessionPage(sessions, sessions.size());
     }
 
     public AdminReadingSessionDetail readingSession(UUID sessionId, List<String> excludeActors) {
-        return metrics.readingSession(sessionId, excludeEmails, excludeActors)
+        return metrics.readingSession(sessionId, team(excludeActors))
                 .orElseThrow(() -> new ApiException(404, "reading_session_not_found"));
     }
 
-    public AdminReadingPlayback readingRecordingPlayback(
-            UUID recordingId,
-            List<String> excludeActors) {
-        String objectKey = metrics.readingRecordingObjectKey(
-                        recordingId, excludeEmails, excludeActors)
+    public AdminReadingPlayback readingRecordingPlayback(UUID recordingId, List<String> excludeActors) {
+        String objectKey = metrics.readingRecordingObjectKey(recordingId, team(excludeActors))
                 .orElseThrow(() -> new ApiException(404, "reading_recording_not_found"));
-        try {
-            String playbackUrl = playback.requiredUrl(objectKey, READING_PLAYBACK_TTL_SECONDS);
-            if (playbackUrl == null || playbackUrl.isBlank()) {
-                throw new IllegalStateException("admin playback signer returned no URL");
-            }
-            return new AdminReadingPlayback(playbackUrl, READING_PLAYBACK_TTL_SECONDS);
-        } catch (Exception failure) {
-            throw ApiException.external(503, "playback_unavailable", failure);
-        }
+        return new AdminReadingPlayback(playbackUrl(objectKey, READING_PLAYBACK_TTL_SECONDS), READING_PLAYBACK_TTL_SECONDS);
     }
 
     /**
@@ -240,12 +195,30 @@ public class AdminService {
      */
     public ObjectNode opsCore(List<String> excludeActors) {
         try {
-            ObjectNode core = (ObjectNode) JSON.readTree(metrics.opsCore(excludeEmails, excludeActors));
+            ObjectNode core = (ObjectNode) JSON.readTree(metrics.opsCore(team(excludeActors)));
             core.put("source", "live");
-            core.put("as_of", OffsetDateTime.now(KST).truncatedTo(ChronoUnit.MINUTES).toString());
+            // ops 화면이 날짜를 한국 시각으로 끊는다. 수집기 백업 경로의 as_of 와 같은 모양으로 낸다.
+            core.put("as_of", OffsetDateTime.now(SEOUL).truncatedTo(ChronoUnit.MINUTES).toString());
             return core;
         } catch (JacksonException | ClassCastException invalid) {
             throw new IllegalStateException("ops core query did not return a JSON object", invalid);
         }
+    }
+
+    /** 주소를 못 만들면 원인을 남긴 503 이다. */
+    private String playbackUrl(String objectKey, int ttlSeconds) {
+        try {
+            String url = playback.requiredUrl(objectKey, ttlSeconds);
+            if (url == null || url.isBlank()) {
+                throw new IllegalStateException("admin playback signer returned no URL");
+            }
+            return url;
+        } catch (Exception failure) {
+            throw ApiException.external(503, "playback_unavailable", failure);
+        }
+    }
+
+    private TeamFilter team(List<String> excludeActors) {
+        return new TeamFilter(excludeEmails, excludeActors);
     }
 }

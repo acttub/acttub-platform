@@ -37,6 +37,34 @@ class ReminderTextTrimmerTest {
     }
 
     @Test
+    void removesLinesAndNamesThatContainQuotesOrApostrophes() {
+        List<String> terms = ReminderTextTrimmer.sensitiveTerms(
+                List.of("\u300C햄릿\u300D 3막"), List.of("O'Brien"),
+                List.of("I can't do this anymore", "그는 \"가자\"고 했다"));
+        // 두 번째 글은 아포스트로피가 둘이고 모양도 대본과 다르다.
+        for (String raw : List.of(
+                "Say I can't do this anymore with less weight.",
+                "Don't push. Say I can\u2019t do this anymore with less weight?")) {
+            assertThat(ReminderTextTrimmer.clean(raw, terms, 200, ReminderTextTrimmer.Pick.LAST_QUESTION, false))
+                    .hasValueSatisfying(text -> assertThat(text).doesNotContain("do this").endsWith("with less weight" + raw.charAt(raw.length() - 1)));
+        }
+        assertThat(ReminderTextTrimmer.nextTake("Look at O'Brien before you breathe in.", terms, false))
+                .isEqualTo("Look at before you breathe in.");
+        assertThat(ReminderTextTrimmer.nextTake("그는 \"가자\"고 했다를 말할 때 목소리를 낮춰 보세요.", terms, true))
+                .isEqualTo("말할 때 목소리를 낮춰 보세요.");
+        assertThat(ReminderTextTrimmer.nextTake("햄릿 3막에서 호흡을 길게 가져가 보세요.", terms, true))
+                .doesNotContain("햄릿");
+    }
+
+    @Test
+    void anApostropheInsideAWordIsNotAQuote() {
+        assertThat(ReminderTextTrimmer.nextTake("Don't rush it, and don't look down.", NONE, false))
+                .isEqualTo("Don't rush it, and don't look down.");
+        assertThat(ReminderTextTrimmer.nextTake("Say 'I can't stay' with a slower breath.", NONE, false))
+                .isEqualTo("Say with a slower breath.");
+    }
+
+    @Test
     void shortLinesAndOneLetterNamesAreNotRemoved() {
         // 대사 줄은 6자 이상, 제목·이름은 2자 이상만 쓴다. 짧은 말을 지우면 멀쩡한 문장이 깨진다.
         List<String> terms = ReminderTextTrimmer.sensitiveTerms(List.of("김"), List.of("나"), List.of("그래", "알았어요"));

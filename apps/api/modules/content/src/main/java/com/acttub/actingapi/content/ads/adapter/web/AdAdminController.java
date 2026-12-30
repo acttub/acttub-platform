@@ -1,45 +1,33 @@
 package com.acttub.actingapi.content.ads.adapter.web;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.Arrays;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
-import java.util.stream.Collectors;
 
+import com.acttub.actingapi.content.admin.app.AdminPatch;
 import com.acttub.actingapi.content.admin.app.AdminService;
 import com.acttub.actingapi.content.ads.adapter.web.AdAdminDtos.AdFields;
 import com.acttub.actingapi.content.ads.adapter.web.AdAdminDtos.AdminAd;
 import com.acttub.actingapi.content.ads.adapter.web.AdAdminDtos.AdminAdList;
+import com.acttub.actingapi.content.ads.adapter.web.AdAdminDtos.AdminAdSlot;
 import com.acttub.actingapi.content.ads.adapter.web.AdAdminDtos.AdminAdStats;
 import com.acttub.actingapi.content.ads.adapter.web.AdAdminDtos.ImageRequest;
 import com.acttub.actingapi.content.ads.adapter.web.AdAdminDtos.ImageUpload;
 import com.acttub.actingapi.content.ads.app.AdAdminService;
+import com.acttub.actingapi.content.ads.app.AdService;
 import com.acttub.actingapi.content.ads.domain.AdDraft;
 import com.acttub.actingapi.content.ads.domain.AdSize;
+import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessLevel;
-import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.ApiValidationException;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.DatabindException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.PropertyNamingStrategies;
-import tools.jackson.databind.node.ObjectNode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -48,11 +36,12 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import com.acttub.actingapi.platform.json.LenientJson;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 광고 운영 경로(app.ads, SOMA-876). 포스터와 같이 {@code ADMIN_OPS_TOKEN} 을 Bearer 로 받고, 토큰이 없는 기동에는
@@ -61,35 +50,28 @@ import com.acttub.actingapi.platform.json.LenientJson;
 @RestController
 @RequestMapping("/v2/admin")
 @ConditionalOnExpression(AdminService.ENABLED_WHEN)
-@Access(AccessLevel.OUTSIDE_GATE)
+@Access(AccessLevel.OPERATOR)
 class AdAdminController {
     private final AdAdminService ads;
-    private final ObjectMapper mapper;
-    private final byte[] expectedAuthorization;
-    private final Set<String> fields;
+    private final AdService slots;
+    private final AdminPatch<AdFields> patch;
 
-    AdAdminController(AdAdminService ads, ObjectMapper mapper, @Value("${ADMIN_OPS_TOKEN}") String adminToken) {
+    AdAdminController(AdAdminService ads, AdService slots, ObjectMapper mapper) {
         this.ads = ads;
-        this.mapper = mapper;
-        this.expectedAuthorization = ("Bearer " + adminToken).getBytes(StandardCharsets.UTF_8);
-        var snakeCase = new PropertyNamingStrategies.SnakeCaseStrategy() {
-            String of(String name) {
-                return translate(name);
-            }
-        };
-        this.fields = Arrays.stream(AdFields.class.getRecordComponents())
-                .map(component -> snakeCase.of(component.getName()))
-                .collect(Collectors.toUnmodifiableSet());
+        this.slots = slots;
+        this.patch = new AdminPatch<>(mapper, AdFields.class);
     }
 
     @Operation(summary = "List Ads", operationId = "list_ads_v2_admin_ads_get", tags = "admin",
-            description = "꺼진 것·끝난 것까지 전부, 지금까지 노출·클릭 합계와 함께. 켜진 것, 우선순위 큰 것, 최근 것 순.")
+            description = """
+                    ads 는 꺼진 것·끝난 것까지 전부, 지금까지 노출·클릭 합계와 함께. 켜진 것, 우선순위 큰 것, 최근 것 순.
+                    slots 는 광고 칸 전부와 칸마다 지금 나가는 것의 몫이다.""")
     @ApiResponse(responseCode = "200", description = "Successful Response",
             content = @Content(schema = @Schema(implementation = AdminAdList.class)))
     @GetMapping("/ads")
-    ResponseEntity<AdminAdList> list(@RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
-        return ok(new AdminAdList(ads.all().stream().map(stored -> AdminAd.of(stored, ads::viewUrl)).toList()));
+    ResponseEntity<AdminAdList> list() {
+        return ok(new AdminAdList(ads.all().stream().map(stored -> AdminAd.of(stored, ads::viewUrl)).toList(),
+                slots.showing().stream().map(AdminAdSlot::of).toList()));
     }
 
     @Operation(summary = "Create Ad", operationId = "create_ad_v2_admin_ads_post", tags = "admin",
@@ -100,14 +82,13 @@ class AdAdminController {
             content = @Content(schema = @Schema(implementation = AdminAd.class)))
     @PostMapping("/ads")
     ResponseEntity<AdminAd> create(
-            @RequestBody JsonNode body, @RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
-        ObjectNode changes = changes(body);
+            @RequestBody JsonNode body) {
+        ObjectNode changes = patch.changes(body);
         if (!changes.has("share_percent")) {
             // 비율을 안 보내면 종류마다 기본값이다 — 직접 광고는 칸을 다 쓰고, 우리 앱 광고는 AdMob 과 반씩.
             changes.put("share_percent", AdDraft.defaultSharePercent(LenientJson.asText(changes.path("kind"), AdDraft.blank().kind())));
         }
-        AdDraft draft = merge(AdDraft.blank(), changes);
+        AdDraft draft = patch.merge(AdFields.of(AdDraft.blank()), changes).toDraft();
         return ResponseEntity.status(201).header(HttpHeaders.CACHE_CONTROL, "private, no-store")
                 .body(AdminAd.of(ads.create(draft), ads::viewUrl));
     }
@@ -119,11 +100,9 @@ class AdAdminController {
     @PatchMapping("/ads/{id}")
     ResponseEntity<AdminAd> update(
             @PathVariable UUID id,
-            @RequestBody JsonNode body,
-            @RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
-        ObjectNode changes = changes(body);
-        UnaryOperator<AdDraft> change = current -> merge(current, changes);
+            @RequestBody JsonNode body) {
+        ObjectNode changes = patch.changes(body);
+        UnaryOperator<AdDraft> change = current -> patch.merge(AdFields.of(current), changes).toDraft();
         return ok(AdminAd.of(ads.update(id, change), ads::viewUrl));
     }
 
@@ -137,9 +116,7 @@ class AdAdminController {
     ResponseEntity<AdminAdStats> stats(
             @PathVariable UUID id,
             @RequestParam(name = "from", required = false) String from,
-            @RequestParam(name = "to", required = false) String to,
-            @RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
+            @RequestParam(name = "to", required = false) String to) {
         return ok(AdminAdStats.of(ads.stats(id, date("from", from), date("to", to))));
     }
 
@@ -152,9 +129,7 @@ class AdAdminController {
             content = @Content(schema = @Schema(implementation = ImageUpload.class)))
     @PostMapping("/ad-images")
     ResponseEntity<ImageUpload> imageUpload(
-            @Valid @RequestBody ImageRequest body,
-            @RequestHeader(name = "authorization", defaultValue = "") String authorization) {
-        requireToken(authorization);
+            @Valid @RequestBody ImageRequest body) {
         AdSize size;
         try {
             size = AdSize.valueOf(body.size());
@@ -165,42 +140,6 @@ class AdAdminController {
         AdAdminService.ImageUpload upload = ads.beginImageUpload(size, body.width(), body.height(), body.contentType(),
                 body.sizeBytes());
         return ok(new ImageUpload(upload.key(), upload.uploadUrl(), upload.expiresIn()));
-    }
-
-    private ObjectNode changes(JsonNode body) {
-        if (!(body instanceof ObjectNode patch)) {
-            throw ApiValidationException.valueError(List.<Object>of("body"), "Value error, body must be an object",
-                    mapper.convertValue(body, Object.class));
-        }
-        ObjectNode changes = patch.deepCopy();
-        for (Iterator<String> names = changes.propertyNames().iterator(); names.hasNext(); ) {
-            String name = names.next();
-            if (!fields.contains(name)) {
-                Map<String, Object> error = new LinkedHashMap<>();
-                error.put("type", "extra_forbidden");
-                error.put("loc", List.of("body", name));
-                error.put("msg", "Extra inputs are not permitted");
-                error.put("input", mapper.convertValue(changes.get(name), Object.class));
-                throw new ApiValidationException(List.of(error));
-            }
-        }
-        return changes;
-    }
-
-    /** 지금 값 위에 보낸 칸을 얹는다. 칸의 형태가 틀리면 그 칸을 가리키는 422 다. */
-    private AdDraft merge(AdDraft current, ObjectNode changes) {
-        ObjectNode merged = mapper.valueToTree(AdFields.of(current));
-        merged.setAll(changes);
-        try {
-            return mapper.treeToValue(merged, AdFields.class).toDraft();
-        } catch (DatabindException invalid) {
-            String field = invalid.getPath().isEmpty() ? null : invalid.getPath().getFirst().getPropertyName();
-            throw ApiValidationException.valueError(
-                    field == null ? List.<Object>of("body") : List.<Object>of("body", field),
-                    "Value error, invalid value", field == null ? null : mapper.convertValue(changes.get(field), Object.class));
-        } catch (JacksonException invalid) {
-            throw ApiValidationException.valueError(List.<Object>of("body"), "Value error, invalid body", null);
-        }
     }
 
     private static LocalDate date(String name, String value) {
@@ -217,12 +156,5 @@ class AdAdminController {
 
     private static <T> ResponseEntity<T> ok(T body) {
         return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "private, no-store").body(body);
-    }
-
-    private void requireToken(String authorization) {
-        byte[] actual = authorization.getBytes(StandardCharsets.UTF_8);
-        if (!MessageDigest.isEqual(actual, expectedAuthorization)) {
-            throw new ApiException(401, "Unauthorized");
-        }
     }
 }

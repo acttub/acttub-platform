@@ -29,7 +29,7 @@ public interface EntryModerationRepository {
     /** 얼굴 여부만 붙인다. 판정(moderation_*)은 건드리지 않고, 그 사이 이미 정해졌으면 아무것도 하지 않는다. */
     void faceSeen(UUID entryId, boolean face);
 
-    record Job(UUID entryId, int attempts, int contentVersion, AiReportRepository.Video video, String line, String caption) { }
+    record Job(UUID entryId, int attempts, int contentVersion, EntryModerationModel.Video video, String line, String caption) { }
 
-    record FaceJob(UUID entryId, AiReportRepository.Video video) { }
+    record FaceJob(UUID entryId, EntryModerationModel.Video video) { }
 }

@@ -43,7 +43,9 @@ public interface SessionRepository {
         /** 구간의 줄이 그 대본의 대사 줄이 아니다. */
         INVALID_LINE,
         /** 시작 줄이 끝 줄 뒤이거나 구간 안에 내 대사가 없다. */
-        EMPTY_RANGE
+        EMPTY_RANGE,
+        /** 그 대본의 회차가 이미 {@link SessionPlan#SESSIONS_MAX} 개다. */
+        OVER_LIMIT
     }
 
     /** 없으면 {@code null}. */
@@ -65,10 +67,14 @@ public interface SessionRepository {
     /**
      * @param currentLineId {@code null} 이면 위치는 그대로 둔다
      * @param elapsedSeconds {@code null} 이면 시간은 그대로 둔다
+     * @param lineResults 줄마다 하나. 같은 줄이 여럿이면 마지막 것만 남긴다
      * @param complete 구간 끝을 지났다 — completed, ended_at, 위치 NULL
      */
     record ProgressChange(
             long progressSeq, UUID currentLineId, Integer elapsedSeconds, List<LineReport> lineResults, boolean complete) {
+        public ProgressChange {
+            lineResults = LineReport.lastOfEachLine(lineResults);
+        }
     }
 
     /** @param view 거절({@code INVALID_LINE})이면 {@code null}, 그 밖에는 현재 값 */

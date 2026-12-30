@@ -3,6 +3,8 @@ package com.acttub.actingapi.content.admissions.app;
 import java.util.List;
 
 import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionNotice;
+import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionPracticalItem;
+import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionUniversity;
 import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionsResponse;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnResource;
@@ -21,13 +23,47 @@ import org.springframework.stereotype.Service;
 @ConditionalOnResource(resources = AdmissionsCatalog.RESOURCE)
 public class AdmissionsService {
     private final AdmissionsCatalog catalog;
+    private final AdmissionsResponse list;
 
     public AdmissionsService(AdmissionsCatalog catalog) {
         this.catalog = catalog;
+        this.list = list(catalog.all());
     }
 
     public AdmissionsResponse all() {
         return catalog.all();
+    }
+
+    /**
+     * 앱의 목록과 홈이 읽는 칸만 채운 전량. 전량은 1MB 에 가까워 목록이 그만큼 늦게 뜬다. 비운 칸은 대학 하나({@link #university})에서
+     * 받는다.
+     */
+    public AdmissionsResponse list() {
+        return list;
+    }
+
+    private static AdmissionsResponse list(AdmissionsResponse all) {
+        return new AdmissionsResponse(
+                all.updatedAt(),
+                all.disclaimer(),
+                all.universities().stream().map(AdmissionsService::listed).toList(),
+                all.notices().stream().map(AdmissionsService::listed).toList());
+    }
+
+    private static AdmissionUniversity listed(AdmissionUniversity value) {
+        return new AdmissionUniversity(value.id(), value.name(), value.admissionUrl(), value.region(), value.campus(), value.type(),
+                null, null, null, null);
+    }
+
+    private static AdmissionNotice listed(AdmissionNotice value) {
+        return new AdmissionNotice(value.id(), value.universityId(), value.department(), value.discipline(), value.admissionYear(),
+                value.track(), value.screening(), value.applyStart(), value.applyEnd(), value.practicalDate(),
+                null, null, null, null, null, value.csatMinimum(), null, null, null, null, null, null, null, null,
+                value.practicalItems().stream().map(AdmissionsService::listed).toList(), null, null, null, null);
+    }
+
+    private static AdmissionPracticalItem listed(AdmissionPracticalItem value) {
+        return new AdmissionPracticalItem(value.category(), null, null, null, null, null, null, null);
     }
 
     /** 그 대학과 그 대학의 요강만. 없으면 404. */

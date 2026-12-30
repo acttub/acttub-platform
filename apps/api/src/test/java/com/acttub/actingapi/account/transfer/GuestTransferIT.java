@@ -571,7 +571,8 @@ class GuestTransferIT {
         pushTokens.register(member, "ExponentPushToken[member-phone]", "ios", null);
         Guest first = guest();
         UUID analyzing = practice(first.id());
-        jdbc.update("UPDATE practices SET stage='analyzing',close_reason=NULL WHERE id=?", analyzing);
+        jdbc.update("UPDATE practices SET stage='analyzing',close_reason=NULL,created_at=now() - interval '10 seconds' WHERE id=?",
+                analyzing);
         UUID running = operation(first.id(), analyzing, "analyze", "running");
         UUID lease = UUID.randomUUID();
         jdbc.update("UPDATE external_operations SET lease_token=?,lease_expires_at=now() + interval '5 minutes' WHERE id=?",
@@ -600,16 +601,15 @@ class GuestTransferIT {
 
     /** 웹이 하듯 게스트를 만들고, 동의 하나를 남긴다(동의 기록은 옮겨지지 않는다는 것을 보려고). */
     @Test
-    @DisplayName("account.guest: 0.1.0 연습 자료도 함께 옮긴다 — 회차·AI 작업·배우 기억·이탈 설문·노트 평가가 회원 것이 되고, "
-            + "게스트가 이미 설문을 봤으면 회원에게도 다시 뜨지 않는다")
+    @DisplayName("account.guest: 0.1.0 연습 자료도 함께 옮긴다 — 회차·AI 작업·배우 기억·이탈 설문·노트 평가·배우 일지가 회원 것이 된다")
     void accountGuest_transferMovesPracticeRoundsJobsMemoriesAndSurveys() throws Exception {
         Guest guest = guest();
         UUID round = practiceRound(guest.id());
         UUID job = aiJob(guest.id(), round);
         UUID survey = feedback(guest.id(), round);
         UUID rating = noteRating(guest.id(), round);
+        UUID journal = journal(guest.id(), round);
         actorMemory(guest.id(), "goal", "게스트의 목표");
-        jdbc.update("UPDATE users SET exit_survey_asked_at=now() WHERE id=?", guest.id());
         UUID member = member();
 
         var response = transfer(member, issueCode(guest).path("code").stringValue(null), null);
@@ -619,12 +619,10 @@ class GuestTransferIT {
         assertThat(owner("ai_jobs", job)).isEqualTo(member);
         assertThat(owner("practice_feedback", survey)).isEqualTo(member);
         assertThat(owner("note_ratings", rating)).as("평가는 회원의 노트 조회에 그대로 보인다").isEqualTo(member);
+        assertThat(owner("actor_journals", journal)).as("일지는 회원이 그 회차에서 읽고 고친다").isEqualTo(member);
         assertThat(jdbc.queryForObject(
                 "SELECT value FROM actor_memories WHERE user_id=? AND field='goal'", String.class, member))
                 .isEqualTo("게스트의 목표");
-        assertThat(jdbc.queryForObject(
-                "SELECT exit_survey_asked_at FROM users WHERE id=?", Object.class, member))
-                .as("게스트가 물어봤으면 회원도 물어본 것이다").isNotNull();
     }
 
     @Test
@@ -699,6 +697,14 @@ class GuestTransferIT {
                 INSERT INTO note_ratings(id,practice_id,note_id,user_id,rating,comment,request_id)
                 VALUES (?,?,?,?,'helpful','좋았어요',?)
                 """, id, practiceId, note, owner, UUID.randomUUID());
+        return id;
+    }
+
+    private UUID journal(UUID owner, UUID practiceId) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO actor_journals(id,user_id,practice_id,answers,draft_status) VALUES (?,?,?,'{}','ready')
+                """, id, owner, practiceId);
         return id;
     }
 

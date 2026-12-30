@@ -2,11 +2,13 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { StoreBadges } from "@/features/app-download/store-badges";
 import { useAppDownloadHref } from "@/features/app-download/app-download-button";
 import { ConsentMarkdown } from "@/features/consent/consent-markdown";
+import { restoreSignupUtm, signupUtm } from "@/lib/analytics/signup-utm";
 import { fetchMe, fetchProviders, login, signup, type LoginInput } from "@/lib/api/v2/auth";
 import { errorMessage } from "@/lib/api/v2/errors";
 import type { ConsentDocument } from "@/lib/api/v2/types";
@@ -93,6 +95,7 @@ export function AuthFlow({ mode, naverCallback = false }: { mode: Mode; naverCal
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const googleBox = useRef<HTMLDivElement>(null);
+  const router = useRouter();
   const copy = COPY[mode];
 
   /** 토큰을 저장하고(앱 로그인과 같은 자리) 이름을 채운다. */
@@ -130,6 +133,7 @@ export function AuthFlow({ mode, naverCallback = false }: { mode: Mode; naverCal
     if (naverCallback) {
       const params = new URLSearchParams(window.location.search);
       const pending = takeNaverPending();
+      restoreSignupUtm(pending?.utm);
       const code = params.get("code");
       const state = params.get("state");
       if (!pending || !code || state !== pending.state) {
@@ -154,10 +158,10 @@ export function AuthFlow({ mode, naverCallback = false }: { mode: Mode; naverCal
     };
   }, [naverCallback, handle, attempt]);
 
-  /** 처음 화면으로 되돌린다. 네이버에서 돌아온 화면이면 next 를 지키며 원래 화면으로 간다. */
+  /** 처음 화면으로 되돌린다. 네이버에서 돌아온 화면이면 next 를 지키며 원래 화면으로 간다(문서를 새로 열지 않아 출처도 남는다). */
   function restart() {
     if (naverCallback) {
-      window.location.assign(`/${mode}?next=${encodeURIComponent(peekNext())}`);
+      router.push(`/${mode}?next=${encodeURIComponent(peekNext())}`);
       return;
     }
     setStep({ kind: "loading" });
@@ -168,7 +172,7 @@ export function AuthFlow({ mode, naverCallback = false }: { mode: Mode; naverCal
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const pair = await signup(signupToken, buildDecisions(documents, choices));
+      const pair = await signup(signupToken, buildDecisions(documents, choices), signupUtm());
       await storeSession(pair, provider);
       setStep({ kind: "done" });
     } catch (error) {

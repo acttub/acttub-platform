@@ -215,7 +215,7 @@ class FeedbackRequestIT {
     private void retention(UUID user, boolean granted) {
         assertThat(jdbc.update("""
                 INSERT INTO user_consents(id,user_id,document_id,action,occurred_at)
-                SELECT ?,?,id,?,now()+interval '1 second' FROM consent_documents WHERE type='retention' ORDER BY published_at DESC,id DESC LIMIT 1
+                SELECT ?,?,id,?,now()+interval '1 second' FROM consent_documents WHERE type='retention' AND locale='ko' ORDER BY published_at DESC,id DESC LIMIT 1
                 """, UUID.randomUUID(), user, granted ? "granted" : "declined")).isEqualTo(1);
     }
 

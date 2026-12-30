@@ -1,6 +1,5 @@
 package com.acttub.actingapi.content.audition.adapter.source;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -9,9 +8,12 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import com.acttub.actingapi.content.audition.app.AuditionSources;
-import com.acttub.actingapi.content.audition.domain.AuditionPosting;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>목록 페이지·RSS 만 연다. 상세 페이지는 열지 않는다.</li>
  *   <li>같은 출처에 보내는 요청 사이에 2초를 둔다. 출처당 요청은 {@value #MAX_PAGES} 쪽 이하다.</li>
+ *   <li>목록 하나는 5MB 까지만 받는다.</li>
  *   <li>User-Agent 에 {@code ActtubBot} 과 서비스 주소를 밝힌다.</li>
  * </ul>
  */
@@ -32,6 +35,10 @@ class HttpAuditionSources implements AuditionSources {
     static final int MAX_PAGES = 3;
     static final Duration GAP = Duration.ofSeconds(2);
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
+    /** 본문까지 다 받는 데 주는 시간. {@link HttpRequest#timeout} 은 응답 머리까지만 잰다. */
+    private static final Duration WHOLE_TIMEOUT = Duration.ofSeconds(60);
+    /** 목록 하나의 크기 상한. 지금 가장 큰 목록(OTR)이 160KB 다. 넘으면 그 출처만 실패한다. */
+    static final long MAX_BYTES = 5L * 1024 * 1024;
 
     /** 목록 페이지 하나를 문자열로. 테스트는 네트워크 대신 이것을 바꿔 끼운다. */
     @FunctionalInterface
@@ -50,7 +57,7 @@ class HttpAuditionSources implements AuditionSources {
 
     @Autowired
     HttpAuditionSources(ObjectMapper json) {
-        this(jdkFetcher(), HttpAuditionSources::sleep, json);
+        this(jdkFetcher(WHOLE_TIMEOUT), HttpAuditionSources::sleep, json);
     }
 
     HttpAuditionSources(PageFetcher fetcher, Pause pause, ObjectMapper json) {
@@ -60,7 +67,7 @@ class HttpAuditionSources implements AuditionSources {
     }
 
     @Override
-    public List<AuditionPosting> read(String source, LocalDate today) {
+    public Reading read(String source, LocalDate today) {
         return switch (source) {
             case "shinsee" -> AuditionParsers.shinsee(
                     fetcher.fetch(URI.create("https://www.iseensee.com/Home/Community/Audition.aspx")));
@@ -74,31 +81,31 @@ class HttpAuditionSources implements AuditionSources {
         };
     }
 
-    private List<AuditionPosting> plfil() {
+    private Reading plfil() {
         AuditionParsers.PlfilPage first = AuditionParsers.plfil(
                 fetcher.fetch(URI.create("https://plfil.com/casting")), json);
-        List<AuditionPosting> all = new ArrayList<>(first.postings());
+        List<Reading> all = new ArrayList<>(List.of(first.reading()));
         for (int page = 2; page <= Math.min(first.totalPages(), MAX_PAGES); page++) {
             pause.sleep(GAP);
-            all.addAll(AuditionParsers.plfil(
-                    fetcher.fetch(URI.create("https://plfil.com/casting?page=" + page)), json).postings());
+            all.add(AuditionParsers.plfil(
+                    fetcher.fetch(URI.create("https://plfil.com/casting?page=" + page)), json).reading());
         }
-        return AuditionParsers.unique(all);
+        return AuditionParsers.together(all);
     }
 
-    private List<AuditionPosting> otr(LocalDate today) {
-        List<AuditionPosting> all = new ArrayList<>();
+    private Reading otr(LocalDate today) {
+        List<Reading> all = new ArrayList<>();
         for (int page = 1; page <= MAX_PAGES; page++) {
             if (page > 1) {
                 pause.sleep(GAP);
             }
-            all.addAll(AuditionParsers.otr(fetcher.fetch(
+            all.add(AuditionParsers.otr(fetcher.fetch(
                     URI.create("https://otr.co.kr/audition/?mode=list&board_page=" + page)), today));
         }
-        return AuditionParsers.unique(all);
+        return AuditionParsers.together(all);
     }
 
-    private static PageFetcher jdkFetcher() {
+    static PageFetcher jdkFetcher(Duration wholeTimeout) {
         HttpClient client = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(TIMEOUT)
@@ -110,15 +117,22 @@ class HttpAuditionSources implements AuditionSources {
                     .header("User-Agent", USER_AGENT)
                     .GET()
                     .build();
+            CompletableFuture<HttpResponse<String>> pending = client.sendAsync(request,
+                    HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), MAX_BYTES));
             try {
-                HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                HttpResponse<String> response = pending.get(wholeTimeout.toNanos(), TimeUnit.NANOSECONDS);
                 if (response.statusCode() / 100 != 2) {
                     throw new AuditionSourceFailure(uri.getHost() + " answered HTTP " + response.statusCode());
                 }
                 return response.body();
-            } catch (IOException unreachable) {
-                throw new AuditionSourceFailure(uri.getHost() + " did not answer", unreachable);
+            } catch (ExecutionException unreachable) {
+                throw new AuditionSourceFailure(uri.getHost() + " did not answer or the page is too large",
+                        unreachable.getCause());
+            } catch (TimeoutException slow) {
+                pending.cancel(true);
+                throw new AuditionSourceFailure(uri.getHost() + " did not finish the page in time", slow);
             } catch (InterruptedException interrupted) {
+                pending.cancel(true);
                 Thread.currentThread().interrupt();
                 throw new AuditionSourceFailure(uri.getHost() + " request was interrupted", interrupted);
             }

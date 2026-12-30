@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.reading.reading.app.ReadingExampleService;
-import com.acttub.actingapi.reading.reading.domain.ReadingExample;
+import com.acttub.actingapi.reading.reading.app.script.ReadingExampleService;
+import com.acttub.actingapi.reading.reading.domain.script.ReadingExample;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 import io.swagger.v3.oas.annotations.media.Schema;

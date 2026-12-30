@@ -1,6 +1,7 @@
 package com.acttub.actingapi.content.poster.domain;
 
-import java.math.BigInteger;
+import com.acttub.actingapi.platform.text.DottedVersion;
+
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -25,13 +26,9 @@ public final class PosterRules {
     /** 각주 최대 글자 수. */
     public static final int FOOTNOTE_MAX = 200;
 
-    /** 앱 판의 길이 상한. 유효한 판보다 넉넉한 값이다. */
-    private static final int VERSION_MAX = 64;
-
     private static final Pattern IMAGE_BG = Pattern.compile("#[0-9A-Fa-f]{6}");
     private static final Pattern SLUG = Pattern.compile("[a-z0-9][a-z0-9-]{0,63}");
     private static final Pattern LOCALE = Pattern.compile("[a-z]{2}");
-    private static final Pattern VERSION = Pattern.compile("[0-9]++(?:\\.[0-9]++)*+");
     private static final Pattern ASSET = Pattern.compile("asset:[a-z0-9-]+");
     private static final Pattern OBJECT_KEY = Pattern.compile(
             "posters/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(?:png|jpg|webp)");
@@ -43,35 +40,13 @@ public final class PosterRules {
     public record Violation(String field, String message, Object input) {
     }
 
-    public static boolean validVersion(String value) {
-        return value != null && value.length() <= VERSION_MAX && VERSION.matcher(value).matches();
-    }
-
     public static boolean validLocale(String value) {
         return value != null && LOCALE.matcher(value).matches();
     }
 
-    /** 점으로 나눈 정수끼리 견준다 — {@code 0.1.10 > 0.1.9}. 모자란 자리는 0 이다. 둘 다 {@link #validVersion} 이어야 한다. */
-    public static int compareVersions(String left, String right) {
-        String[] a = left.split("\\.");
-        String[] b = right.split("\\.");
-        for (int index = 0; index < Math.max(a.length, b.length); index++) {
-            BigInteger x = index < a.length ? new BigInteger(a[index]) : BigInteger.ZERO;
-            BigInteger y = index < b.length ? new BigInteger(b[index]) : BigInteger.ZERO;
-            int compared = x.compareTo(y);
-            if (compared != 0) {
-                return compared;
-            }
-        }
-        return 0;
-    }
-
     /** 최소 판이 없으면 누구나, 있으면 판을 밝힌 그 판 이상의 앱만. */
     public static boolean fitsVersion(String minAppVersion, String appVersion) {
-        if (minAppVersion == null) {
-            return true;
-        }
-        return validVersion(appVersion) && compareVersions(appVersion, minAppVersion) >= 0;
+        return minAppVersion == null || DottedVersion.compare(appVersion, minAppVersion).orElse(-1) >= 0;
     }
 
     /** {@code asset:<이름>} 의 이름. 자산 표기가 아니면 {@code null}. */
@@ -108,7 +83,7 @@ public final class PosterRules {
         if (draft.locale() != null && !validLocale(draft.locale())) {
             return violation("locale", "locale must be a two-letter language code", draft.locale());
         }
-        if (draft.minAppVersion() != null && !validVersion(draft.minAppVersion())) {
+        if (draft.minAppVersion() != null && !DottedVersion.valid(draft.minAppVersion())) {
             return violation("min_app_version", "min_app_version must be dot-separated numbers", draft.minAppVersion());
         }
         if (draft.startsAt() != null && draft.endsAt() != null && !draft.startsAt().isBefore(draft.endsAt())) {

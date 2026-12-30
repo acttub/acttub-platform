@@ -25,6 +25,7 @@ import com.acttub.actingapi.account.profile.domain.SignupAttribution;
 import com.acttub.actingapi.integration.airbridge.AirbridgeAttribution;
 import com.acttub.actingapi.integration.airbridge.AirbridgeAttributionClient;
 import com.acttub.actingapi.integration.airbridge.AirbridgeUnavailable;
+import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,14 +39,15 @@ class AirbridgeAttributionSyncTest {
     private final Set<UUID> attributed = new java.util.HashSet<>();
     private final List<String> calls = new ArrayList<>();
     private AirbridgeAttributionClient airbridge;
-    private ProfileRepository profiles;
+    private SignupAttributionRepository attributions;
+    private final RecordingFailureReporter failures = new RecordingFailureReporter();
     private AirbridgeAttributionSync sync;
 
     @BeforeEach
     void setUp() {
         airbridge = mock(AirbridgeAttributionClient.class);
-        profiles = mock(ProfileRepository.class);
-        when(profiles.recordSignupAttribution(any(), any(), any())).thenReturn(true);
+        attributions = mock(SignupAttributionRepository.class);
+        when(attributions.recordSignupAttribution(any(), any(), any())).thenReturn(true);
         AirbridgeLookupStore store = new AirbridgeLookupStore() {
             @Override
             public List<Lookup> due(Instant now, int limit) {
@@ -67,7 +69,7 @@ class AirbridgeAttributionSyncTest {
                 nextAt.put(userId, next);
             }
         };
-        sync = new AirbridgeAttributionSync(store, airbridge, profiles, Clock.fixed(NOW, ZoneOffset.UTC));
+        sync = new AirbridgeAttributionSync(store, airbridge, attributions, failures, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private UUID row(Instant createdAt, int attempts) {
@@ -86,7 +88,7 @@ class AirbridgeAttributionSyncTest {
         AirbridgeAttributionSync.Result result = sync.runOnce();
 
         ArgumentCaptor<SignupAttribution> saved = ArgumentCaptor.forClass(SignupAttribution.class);
-        verify(profiles).recordSignupAttribution(eq(user), saved.capture(), eq("server"));
+        verify(attributions).recordSignupAttribution(eq(user), saved.capture(), eq("server"));
         assertThat(saved.getValue()).isEqualTo(new SignupAttribution(
                 "airbridge", "android", "facebook.business", null, "캠페인", null, "소재", "c", "t", "s"));
         assertThat(rows).isEmpty();
@@ -104,9 +106,42 @@ class AirbridgeAttributionSyncTest {
         sync.runOnce();
 
         ArgumentCaptor<SignupAttribution> saved = ArgumentCaptor.forClass(SignupAttribution.class);
-        verify(profiles).recordSignupAttribution(any(), saved.capture(), eq("server"));
+        verify(attributions).recordSignupAttribution(any(), saved.capture(), eq("server"));
         assertThat(saved.getValue().campaign().codePointCount(0, saved.getValue().campaign().length()))
                 .isEqualTo(SignupAttribution.MAX_LENGTH);
+    }
+
+    @Test
+    @DisplayName("저장할 수 없는 제어 문자는 빼고 적는다")
+    void dropsControlCharacters() {
+        row(NOW, 0);
+        when(airbridge.lookup(any())).thenReturn(Optional.of(
+                new AirbridgeAttribution("face\u0000book", "\u0000", null, null, null, null, null)));
+
+        sync.runOnce();
+
+        ArgumentCaptor<SignupAttribution> saved = ArgumentCaptor.forClass(SignupAttribution.class);
+        verify(attributions).recordSignupAttribution(any(), saved.capture(), eq("server"));
+        assertThat(saved.getValue().channel()).isEqualTo("facebook");
+        assertThat(saved.getValue().campaign()).isNull();
+    }
+
+    @Test
+    @DisplayName("한 계정을 적지 못해도 나머지 계정은 적는다. 그 계정은 간격을 두고 다시 보고 실패를 보고한다")
+    void oneRowThatCannotBeRecordedDoesNotStopTheRest() {
+        UUID broken = row(NOW, 0);
+        UUID fine = row(NOW, 0);
+        when(airbridge.lookup(any())).thenReturn(Optional.of(
+                new AirbridgeAttribution("x", null, null, null, null, null, null)));
+        when(attributions.recordSignupAttribution(eq(broken), any(), any())).thenThrow(new IllegalStateException("db"));
+
+        AirbridgeAttributionSync.Result result = sync.runOnce();
+
+        assertThat(result).isEqualTo(new AirbridgeAttributionSync.Result(1, 1, 0));
+        assertThat(rows).containsOnlyKeys(broken);
+        assertThat(nextAt).containsOnly(Map.entry(broken, NOW.plus(Duration.ofMinutes(5))));
+        verify(attributions).recordSignupAttribution(eq(fine), any(), any());
+        assertThat(failures.contexts()).containsExactly("AirbridgeAttributionSync.settle");
     }
 
     @Test
@@ -135,7 +170,7 @@ class AirbridgeAttributionSyncTest {
         assertThat(result.pending()).isEqualTo(2);
         assertThat(nextAt.values()).containsExactlyInAnyOrder(
                 NOW.plus(Duration.ofMinutes(5)), NOW.plus(Duration.ofHours(3)));
-        verify(profiles, never()).recordSignupAttribution(any(), any(), any());
+        verify(attributions, never()).recordSignupAttribution(any(), any(), any());
     }
 
     @Test
@@ -164,7 +199,7 @@ class AirbridgeAttributionSyncTest {
         row(NOW, 0);
         when(airbridge.lookup(any())).thenReturn(Optional.of(
                 new AirbridgeAttribution("x", null, null, null, null, null, null)));
-        when(profiles.recordSignupAttribution(any(), any(), any())).thenReturn(false);
+        when(attributions.recordSignupAttribution(any(), any(), any())).thenReturn(false);
 
         AirbridgeAttributionSync.Result result = sync.runOnce();
 

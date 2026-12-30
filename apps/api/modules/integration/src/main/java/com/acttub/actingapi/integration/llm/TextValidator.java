@@ -16,12 +16,13 @@ public final class TextValidator {
 
     private static final List<String> VALIDATION_KEYS = List.of("forbidden_language", "timecode");
 
+    // 앞의 숫자는 한 자리만 본다. 찾는지 아닌지는 같고, 긴 숫자열의 자리마다 끝까지 다시 읽지 않는다.
     private static final List<Pattern> TIMECODE_PATTERNS = List.of(
             Pattern.compile("[0-9]{1,2}\\s*:\\s*[0-9]{2}", UNICODE),
-            Pattern.compile("[0-9]+\\s*초\\s*(?:에서|부터|~|-|–)\\s*[0-9]+\\s*초", UNICODE),
-            Pattern.compile("[0-9]+\\s*[~\\-–]\\s*[0-9]+\\s*초", UNICODE),
-            Pattern.compile("[0-9]+\\s*초\\s*(?:에|에선|에서|쯤|즈음|구간|사이|부분|지점|무렵)", UNICODE),
-            Pattern.compile("[0-9]+\\s*분\\s*[0-9]+\\s*초", UNICODE));
+            Pattern.compile("[0-9]\\s*초\\s*(?:에서|부터|~|-|–)\\s*[0-9]+\\s*초", UNICODE),
+            Pattern.compile("[0-9]\\s*[~\\-–]\\s*[0-9]+\\s*초", UNICODE),
+            Pattern.compile("[0-9]\\s*초\\s*(?:에|에선|에서|쯤|즈음|구간|사이|부분|지점|무렵)", UNICODE),
+            Pattern.compile("[0-9]\\s*분\\s*[0-9]+\\s*초", UNICODE));
 
     private static final List<String> LITERAL_FORBIDDEN = List.of(
             "점수",
@@ -106,13 +107,6 @@ public final class TextValidator {
 
     public static TextValidation validateTurn(String visibleMessage) {
         return validate(visibleMessage, scanForbidden(visibleMessage));
-    }
-
-    /** 코칭에서는 근거를 설명하는 어휘를 허용한다. 관찰·노트의 기존 검증은 유지한다. */
-    public static TextValidation validateCoachTurn(String visibleMessage) {
-        List<String> descriptiveTerms = List.of("강점", "약점", "개선점", "자연스러움");
-        return validate(visibleMessage, scanForbidden(visibleMessage).stream()
-                .filter(hit -> !descriptiveTerms.contains(hit)).toList());
     }
 
     private static TextValidation validate(String visibleMessage, List<String> forbiddenHits) {

@@ -26,9 +26,10 @@ import com.acttub.actingapi.platform.json.LenientJson;
  * <p>앱은 RevenueCat SDK 로 사고 {@code Purchases.logIn(우리 user id)} 로 구매자를 묶는다. 서버는 영수증을 직접 보지 않고, 앱의 동기화
  * 요청과 RevenueCat 웹훅이 올 때마다 RevenueCat REST API 로 그 사람의 entitlement 현재 상태를 <b>다시 읽어</b>
  * {@code billing_subscriptions} 한 줄을 덮어쓴다. 웹훅 본문의 상태 값은 믿지 않고 사람(app_user_id)만 고른다 — 그래서 같은 웹훅이
- * 여러 번 오거나 순서가 바뀌어 와도 결과가 같다(멱등).
+ * 여러 번 오거나 순서가 바뀌어 와도 결과가 같다(멱등). 두 요청이 겹치면 더 늦게 읽기 시작한 상태가 남는다.
  *
- * <p>구독은 사람당 한 줄이다. 토스로 이용 중인 줄은 스토어 상태로 덮지 않는다. 출처(provider)는 RevenueCat 의 store 로 apple·google 을
+ * <p>구독은 사람당 한 줄이다. 토스로 이용 중인 줄은 스토어 상태로 덮지 않는다. 토스 자동결제가 실패해 있는(past_due) 줄만 유효한
+ * 스토어 구독이 넘겨받는다. 넘겨받으면 빌링키가 지워져 토스는 더 결제하지 않는다. 출처(provider)는 RevenueCat 의 store 로 apple·google 을
  * 고른다. 같은 스토어 계정의 구매를 여러 우리 계정이 복원할 때 누구에게 줄지는 RevenueCat 의 복원 규칙(transfer)이 정하고, 옮겨지면
  * TRANSFER 웹훅으로 양쪽을 다시 읽는다.
  */
@@ -39,17 +40,17 @@ public class StoreBillingService {
 
     private final BillingSettings settings;
     private final BillingRepository repository;
-    private final SubscriptionService subscriptions;
+    private final ProStatus proStatus;
     private final RevenueCatGateway revenueCat;
     private final Clock clock;
     private final boolean allowSandbox;
 
     /** @param allowSandbox 샌드박스 구매(is_sandbox)로도 Pro 를 여는가. dev 서버만 true({@code BILLING_REVENUECAT_ALLOW_SANDBOX}). */
-    public StoreBillingService(BillingSettings settings, BillingRepository repository, SubscriptionService subscriptions,
+    public StoreBillingService(BillingSettings settings, BillingRepository repository, ProStatus proStatus,
             RevenueCatGateway revenueCat, Clock clock, boolean allowSandbox) {
         this.settings = settings;
         this.repository = repository;
-        this.subscriptions = subscriptions;
+        this.proStatus = proStatus;
         this.revenueCat = revenueCat;
         this.clock = clock;
         this.allowSandbox = allowSandbox;
@@ -69,7 +70,7 @@ public class StoreBillingService {
      * @throws ApiException 404 {@code billing_unavailable}(앱 결제 꺼짐), 403 {@code billing_member_required}, 409
      *     {@code already_subscribed}(토스로 이용 중인데 스토어 구독도 유효), 503 {@code store_unavailable}, 502 {@code store_upstream_error}
      */
-    public SubscriptionService.View sync(UUID userId, boolean guest) {
+    public ProStatus.View sync(UUID userId, boolean guest) {
         if (!settings.appEnabled()) {
             throw new ApiException(404, "billing_unavailable");
         }
@@ -78,14 +79,14 @@ public class StoreBillingService {
         }
         Outcome outcome;
         try {
-            outcome = apply(userId, clock.instant());
+            outcome = apply(userId);
         } catch (StoreException failure) {
             throw translate(failure);
         }
         if (outcome == Outcome.BLOCKED) {
             throw new ApiException(409, "already_subscribed");
         }
-        return subscriptions.view(userId);
+        return proStatus.view(userId);
     }
 
     private static ApiException translate(StoreException failure) {
@@ -119,10 +120,9 @@ public class StoreBillingService {
         if (users.isEmpty()) {
             return NotificationResult.IGNORED;
         }
-        Instant now = clock.instant();
         boolean applied = false;
         for (UUID user : users) {
-            Outcome outcome = apply(user, now);
+            Outcome outcome = apply(user);
             if (outcome == Outcome.BLOCKED) {
                 LOG.warn("revenuecat event skipped: user already pays on the web type={}", type);
             }
@@ -166,10 +166,11 @@ public class StoreBillingService {
     // ── 한 사람 다시 읽기(동기화·웹훅 공통) ─────────────────────────
 
     /** RevenueCat 의 현재 상태를 이 사람의 구독 줄에 쓴다. 같은 상태를 여러 번 써도 결과가 같다. */
-    Outcome apply(UUID userId, Instant now) {
+    Outcome apply(UUID userId) {
+        // 읽기 전에 잡는다. 이 읽기보다 뒤에 시작한 읽기가 먼저 쓰면 이 값은 옛 상태일 수 있어 쓰지 않는다.
+        Instant now = clock.instant();
         Optional<StoreState> state = revenueCat.entitlement(userId.toString()).flatMap(sub -> StoreState.of(sub, now, allowSandbox));
         Optional<Subscription> existing = repository.find(userId);
-        boolean webActive = existing.isPresent() && existing.get().toss() && existing.get().status() != Status.EXPIRED;
         if (state.isEmpty()) {
             // RevenueCat 에 이 사람의 스토어 entitlement 가 없다(산 적 없음, 다른 계정으로 옮겨짐). 스토어 줄이 남아 있으면 끝낸다.
             if (existing.isPresent() && !existing.get().toss() && existing.get().status() != Status.EXPIRED) {
@@ -179,7 +180,8 @@ public class StoreBillingService {
         }
         StoreState next = state.get();
         boolean nextPro = BillingRules.pro(next.status(), next.periodEnd(), now, next.provider());
-        if (webActive) {
+        if (existing.isPresent() && existing.get().toss() && existing.get().status() != Status.EXPIRED
+                && !(nextPro && existing.get().status() == Status.PAST_DUE)) {
             // 토스로 이용 중인 줄은 덮지 않는다(사람당 한 줄).
             return nextPro ? Outcome.BLOCKED : Outcome.UNCHANGED;
         }
@@ -189,9 +191,14 @@ public class StoreBillingService {
         }
         StoreSave saved = repository.saveStore(userId, next, now);
         if (saved == StoreSave.BLOCKED) {
-            // 그사이 토스 결제가 들어왔거나 사람이 없다(탈퇴).
-            return nextPro && existing.isPresent() ? Outcome.BLOCKED : Outcome.UNCHANGED;
+            // 그사이 토스 결제가 들어왔거나, 더 늦게 읽은 상태가 먼저 적혔거나, 사람이 없다(탈퇴).
+            return nextPro && repository.find(userId).filter(StoreBillingService::paidOnTheWeb).isPresent()
+                    ? Outcome.BLOCKED : Outcome.UNCHANGED;
         }
         return Outcome.APPLIED;
+    }
+
+    private static boolean paidOnTheWeb(Subscription sub) {
+        return sub.toss() && (sub.status() == Status.ACTIVE || sub.status() == Status.CANCELED);
     }
 }

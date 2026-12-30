@@ -5,10 +5,14 @@ import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import com.acttub.actingapi.community.challenge.app.EntryRepository.ShareFrameSource;
 import com.acttub.actingapi.community.challenge.domain.ShareFrames;
 import com.acttub.actingapi.library.video.app.VideoObjectCleanup;
@@ -31,10 +35,13 @@ import tools.jackson.databind.annotation.JsonNaming;
  * 만든다. 실패는 한 번 {@code failed} 로 알리고 지운다. 그다음 요청이 다시 만든다.
  *
  * <p><b>미리보기</b>는 영상 한 장면이라 요청 안에서 만든다(저장소 주소에서 한 장면만 읽는다). 이것도 키를 적어 둔다.
+ * 같은 미리보기를 함께 부르면 한 번만 만들어 나눠 갖고, 동시에 만드는 수는 {@value #PREVIEWS_AT_ONCE} 이다. 나머지는 온 순서대로 기다린다.
  */
 @Service
 public class EntryShareFrameService {
     private enum State { RENDERING, FAILED }
+
+    static final int PREVIEWS_AT_ONCE = 2;
 
     private final EntryRepository entries;
     private final EntryShareFrames frames;
@@ -44,6 +51,8 @@ public class EntryShareFrameService {
     private final Executor executor;
     private final Clock clock;
     private final Map<String, State> jobs = new ConcurrentHashMap<>();
+    private final Map<String, FutureTask<String>> previews = new ConcurrentHashMap<>();
+    private final Semaphore previewSlots = new Semaphore(PREVIEWS_AT_ONCE, true);
 
     public EntryShareFrameService(EntryRepository entries, EntryShareFrames frames, EntryMedia media, VideoObjectCleanup cleanup,
                                   FailureReporter failures, @Qualifier("shareFrameRenderExecutor") Executor executor, Clock clock) {
@@ -68,16 +77,17 @@ public class EntryShareFrameService {
     public FrameVideo video(UUID owner, UUID entryId, String frameId) {
         ShareFrames.Frame frame = frame(frameId, "body");
         ShareFrameSource source = framable(entries.shareFrameSource(owner, entryId));
-        String key = ShareFrames.videoKey(source.objectKey(), entryId, frame, source.mosaic());
-        if (source.renderedKeys().contains(key)) return new FrameVideo("ready", media.playbackUrl(key));
-        if (jobs.remove(key, State.FAILED)) return new FrameVideo("failed", null);
+        String name = ShareFrames.videoKey(source.objectKey(), entryId, frame, source.mosaic());
+        Optional<String> made = ShareFrames.made(source.renderedKeys(), name);
+        if (made.isPresent()) return new FrameVideo("ready", media.playbackUrl(made.get()));
+        if (jobs.remove(name, State.FAILED)) return new FrameVideo("failed", null);
         frames.requireConfigured();
-        if (jobs.putIfAbsent(key, State.RENDERING) == null) {
+        if (jobs.putIfAbsent(name, State.RENDERING) == null) {
             try {
-                executor.execute(() -> render(source, frame, key));
+                executor.execute(() -> render(source, frame, name));
             } catch (RejectedExecutionException busy) {
                 // 줄이 찼다 — 다음 요청이 다시 맡긴다.
-                jobs.remove(key, State.RENDERING);
+                jobs.remove(name, State.RENDERING);
             }
         }
         return new FrameVideo("rendering", null);
@@ -91,23 +101,60 @@ public class EntryShareFrameService {
         ShareFrames.Frame frame = ShareFrames.NONE.equals(frameId) ? null : frame(frameId, "path");
         ShareFrameSource source = entries.shareFrameSource(owner, entryId);
         if (frame != null) framable(source);
-        String key = ShareFrames.previewKey(source.objectKey(), entryId, frame, source.mosaic());
-        if (!source.renderedKeys().contains(key)) {
-            frames.requireConfigured();
-            frames.renderPreview(card(source, frame), source.sourceKey(), key);
-            cleanup.attemptObjectDelete(entries.attachShareFrame(source, key, clock.instant()));
+        String name = ShareFrames.previewKey(source.objectKey(), entryId, frame, source.mosaic());
+        Optional<String> made = ShareFrames.made(source.renderedKeys(), name);
+        if (made.isPresent()) return new FramePreview(media.playbackUrl(made.get()));
+        frames.requireConfigured();
+        var mine = new FutureTask<>(() -> renderPreview(owner, source, frame, name));
+        var running = previews.putIfAbsent(name, mine);
+        if (running != null) return new FramePreview(media.playbackUrl(made(running)));
+        try {
+            mine.run();
+            return new FramePreview(media.playbackUrl(made(mine)));
+        } finally {
+            previews.remove(name, mine);
         }
-        return new FramePreview(media.playbackUrl(key));
     }
 
-    private void render(ShareFrameSource source, ShareFrames.Frame frame, String key) {
+    private String renderPreview(UUID owner, ShareFrameSource source, ShareFrames.Frame frame, String name) throws InterruptedException {
+        previewSlots.acquire();
         try {
+            // 기다리는 사이 앞의 요청이 만들었을 수 있다.
+            var made = ShareFrames.made(entries.shareFrameSource(owner, source.entryId()).renderedKeys(), name);
+            if (made.isPresent()) return made.get();
+            String key = ShareFrames.fresh(name);
+            UUID hold = entries.holdRendered(source.userId(), key, clock.instant());
+            frames.renderPreview(card(source, frame), source.sourceKey(), key);
+            cleanup.attemptObjectDelete(entries.attachShareFrame(source, key, hold, clock.instant()));
+            return key;
+        } finally {
+            previewSlots.release();
+        }
+    }
+
+    /** 만든 미리보기의 키. 만들다 실패했으면 함께 기다리던 요청도 같은 실패를 받는다. */
+    private static String made(FutureTask<String> preview) {
+        try {
+            return preview.get();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("share frame preview interrupted", interrupted);
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof RuntimeException cause) throw cause;
+            throw new IllegalStateException("share frame preview failed", failure.getCause());
+        }
+    }
+
+    private void render(ShareFrameSource source, ShareFrames.Frame frame, String name) {
+        String key = ShareFrames.fresh(name);
+        try {
+            UUID hold = entries.holdRendered(source.userId(), key, clock.instant());
             frames.renderVideo(card(source, frame), source.sourceKey(), key);
-            cleanup.attemptObjectDelete(entries.attachShareFrame(source, key, clock.instant()));
-            jobs.remove(key);
+            cleanup.attemptObjectDelete(entries.attachShareFrame(source, key, hold, clock.instant()));
+            jobs.remove(name);
         } catch (RuntimeException failure) {
             failures.report(failure, new FailureContext("EntryShareFrameService.render", source.entryId()));
-            jobs.put(key, State.FAILED);
+            jobs.put(name, State.FAILED);
         }
     }
 

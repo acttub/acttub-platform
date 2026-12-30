@@ -12,25 +12,27 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
-import com.acttub.actingapi.reading.reading.app.ScriptRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository.CharacterPatch;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository.Creation;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository.LineEditOutcome;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository.LinePatch;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository.LineRemoval;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository.Outcome;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository.UpdateOutcome;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.CharacterView;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.LineView;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.ScriptCardView;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.ScriptListView;
-import com.acttub.actingapi.reading.reading.app.ScriptViews.ScriptView;
-import com.acttub.actingapi.reading.reading.domain.CharacterTraits;
-import com.acttub.actingapi.reading.reading.domain.ScriptDraft;
-import com.acttub.actingapi.reading.reading.domain.ScriptText;
 import com.acttub.actingapi.platform.schema.CharacterAgeBand;
 import com.acttub.actingapi.platform.schema.CharacterGender;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.CharacterPatch;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.Creation;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.LineEditOutcome;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.LinePatch;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.LineRemoval;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.Outcome;
+import com.acttub.actingapi.reading.reading.app.script.ScriptRepository.UpdateOutcome;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.CharacterView;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.LineView;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.ScriptCardView;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.ScriptListView;
+import com.acttub.actingapi.reading.reading.app.script.ScriptViews.ScriptView;
+import com.acttub.actingapi.reading.reading.domain.script.CharacterTraits;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptDraft;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptRules;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptText;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -323,6 +325,24 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
+    @DisplayName("editLine: 대사를 지문·장면으로 바꾸면 그 줄을 구간 끝이나 위치로 가리키던 회차를 지울 때처럼 남는 대사로 옮긴다. 구간에 남는 대사가 없으면 EMPTY_RANGE 이고 아무것도 바꾸지 않는다")
+    void editLineMovesTheSessionsWhenADialogueLineStopsBeingOne() {
+        UUID whole = session(owner, script, first, last, nina);
+        UUID only = session(owner, script, together, together, nina);
+
+        assertThat(scripts.editLine(owner, script, first, new LinePatch("direction", null, null))).isEqualTo(LineEditOutcome.UPDATED);
+        assertThat(sessionRow(whole)).as("시작과 위치가 다음 대사로").isEqualTo(second + "/" + last + "/" + second);
+        assertThat(scripts.editLine(owner, script, last, new LinePatch("scene", null, null))).isEqualTo(LineEditOutcome.UPDATED);
+        assertThat(sessionRow(whole)).as("끝이 앞 대사로").isEqualTo(second + "/" + together + "/" + second);
+
+        String before = lineRow(together);
+        assertThat(scripts.editLine(owner, script, together, new LinePatch("direction", null, null))).isEqualTo(LineEditOutcome.EMPTY_RANGE);
+        assertThat(lineRow(together)).isEqualTo(before);
+        assertThat(sessionRow(only)).isEqualTo(together + "/" + together + "/" + together);
+        assertThat(sessionRow(whole)).isEqualTo(second + "/" + together + "/" + second);
+    }
+
+    @Test
     @DisplayName("deleteLine: 줄과 그 줄의 녹음·암기 표시·줄 결과를 지우고 녹음의 객체를 장부에 올린다. 그 줄을 구간 끝이나 위치로 가리키던 회차는 구간에 남는 대사로 옮긴다. 순번은 당기지 않는다")
     void deleteLineRemovesTheLineAndMovesTheSessions() {
         UUID startsHere = session(owner, script, first, last, nina);
@@ -336,9 +356,13 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
         jdbc.update("INSERT INTO line_memorization(id,user_id,line_id,status) VALUES (?,?,?,'memorized'),(?,?,?,'memorized')",
                 UUID.randomUUID(), owner, first, UUID.randomUUID(), owner, last);
 
+        String version = "SELECT CAST(xmin AS text) FROM reading_sessions WHERE id=?";
+        String before = jdbc.queryForObject(version, String.class, untouched);
+
         LineRemoval removal = scripts.deleteLine(owner, script, first, now);
 
         assertThat(removal.outcome()).isEqualTo(LineEditOutcome.UPDATED);
+        assertThat(jdbc.queryForObject(version, String.class, untouched)).as("그 줄의 기록이 없는 회차는 다시 쓰지 않는다").isEqualTo(before);
         assertThat(scheduledKeys(removal.scheduled())).containsExactly("reading/first.m4a");
         assertThat(jdbc.queryForList("SELECT ordinal FROM script_lines WHERE script_id=? ORDER BY ordinal", Integer.class, script))
                 .containsExactly(1, 3, 4, 5);
@@ -374,6 +398,35 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
         UUID onlyLine = line(single, 1, "dialogue", character(single, "니나", 0), "하나뿐");
         assertThat(scripts.deleteLine(owner, single, onlyLine, now)).isEqualTo(new LineRemoval(LineEditOutcome.INVALID_LINE, null));
         assertThat(count("account_cleanup_operations")).isZero();
+    }
+
+    @Test
+    @DisplayName("deleteLine: 그 줄을 가리키는 회차가 여럿이어도 대사를 한 번만 읽고 두 문장으로 옮긴다. 바로 뒤 대사가 구간 안이면 뒤로, 아니면 바로 앞 대사로 옮긴다. 지문은 건너뛴다. 옮길 곳이 없는 회차가 하나라도 있으면 아무것도 옮기지 않는다")
+    void deleteLineMovesEverySessionInTheSameStatements() {
+        jdbc.update("UPDATE script_lines SET kind='direction', character_id=NULL WHERE id=?", second);
+        List<UUID> startsHere = IntStream.range(0, 5).mapToObj(n -> session(owner, script, together, last, nina)).toList();
+        List<UUID> endsHere = IntStream.range(0, 5).mapToObj(n -> session(owner, script, first, together, nina)).toList();
+        UUID endsWhereItStands = session(owner, script, first, together, nina);
+        UUID onlyStands = session(owner, script, first, last, nina);
+        UUID elsewhere = session(owner, script, first, last, nina);
+        jdbc.update("UPDATE reading_sessions SET current_line_id=? WHERE id IN (?,?)", together, endsWhereItStands, onlyStands);
+        UUID nothingLeft = session(owner, script, together, together, nina);
+
+        assertThat(scripts.deleteLine(owner, script, together, now).outcome()).isEqualTo(LineEditOutcome.EMPTY_RANGE);
+        assertThat(startsHere).extracting(this::sessionRow).containsOnly(together + "/" + last + "/" + together);
+        assertThat(sessionRow(endsWhereItStands)).isEqualTo(first + "/" + together + "/" + together);
+        jdbc.update("DELETE FROM reading_sessions WHERE id=?", nothingLeft);
+
+        assertThat(statementsOf(() -> scripts.deleteLine(owner, script, together, now))).containsExactly(
+                "select users for update", "select scripts for update", "select script_lines for update", "count script_lines",
+                "select reading_sessions for update", "select script_lines", "update reading_sessions", "update reading_sessions",
+                "update reading_sessions", "select reading_recordings for update", "delete line_memorization", "delete script_lines",
+                "update scripts");
+        assertThat(startsHere).extracting(this::sessionRow).containsOnly(last + "/" + last + "/" + last);
+        assertThat(endsHere).extracting(this::sessionRow).containsOnly(first + "/" + first + "/" + first);
+        assertThat(sessionRow(endsWhereItStands)).isEqualTo(first + "/" + first + "/" + first);
+        assertThat(sessionRow(onlyStands)).isEqualTo(first + "/" + last + "/" + last);
+        assertThat(sessionRow(elsewhere)).isEqualTo(first + "/" + last + "/" + first);
     }
 
     @Test
@@ -513,6 +566,26 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
+    @DisplayName("줄 고치기·넣기·나누기: 대본이 한 편의 한도를 넘게 커지면 TOO_LONG 이고 아무것도 바꾸지 않는다. 이미 넘은 대본도 커지지 않는 고치기는 된다")
+    void lineEditsThatGrowTheScriptPastItsLimitAreRefused() {
+        jdbc.update("INSERT INTO script_lines(id,script_id,ordinal,kind,text) SELECT gen_random_uuid(),?,n,'direction','글' FROM generate_series(1000,?) n",
+                script, 999 + ScriptRules.LINES_MAX - count("script_lines"));
+        String before = lineRow(first);
+
+        assertThat(scripts.insertLineAfter(owner, script, first, "direction", null, "사이")).as("줄 수").isEqualTo(LineEditOutcome.TOO_LONG);
+        assertThat(scripts.splitLine(owner, script, first, "앞", "뒤")).as("줄 수").isEqualTo(LineEditOutcome.TOO_LONG);
+        assertThat(lineRow(first)).isEqualTo(before);
+        assertThat(count("script_lines")).isEqualTo(ScriptRules.LINES_MAX);
+
+        jdbc.update("UPDATE script_lines SET text=? WHERE id=?", "가".repeat(ScriptRules.TEXT_MAX), last);
+        assertThat(scripts.editLine(owner, script, first, new LinePatch(null, null, "더 길어진 글이라 받지 않는다".repeat(3)))).as("글자 수")
+                .isEqualTo(LineEditOutcome.TOO_LONG);
+        assertThat(lineRow(first)).isEqualTo(before);
+        assertThat(scripts.editLine(owner, script, last, new LinePatch(null, null, "가".repeat(100)))).as("줄이는 고치기")
+                .isEqualTo(LineEditOutcome.UPDATED);
+    }
+
+    @Test
     @DisplayName("같은 요청 id 의 등록 둘이 겹치면 뒤의 것이 사람 행에서 앞의 커밋을 기다렸다가 REPLAYED 다. 마지막 한 자리를 두 요청이 함께 노리면 뒤의 것은 OVER_LIMIT 다")
     void twoCreatesAtOnce() throws Exception {
         UUID request = UUID.randomUUID();
@@ -584,29 +657,32 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
         String usersLock = "select users for update";
         String scriptLock = "select scripts for update";
         String lineLock = "select script_lines for update";
+        String size = "select script_lines";
         String touch = "update scripts";
         UUID request = UUID.randomUUID();
 
-        assertThat(statementsOf(() -> scripts.create(owner, request, FINGERPRINT, draft("새 대본"), 10))).as("등록(배역 하나, 줄 둘)")
+        assertThat(statementsOf(() -> scripts.create(owner, request, FINGERPRINT, draft("새 대본"), 10))).as("등록(배역 하나, 줄 둘 — 줄은 한 문장으로 묶어 보낸다)")
                 .containsExactly(usersLock, "select scripts", "count scripts", "insert scripts", "insert script_characters",
-                        "insert script_lines", "insert script_lines");
+                        "insert script_lines");
         assertThat(statementsOf(() -> scripts.create(owner, request, FINGERPRINT, draft("새 대본"), 10))).as("재전송")
                 .containsExactly(usersLock, "select scripts");
         assertThat(statementsOf(() -> scripts.update(owner, script, "제목", List.of(new CharacterPatch(nina, "새 이름", false, null)))))
                 .as("제목과 배역 하나 고치기").containsExactly(usersLock, scriptLock, "select script_characters",
                         "set constraints uq_script_characters_script_name deferred", "update script_characters", touch);
         assertThat(statementsOf(() -> scripts.editLine(owner, script, first, new LinePatch(null, null, "글"))))
-                .as("줄 고치기").containsExactly(usersLock, scriptLock, lineLock, "select script_characters", "update script_lines", touch);
+                .as("줄 고치기").containsExactly(usersLock, scriptLock, lineLock, "select script_characters", size, "update script_lines", touch);
+        assertThat(statementsOf(() -> scripts.editLine(owner, script, last, new LinePatch("direction", null, null))))
+                .as("대사를 지문으로 고치기").containsExactly(usersLock, scriptLock, lineLock, "select reading_sessions for update",
+                        "update script_lines", touch);
         assertThat(statementsOf(() -> scripts.insertLineAfter(owner, script, first, "direction", null, "사이")))
-                .as("줄 넣기").containsExactly(usersLock, scriptLock, lineLock, "update script_lines", "update script_lines",
-                        "insert script_lines", touch);
+                .as("줄 넣기").containsExactly(usersLock, scriptLock, lineLock, size, "update script_lines", "insert script_lines", touch);
         assertThat(statementsOf(() -> scripts.splitLine(owner, script, first, "앞", "뒤")))
-                .as("줄 나누기").containsExactly(usersLock, scriptLock, lineLock, "update script_lines", "update script_lines",
+                .as("줄 나누기").containsExactly(usersLock, scriptLock, lineLock, size, "update script_lines",
                         "insert script_lines", "update script_lines", "update reading_sessions", touch);
     }
 
     @Test
-    @DisplayName("요청 하나가 보내는 문장(지우기): 줄 지우기는 그 줄을 가리키는 회차마다 구간의 대사를 읽고 옮긴 뒤 줄 결과·녹음·암기·줄을 지운다. 대본 지우기는 대본 잠금 뒤에 딸린 것을 차례로 지운다")
+    @DisplayName("요청 하나가 보내는 문장(지우기): 줄 지우기는 그 줄을 가리키는 회차가 있으면 앞뒤 대사를 읽고 옮긴 뒤 줄 결과·녹음·암기·줄을 지운다. 대본 지우기는 대본 잠금 뒤에 딸린 것을 차례로 지운다")
     void deletesSendTheseStatements() {
         UUID session = session(owner, script, first, last, nina);
         recording(owner, session, first, 1, "reading/first.m4a");
@@ -624,7 +700,7 @@ class ScriptRepositoryIT extends ReadingRepositoryFixture {
 
         recording(owner, session, last, 1, "reading/last.m4a");
         assertThat(statementsOf(() -> scripts.delete(owner, script, now))).as("녹음이 있는 대본 지우기").containsExactly(
-                "select scripts for update", "delete reading_recordings returning", "delete script_uploads returning",
+                "select users for update", "select scripts for update", "delete reading_recordings returning", "delete script_uploads returning",
                 "delete line_memorization", "delete reading_session_ratings", "delete reading_sessions", "delete script_lines",
                 "delete script_characters", "delete scripts", ledger);
     }

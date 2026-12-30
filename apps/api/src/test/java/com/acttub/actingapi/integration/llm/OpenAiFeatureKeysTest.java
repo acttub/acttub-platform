@@ -36,12 +36,12 @@ class OpenAiFeatureKeysTest {
     @Test
     void featureKeyWinsAndBlankOrMissingFallsBackToLegacyKey() {
         Recording transport = new Recording();
-        client(transport, "OPENAI_REPORT_API_KEY",
-                Map.of("OPENAI_REPORT_API_KEY", "report", "OPENAI_API_KEY", "legacy")).generate("s", "i");
-        client(transport, "OPENAI_REPORT_API_KEY",
-                Map.of("OPENAI_REPORT_API_KEY", "  ", "OPENAI_API_KEY", "legacy")).generate("s", "i");
-        client(transport, "OPENAI_REPORT_API_KEY", Map.of("OPENAI_API_KEY", "legacy")).generate("s", "i");
-        assertThat(transport.authorizations).containsExactly("Bearer report", "Bearer legacy", "Bearer legacy");
+        client(transport, "OPENAI_MEMORY_API_KEY",
+                Map.of("OPENAI_MEMORY_API_KEY", "memory", "OPENAI_API_KEY", "legacy")).generate("s", "i");
+        client(transport, "OPENAI_MEMORY_API_KEY",
+                Map.of("OPENAI_MEMORY_API_KEY", "  ", "OPENAI_API_KEY", "legacy")).generate("s", "i");
+        client(transport, "OPENAI_MEMORY_API_KEY", Map.of("OPENAI_API_KEY", "legacy")).generate("s", "i");
+        assertThat(transport.authorizations).containsExactly("Bearer memory", "Bearer legacy", "Bearer legacy");
     }
 
     @Test
@@ -51,32 +51,19 @@ class OpenAiFeatureKeysTest {
     }
 
     @Test
-    void defaultClientIsTheCoachKeyWithLegacyFallback() {
-        Recording transport = new Recording();
-        new OpenAiResponsesClient(MAPPER, transport, new AiGateway(d -> { }),
-                Map.of("OPENAI_COACH_API_KEY", "coach", "OPENAI_SCRIPT_SPLIT_API_KEY", "split",
-                        "OPENAI_API_KEY", "legacy")::get).generate("s", "i");
-        new OpenAiResponsesClient(MAPPER, transport, new AiGateway(d -> { }), Map.of("OPENAI_API_KEY", "legacy")::get)
-                .generate("s", "i");
-        assertThat(transport.authorizations).containsExactly("Bearer coach", "Bearer legacy");
-    }
-
-    @Test
-    void eachFeatureGeneratorReadsItsOwnKeyAndStaysSeparateFromCoach() {
+    void eachFeatureGeneratorReadsItsOwnKey() {
         Recording transport = new Recording();
         Map<String, String> env = Map.of(
-                "OPENAI_COACH_API_KEY", "coach", "OPENAI_SCRIPT_SPLIT_API_KEY", "split",
-                "OPENAI_REPORT_API_KEY", "report", "OPENAI_MEMORY_API_KEY", "memory", "OPENAI_API_KEY", "legacy");
-        OpenAiResponsesClient coach = client(transport, "OPENAI_COACH_API_KEY", env);
-        OpenAiTextGenerators generators = new OpenAiTextGenerators(provider(coach), keyName -> client(transport, keyName, env));
+                "OPENAI_SCRIPT_SPLIT_API_KEY", "split",
+                "OPENAI_MEMORY_API_KEY", "memory", "OPENAI_API_KEY", "legacy");
+        OpenAiTextGenerators generators = new OpenAiTextGenerators(
+                provider(client(transport, "OPENAI_API_KEY", env)), keyName -> client(transport, keyName, env));
 
-        coach.generate("s", "i");
         generators.scriptSplit().generate("s", "i");
-        generators.report().generate("s", "i");
         generators.memory().generate("s", "i");
         assertThat(transport.authorizations)
-                .containsExactly("Bearer coach", "Bearer split", "Bearer report", "Bearer memory");
-        assertThat(generators.report()).isSameAs(generators.report()).isNotSameAs(generators.memory());
+                .containsExactly("Bearer split", "Bearer memory");
+        assertThat(generators.memory()).isSameAs(generators.memory()).isNotSameAs(generators.scriptSplit());
     }
 
     @Test
@@ -84,11 +71,10 @@ class OpenAiFeatureKeysTest {
         Recording transport = new Recording();
         Map<String, String> env = Map.of("OPENAI_API_KEY", "legacy");
         OpenAiTextGenerators generators = new OpenAiTextGenerators(
-                provider(client(transport, "OPENAI_COACH_API_KEY", env)), keyName -> client(transport, keyName, env));
+                provider(client(transport, "OPENAI_API_KEY", env)), keyName -> client(transport, keyName, env));
         generators.scriptSplit().generate("s", "i");
-        generators.report().generate("s", "i");
         generators.memory().generate("s", "i");
-        assertThat(transport.authorizations).containsOnly("Bearer legacy").hasSize(3);
+        assertThat(transport.authorizations).containsOnly("Bearer legacy").hasSize(2);
     }
 
     @Test
@@ -103,7 +89,6 @@ class OpenAiFeatureKeysTest {
             throw new AssertionError("실제 클라이언트를 만들면 안 된다");
         });
         assertThat(generators.scriptSplit()).isSameAs(stub);
-        assertThat(generators.report()).isSameAs(stub);
         assertThat(generators.memory()).isSameAs(stub);
     }
 

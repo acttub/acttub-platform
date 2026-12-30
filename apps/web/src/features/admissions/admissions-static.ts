@@ -71,7 +71,6 @@ export function toAdmissionsListPayload(
         "screening",
         "apply_start",
         "apply_end",
-        "practical_date",
         "csat_minimum",
       ] as const),
       // 실기 종목 필터와 요약 줄은 category만 본다.

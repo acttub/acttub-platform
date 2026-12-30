@@ -4,6 +4,7 @@ import static com.acttub.actingapi.community.challenge.adapter.db.Cursors.decode
 import static com.acttub.actingapi.community.challenge.adapter.db.Cursors.encode;
 import static com.acttub.actingapi.community.challenge.adapter.db.Cursors.invalidCursor;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
@@ -49,8 +50,8 @@ class PostgresReactionRepository implements ReactionRepository {
         var target = locks.entry(viewer, entryId, now, false, false);
         if (viewer.equals(target.author())) throw new ApiException(422, "self_like");
         if (on) {
-            UUID like = UUID.randomUUID();
-            // 좋아요 행이 원인이다 — 취소 뒤 다시 누르면 새 사건이고, 이미 눌러 둔 재전송은 사건을 만들지 않는다.
+            // 좋아요 id 를 참여작·사람으로 정한다 — 취소 뒤 다시 눌러도 같은 원인이라 알림은 한 번만 남는다.
+            UUID like = UUID.nameUUIDFromBytes(("like|" + entryId + "|" + viewer).getBytes(StandardCharsets.UTF_8));
             if (likes.insertUnlessLiked(like, entryId, viewer, now) == 1) {
                 events.record(target.author(), "entry_liked", viewer, target.challengeId(), entryId, null, "like:" + like, now);
             }
@@ -162,10 +163,11 @@ class PostgresReactionRepository implements ReactionRepository {
                         row.get("created_at", Instant.class))).toList());
     }
 
+    /** 얼굴 가림을 켠 참여작에서는 그 작성자가 단 댓글에도 프로필 사진을 싣지 않는다({@link EntryCards} 의 카드와 같다). */
     private static final String COMMENT = """
             SELECT cm.id,cm.user_id,cm.body,cm.status,cm.created_at,cu.status AS author_status,coalesce(cp.name,'배우') AS author_name,
-                   cp.photo_key AS author_photo_key
-            FROM entry_comments cm JOIN users cu ON cu.id=cm.user_id LEFT JOIN user_profiles cp ON cp.user_id=cm.user_id
+                   CASE WHEN ce.face_mosaic AND ce.user_id=cm.user_id THEN NULL ELSE cp.photo_key END AS author_photo_key
+            FROM entry_comments cm JOIN challenge_entries ce ON ce.id=cm.entry_id JOIN users cu ON cu.id=cm.user_id LEFT JOIN user_profiles cp ON cp.user_id=cm.user_id
             """;
 
     private Comment commentById(UUID id, UUID viewer) {

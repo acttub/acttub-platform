@@ -25,6 +25,14 @@ class FfmpegTest {
                 .hasMessage("ffmpeg exited with status 3");
     }
 
+    /** 메모리가 모자라 꺼진 것은 파일 탓이 아니다. 파일이 잘못됐다는 뜻인 {@link Ffmpeg.ExitFailure} 로 내지 않는다. */
+    @Test
+    void aKilledProcessIsNotTheFilesFault() {
+        assertThatThrownBy(() -> Ffmpeg.process("poster").run(List.of("sh", "-c", "kill -9 $$"), Duration.ofSeconds(10)))
+                .isExactlyInstanceOf(IOException.class)
+                .hasMessage("ffmpeg poster was killed");
+    }
+
     @Test
     void processThatRunsPastTheTimeoutIsStoppedAndFails() {
         long started = System.nanoTime();
@@ -52,7 +60,7 @@ class FfmpegTest {
             assertThatThrownBy(() -> Ffmpeg.produce((command, timeout) -> {
                 Files.writeString(Path.of(command.getLast()), "partial");
                 throw interrupted;
-            }, Duration.ofSeconds(1), source, "poster-", ".jpg", output -> List.of("ffmpeg", output.toString()),
+            }, Duration.ofSeconds(1), Duration.ofSeconds(1), source, "poster-", ".jpg", output -> List.of("ffmpeg", output.toString()),
                     "empty poster")).isSameAs(interrupted);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {

@@ -13,10 +13,17 @@ import tools.jackson.databind.deser.std.StdDeserializer;
 /**
  * Pydantic의 정수 입력 규칙처럼 소수부가 정확히 0인 JSON float만 정수로 허용한다.
  * Jackson의 {@code ACCEPT_FLOAT_AS_INT} 기본값은 12.5까지 12로 잘라 버리므로 쓸 수 없다.
+ *
+ * <p>글자 수와 정수부 자릿수를 <b>펼치기 전에</b> 잰다. 지수 표기는 짧은 글자로 아주 긴 정수를 적을 수 있어, 펼친 다음 범위를
+ * 견주면 이미 늦다.
  */
 final class ExactIntegerDeserializer<T extends Number> extends StdDeserializer<T> {
+    /** 숫자 글자의 상한. 숫자 토큰은 Jackson 이 같은 길이로 막고, 문자열로 온 숫자는 여기서 막는다. */
+    private static final int MAX_LENGTH = 1000;
+
     private final BigInteger minimum;
     private final BigInteger maximum;
+    private final int maxDigits;
     private final Function<BigInteger, T> converter;
 
     ExactIntegerDeserializer(
@@ -27,6 +34,7 @@ final class ExactIntegerDeserializer<T extends Number> extends StdDeserializer<T
         super(type);
         this.minimum = minimum;
         this.maximum = maximum;
+        this.maxDigits = maximum == null ? MAX_LENGTH : maximum.toString().length();
         this.converter = converter;
     }
 
@@ -41,13 +49,17 @@ final class ExactIntegerDeserializer<T extends Number> extends StdDeserializer<T
                 input = parser.getNumberValue();
             } else if (token == JsonToken.VALUE_STRING) {
                 input = parser.getString();
-                decimal = new BigDecimal(parser.getString().strip());
+                String text = parser.getString().strip();
+                if (text.length() > MAX_LENGTH) {
+                    throw invalid(parser, input);
+                }
+                decimal = new BigDecimal(text);
             } else {
                 input = parser.readValueAs(Object.class);
                 throw invalid(parser, input);
             }
 
-            BigInteger integer = decimal.toBigIntegerExact();
+            BigInteger integer = exact(decimal);
             if ((minimum != null && integer.compareTo(minimum) < 0)
                     || (maximum != null && integer.compareTo(maximum) > 0)) {
                 throw invalid(parser, input);
@@ -57,6 +69,19 @@ final class ExactIntegerDeserializer<T extends Number> extends StdDeserializer<T
             input = token == JsonToken.VALUE_STRING ? parser.getString() : parser.getNumberValue();
             throw invalid(parser, input);
         }
+    }
+
+    /** @throws ArithmeticException 소수부가 있거나 이 타입이 담을 수 있는 자릿수를 넘는다 */
+    private BigInteger exact(BigDecimal decimal) {
+        if (decimal.signum() == 0) {
+            return BigInteger.ZERO;
+        }
+        // 1 보다 작으면(0 은 위에서 걸렀다) 소수부가 있다. 자릿수가 이 안이면 펼쳐도 짧다.
+        long digits = (long) decimal.precision() - decimal.scale();
+        if (digits < 1 || digits > maxDigits) {
+            throw new ArithmeticException("not an integer within " + maxDigits + " digits");
+        }
+        return decimal.toBigIntegerExact();
     }
 
     private InvalidFormatException invalid(JsonParser parser, Object input) {

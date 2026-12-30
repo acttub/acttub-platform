@@ -44,8 +44,8 @@ class JournalController {
     @Operation(
             summary = "Create Practice Journal",
             description = """
-                    고정 질문 4개의 답으로 그 회차의 배우 일지를 만든다. 서버가 코칭 대화로 자동 칸(오늘 한 연습·장면과 인물·받은 피드백)을
-                    만들고 배우의 답은 고치지 않고 그대로 둔다. 자동 칸을 만들지 못하면 배우의 답만으로 저장한다(draft_status=failed).
+                    고정 질문 4개의 답으로 그 회차의 배우 일지를 만든다. 배우의 답은 고치지 않고 그대로 두고 자동 칸(오늘 한 연습·장면과 인물·
+                    받은 피드백)은 비운다(draft_status=ready).
                     새로 만들면 201, 이미 있으면 다시 만들지 않고 그 일지를 200 으로 준다. 없는 회차·남의 회차는 404 practice_not_found.""",
             operationId = "create_practice_journal_v2_practices__practice_id__journal_post",
             tags = "v2-practices",

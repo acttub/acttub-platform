@@ -19,6 +19,15 @@ class ObjectStoragePronunciationAudio implements PronunciationAudio {
 
     @Override
     public void download(String objectKey, Path destination) {
-        configured.orElseThrow(() -> new NoCredentialsError("storage is not configured")).downloadToPath(objectKey, destination);
+        ObjectStorage storage = configured.orElseThrow(() -> new NoCredentialsError("storage is not configured"));
+        try {
+            storage.downloadToPath(objectKey, destination);
+        } catch (RuntimeException failure) {
+            // 끊긴 스레드에서는 저장소에 다시 묻지 않는다
+            if (!Thread.currentThread().isInterrupted() && storage.head(objectKey) == null) {
+                throw new Missing(objectKey);
+            }
+            throw failure;
+        }
     }
 }

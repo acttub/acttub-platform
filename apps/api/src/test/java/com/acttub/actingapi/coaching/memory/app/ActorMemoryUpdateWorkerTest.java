@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.acttub.actingapi.coaching.coach.app.ActorProfile;
+import com.acttub.actingapi.coaching.coach.app.CoachProfile;
 import com.acttub.actingapi.integration.llm.GeneratedText;
 import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
 import com.acttub.actingapi.platform.observability.LlmTokens;
@@ -31,11 +33,13 @@ class ActorMemoryUpdateWorkerTest {
     private final RecordingFailureReporter reporter = new RecordingFailureReporter();
     private final RecordingLlmTelemetry telemetry = new RecordingLlmTelemetry();
     private final List<String> prompts = new ArrayList<>();
-    private String generated = "{\"goal\":\"문 앞에서 멈추지 않기\"}";
+    private final CoachProfile profiles = userId ->
+            new ActorProfile("김배우", "선택 안 함", 25, List.of("연극"), "5년 이상", "전문 배우");
+    private String generated = MemoryExtractorFilterTest.said("{\"goal\":\"문 앞에서 멈추지 않기\"}");
     private String generatedProfile = "{}";
 
     private ActorMemoryUpdateWorker worker(MutableClock clock) {
-        return new ActorMemoryUpdateWorker(updates, new MemoryExtractor(reporter), (system, user) -> {
+        return new ActorMemoryUpdateWorker(updates, new MemoryExtractor(reporter), profiles, (system, user) -> {
             prompts.add(user);
             return new GeneratedText(CoachingProfileWriter.SYSTEM_PROMPT.equals(system) ? generatedProfile : generated,
                     null, "test-model");
@@ -96,6 +100,19 @@ class ActorMemoryUpdateWorkerTest {
             assertThat(call.metadata()).containsEntry("operation_id", JOB.toString());
             assertThat(call.prompt()).isEqualTo(MemoryExtractor.TEMPLATE);
         });
+    }
+
+    @Test
+    void theRecordHidesTheActorNameThatTheModelStillSees() {
+        updates.claimable = true;
+        updates.material = material();
+        generated = MemoryExtractorFilterTest.said("{\"goal\":\"김배우답게 문 앞에서 멈추지 않기\"}");
+
+        worker().runOnce(NOW);
+
+        assertThat(updates.completed).containsExactly(Map.of("goal", "김배우답게 문 앞에서 멈추지 않기"));
+        assertThat(telemetry.calls()).singleElement().satisfies(call ->
+                assertThat(call.output()).contains("[redacted]답게 문 앞에서 멈추지 않기").doesNotContain("김배우"));
     }
 
     @Test

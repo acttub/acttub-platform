@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 
 import com.acttub.actingapi.coaching.practice.app.CoachingRewardRepository.Grant;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 
 /** 「광고 보고 1회 더」(SOMA-1067)의 규칙 — 스위치·대상·한도 소진·하루 상한. 저장소는 가짜다. */
 class RewardedCoachingServiceTest {
+    static final String UNIT = "1234567890";
     /** 2026-11-24 10:00 KST. 오늘 0시(KST)는 2026-11-23T15:00Z 다. */
     final MutableClock clock = new MutableClock(Instant.parse("2026-11-24T01:00:00Z"));
     final Instant midnight = Instant.parse("2026-11-23T15:00:00Z");
@@ -30,7 +32,7 @@ class RewardedCoachingServiceTest {
     final UUID request = UUID.randomUUID();
 
     RewardedCoachingService service(boolean enabled, CoachingPlan plan) {
-        return new RewardedCoachingService(enabled, 1, plan, rewards, clock);
+        return new RewardedCoachingService(enabled, 1, Set.of(UNIT), plan, rewards, clock);
     }
 
     @Test
@@ -41,8 +43,10 @@ class RewardedCoachingServiceTest {
         assertThat(off.extraSessions(user, midnight)).isZero();
         assertThat(off.available(user, false)).isFalse();
         assertThat(off.granted(user, request)).isFalse();
-        assertThat(off.grant(user.toString(), request.toString(), "tx")).isEqualTo(Outcome.IGNORED);
-        assertThat(new RewardedCoachingService(true, 0, id -> true, rewards, clock).enabled()).as("상한 0 도 꺼짐").isFalse();
+        assertThat(off.grant(UNIT, user.toString(), request.toString(), "tx")).isEqualTo(Outcome.IGNORED);
+        assertThat(new RewardedCoachingService(true, 0, Set.of(UNIT), id -> true, rewards, clock).enabled()).as("상한 0 도 꺼짐").isFalse();
+        assertThat(new RewardedCoachingService(true, 1, Set.of(), id -> true, rewards, clock).enabled())
+                .as("우리 광고 단위를 적지 않아도 꺼짐").isFalse();
         verifyNoInteractions(rewards);
     }
 
@@ -68,25 +72,28 @@ class RewardedCoachingServiceTest {
     void grantsOnlyToFreeLimitedMembers() {
         RewardedCoachingService on = service(true, id -> true);
         when(rewards.grant(any(), eq(midnight), eq(1), eq(clock.instant()))).thenReturn(Grant.GRANTED);
-        assertThat(on.grant(user.toString(), request.toString(), "a1B2c3")).isEqualTo(Outcome.GRANTED);
+        assertThat(on.grant(UNIT, user.toString(), request.toString(), "a1B2c3")).isEqualTo(Outcome.GRANTED);
         verify(rewards).grant(new NewReward("a1B2c3", user, request), midnight, 1, clock.instant());
 
         when(rewards.grant(any(), any(), anyInt(), any())).thenReturn(Grant.DUPLICATE);
-        assertThat(on.grant(user.toString(), request.toString(), "a1B2c3")).isEqualTo(Outcome.DUPLICATE);
+        assertThat(on.grant(UNIT, user.toString(), request.toString(), "a1B2c3")).isEqualTo(Outcome.DUPLICATE);
         when(rewards.grant(any(), any(), anyInt(), any())).thenReturn(Grant.CAPPED);
-        assertThat(on.grant(user.toString(), request.toString(), "x")).isEqualTo(Outcome.CAPPED);
+        assertThat(on.grant(UNIT, user.toString(), request.toString(), "x")).isEqualTo(Outcome.CAPPED);
         when(rewards.grant(any(), any(), anyInt(), any())).thenReturn(Grant.NO_USER);
-        assertThat(on.grant(user.toString(), request.toString(), "y")).isEqualTo(Outcome.IGNORED);
+        assertThat(on.grant(UNIT, user.toString(), request.toString(), "y")).isEqualTo(Outcome.IGNORED);
 
-        assertThat(on.grant("actor@example.com", request.toString(), "z")).isEqualTo(Outcome.IGNORED);
-        assertThat(on.grant(user.toString(), null, "z")).isEqualTo(Outcome.IGNORED);
-        assertThat(on.grant(user.toString(), request.toString(), null)).isEqualTo(Outcome.IGNORED);
-        assertThat(on.grant(user.toString(), request.toString(), "bad id;drop")).isEqualTo(Outcome.IGNORED);
-        assertThat(on.grant(user.toString(), request.toString(), "x".repeat(129))).isEqualTo(Outcome.IGNORED);
+        assertThat(on.grant(UNIT, "actor@example.com", request.toString(), "z")).isEqualTo(Outcome.IGNORED);
+        assertThat(on.grant(UNIT, user.toString(), null, "z")).isEqualTo(Outcome.IGNORED);
+        assertThat(on.grant(UNIT, user.toString(), request.toString(), null)).isEqualTo(Outcome.IGNORED);
+        assertThat(on.grant(UNIT, user.toString(), request.toString(), "bad id;drop")).isEqualTo(Outcome.IGNORED);
+        assertThat(on.grant(UNIT, user.toString(), request.toString(), "x".repeat(129))).isEqualTo(Outcome.IGNORED);
+
+        assertThat(on.grant("9999999999", user.toString(), request.toString(), "z")).as("우리 광고 단위가 아니다").isEqualTo(Outcome.IGNORED);
+        assertThat(on.grant(null, user.toString(), request.toString(), "z")).isEqualTo(Outcome.IGNORED);
 
         CoachingRewardRepository untouched = mock(CoachingRewardRepository.class);
-        RewardedCoachingService proOnly = new RewardedCoachingService(true, 1, CoachingPlan.UNLIMITED, untouched, clock);
-        assertThat(proOnly.grant(user.toString(), request.toString(), "p")).as("Pro 는 지급하지 않는다").isEqualTo(Outcome.IGNORED);
+        RewardedCoachingService proOnly = new RewardedCoachingService(true, 1, Set.of(UNIT), CoachingPlan.UNLIMITED, untouched, clock);
+        assertThat(proOnly.grant(UNIT, user.toString(), request.toString(), "p")).as("Pro 는 지급하지 않는다").isEqualTo(Outcome.IGNORED);
         verify(untouched, never()).grant(any(), any(), anyInt(), any());
     }
 

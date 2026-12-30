@@ -21,8 +21,8 @@ class LineResultTest {
                 new LineReport.Said(FIRST, "여기 있을 줄 알았어"),
                 new LineReport.Said(SECOND, "전혀 다른 말이야 이건"));
 
-        List<LineResult> once = LineResult.merge(List.of(), reports, TEXTS);
-        List<LineResult> twice = LineResult.merge(once, reports, TEXTS);
+        List<LineResult> once = LineResult.merge(List.of(), reports, TEXTS, LineResult.compare(reports, TEXTS));
+        List<LineResult> twice = LineResult.merge(once, reports, TEXTS, Map.of());
 
         assertThat(once).containsExactly(
                 new LineResult(FIRST, "passed", 0, "여기 있을 줄 알았어"),
@@ -35,11 +35,36 @@ class LineResultTest {
     void saidWinsAndUnjudgedSpeechLeavesTheStoredResult() {
         List<LineResult> stored = List.of(new LineResult(FIRST, "unmatched", 1, "전혀 다른 말"));
 
-        assertThat(LineResult.merge(stored, List.of(new LineReport.Said(FIRST, "  ...")), TEXTS)).isEqualTo(stored);
-        assertThat(LineResult.merge(stored, List.of(new LineReport.Said(FIRST, "가".repeat(1001))), TEXTS)).isEqualTo(stored);
-        assertThat(LineResult.merge(stored, List.of(new LineReport.Reported(FIRST, "skipped", 0)), TEXTS))
+        assertThat(merge(stored, new LineReport.Said(FIRST, "  ..."))).isEqualTo(stored);
+        assertThat(merge(stored, new LineReport.Said(FIRST, "가".repeat(1001)))).isEqualTo(stored);
+        assertThat(merge(stored, new LineReport.Reported(FIRST, "skipped", 0)))
                 .containsExactly(new LineResult(FIRST, "skipped", 0, null));
-        assertThat(LineResult.merge(stored, List.of(new LineReport.Reported(SECOND, "passed", 2)), TEXTS))
+        assertThat(merge(stored, new LineReport.Reported(SECOND, "passed", 2)))
                 .containsExactly(stored.getFirst(), new LineResult(SECOND, "passed", 2, null));
+    }
+
+    @Test
+    @DisplayName("reading.session: 미리 견준 결과를 쓰되, 견준 뒤 원문이 바뀐 줄은 바뀐 원문으로 다시 견준다")
+    void aLineChangedAfterTheComparisonIsComparedAgain() {
+        List<LineReport> reports = List.of(new LineReport.Said(FIRST, "여기 있을 줄 알았어"));
+        Map<LineResult.Pair, LineMatch.Result> compared = LineResult.compare(reports, TEXTS);
+
+        assertThat(LineResult.merge(List.of(), reports, Map.of(FIRST, "전혀 다른 말이야 이건"), compared))
+                .containsExactly(new LineResult(FIRST, "unmatched", 1, "여기 있을 줄 알았어"));
+        LineResult.Pair pair = compared.keySet().iterator().next();
+        assertThat(LineResult.merge(List.of(), reports, TEXTS, Map.of(pair, LineMatch.Result.MISS)))
+                .as("원문이 그대로면 다시 견주지 않는다").containsExactly(new LineResult(FIRST, "unmatched", 1, "여기 있을 줄 알았어"));
+    }
+
+    @Test
+    @DisplayName("reading.session: 같은 줄이 여럿이면 마지막 것 하나만 남고 순서는 처음 나타난 순서다")
+    void onlyTheLastReportOfALineRemains() {
+        LineReport last = new LineReport.Said(FIRST, "나중");
+        LineReport other = new LineReport.Reported(SECOND, "skipped", 0);
+        assertThat(LineReport.lastOfEachLine(List.of(new LineReport.Said(FIRST, "먼저"), other, last))).containsExactly(last, other);
+    }
+
+    private static List<LineResult> merge(List<LineResult> stored, LineReport report) {
+        return LineResult.merge(stored, List.of(report), TEXTS, Map.of());
     }
 }

@@ -57,6 +57,19 @@ public class ReadingPronunciationReportEntity extends AppGeneratedUuidEntity {
     @Column(name = "progress_total")
     private Integer progressTotal;
 
+    /** 채점 서비스나 저장소가 멈춰 되돌린 횟수(V151). */
+    @Column(name = "release_count", nullable = false)
+    private int releaseCount;
+
+    /** 이 시각 전에는 다시 집지 않는다(V151). 비면 바로 집는다. */
+    @Column(name = "retry_at")
+    private Instant retryAt;
+
+    /** 닫기 전까지 채점한 줄(V151). 끊긴 뒤 여기서 잇는다. 닫으면 비운다. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "line_scores", columnDefinition = "jsonb")
+    private String lineScores;
+
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
 

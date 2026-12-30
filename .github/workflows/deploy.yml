@@ -55,7 +55,7 @@ jobs:
       api_image: ${{ steps.env.outputs.api_image }}
       pron_image: ${{ steps.env.outputs.pron_image }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # guard.sh 를 CI 에서 직접 실행해 운영 ref 오선택을 검증한다.
       - name: 배포 환경·ref 점검
@@ -84,7 +84,7 @@ jobs:
       contents: read
       packages: write # GHCR push. 로그인은 GITHUB_TOKEN 입니다.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/ghcr-image-exists
         id: exists
@@ -128,7 +128,7 @@ jobs:
     outputs:
       image: ${{ steps.image.outputs.image }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: 운영 공개 검증 URL 준비 확인
         if: ${{ needs.guard.outputs.environment == 'prod' }}
@@ -222,7 +222,7 @@ jobs:
     outputs:
       image: ${{ steps.image.outputs.image }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # 값의 모양은 docs/deploy/DEPLOY-HOME.md §3 이 정한다. 비면 Dockerfile 도 멈추지만 여기서 이유를 남긴다.
       - name: 이미지 이름 — 들어가는 파일과 굽는 값의 지문
@@ -270,7 +270,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/ghcr-image-exists
         id: exists
@@ -300,7 +300,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/ghcr-image-exists
         id: exists

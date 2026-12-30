@@ -1,13 +1,18 @@
 package com.acttub.actingapi.content.admissions.adapter.resource;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
+import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionNotice;
 import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionResult;
 import com.acttub.actingapi.content.admissions.app.Admissions.AdmissionsResponse;
 import com.acttub.actingapi.content.admissions.app.AdmissionsCatalog;
@@ -89,6 +94,11 @@ class ClasspathAdmissionsCatalog implements AdmissionsCatalog {
             });
         });
 
+        int latestYear = value.notices().stream()
+                .map(AdmissionNotice::admissionYear)
+                .filter(Objects::nonNull)
+                .max(Integer::compare)
+                .orElse(0);
         Set<String> noticeIds = new HashSet<>();
         value.notices().forEach(notice -> {
             if (!noticeIds.add(notice.id())) {
@@ -99,6 +109,15 @@ class ClasspathAdmissionsCatalog implements AdmissionsCatalog {
             }
             if (notice.discipline() != null && !DISCIPLINES.contains(notice.discipline())) {
                 problems.add(notice.id() + ": discipline=" + notice.discipline());
+            }
+            Stream.of(notice.applyStart(), notice.applyEnd(), notice.practicalDate(), notice.practicalDateEnd(),
+                            notice.announceDate())
+                    .filter(date -> date != null && !isDate(date))
+                    .forEach(date -> problems.add(notice.id() + ": 날짜가 YYYY-MM-DD 가 아님 " + date));
+            // 화면은 접수일로 마감을 판단한다. 지난 학년도 접수일이 남으면 아직 접수 전인 대학이 「접수 마감」으로 보인다.
+            if (notice.admissionYear() != null && notice.admissionYear() < latestYear
+                    && (notice.applyStart() != null || notice.applyEnd() != null)) {
+                problems.add(notice.id() + ": 지난 학년도(" + notice.admissionYear() + ") 공고에 접수일이 있음");
             }
             Set<Integer> orders = new HashSet<>();
             notice.stages().forEach(stage -> {
@@ -142,6 +161,15 @@ class ClasspathAdmissionsCatalog implements AdmissionsCatalog {
         });
         if (!problems.isEmpty()) {
             throw new IllegalStateException("invalid admissions data: " + String.join("; ", problems));
+        }
+    }
+
+    private static boolean isDate(String value) {
+        try {
+            LocalDate.parse(value);
+            return true;
+        } catch (DateTimeParseException exception) {
+            return false;
         }
     }
 }

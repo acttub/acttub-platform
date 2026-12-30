@@ -42,6 +42,12 @@ class HttpPronunciationScorerTest {
     @BeforeEach
     void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/health", exchange -> {
+            byte[] out = body.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(status, out.length);
+            exchange.getResponseBody().write(out);
+            exchange.close();
+        });
         server.createContext("/score", exchange -> {
             received.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
@@ -109,25 +115,38 @@ class HttpPronunciationScorerTest {
     }
 
     @Test
-    void 이백이_아니면_던진다() throws IOException {
+    void 서비스가_답하지_못하면_던진다_이_줄을_거절한_것은_아니다() throws IOException {
         status = 500;
         body = "{\"detail\":\"boom\"}";
         Path file = audio();
         assertThatThrownBy(() -> scorer().score(file, "audio/mp4", "다리"))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("500");
+                .isInstanceOf(IllegalStateException.class).isNotInstanceOf(PronunciationScorer.Rejected.class)
+                .hasMessageContaining("500");
     }
 
     @Test
-    void 너무_길다는_거절은_따로_던지고_다른_422_는_실패로_던진다() throws IOException {
+    void 지금_모델_이름을_묻고_답이_없으면_던진다() {
+        body = "{\"ok\":true,\"model_version\":\"slplab-test\"}";
+        assertThat(scorer().modelVersion()).isEqualTo("slplab-test");
+
+        status = 503;
+        assertThatThrownBy(() -> scorer().modelVersion()).isInstanceOf(IllegalStateException.class).hasMessageContaining("503");
+    }
+
+    @Test
+    void 너무_길다는_거절은_따로_던지고_다른_400_413_422_는_이_줄의_거절로_던진다() throws IOException {
         status = 422;
         body = "{\"detail\":\"audio_too_long\"}";
         Path file = audio();
         assertThatThrownBy(() -> scorer().score(file, "audio/mp4", "다리")).isInstanceOf(PronunciationScorer.TooLong.class);
 
-        body = "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"text\"]}]}";
-        assertThatThrownBy(() -> scorer().score(file, "audio/mp4", "다리"))
-                .isInstanceOf(IllegalStateException.class).isNotInstanceOf(PronunciationScorer.TooLong.class)
-                .hasMessageContaining("422");
+        body = "{\"detail\":\"audio_unreadable\"}";
+        for (int refused : new int[] {400, 413, 422}) {
+            status = refused;
+            assertThatThrownBy(() -> scorer().score(file, "audio/mp4", "다리"))
+                    .isInstanceOf(PronunciationScorer.Rejected.class).isNotInstanceOf(PronunciationScorer.TooLong.class)
+                    .hasMessageContaining(String.valueOf(refused));
+        }
     }
 
     @Test

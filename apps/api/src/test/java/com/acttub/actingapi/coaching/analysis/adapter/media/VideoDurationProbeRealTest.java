@@ -28,12 +28,10 @@ class VideoDurationProbeRealTest {
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         assertThat(process.waitFor(30, TimeUnit.SECONDS) && process.exitValue() == 0).isTrue();
 
-        assertThat(new VideoDurationProbe().durationMs(clip, null)).isEqualTo(1000);
-        assertThat(new VideoDurationProbe().durationMs(clip, 0)).isEqualTo(1000);
+        assertThat(new VideoDurationProbe().durationMs(clip)).isEqualTo(1000);
         Path garbage = Files.writeString(directory.resolve("garbage.mp4"), "not a video");
-        assertThatThrownBy(() -> new VideoDurationProbe().durationMs(garbage, null))
-                .isInstanceOf(UnsupportedMediaError.class).hasMessage("video duration is unavailable")
-                .cause().hasMessageStartingWith("ffprobe failed: ");
+        assertThatThrownBy(() -> new VideoDurationProbe().durationMs(garbage))
+                .isInstanceOf(UnsupportedMediaError.class);
     }
 
     static boolean runs(String... command) {

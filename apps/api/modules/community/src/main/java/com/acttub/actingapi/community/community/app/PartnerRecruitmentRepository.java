@@ -13,10 +13,12 @@ public interface PartnerRecruitmentRepository {
     /**
      * 자유 칸에 실명 글을 쓰고 모집 정보를 한 트랜잭션에서 붙인다. 어느 하나가 실패하면 둘 다 남지 않는다.
      *
+     * @param request 글에 남길 요청 id 와 지문. 요청 id 를 보내지 않은 쓰기면 {@code null}
      * @throws AuthorNotActive 글쓴이의 계정이 활성이 아닐 때(탈퇴가 먼저 끝났다)
      * @throws CommunityContentNotFound 쓸 분류(자유)가 없을 때
      */
-    CommunityPost create(UUID authorId, String title, String body, String roles, String timeSlots, String practiceMode);
+    CommunityPost create(UUID authorId, String title, String body, String roles, String timeSlots, String practiceMode,
+            CommunityRepository.WriteRequest request);
 
     /** 글 id 들의 모집 정보. 모집 글이 아닌 글은 키에 없다. */
     Map<UUID, PartnerRecruitment> find(Collection<UUID> postIds);

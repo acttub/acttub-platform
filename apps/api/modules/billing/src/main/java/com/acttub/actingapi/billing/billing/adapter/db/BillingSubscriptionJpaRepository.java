@@ -30,16 +30,17 @@ interface BillingSubscriptionJpaRepository extends Repository<BillingSubscriptio
 
     /**
      * 카드 저장. 회원당 한 행({@code uq_billing_subscriptions_user})이라 있으면 카드·고객 키·{@code updated_at} 만 바꾸고 토스로
-     * 되돌리며 스토어 칸을 비운다. 상태·요금제·금액·{@code created_at} 은 둔다.
+     * 되돌리며 스토어 상품과 거래 칸을 비운다. 상태·요금제·금액·{@code created_at} 은 둔다. 끝나지 않은 스토어 구독 줄은 바꾸지 않는다(0행).
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            insert into BillingSubscriptionEntity (id, userId, status, provider, customerKey, billingKey, cardCompany,
+            insert into BillingSubscriptionEntity s (id, userId, status, provider, customerKey, billingKey, cardCompany,
                 cardNumber, amount, createdAt, updatedAt)
             values (:id, :userId, 'expired', 'toss', :customerKey, :billingKey, :cardCompany, :cardNumber, :amount, :now, :now)
             on conflict (userId) do update set provider = 'toss', storeProductId = null, storeTransactionId = null,
                 billingKey = excluded.billingKey, cardCompany = excluded.cardCompany, cardNumber = excluded.cardNumber,
                 customerKey = excluded.customerKey, updatedAt = excluded.updatedAt
+            where s.provider = 'toss' or s.status = 'expired'
             """)
     int saveCard(UUID id, UUID userId, String customerKey, String billingKey, String cardCompany, String cardNumber,
             int amount, Instant now);

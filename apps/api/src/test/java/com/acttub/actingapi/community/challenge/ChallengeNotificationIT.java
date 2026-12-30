@@ -12,8 +12,6 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.community.challenge.app.ChallengeReportModel;
-import com.acttub.actingapi.community.challenge.app.ChallengeReportWorker;
 import com.acttub.actingapi.community.challenge.app.EntryMedia;
 import com.acttub.actingapi.community.challenge.app.EntryRepository;
 import com.acttub.actingapi.community.challenge.app.NotificationPushWorker;
@@ -69,12 +67,6 @@ class ChallengeNotificationIT {
             };
         }
 
-        @Bean @Primary ChallengeReportModel stubNotificationReportModel() {
-            return (mine, samples, instruction) -> new ChallengeReportModel.Output("""
-                    {"observations":[{"start_ms":0,"end_ms":500,"text":"첫 문장 전에 멈춘다"}],"comparisons":[],"limits":[],
-                     "suggestion":null}""", "stub");
-        }
-
         @Bean @Primary com.acttub.actingapi.platform.security.FixedWindowRateLimiter everyNotificationRequestInANewWindow() {
             var nanos = new java.util.concurrent.atomic.AtomicLong();
             return new com.acttub.actingapi.platform.security.FixedWindowRateLimiter(() -> nanos.addAndGet(61_000_000_000L));
@@ -88,7 +80,6 @@ class ChallengeNotificationIT {
     @Autowired MutableClock clock;
     @Autowired NotificationPushWorker pushes;
     @Autowired com.acttub.actingapi.community.challenge.app.EntryViewDigestWorker digest;
-    @Autowired ChallengeReportWorker reports;
     @Autowired EntryRepository entries;
     UUID me;
     String bearer;
@@ -142,7 +133,7 @@ class ChallengeNotificationIT {
         assertThat(pushes.runOnce(clock.instant())).isZero();
     }
 
-    @Test void challengeNotification_cancelledLikesLeaveTheGroupAndRelikesCountOnce() throws Exception {
+    @Test void challengeNotification_cancelledLikesLeaveTheGroupAndRelikesAreTheSameEvent() throws Exception {
         UUID mine = entry(challenge, me);
         String fan = token(member("팬"));
         response(put("/v2/entries/{id}/like", mine), 200, fan);
@@ -151,7 +142,7 @@ class ChallengeNotificationIT {
         assertThat(pushes.runOnce(clock.instant())).isZero();
         assertThat(jdbc.queryForObject("SELECT push_status FROM notifications", String.class)).isEqualTo("skipped");
         response(put("/v2/entries/{id}/like", mine), 200, fan);
-        assertThat(count("notifications")).isEqualTo(2);
+        assertThat(count("notifications")).as("다시 눌러도 같은 사건이다").isEqualTo(1);
         assertThat(LenientJson.asInt(response(get("/v2/me/notifications"), 200).at("/groups/0/actor_count"))).isEqualTo(1);
     }
 
@@ -185,7 +176,7 @@ class ChallengeNotificationIT {
         assertThat(Fakes.SENT).isEmpty();
     }
 
-    @Test void challengeNotification_endedChallengesNotifyEachParticipantOnceAndAiReportsNotifyTheOwner() throws Exception {
+    @Test void challengeNotification_endedChallengesNotifyEachParticipantOnce() throws Exception {
         Instant deadline = NOON.plus(Duration.ofHours(1));
         UUID ending = challenge(deadline);
         entry(ending, me);
@@ -200,16 +191,6 @@ class ChallengeNotificationIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id=?", Integer.class, leaver)).isZero();
         assertThat(pushes.runOnce(clock.instant())).isEqualTo(1);
         assertThat(Fakes.SENT.getFirst().body()).isEqualTo("참여한 챌린지가 끝났어요");
-
-        UUID secret = entry(challenge, me);
-        jdbc.update("UPDATE challenge_entries SET visibility='private' WHERE id=?", secret);
-        response(post("/v2/entries/{id}/ai-report", secret).content(json.writeValueAsString(Map.of("request_id", UUID.randomUUID()))), 202);
-        reports.runOnce(clock.instant());
-        JsonNode inbox = response(get("/v2/me/notifications"), 200);
-        assertThat(LenientJson.asText(inbox.at("/groups/0/kind"))).isEqualTo("entry_ai_report_ready");
-        assertThat(LenientJson.asBoolean(inbox.at("/groups/0/target_available"))).isTrue();
-        assertThat(pushes.runOnce(clock.instant())).isEqualTo(1);
-        assertThat(Fakes.SENT.getLast().body()).isEqualTo("AI 리포트가 준비됐어요");
     }
 
     @Test void challengeNotification_nightEventsWaitForNineAndDeliveryRechecksTheDevice() throws Exception {
@@ -306,6 +287,13 @@ class ChallengeNotificationIT {
         assertThat(jdbc.queryForList("SELECT kind FROM notifications", String.class)).containsExactly("challenge_ended");
     }
 
+    @Test void aiReportAddressesOfOldAppsAnswerThatThereIsNoReport() throws Exception {
+        UUID mine = entry(challenge, me);
+        assertThat(LenientJson.asText(response(get("/v2/entries/{id}/ai-report", mine), 404).path("detail"))).isEqualTo("ai_report_not_found");
+        assertThat(LenientJson.asText(response(post("/v2/entries/{id}/ai-report", mine)
+                .content(json.writeValueAsString(Map.of("request_id", UUID.randomUUID()))), 404).path("detail"))).isEqualTo("ai_report_not_found");
+    }
+
     @Test void accountWithdraw_challengeDataIsClosedInTheSameTransaction() throws Exception {
         UUID friend = member("친구");
         String friendToken = token(friend);
@@ -319,8 +307,16 @@ class ChallengeNotificationIT {
         response(put("/v2/me/blocks/{id}", member("차단한 사람")), 200);
         response(put("/v2/me/blocks/{id}", me), 200, token(member("나를 차단")));
         response(put("/v2/entries/{id}/like", mine), 200, friendToken);
-        response(post("/v2/entries/{id}/ai-report", mine).content(json.writeValueAsString(Map.of("request_id", UUID.randomUUID()))), 202);
-        reports.runOnce(clock.instant());
+        // 지운 AI 리포트가 남긴 행도 탈퇴 때 파기한다.
+        UUID job = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO ai_jobs(id,user_id,kind,target_id,request_id,request_fingerprint,status)
+                VALUES (?,?,'challenge_report',?,gen_random_uuid(),repeat('0',64),'succeeded')
+                """, job, me, mine);
+        jdbc.update("""
+                INSERT INTO entry_ai_reports(id,entry_id,user_id,job_id,status,requested_at,result)
+                VALUES (gen_random_uuid(),?,?,?,'ready',now(),'{"observations":[]}'::jsonb)
+                """, mine, me, job);
         response(delete("/v2/me"), 200);
         assertThat(jdbc.queryForObject("SELECT visibility FROM challenge_entries WHERE id=?", String.class, mine)).isEqualTo("private");
         assertThat(jdbc.queryForObject("SELECT host_user_id IS NULL FROM challenges WHERE id=?", Boolean.class, hosted)).isTrue();

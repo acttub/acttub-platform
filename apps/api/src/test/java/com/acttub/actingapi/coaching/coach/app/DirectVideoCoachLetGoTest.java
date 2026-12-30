@@ -41,7 +41,7 @@ class DirectVideoCoachLetGoTest {
             Files.writeString(path, "original video bytes");
             return new StoredObjectMetadata(20, "video/mp4", "\"etag\"");
         });
-        when(model.upload(any(), eq("video/mp4"))).thenReturn(file);
+        when(model.upload(any(), eq("video/mp4"), any(), any())).thenReturn(file);
         when(model.ready(file)).thenReturn(true);
         when(model.model()).thenReturn("gemini-3-flash-preview");
     }
@@ -64,11 +64,11 @@ class DirectVideoCoachLetGoTest {
     @Test void aLetGoReplyIsWrittenWithoutTheVideo() {
         classifiedAs(CORRECTION);
         when(model.reply(isNull(), anyList(), anyString())).thenReturn(REPLY);
-        var result = coach().turn(session(), "아니야, 렌즈 본 거 아니야", UUID.randomUUID());
+        var result = coach().turn(session(), "아니야, 렌즈 본 거 아니야", UUID.randomUUID(), null);
         assertThat(result.reply().message()).isEqualTo(REPLY);
         verify(model).reply(isNull(), anyList(), anyString());
         verify(model, never()).reply(eq(file), anyList(), anyString());
-        verify(model, never()).upload(any(), anyString());
+        verify(model, never()).upload(any(), anyString(), any(), any());
         verify(model, never()).ready(any());
         verify(storage, never()).downloadToPath(anyString(), any());
         assertThat(telemetry.calls().getLast().metadata()).containsEntry("video_omitted", "true");
@@ -89,23 +89,34 @@ class DirectVideoCoachLetGoTest {
         assertThat(result.reply().message()).isEqualTo(REPLY);
         assertThat(String.join("", streamed)).isEqualTo(REPLY);
         verify(model, never()).replyStream(eq(file), anyList(), anyString(), any());
-        verify(model, never()).upload(any(), anyString());
+        verify(model, never()).upload(any(), anyString(), any(), any());
         assertThat(telemetry.calls().getLast().metadata()).containsEntry("video_omitted", "true");
     }
 
     @Test void theEmptyRetryOfALetGoReplyAlsoGoesWithoutTheVideo() {
         classifiedAs(CORRECTION);
         when(model.reply(isNull(), anyList(), anyString())).thenReturn("  ", REPLY);
-        var result = coach().turn(session(), "아니야, 렌즈 본 거 아니야", UUID.randomUUID());
+        var result = coach().turn(session(), "아니야, 렌즈 본 거 아니야", UUID.randomUUID(), null);
         assertThat(result.reply().message()).isEqualTo(REPLY);
         verify(model, never()).reply(eq(file), anyList(), anyString());
-        verify(model, never()).upload(any(), anyString());
+        verify(model, never()).upload(any(), anyString(), any(), any());
+    }
+
+    @Test void aReplyAfterTheVideoWasPurgedGoesWithoutTheVideo() {
+        classifiedAs(ANSWERED);
+        when(videos.find(any(), any())).thenReturn(null);
+        when(model.reply(isNull(), anyList(), anyString())).thenReturn(REPLY);
+        var result = coach().turn(session(), "붙잡고 싶었어", UUID.randomUUID(), null);
+        assertThat(result.reply().message()).isEqualTo(REPLY);
+        verify(model, never()).upload(any(), anyString(), any(), any());
+        assertThat(failures.reports()).isEmpty();
+        assertThat(telemetry.calls().getLast().metadata()).containsEntry("video_omitted", "true");
     }
 
     @Test void otherRepliesStillCarryTheVideo() {
         classifiedAs(ANSWERED);
         when(model.reply(eq(file), anyList(), anyString())).thenReturn("그때 누구를 봤어요?");
-        coach().turn(session(), "붙잡고 싶었어", UUID.randomUUID());
+        coach().turn(session(), "붙잡고 싶었어", UUID.randomUUID(), null);
         verify(model).reply(eq(file), anyList(), anyString());
         verify(model, never()).reply(isNull(), anyList(), anyString());
         assertThat(telemetry.calls().getLast().metadata()).containsEntry("video_omitted", "false");

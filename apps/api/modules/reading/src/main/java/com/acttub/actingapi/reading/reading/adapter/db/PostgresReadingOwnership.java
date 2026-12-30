@@ -23,6 +23,8 @@ class PostgresReadingOwnership implements ReadingOwnership {
     private final ReadingRecordingJpaRepository recordings;
     private final LineMemorizationJpaRepository memorization;
     private final ReadingSessionRatingJpaRepository ratings;
+    private final ScriptUploadJpaRepository uploads;
+    private final ScriptImportJpaRepository imports;
 
     private final AccountRowLock accountRows;
 
@@ -33,6 +35,8 @@ class PostgresReadingOwnership implements ReadingOwnership {
             ReadingRecordingJpaRepository recordings,
             LineMemorizationJpaRepository memorization,
             ReadingSessionRatingJpaRepository ratings,
+            ScriptUploadJpaRepository uploads,
+            ScriptImportJpaRepository imports,
             AccountRowLock accountRows) {
         this.accountRows = accountRows;
         this.entityManager = entityManager;
@@ -41,6 +45,8 @@ class PostgresReadingOwnership implements ReadingOwnership {
         this.recordings = recordings;
         this.memorization = memorization;
         this.ratings = ratings;
+        this.uploads = uploads;
+        this.imports = imports;
     }
 
     @Override
@@ -56,5 +62,8 @@ class PostgresReadingOwnership implements ReadingOwnership {
         recordings.reassign(from, to);
         memorization.reassign(from, to);
         ratings.reassign(from, to);
+        // 대본을 만든 자료도 함께 간다 — 게스트에게 남으면 회원이 대본을 지우거나 탈퇴해도 파일과 요청이 지워지지 않는다.
+        uploads.reassign(from, to);
+        imports.reassign(from, to);
     }
 }

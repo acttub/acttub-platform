@@ -18,6 +18,7 @@ import java.util.UUID;
 import com.acttub.actingapi.platform.http.RestClients;
 import com.acttub.actingapi.platform.json.LenientJson;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.client.MockRestServiceServer;
 import tools.jackson.databind.JsonNode;
@@ -44,20 +45,12 @@ class LangfuseTelemetryFeatureTest {
     @DisplayName("호출마다 기능 이름(스펙 id)을 달고, 기록 이름은 그 기능의 영역이다")
     void everyCallCarriesItsFeatureAndTheTraceIsNamedAfterTheArea() {
         Map<String, String> coach = attributes(payload(call(LlmStep.COACH_TURN, PRACTICE), null));
-        Map<String, String> split = attributes(payload(call(LlmStep.SCRIPT_SPLIT, PRACTICE), null));
+        Map<String, String> cast = attributes(payload(call(LlmStep.SCRIPT_CAST, PRACTICE), null));
 
         assertThat(coach).containsEntry("langfuse.observation.metadata.feature", "practice.coach")
                 .containsEntry("langfuse.trace.name", "practice");
-        assertThat(split).containsEntry("langfuse.observation.metadata.feature", "reading.script")
+        assertThat(cast).containsEntry("langfuse.observation.metadata.feature", "reading.cast")
                 .containsEntry("langfuse.trace.name", "reading");
-    }
-
-    @Test
-    @DisplayName("일지는 노트와 다른 단계·기능으로 남는다")
-    void journalIsItsOwnStep() {
-        assertThat(LlmStep.JOURNAL.feature()).isEqualTo(LlmFeature.PRACTICE_JOURNAL);
-        assertThat(LlmStep.REPORT.feature()).isEqualTo(LlmFeature.PRACTICE_NOTE);
-        assertThat(LlmStep.JOURNAL.spanName()).isNotEqualTo(LlmStep.REPORT.spanName());
     }
 
     @Test
@@ -176,6 +169,7 @@ class LangfuseTelemetryFeatureTest {
     }
 
     @Test
+    @Tag("docs")
     @DisplayName("기능 이름은 모두 docs/specs 기능 표에 있는 스펙 id 다")
     void everyFeatureIsASpecId() throws Exception {
         String table = Files.readString(Path.of("../../docs/specs/README.md"), StandardCharsets.UTF_8);

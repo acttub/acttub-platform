@@ -1,5 +1,6 @@
 package com.acttub.actingapi.library.video.domain;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Set;
@@ -25,7 +26,7 @@ public final class VideoRules {
     /** 게스트 계정의 보관 총량(바이트, 500MiB). */
     public static final long GUEST_QUOTA_BYTES = 500L * 1024 * 1024;
 
-    /** 올릴 자리와 예약의 수명. 둘이 같아야 주소가 살아 있는 동안만 확정된다. */
+    /** 올릴 자리와 예약의 수명. 둘이 같아야 주소가 살아 있는 동안만 확정된다. 주소를 다시 주어도 예약의 시한을 넘지 않는다. */
     public static final Duration INTENT_TTL = Duration.ofMinutes(30);
 
     /** 재생 서명 주소의 수명(초). 만료 뒤에는 기기가 다시 조회한다. */
@@ -46,7 +47,15 @@ public final class VideoRules {
     /** MP4·MOV 만 받는다(practice.record). */
     private static final Set<String> ALLOWED = Set.of("video/mp4", "video/quicktime");
 
+    /** MP4·MOV 의 맨 앞 상자 이름. {@code ftyp} 이 보통이고 나머지는 그것이 없는 옛 QuickTime 파일이다. */
+    private static final Set<String> FIRST_BOX = Set.of("ftyp", "moov", "mdat", "wide", "free", "skip");
+
     private VideoRules() {
+    }
+
+    /** 파일의 앞부분이 MP4·MOV 인가. 형식 이름만 바꿔 올린 다른 파일을 가른다. */
+    public static boolean looksLikeVideo(byte[] head) {
+        return head.length >= 8 && FIRST_BOX.contains(new String(head, 4, 4, StandardCharsets.ISO_8859_1));
     }
 
     public static long quotaBytes(boolean guest) {
@@ -62,13 +71,25 @@ public final class VideoRules {
         return ALLOWED.contains(type) ? type : null;
     }
 
-    /** {@code videos/{사용자}/{요청}.{확장자}} — 요청마다 달라 객체 키를 재사용하지 않는다. */
-    public static String objectKey(UUID userId, UUID requestId, String contentType) {
-        return "videos/" + userId + "/" + requestId + ("video/quicktime".equals(contentType) ? ".mov" : ".mp4");
+    /**
+     * 기기가 올리는 자리 — {@code videos/{사용자}/{요청}.{확장자}}. 올리기 주소가 살아 있는 동안 내용이 바뀔 수 있으므로 영상 행은
+     * 이 키를 쓰지 않는다({@link #objectKey}).
+     */
+    public static String slotKey(UUID userId, UUID requestId, String contentType) {
+        return "videos/" + userId + "/" + requestId + suffix(contentType);
+    }
+
+    /** 확정된 영상의 자리 — {@code videos/{영상}.{확장자}}. 이 키의 올리기 주소는 나간 적이 없어 확정된 파일은 바뀌지 않는다. */
+    public static String objectKey(UUID videoId, String contentType) {
+        return "videos/" + videoId + suffix(contentType);
+    }
+
+    private static String suffix(String contentType) {
+        return "video/quicktime".equals(contentType) ? ".mov" : ".mp4";
     }
 
     /**
-     * 포스터는 영상 객체 옆이다 — {@code videos/{사용자}/{요청}.poster.jpg}. 영상 키에서 나오므로 같은 영상이면 몇 번을
+     * 포스터는 영상 객체 옆이다 — {@code videos/{영상}.poster.jpg}. 영상 키에서 나오므로 같은 영상이면 몇 번을
      * 만들어도 같은 키에 덮어쓴다.
      */
     public static String posterKey(String objectKey) {

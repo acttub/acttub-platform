@@ -3,15 +3,15 @@ package com.acttub.actingapi.billing.billing;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.acttub.actingapi.billing.billing.app.RefundNotifier;
-import com.acttub.actingapi.billing.billing.app.SubscriptionService.Result;
+import com.acttub.actingapi.billing.billing.app.CheckoutService.Result;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 모델 검사기가 찾았던 경로를 실제 저장소 위에서 그대로 걷는다(.claude/skills/billing-model-check). 셋 다 고쳐졌고
- * (SOMA-1282·1283·1284) 단언은 고쳐진 동작이다. 새 위반이 나오면 여기에 그 경로대로 테스트를 하나 더한다.
+ * 모델 검사기가 찾았던 경로를 실제 저장소 위에서 그대로 걷는다(.claude/skills/billing-model-check). 찾았던 셋은 고쳐졌고
+ * (SOMA-1282·1283·1284) 단언은 고쳐진 동작이다. 카드가 바뀐 뒤의 재확인도 함께 걷는다. 새 위반이 나오면 여기에 그 경로대로 테스트를 하나 더한다.
  *
  * <p>겹침을 만드는 도구는 테스트 폴더의 {@link WebBillingInterleaving} 이다. {@code before.put("<저장소 메서드>", 고리)} 는 한 요청이 그
  * 메서드에 들어가기 직전에, {@code toss.during} 은 토스가 승인하는 중에 다른 요청을 끝까지 돌린다. 이 파일은 테스트 폴더에 복사해야 돈다.
@@ -37,6 +37,25 @@ class WebBillingReplayIT extends WebBillingInterleaving {
         assertThat(jdbc.queryForObject("SELECT status || ' ' || effect FROM billing_payments WHERE order_id=?", String.class, order))
                 .isEqualTo("done refund");
         assertThat(refunds).containsExactly(new RefundNotifier.Refund(order, 3900));
+    }
+
+    @Test
+    @DisplayName("LedgerMatchesToss: 자동결제의 승인 응답을 잃은 사이 카드를 바꿔도, 재확인은 새 카드로 다시 승인하지 않고 조회로 토스의 결과를 적는다")
+    void recheckAfterTheCardChangedLooksUpTheOrder() {
+        subscribeActive();
+        clock.advance(Duration.ofDays(31));
+        toss.lose = true;
+        assertThat(worker.runOnce()).isTrue();
+        String order = toss.calls.getLast();
+        toss.lose = false;
+        assertThat(complete(open("change_card"))).isEqualTo(Result.DONE);
+
+        clock.advance(Duration.ofMinutes(11));
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(toss.calls).filteredOn(order::equals).hasSize(1);
+        assertThat(payments("renewal", "done")).isEqualTo(1);
+        assertPaidPeriodKept();
     }
 
     @Test

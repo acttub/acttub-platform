@@ -6,11 +6,12 @@ import com.acttub.actingapi.billing.billing.app.AppBillingGateway;
 import com.acttub.actingapi.billing.billing.app.BillingKeyCipher;
 import com.acttub.actingapi.billing.billing.app.BillingRepository;
 import com.acttub.actingapi.billing.billing.app.BillingSettings;
-import com.acttub.actingapi.billing.billing.app.PgReviewGateway;
+import com.acttub.actingapi.billing.billing.app.CheckoutService;
 import com.acttub.actingapi.billing.billing.app.PgReviewGateway.GatewayException;
+import com.acttub.actingapi.billing.billing.app.PgReviewGateway;
 import com.acttub.actingapi.billing.billing.app.RefundNotifier;
 import com.acttub.actingapi.billing.billing.app.RenewalWorker;
-import com.acttub.actingapi.billing.billing.app.SubscriptionService;
+import com.acttub.actingapi.billing.billing.app.WebBilling;
 import com.acttub.actingapi.support.MutableClock;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -66,7 +67,7 @@ class Soma1283PaidPeriodIT {
     final Map<String, Runnable> before = new HashMap<>();
     final Toss toss = new Toss();
     final List<RefundNotifier.Refund> refunds = new ArrayList<>();
-    SubscriptionService service;
+    WebBilling service;
     RenewalWorker worker;
     UUID user;
 
@@ -88,8 +89,17 @@ class Soma1283PaidPeriodIT {
                         throw e.getCause();
                     }
                 });
-        service = new SubscriptionService(settings, repository, toss, cipher, clock, mail -> { }, refunds::add);
-        worker = new RenewalWorker(service, repository, clock);
+        service = new WebBilling(settings, repository, toss, cipher, clock, mail -> { }, new RefundNotifier() {
+            @Override
+            public void refundNeeded(Refund refund) {
+                refunds.add(refund);
+            }
+
+            @Override
+            public void resultUnknown(Refund payment) {
+            }
+        });
+        worker = new RenewalWorker(service.payments, repository, clock);
     }
 
     // ---- 해지 (renewal_cancel) ----
@@ -174,7 +184,7 @@ class Soma1283PaidPeriodIT {
         String card = open("change_card");
         toss.decide = order -> order.endsWith("-2") ? "declined" : "charged";
         before.put("markPastDue", () -> assertThat(worker.runOnce()).as("카드 재시도가 점유한 구독").isFalse());
-        assertThat(complete(card)).isEqualTo(SubscriptionService.Result.FAILED);
+        assertThat(complete(card)).isEqualTo(CheckoutService.Result.FAILED);
         assertThat(status()).isEqualTo("past_due");
 
         clock.advance(Duration.ofDays(1).plusMinutes(1));
@@ -198,7 +208,7 @@ class Soma1283PaidPeriodIT {
             clock.advance(PAST_LEASE);
             assertThat(worker.runOnce()).isTrue();
         });
-        assertThat(complete(card)).isEqualTo(SubscriptionService.Result.FAILED);
+        assertThat(complete(card)).isEqualTo(CheckoutService.Result.FAILED);
 
         assertThat(paidRenewals()).isEqualTo(1);
         assertThat(status()).isEqualTo("active");
@@ -207,7 +217,7 @@ class Soma1283PaidPeriodIT {
     }
 
     @Test
-    @DisplayName("다른 서버가 구독을 점유하고 있으면 카드 바꾸기는 카드만 바꾸고 바로 결제하지 않는다")
+    @DisplayName("다른 서버가 구독을 점유하고 있으면 카드 바꾸기는 카드만 바꾸고 바로 결제하지 않으며, 결과를 모른다고 답한다")
     void cardChangeDoesNotRetryWhileAnotherServerHoldsTheSubscription() {
         subscribeActive();
         failRenewal();
@@ -217,7 +227,7 @@ class Soma1283PaidPeriodIT {
         assertThat(realRepository.claim(subscription, clock.instant(), Duration.ofMinutes(5))).isTrue();
         int calls = toss.calls.size();
 
-        assertThat(complete(card)).isEqualTo(SubscriptionService.Result.FAILED);
+        assertThat(complete(card)).isEqualTo(CheckoutService.Result.UNKNOWN);
 
         assertThat(toss.calls).hasSize(calls);
         assertThat(status()).isEqualTo("past_due");
@@ -228,7 +238,7 @@ class Soma1283PaidPeriodIT {
     // ---- 도우미 ----
 
     private void subscribeActive() {
-        assertThat(complete(open("subscribe"))).isEqualTo(SubscriptionService.Result.DONE);
+        assertThat(complete(open("subscribe"))).isEqualTo(CheckoutService.Result.DONE);
         assertThat(status()).isEqualTo("active");
     }
 
@@ -258,7 +268,7 @@ class Soma1283PaidPeriodIT {
         return url.substring(url.lastIndexOf('/') + 1);
     }
 
-    private SubscriptionService.Result complete(String state) {
+    private CheckoutService.Result complete(String state) {
         String customerKey = service.page(state).orElseThrow().customerKey();
         return service.complete(state, customerKey, "auth_" + UUID.randomUUID());
     }
@@ -302,6 +312,16 @@ class Soma1283PaidPeriodIT {
                 throw new GatewayException(GatewayException.Outcome.REJECTED, "REJECT_CARD_PAYMENT");
             }
             return new PgReviewGateway.Approval("DONE", orderId, amount, "2026-11-02T10:00:00+09:00");
+        }
+
+        @Override
+        public PgReviewGateway.Approval lookup(String orderId) {
+            String result = decided.get(orderId);
+            if (result == null) {
+                throw new GatewayException(GatewayException.Outcome.UNKNOWN, ORDER_NOT_FOUND);
+            }
+            return new PgReviewGateway.Approval("charged".equals(result) ? "DONE" : "ABORTED", orderId, 3900,
+                    "2026-11-02T10:00:00+09:00");
         }
     }
 }

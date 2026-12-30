@@ -1,11 +1,15 @@
 package com.acttub.actingapi.community.community.app;
 
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.acttub.actingapi.account.auth.app.AccountFacts;
+import com.acttub.actingapi.community.community.app.CommunityRepository.NewPost;
 import com.acttub.actingapi.community.community.domain.CommunityPost;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.springframework.stereotype.Service;
@@ -29,33 +33,45 @@ public class FeedbackRequestService {
     }
 
     private final CommunityService community;
+    private final CommunityWrites writes;
     private final FeedbackRequests requests;
     private final FeedbackVideos videos;
     private final AccountFacts accounts;
 
     public FeedbackRequestService(
-            CommunityService community, FeedbackRequests requests, FeedbackVideos videos, AccountFacts accounts) {
+            CommunityService community, CommunityWrites writes, FeedbackRequests requests, FeedbackVideos videos,
+            AccountFacts accounts) {
         this.community = community;
+        this.writes = writes;
         this.requests = requests;
         this.videos = videos;
         this.accounts = accounts;
     }
 
     /**
-     * 내 영상으로 피드백 요청 글을 올린다. 제목을 비우면 기본 제목이 붙는다.
+     * 내 영상으로 피드백 요청 글을 올린다. 제목을 비우면 기본 제목이 붙는다. 같은 {@code requestId} 의 재전송은 영상을 다시 확인하지 않고
+     * 처음 글을 돌려준다.
      *
+     * @param requestId 앱이 만든 요청 id. 옛 앱은 보내지 않는다({@code null})
      * @throws ApiException 404 video_not_found(없거나 남의 영상), 422 video_not_ready(파일이 파기됨), 422 community_contact_info
      */
-    public CommunityPost create(UUID authorId, UUID videoId, String title, String question) {
-        int durationMs = videos.requireShareable(authorId, videoId);
+    public Written<CommunityPost> create(UUID authorId, UUID videoId, String title, String question, UUID requestId) {
         String effectiveTitle = title == null || title.isBlank() ? DEFAULT_TITLE : title;
-        return requests.createWithVideo(videoId, durationMs,
-                () -> community.createPost(authorId, CATEGORY, effectiveTitle, question, false, List.of()));
+        NewPost post = new NewPost(CATEGORY, effectiveTitle, question, false, List.of(), null);
+        return writes.post(authorId, requestId, Arrays.asList("feedback_request", videoId, effectiveTitle, question),
+                request -> {
+                    int durationMs = videos.requireShareable(authorId, videoId);
+                    return requests.createWithVideo(videoId, durationMs, () -> community.insertPost(authorId, post, request));
+                });
     }
 
-    /** 글이 피드백 요청이면 영상의 공개 상태(shared·withdrawn). 아니면 비어 있다. */
-    public Optional<String> shareStatus(UUID postId) {
-        return requests.find(postId).map(link -> link.withdrawn() ? "withdrawn" : "shared");
+    /** 글들 가운데 피드백 요청의 영상 공개 상태(shared·withdrawn), 글 id 로. 피드백 요청이 아닌 글은 들어 있지 않다. */
+    public Map<UUID, String> shareStatuses(Collection<UUID> postIds) {
+        if (postIds.isEmpty()) {
+            return Map.of();
+        }
+        return requests.find(postIds).values().stream().collect(Collectors.toMap(
+                FeedbackRequests.Link::postId, link -> link.withdrawn() ? "withdrawn" : "shared"));
     }
 
     /**
@@ -66,8 +82,10 @@ public class FeedbackRequestService {
      */
     public Playback playback(UUID postId, UUID viewerId) {
         CommunityPost post = community.visiblePost(postId, viewerId);
-        FeedbackRequests.Link link = requests.find(postId)
-                .orElseThrow(() -> new ApiException(404, "post_not_found"));
+        FeedbackRequests.Link link = requests.find(List.of(postId)).get(postId);
+        if (link == null) {
+            throw new ApiException(404, "post_not_found");
+        }
         if (link.withdrawn()) {
             return Playback.of("withdrawn");
         }

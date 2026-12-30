@@ -2,7 +2,7 @@ package com.acttub.actingapi.platform.schema;
 
 import jakarta.persistence.Converter;
 
-/** 챌린지 AI 리포트의 상태. 실행 3번을 소진하면 failed 이고 "다시 시도"는 새 생성이다. */
+/** 지운 챌린지 AI 리포트가 남긴 행의 상태. 새 행은 생기지 않는다. */
 public enum EntryAiReportStatus implements PgEnum {
     PENDING("pending"), READY("ready"), FAILED("failed");
     private final String value;

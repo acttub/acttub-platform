@@ -6,8 +6,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.community.community.app.CommunityImageRepository.LegacyImage;
 import com.acttub.actingapi.community.community.schema.CommunityPostImageEntity;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -21,8 +23,12 @@ interface CommunityPostImageJpaRepository extends Repository<CommunityPostImageE
 
     CommunityPostImageEntity save(CommunityPostImageEntity image);
 
-    @Query("select count(i) from CommunityPostImageEntity i where i.uploaderId = :uploaderId and i.postId is null")
-    long countUnattached(UUID uploaderId);
+    /** 글에 붙지 않은 것 가운데 올라왔거나 아직 올릴 수 있는 것. 올리지 못한 채 시한이 지난 자리는 세지 않는다. */
+    @Query("""
+            select count(i) from CommunityPostImageEntity i
+            where i.uploaderId = :uploaderId and i.postId is null and (i.uploadedAt is not null or i.expiresAt > :now)
+            """)
+    long countUnattached(UUID uploaderId, Instant now);
 
     @Query("select i from CommunityPostImageEntity i where i.id = :id and i.uploaderId = :uploaderId")
     Optional<CommunityPostImageEntity> findOwned(UUID id, UUID uploaderId);
@@ -60,6 +66,19 @@ interface CommunityPostImageJpaRepository extends Repository<CommunityPostImageE
     @Query("update CommunityPostImageEntity i set i.postId = :postId, i.sortOrder = :sortOrder where i.id = :id")
     int attach(UUID id, UUID postId, int sortOrder);
 
+    @Query("""
+            select new com.acttub.actingapi.community.community.app.CommunityImageRepository$LegacyImage(
+                i.id, i.uploaderId, i.objectKey, i.expiresAt)
+            from CommunityPostImageEntity i join CommunityPostEntity p on p.id = i.postId
+            where p.anonymous = true and i.objectKey like 'community/%/%'
+            order by i.id
+            """)
+    List<LegacyImage> legacyAnonymous(Limit limit);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update CommunityPostImageEntity i set i.objectKey = :to where i.id = :id and i.objectKey = :from")
+    int rename(UUID id, String from, String to);
+
     /** 글들에 붙은 사진, 글마다 보여 줄 순서로. */
     @Query("""
             select i.id as id, i.postId as postId, i.objectKey as objectKey
@@ -76,4 +95,7 @@ interface CommunityPostImageJpaRepository extends Repository<CommunityPostImageE
 
         String getObjectKey();
     }
+
+    @Query("select i.objectKey from CommunityPostImageEntity i where i.uploadedAt is not null order by i.uploadedAt")
+    List<String> uploadedKeys();
 }

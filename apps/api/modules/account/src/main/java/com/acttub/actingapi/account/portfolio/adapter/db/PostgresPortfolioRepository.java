@@ -9,11 +9,13 @@ import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
+import com.acttub.actingapi.account.portfolio.app.AbandonedPortfolioPhotos;
 import com.acttub.actingapi.account.portfolio.app.PortfolioPhotoCleanup;
 import com.acttub.actingapi.account.portfolio.app.PortfolioRepository;
 import com.acttub.actingapi.account.portfolio.domain.Portfolio;
 import com.acttub.actingapi.account.portfolio.schema.PortfolioCreditEntity;
 import com.acttub.actingapi.account.portfolio.schema.PortfolioPhotoEntity;
+import com.acttub.actingapi.integration.storage.StoredPhotos;
 import com.acttub.actingapi.platform.schema.PortfolioCreditKind;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
@@ -29,7 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 첫 문장 하나다.
  */
 @Repository
-class PostgresPortfolioRepository implements PortfolioRepository {
+class PostgresPortfolioRepository implements PortfolioRepository, AbandonedPortfolioPhotos, StoredPhotos {
     private final EntityManager entityManager;
     private final PortfolioJpaRepository portfolios;
     private final PortfolioCreditJpaRepository credits;
@@ -124,16 +126,7 @@ class PostgresPortfolioRepository implements PortfolioRepository {
     public PhotoSlot beginPhoto(UUID userId, PendingPhoto photo, int limit, Instant now) {
         return transaction.execute(status -> {
             lockOrCreate(userId);
-            List<PortfolioPhotoEntity> expired = photos.lockExpired(userId, now);
-            if (!expired.isEmpty()) {
-                photos.deleteRows(expired.stream().map(PortfolioPhotoEntity::getId).toList());
-            }
-            List<String> abandoned = expired.stream().map(PortfolioPhotoEntity::getObjectKey).toList();
-            // 행을 지운 트랜잭션에서 객체 삭제를 장부에 남긴다 — 커밋 뒤에 저장소가 실패해도 키를 잃지 않는다.
-            // 시한이 지난 올리기라 주소는 이미 죽었고, 바로 지워도 된다.
-            List<UUID> cleanups = abandoned.isEmpty()
-                    ? List.of()
-                    : List.of(cleanup.schedule(userId, abandoned, now, now));
+            List<UUID> cleanups = discardExpired(userId, now, now);
             if (photos.countByUserId(userId) >= limit) {
                 // 거절해도 치운 찌꺼기는 그대로 커밋된다.
                 return new PhotoSlot(false, cleanups);
@@ -142,6 +135,36 @@ class PostgresPortfolioRepository implements PortfolioRepository {
                     photo.id(), userId, photo.objectKey(), photo.mimeType(), photo.sizeBytes(), photo.expiresAt()));
             return new PhotoSlot(true, cleanups);
         });
+    }
+
+    @Override
+    public List<String> photoKeys() {
+        return photos.uploadedKeys();
+    }
+
+    @Override
+    public void discardAbandoned(Instant expiredBefore, Instant now) {
+        for (UUID owner : photos.ownersOfExpired(expiredBefore)) {
+            transaction.executeWithoutResult(status -> {
+                // 탈퇴는 사진을 행째 지우고 객체도 장부에 올린다. 그 사이 탈퇴한 회원이면 할 것이 없다.
+                if (accountRows.lockActive(owner)) {
+                    discardExpired(owner, expiredBefore, now);
+                }
+            });
+        }
+    }
+
+    /**
+     * 시한이 지난 올리기의 행을 지우고 객체 삭제를 같은 트랜잭션에서 장부에 남긴다 — 커밋 뒤에 저장소가 실패해도 키를 잃지
+     * 않는다. 주소는 이미 죽었고, 바로 지워도 된다.
+     */
+    private List<UUID> discardExpired(UUID userId, Instant expiredBefore, Instant now) {
+        List<PortfolioPhotoEntity> expired = photos.lockExpired(userId, expiredBefore);
+        if (expired.isEmpty()) {
+            return List.of();
+        }
+        photos.deleteRows(expired.stream().map(PortfolioPhotoEntity::getId).toList());
+        return List.of(cleanup.schedule(userId, expired.stream().map(PortfolioPhotoEntity::getObjectKey).toList(), now, now));
     }
 
     @Override
@@ -174,9 +197,7 @@ class PostgresPortfolioRepository implements PortfolioRepository {
                 return null;
             }
             photos.deleteRows(List.of(removed.getId()));
-            // 올리는 중이던 사진의 주소는 시한까지 살아 있다. 그 전에 지우면 뒤에 올라온 객체가 다시 남는다.
-            Instant notBefore = removed.getUploadedAt() == null ? removed.getExpiresAt() : now;
-            return List.of(cleanup.schedule(userId, List.of(removed.getObjectKey()), now, notBefore));
+            return cleanup.scheduleTwice(userId, List.of(removed.getObjectKey()), now, removed.getExpiresAt());
         });
     }
 

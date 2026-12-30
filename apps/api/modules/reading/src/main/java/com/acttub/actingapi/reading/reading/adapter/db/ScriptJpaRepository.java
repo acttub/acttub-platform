@@ -83,9 +83,9 @@ interface ScriptJpaRepository extends Repository<ScriptEntity, UUID> {
                     limit 1) as openSessionId,
                    ls.id as lastSessionId, ls.status as lastStatus, ls.startedAt as lastStartedAt, ls.endedAt as lastEndedAt,
                    (select listagg(cast(c.id as String), :sep) within group (order by c.sortOrder)
-                    from ScriptCharacterEntity c where array_contains(ls.myCharacterIds, c.id)) as myCharacterIds,
+                    from ScriptCharacterEntity c where c.scriptId = s.id and array_contains(ls.myCharacterIds, c.id)) as myCharacterIds,
                    (select listagg(c.name, :sep) within group (order by c.sortOrder)
-                    from ScriptCharacterEntity c where array_contains(ls.myCharacterIds, c.id)) as myCharacterNames
+                    from ScriptCharacterEntity c where c.scriptId = s.id and array_contains(ls.myCharacterIds, c.id)) as myCharacterNames
             from ScriptEntity s
             left join lateral (
                 select rs.id as id, rs.status as status, rs.startedAt as startedAt, rs.endedAt as endedAt,
@@ -140,7 +140,7 @@ interface ScriptJpaRepository extends Repository<ScriptEntity, UUID> {
                              and rs.status = com.acttub.actingapi.platform.schema.ReadingSessionStatus.IN_PROGRESS) as hasOpenSession,
                    ls.status as lastStatus,
                    (select listagg(c.name, :sep) within group (order by c.sortOrder)
-                    from ScriptCharacterEntity c where array_contains(ls.myCharacterIds, c.id)) as myCharacterNames
+                    from ScriptCharacterEntity c where c.scriptId = s.id and array_contains(ls.myCharacterIds, c.id)) as myCharacterNames
             from ScriptEntity s
             left join lateral (
                 select rs.status as status, rs.myCharacterIds as myCharacterIds
@@ -175,38 +175,6 @@ interface ScriptJpaRepository extends Repository<ScriptEntity, UUID> {
             """)
     Totals totals(UUID userId);
 
-    /** 다시 쓸 대본과 그 제목의 출처. */
-    interface Reusable {
-        UUID getId();
-
-        String getTitle();
-
-        String getRequestedTitle();
-
-        String getFileName();
-    }
-
-    /**
-     * 같은 글(raw_hash)로 서버가 이미 나눠 둔, 아무도 고치지 않은 가장 최근의 남의 대본. 서버 나누기 결과만(나누기 요청이 그
-     * 대본을 가리킨다, 기기가 보낸 구조·예시 제외), 고친 흔적이 없는 것만({@code updated_at = created_at}), {@code since} 뒤의
-     * 것만 고른다.
-     */
-    @Query("""
-            select s.id as id, s.title as title, i.title as requestedTitle, u.fileName as fileName
-            from ScriptEntity s
-            join lateral (select r.title as title, r.uploadId as uploadId from ScriptImportEntity r
-                          where r.scriptId = s.id order by r.createdAt limit 1) i
-            left join ScriptUploadEntity u on u.id = i.uploadId
-            where s.rawHash = :rawHash
-              and s.source in (com.acttub.actingapi.platform.schema.ScriptSource.FILE,
-                               com.acttub.actingapi.platform.schema.ScriptSource.PASTE,
-                               com.acttub.actingapi.platform.schema.ScriptSource.TYPED)
-              and s.updatedAt = s.createdAt and s.createdAt >= :since and s.userId <> :userId
-            order by s.createdAt desc, s.id desc
-            limit 1
-            """)
-    Optional<Reusable> reusable(String rawHash, UUID userId, Instant since);
-
     /** 해시가 비어 있으면(V33 앞의 행) 값이 없는 것으로 나온다. */
     @Query("select s.rawHash from ScriptEntity s where s.userId = :userId and s.id = :scriptId")
     Optional<String> rawHash(UUID userId, UUID scriptId);
@@ -225,7 +193,7 @@ interface ScriptJpaRepository extends Repository<ScriptEntity, UUID> {
     @Query("update ScriptEntity s set s.title = coalesce(:title, s.title), s.updatedAt = instant where s.id = :scriptId")
     int retitle(UUID scriptId, String title);
 
-    /** 고친 시각을 DB 의 지금으로 올린다 — 다시 쓰기가 고친 대본을 이것으로 알아본다. */
+    /** 고친 시각을 DB 의 지금으로 올린다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update ScriptEntity s set s.updatedAt = instant where s.id = :scriptId")
     int touch(UUID scriptId);

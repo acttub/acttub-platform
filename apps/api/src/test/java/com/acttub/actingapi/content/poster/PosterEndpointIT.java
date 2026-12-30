@@ -138,6 +138,20 @@ class PosterEndpointIT {
     }
 
     @Test
+    void noticesLeaveOutDraftsUntilTheyAreFirstTurnedOn() throws Exception {
+        String id = json(admin(post("/v2/admin/posters"), "{\"slug\":\"draft\",\"title\":\"초안\"}"), 201).path("id").stringValue(null);
+        assertThat(noticeSlugs(app(get("/v2/app/notices").param("platform", "ios"), 200))).isEmpty();
+        json(admin(patch("/v2/admin/posters/" + id), "{\"title\":\"고친 초안\"}"), 200);
+        assertThat(noticeSlugs(app(get("/v2/app/notices").param("platform", "ios"), 200))).isEmpty();
+
+        json(admin(patch("/v2/admin/posters/" + id), "{\"active\":true}"), 200);
+        assertThat(noticeSlugs(app(get("/v2/app/notices").param("platform", "ios"), 200))).containsExactly("draft");
+        json(admin(patch("/v2/admin/posters/" + id), "{\"active\":false}"), 200);
+        assertThat(noticeSlugs(app(get("/v2/app/notices").param("platform", "ios"), 200))).as("켰다가 끈 공지는 남는다")
+                .containsExactly("draft");
+    }
+
+    @Test
     void noticesShowTheContractShapeAndFallBackToTheCreatedDay() throws Exception {
         String key = "posters/" + UUID.randomUUID() + ".png";
         insert("stored", 1, true, null, null, "{ios,android}", null, null);
@@ -244,6 +258,17 @@ class PosterEndpointIT {
                     .isEqualTo(unauthorized);
         }
         assertThat(jdbc.queryForObject("SELECT count(*) FROM app_posters", Integer.class)).isZero();
+    }
+
+    /** 토큰이 틀린 요청의 본문은 읽지 않는다. 본문을 먼저 읽으면 깨진 본문이 422 로 답해 이 순서가 드러난다. */
+    @Test
+    void theOpsTokenIsCheckedBeforeTheBodyIsRead() throws Exception {
+        for (MockHttpServletRequestBuilder route : List.of(post("/v2/admin/posters"), post("/v2/admin/challenges"),
+                post("/v2/admin/ads"), post("/v2/admin/blog/posts"), post("/v2/admin/apple-transfer/new-subs"))) {
+            route.contentType(MediaType.APPLICATION_JSON).content("{");
+            assertThat(json(route, 401)).isEqualTo(mapper.readTree("{\"detail\":\"Unauthorized\"}"));
+            assertThat(mvc.perform(route.header("Authorization", ADMIN)).andReturn().getResponse().getStatus()).isEqualTo(422);
+        }
     }
 
     @Test
@@ -397,8 +422,9 @@ class PosterEndpointIT {
     private void insert(String slug, int priority, boolean active, OffsetDateTime startsAt, OffsetDateTime endsAt,
             String platforms, String locale, String minAppVersion) {
         jdbc.update("""
-                INSERT INTO app_posters(slug,priority,active,starts_at,ends_at,platforms,locale,min_app_version,title)
-                VALUES (?,?,?,?,?,?::text[],?,?,?)
+                INSERT INTO app_posters(slug,priority,active,starts_at,ends_at,platforms,locale,min_app_version,title,
+                                        first_active_at)
+                VALUES (?,?,?,?,?,?::text[],?,?,?,now())
                 """, slug, priority, active, startsAt, endsAt, platforms, locale, minAppVersion, slug + " 제목");
     }
 

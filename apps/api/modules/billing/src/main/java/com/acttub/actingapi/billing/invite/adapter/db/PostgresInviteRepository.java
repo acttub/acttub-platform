@@ -7,8 +7,10 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import com.acttub.actingapi.account.auth.app.AccountFacts;
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
@@ -168,6 +170,9 @@ class PostgresInviteRepository implements InviteRepository {
             if (!counted) {
                 return Optional.<Reward>empty();
             }
+            if (!lockBoth(inviteeId)) {
+                return Optional.<Reward>empty();
+            }
             // 지급 시각을 채운 쪽만 지급한다 — 같은 줄의 동시 갱신은 행 잠금으로 줄 서고, 뒤에 온 쪽은 0행이다.
             List<Tuple> claimed = list(entityManager.createNativeQuery("""
                             WITH claimed AS (
@@ -199,21 +204,41 @@ class PostgresInviteRepository implements InviteRepository {
     }
 
     /**
+     * 두 사람의 계정 행을 먼저 잡는다(id 순) — 서로를 초대한 두 사람의 보상이 겹쳐도 서로를 기다리지 않는다
+     * (apps/api/CONTRACT.md §5-2).
+     *
+     * @return 아직 지급하지 않은 초대가 있으면 참
+     */
+    private boolean lockBoth(UUID inviteeId) {
+        List<UUID> inviters = entityManager.createQuery(
+                        "select r.inviterId from InviteRedemptionEntity r where r.inviteeId = :invitee and r.rewardedAt is null",
+                        UUID.class)
+                .setParameter("invitee", inviteeId)
+                .getResultList();
+        Stream.concat(Stream.of(inviteeId), inviters.stream().filter(Objects::nonNull))
+                .sorted().forEach(accountRows::lockRow);
+        return !inviters.isEmpty();
+    }
+
+    /**
      * 초대한 사람이 지금 받을 수 있는가 — 활성 회원이고 이번 달 받은 보상이 상한보다 적다. 그 사람의 계정 행을 잡아 같은 사람에게
      * 동시에 가는 지급을 줄 세운다(세기와 표시가 한 줄로 선다).
+     *
+     * <p>받은 보상은 초대받은 사람의 기록이 아니라 이 사람이 받은 Pro 기간으로 센다. 초대받은 사람이 탈퇴하면 그 기록은 지워지기
+     * 때문이다. 이 사람이 초대받아서 받은 한 번은 뺀다.
      */
     private boolean inviterUnderCap(UUID inviterId, Instant monthStart, int cap) {
         if (!accountRows.lockActive(inviterId) || !accounts.activeMember(inviterId)) {
             return false;
         }
-        long given = entityManager.createQuery("""
+        long asInvitee = entityManager.createQuery("""
                         select count(r) from InviteRedemptionEntity r
-                        where r.inviterId = :inviter and r.inviterRewarded = true and r.rewardedAt >= :monthStart
+                        where r.inviteeId = :inviter and r.rewardedAt >= :monthStart
                         """, Long.class)
                 .setParameter("inviter", inviterId)
                 .setParameter("monthStart", monthStart)
                 .getSingleResult();
-        return given < cap;
+        return grants.countSince(inviterId, GRANT_REASON, monthStart) - asInvitee < cap;
     }
 
     private static OffsetDateTime at(Instant instant) {

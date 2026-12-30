@@ -3,7 +3,6 @@ package com.acttub.actingapi.coaching.coach.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -16,11 +15,11 @@ class ActorCoachingTest {
             PracticeLoopRouter.WRAP_UP, PracticeLoopRouter.PROPOSE, "답하기", "다시 묻기", "짚어주기", PracticeLoopRouter.LET_GO);
 
     private static ActorCoaching only(String summary) {
-        return new ActorCoaching(null, null, null, List.of(), null, null, null, null, List.of(), null, summary, null);
+        return new ActorCoaching(null, null, List.of(), null, null, null, null, List.of(), null, summary, null);
     }
 
     private static ActorCoaching stuck(String mode) {
-        return new ActorCoaching(mode, null, null, List.of(), null, null, null, null, List.of(), null, "근거", null);
+        return new ActorCoaching(mode, null, List.of(), null, null, null, null, List.of(), null, "근거", null);
     }
 
     @Test
@@ -94,9 +93,8 @@ class ActorCoachingTest {
     }
 
     @Test
-    void theFirstQuestionAndClosingTemplatesReplaceTheCommonShapes() {
-        ActorCoaching shaped = new ActorCoaching(null, "[상대]는 [인물]한테 어떤 사람이에요?",
-                "처음엔 [행동1], \"[대사]\"부터는 [행동2]해 봐도 좋아요. [이유 한 문장]", List.of(), null, null, null, null,
+    void theFirstQuestionTemplateReplacesTheCommonShape() {
+        ActorCoaching shaped = new ActorCoaching(null, "[상대]는 [인물]한테 어떤 사람이에요?", List.of(), null, null, null, null,
                 List.of("카메라 시선"), null, "근거", null);
         String first = shaped.firstTask(DirectVideoPrompts.practiceLoop(UUID.randomUUID(), null));
         assertThat(first)
@@ -109,15 +107,14 @@ class ActorCoachingTest {
         assertThat(first).contains("- 이 배우의 첫 질문 모양을 그대로 쓴다.").doesNotContain("- 위의 모양을 그대로 쓴다.");
 
         String wrap = shaped.stepTask(PracticeLoopRouter.WRAP_UP, DirectVideoPrompts.practiceLoopTask(PracticeLoopRouter.WRAP_UP, null));
-        assertThat(wrap).as("정리 틀은 붙이지 않는다 — 매 회차 같은 정리가 되풀이됐다")
-                .doesNotContain("- 이 배우에게는 정리를 이 모양으로 말한다").doesNotContain("처음엔 [행동1]")
+        assertThat(wrap).as("정리는 공통 지시 그대로다")
                 .contains("- 장면 전체를 꿰는 행동 하나와 그게 되는지 확인할 대사 하나로 말한다.")
                 .contains("모양: 맨 첫 줄에 숨은 줄 <다음 테이크>");
     }
 
     @Test
     void phrasesTheActorDislikedLeaveTheCommonInstructionsButWarningsStay() {
-        ActorCoaching never = new ActorCoaching(null, null, null, List.of("확인하며", "어떤 사람이라고 생각했어요"), null, null, null,
+        ActorCoaching never = new ActorCoaching(null, null, List.of("확인하며", "어떤 사람이라고 생각했어요"), null, null, null,
                 null, List.of(), null, "근거", null);
         String wrap = DirectVideoPrompts.practiceLoopTask(PracticeLoopRouter.WRAP_UP, null);
         String first = DirectVideoPrompts.practiceLoop(UUID.randomUUID(), null);
@@ -131,7 +128,7 @@ class ActorCoachingTest {
 
     @Test
     void answerAndReasonSwitchesStrengthenTheAnswerStep() {
-        ActorCoaching direct = new ActorCoaching(null, null, null, List.of(), true, true, null, null, List.of(), null, "근거", null);
+        ActorCoaching direct = new ActorCoaching(null, null, List.of(), true, true, null, null, List.of(), null, "근거", null);
         String answer = direct.stepTask("답하기", DirectVideoPrompts.practiceLoopTask("답하기", null));
         assertThat(answer).contains("- 이 배우에게는 이유·방법을 물으면 첫 문장에서 바로 답한다. 끝 질문은 붙이지 않는다.")
                 .contains("- 이 배우에게는 관찰이나 제안에 이유 한 문장을 꼭 붙인다.");
@@ -140,18 +137,19 @@ class ActorCoachingTest {
 
     @Test
     void theStoredJsonRoundTripsAndOldTextProfilesStillAttachAsText() {
-        ActorCoaching full = new ActorCoaching("propose_one", "[인물]은 [상대]한테서 뭘 얻고 싶었어요?", null, List.of("확인하며"),
+        ActorCoaching full = new ActorCoaching("propose_one", "[인물]은 [상대]한테서 뭘 얻고 싶었어요?", List.of("확인하며"),
                 true, true, 3, "root", List.of("카메라 시선"), 100, "이 배우는 이유를 들을 때 움직였다.", null);
         ActorCoaching back = ActorCoaching.parse(full.toJson());
         assertThat(back).isEqualTo(full);
+        assertThat(ActorCoaching.parse(full.toJson().replaceFirst("\\{", "{\"closing\":\"처음엔 [행동1]\",")))
+                .as("예전에 저장한 정리 틀은 읽지 않는다").isEqualTo(full);
         assertThat(back.personaText()).startsWith("[길이] 100\n" + ActorCoaching.HEADER + "\n")
                 .doesNotContain("둘 중 고르게 묻지 않는다. 코치가 하나를 이유와 함께 제안한다")
                 .contains("정리 전에 묻는 질문은 3개까지다")
                 .endsWith("- 한 번에 하는 말은 공백 포함 100자 안쪽이다.");
-        assertThat(DirectVideoPrompts.persona("actor-profile", null, full.toJson())).startsWith(ActorCoaching.HEADER).doesNotContain("[길이]");
-        assertThat(DirectVideoPrompts.personaReplyLimit("actor-profile", null, full.toJson())).isEqualTo(100);
-        assertThat(DirectVideoPrompts.persona("actor-profile", Locale.ENGLISH, full.toJson())).isEmpty();
-        assertThat(new ActorCoaching(null, null, null, null, null, null, 9, null, null, 400, null, null))
+        assertThat(CoachPersona.ofProfile(back, true).text()).startsWith(ActorCoaching.HEADER).doesNotContain("[길이]");
+        assertThat(CoachPersona.ofProfile(back, true).replyLength().limit()).isEqualTo(100);
+        assertThat(new ActorCoaching(null, null, null, null, null, 9, null, null, 400, null, null))
                 .satisfies(c -> assertThat(c.maxQuestions()).isEqualTo(4)).satisfies(c -> assertThat(c.replyLength()).isEqualTo(160));
 
         ActorCoaching legacy = ActorCoaching.parse("[길이] 90\n[이 배우에게 맞춘 코칭]\n지난 글");

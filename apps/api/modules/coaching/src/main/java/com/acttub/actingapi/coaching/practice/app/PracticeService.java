@@ -1,9 +1,10 @@
 package com.acttub.actingapi.coaching.practice.app;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
@@ -12,6 +13,7 @@ import com.acttub.actingapi.coaching.practice.app.PracticeRepository.NewPractice
 import com.acttub.actingapi.coaching.practice.app.PracticeRepository.Quota;
 import com.acttub.actingapi.coaching.practice.app.PracticeRepository.Started;
 import com.acttub.actingapi.coaching.practice.app.PracticeViews.GroupView;
+import com.acttub.actingapi.coaching.practice.app.PracticeViews.PracticeDayView;
 import com.acttub.actingapi.coaching.practice.app.PracticeViews.PracticeView;
 import com.acttub.actingapi.coaching.practice.app.PracticeViews.StatusView;
 import com.acttub.actingapi.coaching.practice.domain.PracticeRules;
@@ -32,8 +34,6 @@ import com.acttub.actingapi.platform.web.Hashing;
  */
 public class PracticeService {
 
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-
     private final PracticeRepository practices;
     private final PreviousConversations previousConversations;
     private final PracticePosters posters;
@@ -43,6 +43,7 @@ public class PracticeService {
     private ReadingVoice readingVoice = ReadingVoice.OFF;
     private PracticeGroupErasure groupErasure;
     private CoachingBonus bonus = CoachingBonus.NONE;
+    private AnalysisQueue analysisQueue = AnalysisQueue.NONE;
 
     public PracticeService(
             PracticeRepository practices,
@@ -63,7 +64,7 @@ public class PracticeService {
      * 새 묶음의 첫 회차. 영상은 보관함에 확정돼 있어야 한다. 제목을 적었으면 묶음 제목(첫 행)이 된다 — 묶음 속성
      * 수정과 같은 자리다.
      */
-    public PracticeView start(UUID userId, boolean guest, String contractHeader, Draft draft) {
+    public PracticeView start(UUID userId, boolean guest, Draft draft) {
         requireReadable(draft);
         boolean withVideo = draft.videoId() != null;
         if (!PracticeRules.videoMatchesPurpose(withVideo, PracticeRules.sessionPurpose(draft.sessionPurpose()))) {
@@ -71,17 +72,17 @@ public class PracticeService {
             throw new IllegalArgumentException("a practice without a video needs a talk purpose");
         }
         if (!withVideo) {
-            // 영상 없이 말로 하는 코칭(SOMA-745): 분석할 영상이 없어 분석 작업 없이 바로 대화 단계로 연다. 분석 한도도 쓰지 않는다.
-            // 말로 하는 코치는 새 코치(three_layers_v1)에만 있다 — 계약 헤더와 상관없이 새 코치로 연다.
-            // 가릴 영상이 없어 얼굴 가리기는 무시한다.
-            Quota free = freeQuota(userId);
-            return answer(practices.startWithoutVideo(userId, newPractice(withFaceMosaic(draft, null), contractHeader, true), free,
-                    clock.instant()), free);
+            // 영상 없이 말로 하는 코칭(SOMA-745): 분석할 영상이 없어 분석 작업 없이 바로 대화 단계로 연다. 하루 한도는 영상 있는 시작과 같다.
+            // 가릴 영상도 지울 영상도 없어 얼굴 가리기와 영상 지우기는 무시한다.
+            Quota quota = coachingQuota(userId, guest);
+            return answer(practices.startWithoutVideo(userId, newPractice(withVideoOptions(draft, null, null)),
+                    quota, clock.instant()), quota);
         }
         // 얼굴 가리기는 켰을 때만 남긴다 — 끈 것과 뺀 것은 같고, 지문도 이 변경 전과 같다.
         Quota quota = coachingQuota(userId, guest);
-        return answer(practices.start(userId, newPractice(withFaceMosaic(draft, Boolean.TRUE.equals(draft.faceMosaic()) ? true : null),
-                contractHeader), quota, clock.instant()), quota);
+        return answer(practices.start(userId, newPractice(
+                withVideoOptions(draft, Boolean.TRUE.equals(draft.faceMosaic()) ? true : null, draft.purgeVideo())),
+                quota, clock.instant()), quota);
     }
 
     /** 리딩 녹음으로 시작하는 코칭(SOMA-791)의 확인 자리를 끼운다. 기본은 꺼짐이다. */
@@ -93,6 +94,12 @@ public class PracticeService {
     /** 연습 삭제(SOMA-985)를 맡을 자리를 끼운다. 없으면(좁은 조립) 삭제는 404 다. */
     public PracticeService withGroupErasure(PracticeGroupErasure groupErasure) {
         this.groupErasure = groupErasure;
+        return this;
+    }
+
+    /** 분석 작업이 들어왔다고 알릴 곳을 끼운다. 없으면 워커가 주기로 집는다. */
+    public PracticeService withAnalysisQueue(AnalysisQueue analysisQueue) {
+        this.analysisQueue = analysisQueue == null ? AnalysisQueue.NONE : analysisQueue;
         return this;
     }
 
@@ -132,7 +139,7 @@ public class PracticeService {
         NewPractice practice = new NewPractice(requestId, fingerprint(payload), null,
                 ExperienceVersion.THREE_LAYERS_V1.dbValue(), PracticeRules.scene(null), PracticeRules.scene(null),
                 PracticeRules.scene(null), PracticeRules.blockage(null), PracticeRules.blockage(null), PracticeRules.note(null),
-                null, PracticeRules.READING_PURPOSE, null);
+                null, PracticeRules.READING_PURPOSE, null, null);
         return answer(practices.startFromReading(userId, practice, readingSessionId, clock.instant()));
     }
 
@@ -140,21 +147,23 @@ public class PracticeService {
      * 같은 묶음의 다음 회차. 영상을 보내지 않으면 이어받을 회차의 영상을 그대로 쓴다 — 그 영상이 파기됐으면
      * 422 {@code video_not_ready} 이고 새 영상으로는 된다.
      */
-    public PracticeView continueGroup(UUID userId, boolean guest, String contractHeader, UUID from, Draft draft) {
+    public PracticeView continueGroup(UUID userId, boolean guest, UUID from, Draft draft) {
         requireReadable(draft);
         // 이어하기는 늘 영상으로 한다. 영상 없는 묶음을 이으려면 새 영상을 보낸다(없으면 422 video_not_ready).
         Quota quota = coachingQuota(userId, guest);
         return answer(practices.continueGroup(
-                userId, from, draft.videoId(), newPractice(draft, contractHeader), quota, clock.instant()), quota);
+                userId, from, draft.videoId(), newPractice(draft), quota, clock.instant()), quota);
     }
 
     /**
      * 실패한 회차의 분석을 다시 건다. 새 작업과 함께 {@code analyzing} 으로 돌아가고, 묶음에 다른 진행 중 회차가
-     * 있으면 409 다. 게스트의 하루 한도를 한 번 쓴다.
+     * 있으면 409, 영상 파일이 파기됐으면 422 {@code video_not_ready} 다. 게스트의 하루 한도를 한 번 쓰고, 무료 코칭 한도는
+     * 그만둔 회차일 때만 쓴다.
      */
     public PracticeView retryAnalysis(UUID userId, boolean guest, UUID practiceId, UUID requestId) {
+        Quota quota = coachingQuota(userId, guest);
         return answer(practices.retryAnalysis(
-                userId, practiceId, requestId, fingerprint("analyze_retry|" + practiceId), quota(guest), clock.instant()));
+                userId, practiceId, requestId, fingerprint("analyze_retry|" + practiceId), quota, clock.instant()), quota);
     }
 
     /** 회차 하나. 없는 것과 남의 것은 같은 404 다. */
@@ -190,8 +199,17 @@ public class PracticeService {
         return practices.groups(userId, filter, clock.instant()).stream().map(this::posters).toList();
     }
 
-    /** 연습한 날(한국 시간). 홈의 연속일·주간 원·누적 연습일이 쓴다 — 기기를 바꿔도 줄지 않게(SOMA-1003). */
-    public List<LocalDate> practiceDays(UUID userId) {
+    /** 묶음 하나. 숨긴 묶음도 열린다. 없는 것과 남의 것은 같은 404 다. */
+    public GroupView group(UUID userId, UUID rootId) {
+        GroupView group = practices.group(userId, rootId);
+        if (group == null) {
+            throw notFound();
+        }
+        return posters(group);
+    }
+
+    /** 연습한 날과 종류별 횟수(한국 시간). 홈의 연속일·주간 원·누적 연습일과 프로필의 이번 달 연습이 쓴다 — 기기를 바꿔도 줄지 않게(SOMA-1003). */
+    public List<PracticeDayView> practiceDays(UUID userId) {
         return practices.practiceDays(userId);
     }
 
@@ -231,37 +249,22 @@ public class PracticeService {
             String title,
             String sessionPurpose,
             // 얼굴 가리기(practice.start). 시작은 null·false 가 끔이고, 이어하기는 null 이면 이어받을 회차의 값이다.
-            Boolean faceMosaic) {
-
-        /** 세션 목적이 없던 때의 모양. 이어하기와 옛 호출부가 쓴다. */
-        public Draft(UUID requestId, UUID videoId, String situation, String characterContext, String goal,
-                String blockageKind, String subBranch, String blockageNote, String title) {
-            this(requestId, videoId, situation, characterContext, goal, blockageKind, subBranch, blockageNote, title, null);
-        }
-
-        /** 얼굴 가리기가 없던 때의 모양. */
-        public Draft(UUID requestId, UUID videoId, String situation, String characterContext, String goal,
-                String blockageKind, String subBranch, String blockageNote, String title, String sessionPurpose) {
-            this(requestId, videoId, situation, characterContext, goal, blockageKind, subBranch, blockageNote, title,
-                    sessionPurpose, null);
-        }
+            Boolean faceMosaic,
+            // 코칭이 끝나면 영상 파일을 지운다(practice.start). null·false 가 끔이고, 이어하기도 이어받지 않는다.
+            Boolean purgeVideo) {
     }
 
     private static void requireReadable(Draft draft) {
         InputCharset.require(draft.situation(), draft.characterContext(), draft.goal(), draft.blockageNote(), draft.title());
     }
 
-    private NewPractice newPractice(Draft draft, String contractHeader) {
-        return newPractice(draft, contractHeader, false);
-    }
-
-    private static Draft withFaceMosaic(Draft draft, Boolean faceMosaic) {
+    private static Draft withVideoOptions(Draft draft, Boolean faceMosaic, Boolean purgeVideo) {
         return new Draft(draft.requestId(), draft.videoId(), draft.situation(), draft.characterContext(), draft.goal(),
                 draft.blockageKind(), draft.subBranch(), draft.blockageNote(), draft.title(), draft.sessionPurpose(),
-                faceMosaic);
+                faceMosaic, purgeVideo);
     }
 
-    private NewPractice newPractice(Draft draft, String contractHeader, boolean forceThreeLayers) {
+    private NewPractice newPractice(Draft draft) {
         String situation = PracticeRules.scene(draft.situation());
         String characterContext = PracticeRules.scene(draft.characterContext());
         String goal = PracticeRules.scene(draft.goal());
@@ -270,9 +273,6 @@ public class PracticeService {
         String blockageNote = PracticeRules.note(draft.blockageNote());
         String title = PracticeRules.title(draft.title());
         String sessionPurpose = PracticeRules.sessionPurpose(draft.sessionPurpose());
-        String experienceVersion = forceThreeLayers || PracticeRules.threeLayers(contractHeader)
-                ? ExperienceVersion.THREE_LAYERS_V1.dbValue()
-                : ExperienceVersion.LEGACY.dbValue();
         // 제목은 있을 때만 지문에 넣는다 — 제목 없는 요청의 지문이 이 변경 전과 같아야 배포를 걸친 재전송이 산다.
         String payload = String.join("|", "practice_start",
                 String.valueOf(draft.videoId()), situation, characterContext, goal,
@@ -280,12 +280,14 @@ public class PracticeService {
         // 세션 목적도 있을 때만 넣는다(SOMA-719) — 목적 없는 요청의 지문은 이 변경 전과 같다.
         String withTitle = title == null ? payload : payload + "|title|" + title;
         String withPurpose = sessionPurpose == null ? withTitle : withTitle + "|purpose|" + sessionPurpose;
-        // 얼굴 가리기도 값이 있을 때만 넣는다 — 값 없는 요청의 지문은 이 변경 전과 같다.
+        // 얼굴 가리기와 영상 지우기도 값이 있을 때만 넣는다 — 값 없는 요청의 지문은 이 변경 전과 같다.
+        String withMosaic = draft.faceMosaic() == null ? withPurpose : withPurpose + "|face_mosaic|" + draft.faceMosaic();
+        boolean purgeVideo = Boolean.TRUE.equals(draft.purgeVideo());
         return new NewPractice(
                 draft.requestId(),
-                fingerprint(draft.faceMosaic() == null ? withPurpose : withPurpose + "|face_mosaic|" + draft.faceMosaic()),
+                fingerprint(purgeVideo ? withMosaic + "|purge_video" : withMosaic),
                 draft.videoId(),
-                experienceVersion,
+                ExperienceVersion.THREE_LAYERS_V1.dbValue(),
                 situation,
                 characterContext,
                 goal,
@@ -294,11 +296,12 @@ public class PracticeService {
                 blockageNote,
                 title,
                 sessionPurpose,
-                draft.faceMosaic());
+                draft.faceMosaic(),
+                purgeVideo ? clock.instant().plus(PracticeRules.VIDEO_PURGE_GRACE) : null);
     }
 
     /**
-     * 새 회차의 하루 한도. 무료 코칭 한도(SOMA-818)가 걸리는 사람은 그것만 본다(하루 3회차). 게스트의 분석 한도는 그때 보지 않는다.
+     * 새 회차와 다시 분석의 하루 한도. 무료 코칭 한도(SOMA-818)가 걸리는 사람은 그것만 본다(하루 3회차). 게스트의 분석 한도는 그때 보지 않는다.
      * 그 밖에는 게스트의 분석 한도다.
      */
     private Quota coachingQuota(UUID userId, boolean guest) {
@@ -342,6 +345,7 @@ public class PracticeService {
     }
 
     private PracticeView answer(Started started, Quota quota) {
+        if (started.outcome() == PracticeRepository.StartOutcome.CREATED) analysisQueue.added();
         return switch (started.outcome()) {
             case CREATED, REPLAYED -> poster(started.practice());
             case VIDEO_NOT_READY -> throw new ApiException(422, "video_not_ready");

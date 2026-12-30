@@ -13,6 +13,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.community.challenge.app.EntryMedia;
+import com.acttub.actingapi.community.challenge.app.EntryModerationRepository;
+import com.acttub.actingapi.community.challenge.app.EntryModerationVerdict;
 import com.acttub.actingapi.community.challenge.app.EntryMosaicWorker;
 import com.acttub.actingapi.community.challenge.app.EntryMosaics;
 import com.acttub.actingapi.community.challenge.app.EntryRepository;
@@ -79,6 +81,7 @@ class ChallengeEntryIT {
     @Autowired MutableClock clock;
     @Autowired EntryRepository entryRepository;
     @Autowired EntryMosaicWorker mosaicWorker;
+    @Autowired EntryModerationRepository moderations;
     UUID user;
     String bearer;
 
@@ -115,7 +118,8 @@ class ChallengeEntryIT {
 
         assertThat(mosaicWorker.runOnce()).isTrue();
         assertThat(mosaicWorker.runOnce()).isFalse();
-        String mosaic = "videos/" + video + ".mosaic-" + id + ".mp4";
+        String mosaic = jdbc.queryForObject("SELECT mosaic_key FROM challenge_entries WHERE id=?::uuid", String.class, id);
+        assertThat(mosaic).startsWith("videos/" + video + ".mosaic-" + id + "-");
         assertThat(Media.RENDERED).containsExactly(mosaic);
         JsonNode page = response(get("/v2/challenges/{id}/entries", challenge), 200, other);
         assertThat(ids(page)).containsExactly(id);
@@ -146,9 +150,16 @@ class ChallengeEntryIT {
         assertThat(off.path("original_playback_url").isNull()).isTrue();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM account_cleanup_operations WHERE kind='object_delete'", Integer.class))
                 .isPositive();
+
+        // 다시 켜면 다른 파일로 만든다 — 장부가 앞 사본을 늦게 지워도 새 사본은 남는다.
+        response(patch("/v2/entries/{id}", id).content("{\"face_mosaic\":true}"), 200);
+        assertThat(mosaicWorker.runOnce()).isTrue();
+        String remade = jdbc.queryForObject("SELECT mosaic_key FROM challenge_entries WHERE id=?::uuid", String.class, id);
+        assertThat(Media.RENDERED).containsExactly(mosaic, remade).doesNotHaveDuplicates();
+        assertThat(LenientJson.asText(response(get("/v2/entries/{id}", id), 200, other).path("playback_url"))).isEqualTo("https://play.test/" + remade);
     }
 
-    @Test void faceMosaic_aVideoWithoutAFaceIsPublishedAsTheOriginalWithTheMosaicOff() throws Exception {
+    @Test void faceMosaic_aVideoWithoutAFaceIsPublishedAsTheOriginalOnlyWhenTheModerationAgrees() throws Exception {
         UUID challenge = challenge(NOW.plus(Duration.ofDays(7)));
         UUID video = video(user, 30_000);
         JsonNode entry = enter(challenge, video, "private", 201);
@@ -163,12 +174,24 @@ class ChallengeEntryIT {
         assertThat(mosaicWorker.runOnce()).isTrue();
         assertThat(mosaicWorker.runOnce()).isFalse();
         assertThat(Media.RENDERED).isEmpty();
-        // 가릴 얼굴이 없으니 모자이크를 끄고 원본으로 공개한다.
+        // AI 검사가 아직 답하지 않았다 — 공개하지 않고 본인에게 묻는다. 옛 앱은 failed 로 읽는다.
+        String other = token(member("다른 배우"));
+        JsonNode asked = response(get("/v2/me/challenge-entries"), 200).path("entries").get(0);
+        assertThat(LenientJson.asBoolean(asked.path("face_mosaic"))).isTrue();
+        assertThat(LenientJson.asText(asked.path("mosaic_status"))).isEqualTo("failed");
+        assertThat(LenientJson.asText(asked.path("mosaic_failure"))).isEqualTo("no_face");
+        assertThat(response(get("/v2/challenges/{id}/entries", challenge), 200, other).path("entries")).isEmpty();
+        response(get("/v2/entries/{id}", id), 404, other);
+        response(get("/v2/public/entries/{id}", id), 404, other);
+
+        // 검사도 얼굴이 없다고 하면 모자이크를 끄고 원본으로 공개한다.
+        moderations.judged(moderations.claim(3, NOW), new EntryModerationVerdict(EntryModerationVerdict.Decision.PASS, "none", null, false),
+                "m", NOW);
         JsonNode mine = edit(id, Map.of("caption", "그대로"), 200);
         assertThat(LenientJson.asBoolean(mine.path("face_mosaic"))).isFalse();
         assertThat(mine.path("mosaic_status").isNull()).isTrue();
+        assertThat(mine.path("mosaic_failure").isNull()).isTrue();
         assertThat(jdbc.queryForObject("SELECT mosaic_key FROM challenge_entries WHERE id=?::uuid", String.class, id)).isNull();
-        String other = token(member("다른 배우"));
         JsonNode page = response(get("/v2/challenges/{id}/entries", challenge), 200, other);
         assertThat(ids(page)).containsExactly(id);
         assertThat(LenientJson.asText(page.path("entries").get(0).path("playback_url"))).isEqualTo("https://play.test/videos/" + video);
@@ -176,6 +199,27 @@ class ChallengeEntryIT {
         assertThat(LenientJson.asText(seen.path("playback_url"))).isEqualTo("https://play.test/videos/" + video);
         assertThat(seen.path("original_playback_url").isNull()).isTrue();
         response(get("/v2/public/entries/{id}", id), 200, other);
+    }
+
+    @Test void faceMosaic_theOwnerCanPublishTheOriginalWhenNoFaceWasFoundButTheModerationSawOne() throws Exception {
+        UUID challenge = challenge(NOW.plus(Duration.ofDays(7)));
+        UUID video = video(user, 30_000);
+        Media.FACE = false;
+        String id = LenientJson.asText(response(post("/v2/challenges/{id}/entries", challenge).content(json.writeValueAsString(Map.of(
+                "request_id", UUID.randomUUID(), "video_id", video, "visibility", "public", "face_mosaic", true))), 201)
+                .path("id"));
+        moderations.judged(moderations.claim(3, NOW), new EntryModerationVerdict(EntryModerationVerdict.Decision.PASS, "none", null, true),
+                "m", NOW);
+        assertThat(mosaicWorker.runOnce()).isTrue();
+        String other = token(member("다른 배우"));
+        response(get("/v2/entries/{id}", id), 404, other);
+        assertThat(LenientJson.asText(response(get("/v2/me/challenge-entries"), 200).path("entries").get(0).path("mosaic_failure")))
+                .isEqualTo("no_face");
+
+        JsonNode off = response(patch("/v2/entries/{id}", id).content("{\"face_mosaic\":false}"), 200);
+        assertThat(off.path("mosaic_failure").isNull()).isTrue();
+        assertThat(LenientJson.asText(response(get("/v2/entries/{id}", id), 200, other).path("playback_url")))
+                .isEqualTo("https://play.test/videos/" + video);
     }
 
     @Test void faceMosaic_aLateNoFaceResultLeavesAnEntryTheOwnerChangedMeanwhile() throws Exception {
@@ -189,7 +233,7 @@ class ChallengeEntryIT {
         // 그사이 본인이 끄고 다시 켰다 — 시도 수가 0으로 돌아가 늦게 온 결과는 이 참여작을 바꾸지 않는다.
         response(patch("/v2/entries/{id}", id).content("{\"face_mosaic\":false}"), 200);
         response(patch("/v2/entries/{id}", id).content("{\"face_mosaic\":true}"), 200);
-        entryRepository.skipMosaic(stale, NOW);
+        entryRepository.missFace(stale, NOW);
         var row = jdbc.queryForMap("SELECT face_mosaic,mosaic_status,mosaic_attempts FROM challenge_entries WHERE id=?::uuid", id);
         assertThat(row.get("face_mosaic")).isEqualTo(true);
         assertThat(row.get("mosaic_status")).isEqualTo("pending");
@@ -198,8 +242,8 @@ class ChallengeEntryIT {
         var fresh = entryRepository.claimMosaic(3, NOW);
         assertThat(fresh).isNotNull();
         assertThat(fresh.attempts()).isEqualTo(1);
-        entryRepository.skipMosaic(fresh, NOW);
-        assertThat(jdbc.queryForObject("SELECT face_mosaic FROM challenge_entries WHERE id=?::uuid", Boolean.class, id)).isFalse();
+        entryRepository.missFace(fresh, NOW);
+        assertThat(jdbc.queryForObject("SELECT mosaic_status FROM challenge_entries WHERE id=?::uuid", String.class, id)).isEqualTo("no_face");
     }
 
     @Test void faceMosaic_aDeletedEntryDropsItsMosaicAndALateRenderIsNotAttached() throws Exception {
@@ -211,7 +255,8 @@ class ChallengeEntryIT {
         var job = entryRepository.claimMosaic(3, NOW);
         assertThat(job).isNotNull();
         response(delete("/v2/entries/{id}", id), 204);
-        assertThat(entryRepository.attachMosaic(job, "videos/" + video + ".mosaic-" + id + ".mp4", NOW)).hasSize(1);
+        String late = "videos/" + video + ".mosaic-" + id + ".mp4";
+        assertThat(entryRepository.attachMosaic(job, late, entryRepository.holdRendered(user, late, NOW), NOW)).hasSize(1);
         assertThat(jdbc.queryForObject("SELECT mosaic_key FROM challenge_entries WHERE id=?::uuid", String.class, id)).isNull();
     }
 
@@ -377,6 +422,30 @@ class ChallengeEntryIT {
                 .containsEntry("moderation_status", "pending").containsEntry("moderation_attempts", 0);
         edit(closed, Map.of("caption", "비공개 캡션"), 200);
         assertThat(moderationOf(closed)).isNull();
+        edit(closed, Map.of("visibility", "public"), 200);
+        assertThat(moderationOf(closed)).isEqualTo("pending");
+    }
+
+    @Test void challengeEntry_captionChangesThatNeedAnotherAiCheckAreLimitedPerDay() throws Exception {
+        UUID challenge = challenge(NOW.plus(Duration.ofDays(7)));
+        String open = LenientJson.asText(enter(challenge, video(user, 30_000), "public", 201).path("id"));
+        String closed = LenientJson.asText(enter(challenge, video(user, 30_000), "private", 201).path("id"));
+        for (int change = 1; change <= 20; change++) edit(open, Map.of("caption", "캡션 " + change), 200);
+        jdbc.update("UPDATE challenge_entries SET moderation_status='passed' WHERE id=?::uuid", open);
+
+        assertThat(LenientJson.asText(edit(open, Map.of("caption", "하나 더"), 429).path("detail"))).isEqualTo("daily_entry_limit");
+        assertThat(jdbc.queryForMap("SELECT caption,moderation_status FROM challenge_entries WHERE id=?::uuid", open))
+                .as("막힌 수정은 아무것도 바꾸지 않는다").containsEntry("caption", "캡션 20").containsEntry("moderation_status", "passed");
+
+        // 검사를 다시 부르지 않는 것은 막지 않는다.
+        edit(open, Map.of("caption", "캡션 20"), 200);
+        edit(open, Map.of("visibility", "private"), 200);
+        edit(open, Map.of("visibility", "public"), 200);
+        edit(open, Map.of("caption", "비공개 캡션", "visibility", "private"), 200);
+        // 비공개에서 바꾼 캡션도 공개할 때 검사하므로 같은 한도다.
+        assertThat(LenientJson.asText(edit(open, Map.of("visibility", "public"), 429).path("detail"))).isEqualTo("daily_entry_limit");
+        assertThat(jdbc.queryForObject("SELECT visibility FROM challenge_entries WHERE id=?::uuid", String.class, open)).isEqualTo("private");
+        // 처음 공개하는 참여작의 첫 검사는 세지 않는다.
         edit(closed, Map.of("visibility", "public"), 200);
         assertThat(moderationOf(closed)).isEqualTo("pending");
     }
@@ -657,17 +726,16 @@ class ChallengeEntryIT {
                 .isEqualTo("cursor_expired");
     }
 
-    @Test void challengeBrowse_countsViewsOncePerEventAndNeverForTheAuthor() throws Exception {
+    @Test void challengeBrowse_countsAPersonsViewsOncePerDayAndNeverForTheAuthor() throws Exception {
         UUID challenge = challenge(NOW.plus(Duration.ofDays(7)));
         String entry = LenientJson.asText(enter(challenge, video(user, 30_000), "public", 201).path("id"));
         String viewer = token(member("관객"));
-        UUID event = UUID.randomUUID();
-        response(post("/v2/entries/{id}/views", entry).content(view(event)), 204, viewer);
-        response(post("/v2/entries/{id}/views", entry).content(view(event)), 204, viewer);
+        response(post("/v2/entries/{id}/views", entry).content(view(UUID.randomUUID())), 204, viewer);
+        response(post("/v2/entries/{id}/views", entry).content(view(UUID.randomUUID())), 204, viewer);
         response(post("/v2/entries/{id}/views", entry).content(view(UUID.randomUUID())), 204);
         assertThat(jdbc.queryForObject("SELECT view_count FROM challenge_entries WHERE id=?::uuid", Long.class, entry)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM entry_view_events", Integer.class)).isEqualTo(1);
-        response(post("/v2/entries/{id}/views", entry).content(view(UUID.randomUUID())), 204, viewer);
+        response(post("/v2/entries/{id}/views", entry).content(view(UUID.randomUUID())), 204, token(member("다른 관객")));
         assertThat(LenientJson.asInt(response(get("/v2/entries/{id}", entry), 200, viewer).path("view_count"))).isEqualTo(2);
         clock.advance(Duration.ofDays(8));
         entryRepository.settle(clock.instant());

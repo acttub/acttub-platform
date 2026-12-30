@@ -4,8 +4,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.reading.reading.app.ScriptCocreateService;
-import com.acttub.actingapi.reading.reading.domain.CocreatedScript;
+import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateService;
+import com.acttub.actingapi.reading.reading.domain.script.CocreatedScript;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 import io.swagger.v3.oas.annotations.media.Schema;

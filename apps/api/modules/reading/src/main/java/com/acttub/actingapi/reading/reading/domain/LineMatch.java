@@ -14,8 +14,7 @@ import java.util.regex.Pattern;
  * <p>대사를 끝까지 말하고 뒤에 말을 덧붙였으면(「방 더러워...」를 「방 더러워 안 쳤어」로) 말한 것의 앞부분만 대본과 견준다 —
  * 대사는 다 말했으니 맞게 읽은 것이다(SOMA-727). 앞에 덧붙인 말은 그대로 견준다.
  *
- * <p>앱 {@code lib/reading/match.ts} 에서 옮긴 규칙이고 웹 {@code quiz/match.ts} 와 같다(덧붙인 말 규칙은 서버만). 기기와 결과가 같도록 글자를
- * JavaScript 문자열처럼 다룬다 — 편집 거리는 UTF-16 단위로, 한도는 코드 포인트로 잰다.
+ * <p>기기가 대조하던 때의 결과와 같도록 글자를 JavaScript 문자열처럼 다룬다 — 편집 거리는 UTF-16 단위로, 한도는 코드 포인트로 잰다.
  */
 public final class LineMatch {
     public static final double PASS_THRESHOLD = 0.72;
@@ -26,7 +25,6 @@ public final class LineMatch {
      */
     static final int INPUT_MAX = 1000;
 
-    private static final Pattern BRACKETED = Pattern.compile("[(（\\[【][^)）\\]】]*[)）\\]】]");
     /** 문자·숫자가 아닌 것과 「ㅋㅋ·ㅎㅎ·ㅠㅠ」 같은 낱자모(한글 호환 자모) — 소리 내 읽는 글자가 아니다(SOMA-646). */
     private static final Pattern NOT_SPOKEN = Pattern.compile("[^\\p{L}\\p{N}]+|[\\u3131-\\u318E]+");
     private static final String CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
@@ -67,29 +65,16 @@ public final class LineMatch {
         if (a.length() <= m || m == 0) {
             return similarity(said, target);
         }
-        // 열 j 는 「말한 것 앞 j 자모」 대 「대본 앞 i 자모」의 편집 거리. 마지막 행이 대본 전체와 앞 j 자모의 거리다.
-        int[] col = new int[m + 1];
-        for (int i = 0; i <= m; i++) {
-            col[i] = i;
-        }
+        int[] distances = distances(b, a);
         double best = 0;
-        for (int j = 1; j <= a.length(); j++) {
-            int diagonal = col[0];
-            col[0] = j;
-            char c = a.charAt(j - 1);
-            for (int i = 1; i <= m; i++) {
-                int up = col[i];
-                col[i] = Math.min(Math.min(up + 1, col[i - 1] + 1), diagonal + (b.charAt(i - 1) == c ? 0 : 1));
-                diagonal = up;
-            }
-            best = Math.max(best, 1 - (double) col[m] / Math.max(m, j));
+        for (int j = 1; j < distances.length; j++) {
+            best = Math.max(best, 1 - (double) distances[j] / Math.max(m, j));
         }
         return best;
     }
 
     static String normalize(String text) {
-        String withoutDirections = BRACKETED.matcher(text).replaceAll("");
-        return NOT_SPOKEN.matcher(withoutDirections).replaceAll("").toLowerCase(Locale.ROOT);
+        return NOT_SPOKEN.matcher(BracketedText.replace(text, "")).replaceAll("").toLowerCase(Locale.ROOT);
     }
 
     static double similarity(String said, String target) {
@@ -114,17 +99,16 @@ public final class LineMatch {
         return out.toString();
     }
 
-    /**
-     * 편집 거리(UTF-16 단위). 진행 저장 한 번에 300줄 넘게 비교하므로 표를 채우지 않고 비트 병렬(Myers·Hyyrö)로 센다 —
-     * 줄마다 열 하나를 64행씩 한 번에 넘긴다.
-     */
+    /** 편집 거리(UTF-16 단위). */
     static int levenshtein(String a, String b) {
-        if (a.isEmpty()) {
-            return b.length();
-        }
-        if (b.isEmpty()) {
-            return a.length();
-        }
+        return a.isEmpty() ? b.length() : distances(a, b)[b.length()];
+    }
+
+    /**
+     * {@code a} 와 「{@code b} 의 앞 j 단위」의 편집 거리를 j 마다(0부터). 진행 저장 한 번에 300줄 넘게 비교하므로 표를 채우지 않고
+     * 비트 병렬(Myers·Hyyrö)로 센다 — 열 하나를 64행씩 한 번에 넘긴다. {@code a} 는 비어 있지 않다.
+     */
+    private static int[] distances(String a, String b) {
         int rows = a.length();
         int blocks = (rows + 63) / 64;
         Map<Character, long[]> equal = new HashMap<>();
@@ -136,7 +120,8 @@ public final class LineMatch {
         Arrays.fill(plus, -1L);
         long lastRow = 1L << ((rows - 1) % 64);
         long[] none = new long[blocks];
-        int score = rows;
+        int[] scores = new int[b.length() + 1];
+        scores[0] = rows;
         for (int j = 0; j < b.length(); j++) {
             long[] eq = equal.getOrDefault(b.charAt(j), none);
             int carry = 1;
@@ -164,8 +149,8 @@ public final class LineMatch {
                 minus[block] = ph & xv;
                 carry = out;
             }
-            score += carry;
+            scores[j + 1] = scores[j] + carry;
         }
-        return score;
+        return scores;
     }
 }

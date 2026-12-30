@@ -2,13 +2,17 @@ package com.acttub.actingapi.coaching.coach.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -17,6 +21,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Loaded;
+import com.acttub.actingapi.coaching.coach.app.ConversationRepository.NewNote;
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Saved;
 import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
 import com.acttub.actingapi.integration.llm.StructuredJson;
@@ -27,6 +32,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -36,8 +42,7 @@ import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
 /** practice.coach: 시작·답·재전송·충돌·종료 사유를 저장소와 엔진 사이에서 어떻게 다루는지. */
 class ConversationServiceTest {
     final ConversationRepository conversations = mock(ConversationRepository.class);
-    final CoachEngine coach = mock(CoachEngine.class);
-    final NoteWriter notes = mock(NoteWriter.class);
+    final Coach coach = mock(Coach.class);
     final CoachProfile profiles = mock(CoachProfile.class);
     final CoachMemory memory = mock(CoachMemory.class);
     final ConversationClosedListener listener = mock(ConversationClosedListener.class);
@@ -58,7 +63,7 @@ class ConversationServiceTest {
     }
 
     ConversationService service(ConversationClosedListener closed) {
-        return new ConversationService(conversations, coach, notes, clock, closed, profiles, memory, failures, null);
+        return new ConversationService(conversations, coach, clock, closed, profiles, memory, failures, null);
     }
 
     CoachSessionSnapshot session(String status, String version, JsonNode state, String... turns) {
@@ -68,34 +73,39 @@ class ConversationServiceTest {
                 status, "", list, PriorContext.EMPTY, version, 2, state, null);
     }
 
-    CoachResult result(CoachSessionSnapshot session, String message, String status, ObjectNode handoff) {
-        return new CoachResult(session, new CoachReply(message, status, handoff));
+    /** @param endReason 엔진이 세션에 남긴 종료 사유. 열려 있으면 {@code null} */
+    CoachResult result(CoachSessionSnapshot session, String message, String status, String endReason) {
+        CoachSessionSnapshot after = endReason == null ? session : session.withCoachingState(session.experienceVersion(),
+                session.stateRevision(), session.coachingState(), "closed", endReason);
+        return new CoachResult(after, new CoachReply(message, status));
     }
 
     @Test void aStartThatRacedWithAnIdenticalRequestReturnsTheSavedOpening() {
-        when(conversations.loadByPractice(user, practice)).thenReturn(new Loaded(practice, null, "conversing", session("open", "legacy", null)));
+        when(conversations.loadByPractice(user, practice)).thenReturn(new Loaded(practice, null, "conversing", session("open", "three_layers_v1", null)));
         when(conversations.open(eq(practice), any(), any())).thenReturn(conversation);
         when(conversations.loadByConversation(user, conversation))
-                .thenReturn(new Loaded(practice, conversation, "conversing", session("open", "legacy", null, "먼저 저장된 첫 질문")));
+                .thenReturn(new Loaded(practice, conversation, "conversing", session("open", "three_layers_v1", loopState(), "먼저 저장된 첫 질문")));
         var turn = service(listener).start(user, practice, UUID.randomUUID());
         assertThat(turn.coachMessage()).isEqualTo("먼저 저장된 첫 질문");
         assertThat(turn.coachReplyCount()).isEqualTo(1);
-        verify(coach, never()).start(any(), any());
+        verify(coach, never()).turn(any(), any(), any(), any());
     }
 
     @Test void aStreamedStartBeginsTheStreamAndAClosingOpeningWithoutListenerStillWritesTheNote() {
-        CoachSessionSnapshot empty = session("open", "legacy", null);
+        CoachSessionSnapshot empty = session("open", "three_layers_v1", null);
+        CoachSessionSnapshot spoken = session("open", "three_layers_v1", loopState(), "오늘은 여기까지 할게요");
         when(conversations.loadByPractice(user, practice)).thenReturn(new Loaded(practice, null, "conversing", empty));
         when(conversations.open(eq(practice), any(), any())).thenReturn(conversation);
         when(conversations.loadByConversation(user, conversation))
                 .thenReturn(new Loaded(practice, conversation, "conversing", empty))
-                .thenReturn(new Loaded(practice, conversation, "conversing", session("closed", "legacy", null, "오늘은 여기까지 할게요")));
-        ObjectNode handoff = StructuredJson.MAPPER.createObjectNode().put("end_reason", "turn_budget");
-        when(coach.start(any(), eq(conversation), eq(stream))).thenReturn(result(empty, "오늘은 여기까지 할게요", "complete", handoff));
+                .thenReturn(new Loaded(practice, conversation, "conversing", session("closed", "three_layers_v1", loopState(), "오늘은 여기까지 할게요")));
+        when(coach.turn(any(), isNull(), eq(conversation), eq(stream))).thenReturn(result(spoken, "오늘은 여기까지 할게요", "complete", "turn_budget"));
         var turn = service(null).start(user, practice, UUID.randomUUID(), stream);
         assertThat(streamed).containsExactly("begin");
-        verify(conversations).saveOpening(eq(conversation), eq("오늘은 여기까지 할게요"), any(), eq("limit"), any());
-        verify(notes).write(any(), any(), anyLong(), any());
+        ArgumentCaptor<NewNote> note = ArgumentCaptor.forClass(NewNote.class);
+        verify(conversations).saveOpening(eq(conversation), eq("오늘은 여기까지 할게요"), any(), eq("limit"), note.capture(), any());
+        assertThat(note.getValue().kind()).isEqualTo("record_only");
+        assertThat(note.getValue().sourceRevision()).as("닫는 저장이 만들 revision").isEqualTo(3);
         assertThat(turn.status()).isEqualTo("closed");
     }
 
@@ -106,59 +116,91 @@ class ConversationServiceTest {
     }
 
     @Test void aReplySavedAfterAnotherDeviceMovedTheRevisionIsAConflict() {
-        CoachSessionSnapshot open = session("open", "legacy", null, "첫 질문");
+        CoachSessionSnapshot open = session("open", "three_layers_v1", loopState(), "첫 질문");
         openConversation(open);
-        when(coach.reply(any(), eq("붙잡고 싶었어"), eq(conversation))).thenReturn(result(open, "그 마음이군요.", "open", null));
-        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
+        when(coach.turn(any(), eq("붙잡고 싶었어"), eq(conversation), isNull())).thenReturn(result(open, "그 마음이군요.", "open", null));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
                 .thenReturn(null);
         assertThatThrownBy(() -> service(listener).reply(user, conversation, UUID.randomUUID(), "붙잡고 싶었어", 2L))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(409))
                 .hasMessage("conversation_conflict");
-        verify(notes, never()).write(any(), any(), anyLong(), any());
+    }
+
+    /** 답을 만드는 동안 같은 대화에 다른 답이 오면 모델을 부르지 않는다. 이미 저장된 요청의 재전송은 그 결과를 받고, 끝난 뒤에는 다시 답할 수 있다. */
+    @Test void aConversationMakesOneReplyAtATime() {
+        CoachSessionSnapshot open = session("open", "three_layers_v1", loopState(), "첫 질문");
+        openConversation(open);
+        UUID saved = UUID.randomUUID();
+        when(conversations.findReplay(eq(conversation), eq(saved), anyString()))
+                .thenReturn(new ConversationRepository.Replay(false, "먼저 저장된 말", "open", null, 2, 1));
+        ConversationService service = service(listener);
+        List<String> during = new ArrayList<>();
+        when(coach.turn(any(), eq("붙잡고 싶었어"), eq(conversation), isNull())).thenAnswer(call -> {
+            assertThatThrownBy(() -> service.reply(user, conversation, UUID.randomUUID(), "다른 답", null))
+                    .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(409))
+                    .hasMessage("conversation_conflict");
+            during.add(service.reply(user, conversation, saved, "앞서 보낸 답", null).coachMessage());
+            return result(open, "그 마음이군요.", "open", null);
+        });
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
+                .thenReturn(new Saved(3, "open", null, 2));
+
+        service.reply(user, conversation, UUID.randomUUID(), "붙잡고 싶었어", null);
+        assertThat(during).containsExactly("먼저 저장된 말");
+        verify(coach).turn(any(), any(), any(), any());
+
+        service.reply(user, conversation, UUID.randomUUID(), "붙잡고 싶었어", null);
+        assertThat(during).as("앞선 답이 끝나면 다음 답을 받는다").hasSize(2);
+    }
+
+    /** 연습 루프 전에 시작한 대화는 읽기만 한다. 마이그레이션이 닫지만, 배포가 겹치는 동안 옛 서버가 연 것이 남을 수 있다. */
+    @Test void aConversationFromBeforeThePracticeLoopIsReadableButTakesNoReply() {
+        openConversation(session("open", "legacy", null, "옛 첫 질문"));
+        assertThatThrownBy(() -> service(listener).reply(user, conversation, UUID.randomUUID(), "붙잡고 싶었어", 2L))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(409))
+                .hasMessage("conversation_closed");
+        verify(coach, never()).turn(any(), any(), any(), any());
     }
 
     @Test void aStreamedClosingReplyFallsBackToTheSessionsCloseReason() {
-        CoachSessionSnapshot open = session("open", "legacy", null, "첫 질문");
+        CoachSessionSnapshot open = session("open", "three_layers_v1", loopState(), "첫 질문");
         openConversation(open);
         CoachSessionSnapshot after = new CoachSessionSnapshot(open.sessionId(), practice, user, null, "", "", "", 8000, "그 외",
-                "그 외", "", "closed", "actor_finished", open.turns(), PriorContext.EMPTY, "legacy", 3, null, null);
-        when(coach.reply(any(), eq("그만할게"), eq(conversation), eq(stream))).thenReturn(result(after, "고마워요.", "complete", null));
-        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
+                "그 외", "", "closed", "actor_finished", open.turns(), PriorContext.EMPTY, "three_layers_v1", 3, null, null);
+        when(coach.turn(any(), eq("그만할게"), eq(conversation), eq(stream))).thenReturn(result(after, "고마워요.", "complete", null));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
                 .thenReturn(new Saved(3, "closed", "user_ended", 2));
         var turn = service(null).reply(user, conversation, UUID.randomUUID(), "그만할게", null, stream);
         assertThat(streamed).containsExactly("begin");
         verify(conversations).appendTurn(eq(conversation), eq(2L), any(), anyString(), eq("그만할게"), eq("고마워요."), any(),
-                eq("closed"), eq("user_ended"), any());
+                eq("closed"), eq("user_ended"), any(), any());
         assertThat(turn.closeReason()).isEqualTo("user_ended");
-        assertThat(turn.replyLimit()).isEqualTo(ConversationService.LEGACY_REPLY_LIMIT);
+        assertThat(turn.replyLimit()).isEqualTo(ReplyBudget.THREE_LAYERS);
     }
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {"  "})
-    void missingEndReasonStaysANormalCompletionForTheLegacyEngine(String reason) {
-        CoachSessionSnapshot open = session("open", "legacy", null, "첫 질문");
+    void missingEndReasonStaysANormalCompletion(String reason) {
+        CoachSessionSnapshot open = session("open", "three_layers_v1", loopState(), "첫 질문");
         openConversation(open);
-        ObjectNode handoff = reason == null ? null : StructuredJson.MAPPER.createObjectNode().put("end_reason", reason);
-        when(coach.reply(any(), anyString(), eq(conversation))).thenReturn(result(open, "정리할게요.", "complete", handoff));
-        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
+        when(coach.turn(any(), anyString(), eq(conversation), isNull())).thenReturn(result(open, "정리할게요.", "complete", reason));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
                 .thenReturn(new Saved(3, "closed", "exhausted", 2));
         service(listener).reply(user, conversation, UUID.randomUUID(), "정리해줘", 2L);
-        verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), eq("closed"), eq("exhausted"), any());
+        verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), eq("closed"), eq("exhausted"), any(), any());
         verify(listener).onConversationClosed(user, practice);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"unexpected_reason"})
     void unrecognizedEndReasonsRemainDistinguishable(String reason) {
-        CoachSessionSnapshot open = session("open", "legacy", null, "첫 질문");
+        CoachSessionSnapshot open = session("open", "three_layers_v1", loopState(), "첫 질문");
         openConversation(open);
-        ObjectNode handoff = reason == null ? null : StructuredJson.MAPPER.createObjectNode().put("end_reason", reason);
-        when(coach.reply(any(), anyString(), eq(conversation))).thenReturn(result(open, "정리할게요.", "complete", handoff));
-        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
+        when(coach.turn(any(), anyString(), eq(conversation), isNull())).thenReturn(result(open, "정리할게요.", "complete", reason));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
                 .thenReturn(new Saved(3, "closed", "unknown", 2));
         service(listener).reply(user, conversation, UUID.randomUUID(), "정리해줘", 2L);
-        verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), eq("closed"), eq("unknown"), any());
+        verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), eq("closed"), eq("unknown"), any(), any());
         verify(listener).onConversationClosed(user, practice);
     }
 
@@ -167,14 +209,13 @@ class ConversationServiceTest {
             "user_ended,user_ended", "system_failure,system_failure", "purpose_closed,purpose_closed",
             "input_rejected,input_rejected", "unknown,unknown"})
     void knownEndReasonsKeepTheirStorageMeaning(String reason, String stored) {
-        CoachSessionSnapshot open = session("open", "legacy", null, "첫 질문");
+        CoachSessionSnapshot open = session("open", "three_layers_v1", loopState(), "첫 질문");
         openConversation(open);
-        ObjectNode handoff = StructuredJson.MAPPER.createObjectNode().put("end_reason", reason);
-        when(coach.reply(any(), anyString(), eq(conversation))).thenReturn(result(open, "정리할게요.", "complete", handoff));
-        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
+        when(coach.turn(any(), anyString(), eq(conversation), isNull())).thenReturn(result(open, "정리할게요.", "complete", reason));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
                 .thenReturn(new Saved(3, "closed", stored, 2));
         service(listener).reply(user, conversation, UUID.randomUUID(), "정리해줘", 2L);
-        verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), eq("closed"), eq(stored), any());
+        verify(conversations).appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), eq("closed"), eq(stored), any(), any());
     }
 
     @Test void theDisplayedLimitDropsToTheNextReplyOnlyWhileAnOpenLoopIsAboutToClose() {
@@ -200,6 +241,7 @@ class ConversationServiceTest {
         assertThatThrownBy(() -> service(listener).reply(user, conversation, UUID.randomUUID(), "Z\u0325\u031c\u0318algo", 2L))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(400))
                 .hasMessage("unreadable_text");
+        verifyNoInteractions(coach, conversations);
     }
 
     @Test void readingAMissingConversationOrNoteIsNotFound() {
@@ -211,8 +253,8 @@ class ConversationServiceTest {
     // --- SOMA-780: 첫 질문 미리 쓰기 ---
 
     @Test void thePrewriteOpensTheConversationAndTheAppsStartReceivesTheSavedQuestion() {
-        CoachSessionSnapshot empty = session("open", "legacy", null);
-        CoachSessionSnapshot saved = session("open", "legacy", null, "미리 쓴 첫 질문");
+        CoachSessionSnapshot empty = session("open", "three_layers_v1", null);
+        CoachSessionSnapshot saved = session("open", "three_layers_v1", loopState(), "미리 쓴 첫 질문");
         when(conversations.loadByPractice(user, practice))
                 .thenReturn(new Loaded(practice, null, "conversing", empty))
                 .thenReturn(new Loaded(practice, null, "conversing", empty))
@@ -221,22 +263,22 @@ class ConversationServiceTest {
         when(conversations.loadByConversation(user, conversation))
                 .thenReturn(new Loaded(practice, conversation, "conversing", empty))
                 .thenReturn(new Loaded(practice, conversation, "conversing", saved));
-        when(coach.start(any(), eq(conversation))).thenReturn(result(empty, "미리 쓴 첫 질문", "open", null));
+        when(coach.turn(any(), isNull(), eq(conversation), isNull())).thenReturn(result(empty, "미리 쓴 첫 질문", "open", null));
         var service = service(listener);
 
         service.prewriteStart(user, practice);
         var turn = service.start(user, practice, UUID.randomUUID(), stream);
 
         assertThat(turn.coachMessage()).isEqualTo("미리 쓴 첫 질문");
-        verify(coach, org.mockito.Mockito.times(1)).start(any(), eq(conversation));
-        verify(conversations).saveOpening(eq(conversation), eq("미리 쓴 첫 질문"), any(), org.mockito.ArgumentMatchers.isNull(), any());
+        verify(coach, org.mockito.Mockito.times(1)).turn(any(), isNull(), eq(conversation), isNull());
+        verify(conversations).saveOpening(eq(conversation), eq("미리 쓴 첫 질문"), any(), isNull(), any(), any());
         assertThat(streamed).as("저장된 첫 질문은 조각 없이 끝에 한 번에 간다").isEmpty();
         assertThat(ConversationService.prewriteRequest(practice)).isEqualTo(ConversationService.prewriteRequest(practice));
     }
 
     @Test void anAppStartWhileThePrewriteIsWritingWaitsForItInsteadOfWritingAgain() throws Exception {
-        CoachSessionSnapshot empty = session("open", "legacy", null);
-        CoachSessionSnapshot saved = session("open", "legacy", null, "미리 쓴 첫 질문");
+        CoachSessionSnapshot empty = session("open", "three_layers_v1", null);
+        CoachSessionSnapshot saved = session("open", "three_layers_v1", loopState(), "미리 쓴 첫 질문");
         var writing = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
         var savedYet = new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -245,7 +287,7 @@ class ConversationServiceTest {
         when(conversations.open(eq(practice), any(), any())).thenReturn(conversation);
         when(conversations.loadByConversation(user, conversation)).thenAnswer(call -> savedYet.get()
                 ? new Loaded(practice, conversation, "conversing", saved) : new Loaded(practice, conversation, "conversing", empty));
-        when(coach.start(any(), eq(conversation))).thenAnswer(call -> {
+        when(coach.turn(any(), isNull(), eq(conversation), isNull())).thenAnswer(call -> {
             writing.countDown();
             assertThat(release.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
             return result(empty, "미리 쓴 첫 질문", "open", null);
@@ -253,7 +295,7 @@ class ConversationServiceTest {
         org.mockito.Mockito.doAnswer(call -> {
             savedYet.set(true);
             return null;
-        }).when(conversations).saveOpening(any(), any(), any(), any(), any());
+        }).when(conversations).saveOpening(any(), any(), any(), any(), any(), any());
         var service = service(listener);
 
         var prewrite = java.util.concurrent.CompletableFuture.runAsync(() -> service.prewriteStart(user, practice));
@@ -265,12 +307,12 @@ class ConversationServiceTest {
 
         assertThat(app.get(5, java.util.concurrent.TimeUnit.SECONDS).coachMessage()).isEqualTo("미리 쓴 첫 질문");
         prewrite.get(5, java.util.concurrent.TimeUnit.SECONDS);
-        verify(coach, org.mockito.Mockito.times(1)).start(any(), eq(conversation));
+        verify(coach, org.mockito.Mockito.times(1)).turn(any(), isNull(), eq(conversation), isNull());
         assertThat(streamed).as("기다리는 동안 연결을 먼저 연다").containsExactly("begin");
     }
 
     @Test void anAppStartStopsWaitingForAStuckPrewriteAndWritesItself() throws Exception {
-        CoachSessionSnapshot empty = session("open", "legacy", null);
+        CoachSessionSnapshot empty = session("open", "three_layers_v1", null);
         var release = new java.util.concurrent.CountDownLatch(1);
         var writing = new java.util.concurrent.CountDownLatch(1);
         when(conversations.loadByPractice(user, practice))
@@ -279,7 +321,7 @@ class ConversationServiceTest {
                 .thenReturn(new Loaded(practice, conversation, "conversing", empty));
         when(conversations.open(eq(practice), any(), any())).thenReturn(conversation);
         when(conversations.loadByConversation(user, conversation)).thenReturn(new Loaded(practice, conversation, "conversing", empty));
-        when(coach.start(any(), eq(conversation)))
+        when(coach.turn(any(), isNull(), eq(conversation), isNull()))
                 .thenAnswer(call -> {
                     writing.countDown();
                     release.await(5, java.util.concurrent.TimeUnit.SECONDS);
@@ -294,39 +336,39 @@ class ConversationServiceTest {
         release.countDown();
         prewrite.get(5, java.util.concurrent.TimeUnit.SECONDS);
 
-        verify(conversations).saveOpening(eq(conversation), eq("앱이 쓴 첫 질문"), any(), any(), any());
+        verify(conversations).saveOpening(eq(conversation), eq("앱이 쓴 첫 질문"), any(), any(), any(), any());
         assertThat(failures.reports()).as("코치 쪽이 이미 기록한 실패는 다시 기록하지 않는다").isEmpty();
     }
 
     @Test void anAppStartWritesTheFirstQuestionIntoAnEmptyConversationLeftByAFailedPrewrite() {
-        CoachSessionSnapshot empty = session("open", "legacy", null);
+        CoachSessionSnapshot empty = session("open", "three_layers_v1", null);
         when(conversations.loadByPractice(user, practice)).thenReturn(new Loaded(practice, conversation, "conversing", empty));
         when(conversations.open(eq(practice), any(), any())).thenReturn(conversation);
         when(conversations.loadByConversation(user, conversation))
                 .thenReturn(new Loaded(practice, conversation, "conversing", empty))
-                .thenReturn(new Loaded(practice, conversation, "conversing", session("open", "legacy", null, "새로 쓴 첫 질문")));
-        when(coach.start(any(), eq(conversation), eq(stream))).thenReturn(result(empty, "새로 쓴 첫 질문", "open", null));
+                .thenReturn(new Loaded(practice, conversation, "conversing", session("open", "three_layers_v1", loopState(), "새로 쓴 첫 질문")));
+        when(coach.turn(any(), isNull(), eq(conversation), eq(stream))).thenReturn(result(empty, "새로 쓴 첫 질문", "open", null));
 
         var turn = service(listener).start(user, practice, UUID.randomUUID(), stream);
 
         assertThat(turn.coachMessage()).isEqualTo("새로 쓴 첫 질문");
-        verify(coach, org.mockito.Mockito.times(1)).start(any(), eq(conversation), eq(stream));
-        verify(conversations).saveOpening(eq(conversation), eq("새로 쓴 첫 질문"), any(), any(), any());
+        verify(coach, org.mockito.Mockito.times(1)).turn(any(), isNull(), eq(conversation), eq(stream));
+        verify(conversations).saveOpening(eq(conversation), eq("새로 쓴 첫 질문"), any(), any(), any(), any());
     }
 
     @Test void anAppStartOnAClosedConversationIsRefusedAndNeverWritesAgain() {
-        CoachSessionSnapshot closed = session("closed", "legacy", null, "첫 질문");
+        CoachSessionSnapshot closed = session("closed", "three_layers_v1", loopState(), "첫 질문");
         when(conversations.loadByPractice(user, practice)).thenReturn(new Loaded(practice, conversation, "closed", closed));
         assertThatThrownBy(() -> service(listener).start(user, practice, UUID.randomUUID()))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(409));
-        verify(coach, never()).start(any(), any());
+        verify(coach, never()).turn(any(), any(), any(), any());
     }
 
     @Test void thePrewriteDoesNothingWhenTheAppAlreadyStartedOrAnalysisIsNotDone() {
         var service = service(listener);
         when(conversations.loadByPractice(user, practice))
-                .thenReturn(new Loaded(practice, conversation, "conversing", session("open", "legacy", null)))
-                .thenReturn(new Loaded(practice, null, "analyzing", session("open", "legacy", null)))
+                .thenReturn(new Loaded(practice, conversation, "conversing", session("open", "three_layers_v1", null)))
+                .thenReturn(new Loaded(practice, null, "analyzing", session("open", "three_layers_v1", null)))
                 .thenReturn(null);
         service.prewriteStart(user, practice);
         service.prewriteStart(user, practice);
@@ -334,18 +376,18 @@ class ConversationServiceTest {
         service.prewriteStart(null, practice);
         service.prewriteStart(user, null);
         verify(conversations, never()).open(any(), any(), any());
-        verify(coach, never()).start(any(), any());
+        verify(coach, never()).turn(any(), any(), any(), any());
     }
 
     // SOMA-946: 미리 쓰기는 요청 밖에서 돌아 말을 모른다. 회차를 만든 요청의 말로 쓴다.
     @Test void thePrewriteWritesInTheLanguageThePracticeWasCreatedIn() {
-        CoachSessionSnapshot empty = session("open", "legacy", null);
+        CoachSessionSnapshot empty = session("open", "three_layers_v1", null);
         when(conversations.practiceLanguage(user, practice)).thenReturn("en");
         when(conversations.loadByPractice(user, practice)).thenReturn(new Loaded(practice, null, "conversing", empty));
         when(conversations.open(eq(practice), any(), any())).thenReturn(conversation);
         when(conversations.loadByConversation(user, conversation)).thenReturn(new Loaded(practice, conversation, "conversing", empty));
         var seen = new java.util.concurrent.atomic.AtomicReference<java.util.Locale>();
-        when(coach.start(any(), eq(conversation))).thenAnswer(call -> {
+        when(coach.turn(any(), isNull(), eq(conversation), isNull())).thenAnswer(call -> {
             seen.set(com.acttub.actingapi.platform.web.OutputLanguage.current());
             return result(empty, "What did he want from her?", "open", null);
         });
@@ -354,18 +396,18 @@ class ConversationServiceTest {
 
         assertThat(seen.get().getLanguage()).as("영어 기기로 만든 회차는 영어로 첫 질문을 쓴다").isEqualTo("en");
         assertThat(com.acttub.actingapi.platform.web.OutputLanguage.isKorean()).as("끝나면 말을 원래대로 되돌린다").isTrue();
-        verify(conversations).saveOpening(eq(conversation), eq("What did he want from her?"), any(), any(), any());
+        verify(conversations).saveOpening(eq(conversation), eq("What did he want from her?"), any(), any(), any(), any());
     }
 
     @Test void thePrewriteLeavesAPracticeWithoutAKnownLanguageToTheApp() {
         when(conversations.practiceLanguage(user, practice)).thenReturn(null);
         when(conversations.loadByPractice(user, practice))
-                .thenReturn(new Loaded(practice, null, "conversing", session("open", "legacy", null)));
+                .thenReturn(new Loaded(practice, null, "conversing", session("open", "three_layers_v1", null)));
 
         service(listener).prewriteStart(user, practice);
 
         verify(conversations, never()).open(any(), any(), any());
-        verify(coach, never()).start(any(), any());
+        verify(coach, never()).turn(any(), any(), any(), any());
     }
 
     @Test void anUnexpectedPrewriteErrorIsReportedAndLeftToTheApp() {
@@ -409,7 +451,7 @@ class ConversationServiceTest {
         verify(conversations, never()).reopen(any(), anyLong(), any(), any());
     }
 
-    @Test void resumingRefusesStaleRevisionLegacyAndNearlyFullConversations() {
+    @Test void resumingRefusesStaleRevisionOldAndNearlyFullConversations() {
         closedConversation("three_layers_v1", loopState("비추기"), "첫", "답", "정리");
         assertThatThrownBy(() -> service(listener).resume(user, conversation, 1L))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(409))
@@ -429,18 +471,49 @@ class ConversationServiceTest {
         assertThatThrownBy(() -> service(listener).resume(user, conversation, null)).hasMessage("conversation_conflict");
     }
 
-    @Test void aResumedConversationThatClosesAgainRefreshesTheNoteAndDoesNotScheduleMemoryAgain() {
-        ObjectNode state = loopState("비추기", "답하기", "끝");
-        ((ObjectNode) state.get("practice_loop")).put("resumed_at", 3);
-        CoachSessionSnapshot open = session("open", "three_layers_v1", state, "첫", "답", "정리");
+    /** @return 답이 대화를 닫을 때 함께 저장하라고 넘긴 노트 */
+    NewNote noteSavedWithTheClosingReply(ObjectNode stateAfter, Integer resumedAt, String... turns) {
+        if (resumedAt != null) ((ObjectNode) stateAfter.get("practice_loop")).put("resumed_at", resumedAt.intValue());
+        CoachSessionSnapshot open = session("open", "three_layers_v1", stateAfter, turns);
         openConversation(open);
-        when(coach.reply(any(), eq("그만할게"), eq(conversation))).thenReturn(result(open, "여기까지.", "complete", null));
-        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any()))
-                .thenReturn(new Saved(4, "closed", "user_ended", 4));
-        when(conversations.note(user, practice)).thenReturn(null);
-        service(listener).reply(user, conversation, UUID.randomUUID(), "그만할게", 2L);
-        verify(notes).write(any(), any(), anyLong(), any(), eq(true));
-        verify(notes, never()).write(any(), any(), anyLong(), any());
+        when(coach.turn(any(), eq("그만할게"), eq(conversation), isNull())).thenReturn(result(open, "여기까지.", "complete", "actor_finished"));
+        when(conversations.appendTurn(any(), anyLong(), any(), anyString(), anyString(), anyString(), any(), anyString(), any(), any(), any()))
+                .thenReturn(new Saved(3, "closed", "user_ended", 2));
+        assertThat(service(listener).reply(user, conversation, UUID.randomUUID(), "그만할게", 2L).status()).isEqualTo("closed");
+        ArgumentCaptor<NewNote> note = ArgumentCaptor.forClass(NewNote.class);
+        verify(conversations).appendTurn(eq(conversation), eq(2L), any(), anyString(), eq("그만할게"), eq("여기까지."), any(), eq("closed"),
+                eq("user_ended"), note.capture(), any());
+        return note.getValue();
+    }
+
+    @Test void theNoteIsSavedWithTheReplyThatClosesTheConversation() {
+        NewNote note = noteSavedWithTheClosingReply(loopState("비추기", "단계: wrap\n할 일: 정리하기\n다음 테이크: 끝을 늦추기"), null, "첫", "급해서요");
+        assertThat(note.kind()).isEqualTo("action");
+        assertThat(note.nextTake()).isEqualTo("끝을 늦추기");
+        assertThat(note.sourceRevision()).isEqualTo(3);
+        assertThat(LenientJson.asText(note.summaryQuotes().path(0).path("quote"))).isEqualTo("급해서요");
+        verify(listener).onConversationClosed(user, practice);
+    }
+
+    @Test void aResumedConversationThatClosesAgainRefreshesTheNoteAndDoesNotScheduleMemoryAgain() {
+        NewNote note = noteSavedWithTheClosingReply(loopState("비추기", "단계: wrap\n할 일: 정리하기\n다음 테이크: 끝을 늦추기", "끝"), 3, "첫", "답", "정리");
+        assertThat(note.nextTake()).isEqualTo("끝을 늦추기");
         verify(listener, never()).onConversationClosed(any(), any());
+    }
+
+    @Test void aResumedConversationWithNothingNewToSayKeepsTheNoteItHas() {
+        assertThat(noteSavedWithTheClosingReply(loopState("비추기", "답하기", "끝"), 3, "첫", "답", "정리")).isNull();
+        verify(listener, never()).onConversationClosed(any(), any());
+    }
+
+    /** 노트를 계산하지 못해도 배우의 답과 닫기는 남는다. */
+    @Test void aNoteThatCannotBeComputedIsReportedAndDoesNotLoseTheReply() {
+        try (var loop = mockStatic(DirectVideoPracticeLoop.class, CALLS_REAL_METHODS)) {
+            loop.when(() -> DirectVideoPracticeLoop.note(any(), anyLong())).thenThrow(new IllegalStateException("broken state"));
+            assertThat(noteSavedWithTheClosingReply(loopState("비추기", "답하기"), null, "첫", "답")).isNull();
+        }
+        assertThat(failures.reports()).singleElement()
+                .satisfies(report -> assertThat(report.context().toString()).contains("ConversationService.closingNote"));
+        verify(listener).onConversationClosed(user, practice);
     }
 }

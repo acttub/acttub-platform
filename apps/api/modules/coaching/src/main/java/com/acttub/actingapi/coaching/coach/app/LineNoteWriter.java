@@ -1,7 +1,5 @@
 package com.acttub.actingapi.coaching.coach.app;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -13,12 +11,12 @@ import java.util.concurrent.Executors;
 
 import com.acttub.actingapi.coaching.coach.app.ConversationRepository.NoteView;
 import com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot;
+import com.acttub.actingapi.integration.llm.StructuredJson;
 import com.acttub.actingapi.platform.observability.FailureContext;
 import com.acttub.actingapi.platform.observability.FailureReporter;
-import com.acttub.actingapi.platform.observability.LlmCall;
+import com.acttub.actingapi.platform.observability.LlmRecorder;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTelemetry;
-import com.acttub.actingapi.platform.observability.LlmTokens;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -105,20 +103,13 @@ public class LineNoteWriter implements AutoCloseable {
 
     /** 모델을 부르고 성공이든 실패든 연습 세션 기록에 남긴다(SOMA-1331). 실패는 종류만 싣는다. */
     private String generate(CoachSessionSnapshot session, String prompt) {
-        Instant started = Instant.now();
-        long start = System.nanoTime();
-        try {
-            LineNoteModel.Output output = model.generate(prompt);
-            telemetry.record(new LlmCall(LlmStep.LINE_NOTE, session.practiceSessionId(), session.userId(), output.model(),
-                    prompt, output.text(), output.tokens(), started, Duration.ofNanos(System.nanoTime() - start), null,
-                    Map.of()));
-            return output.text();
-        } catch (RuntimeException failure) {
-            telemetry.record(new LlmCall(LlmStep.LINE_NOTE, session.practiceSessionId(), session.userId(), "", prompt, "",
-                    LlmTokens.unknown(), started, Duration.ofNanos(System.nanoTime() - start),
-                    failure.getClass().getSimpleName(), Map.of()));
-            throw failure;
-        }
+        return new LlmRecorder(telemetry).call(
+                new LlmRecorder.Request(LlmStep.LINE_NOTE, session.practiceSessionId(), session.userId(), "",
+                        CoachPrompt.withoutActorName(prompt, session.actorProfile()), null, Map.of()),
+                () -> model.generate(prompt),
+                output -> new LlmRecorder.Result(output.model(), CoachPrompt.withoutActorName(output.text(), session.actorProfile()),
+                        output.tokens()))
+                .text();
     }
 
     private void report(Throwable failure, UUID conversationId) {
@@ -151,7 +142,7 @@ public class LineNoteWriter implements AutoCloseable {
         if (raw == null || raw.isBlank()) return items;
         JsonNode root;
         try {
-            root = JSON.readTree(stripFence(raw));
+            root = JSON.readTree(StructuredJson.unfenced(raw));
         } catch (Exception unreadable) {
             return items;
         }
@@ -179,16 +170,6 @@ public class LineNoteWriter implements AutoCloseable {
 
     private static String text(JsonNode value) {
         return value == null || !value.isString() ? "" : LenientJson.asText(value).strip();
-    }
-
-    private static String stripFence(String raw) {
-        String trimmed = raw.strip();
-        if (trimmed.startsWith("```")) {
-            int firstBreak = trimmed.indexOf('\n');
-            int lastFence = trimmed.lastIndexOf("```");
-            if (firstBreak >= 0 && lastFence > firstBreak) return trimmed.substring(firstBreak + 1, lastFence).strip();
-        }
-        return trimmed;
     }
 
     static String loadTemplate() {

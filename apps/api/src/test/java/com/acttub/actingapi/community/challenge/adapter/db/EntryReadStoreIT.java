@@ -27,8 +27,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * 참여작 저장소({@code EntryRepository})의 조회수 기록·좋아요순의 굳힌 순서·단건 조회·보관 기간 정리를 고정한다. 목록의 순서와
- * 순위, 차단·덜 본 참여작 끼우기, 본인 기록의 분류는 {@code ChallengeEntryIT} 가 HTTP 로 본다. 여기서는 조회수 사건의 한 번만
- * 반영, 굳힌 순서 행에 적히는 값과 만료, 정리의 경계, 같은 사건을 두 요청이 함께 보낼 때, 나가는 문장을 본다.
+ * 순위, 차단·덜 본 참여작 끼우기, 본인 기록의 분류는 {@code ChallengeEntryIT} 가 HTTP 로 본다. 여기서는 조회수의 하루 한 번
+ * 반영, 굳힌 순서 행에 적히는 값과 만료, 정리의 경계, 같은 사람이 두 요청을 함께 보낼 때, 나가는 문장을 본다.
  */
 @ChallengeStoreTest
 class EntryReadStoreIT {
@@ -57,43 +57,45 @@ class EntryReadStoreIT {
     // ---- 조회수 ----
 
     @Test
-    @DisplayName("view: 남의 보이는 참여작의 재생 사건 하나가 조회수 1이다. 같은 사건 id 의 재전송과 본인 재생은 반영하지 않는다. 보이지 않으면 404 다")
-    void viewCountsEachEventOnce() {
-        UUID event = UUID.randomUUID();
+    @DisplayName("view: 남의 보이는 참여작은 한 사람이 하루(한국 날짜)에 한 번만 조회수를 올린다. 본인 재생은 반영하지 않는다. 보이지 않으면 404 다")
+    void viewCountsOnePersonOncePerKoreanDay() {
+        Instant midnight = Instant.parse("2026-11-25T15:00:00Z");
         Instant precise = now.plusNanos(123_456_789);
 
-        assertThat(entries.view(viewer, entry, event, precise)).isTrue();
-        assertThat(entries.view(viewer, entry, event, now.plusSeconds(60))).as("같은 사건").isFalse();
-        assertThat(entries.view(author, entry, UUID.randomUUID(), now)).as("본인 재생").isFalse();
-        assertThat(entries.view(viewer, entry, UUID.randomUUID(), now.plusSeconds(1))).isTrue();
+        assertThat(entries.view(viewer, entry, precise)).isTrue();
+        assertThat(entries.view(viewer, entry, midnight.minusNanos(1_000))).as("같은 날").isFalse();
+        assertThat(entries.view(author, entry, now)).as("본인 재생").isFalse();
+        assertThat(entries.view(db.member("다른 사람"), entry, now)).isTrue();
+        UUID another = db.entry(challenge, author, now.minus(Duration.ofHours(1)));
+        assertThat(entries.view(viewer, another, now)).as("다른 참여작").isTrue();
+        assertThat(entries.view(viewer, entry, midnight)).as("한국 날짜가 바뀌었다").isTrue();
 
-        assertThat(views(entry)).isEqualTo(2);
-        assertThat(db.jdbc.queryForMap("SELECT entry_id,user_id FROM entry_view_events WHERE event_id=?", event))
-                .containsEntry("entry_id", entry).containsEntry("user_id", viewer);
-        assertThat(db.instant("SELECT created_at FROM entry_view_events WHERE event_id=?", event)).isEqualTo(now.plusNanos(123_457_000));
-        assertThat(db.count("entry_view_events")).isEqualTo(2);
+        assertThat(views(entry)).isEqualTo(3);
+        assertThat(db.jdbc.queryForList("SELECT created_at FROM entry_view_events WHERE entry_id=? AND user_id=? ORDER BY created_at",
+                java.sql.Timestamp.class, entry, viewer)).extracting(java.sql.Timestamp::toInstant)
+                .containsExactly(now.plusNanos(123_457_000), midnight);
+        assertThat(db.count("entry_view_events")).isEqualTo(4);
         assertThat(db.instant("SELECT updated_at FROM challenge_entries WHERE id=?", entry)).as("조회수는 고친 시각을 바꾸지 않는다")
                 .isEqualTo(now.minus(Duration.ofHours(1)));
 
         db.jdbc.update("UPDATE challenge_entries SET visibility='private' WHERE id=?", entry);
-        assertRefused(() -> entries.view(viewer, entry, UUID.randomUUID(), now), 404, "entry_not_found");
-        assertThat(entries.view(author, entry, UUID.randomUUID(), now)).as("본인은 비공개여도 404 가 아니다").isFalse();
-        assertRefused(() -> entries.view(viewer, UUID.randomUUID(), UUID.randomUUID(), now), 404, "entry_not_found");
-        assertThat(views(entry)).isEqualTo(2);
+        assertRefused(() -> entries.view(viewer, entry, now), 404, "entry_not_found");
+        assertThat(entries.view(author, entry, now)).as("본인은 비공개여도 404 가 아니다").isFalse();
+        assertRefused(() -> entries.view(viewer, UUID.randomUUID(), now), 404, "entry_not_found");
+        assertThat(views(entry)).isEqualTo(3);
     }
 
     @Test
-    @DisplayName("같은 사건을 두 요청이 함께 보내면 조회수는 1만 오른다. 서로 다른 사건 둘이 함께 오면 2가 오른다")
+    @DisplayName("같은 사람이 두 요청을 함께 보내면 조회수는 1만 오른다. 서로 다른 두 사람이 함께 보면 2가 오른다")
     void concurrentViews() throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             for (int round = 0; round < 10; round++) {
                 UUID target = db.entry(challenge, author, now.minus(Duration.ofHours(2)));
-                UUID same = UUID.randomUUID();
                 CountDownLatch start = new CountDownLatch(1);
                 List<Future<Boolean>> racing = new ArrayList<>();
-                for (UUID event : List.of(same, same)) {
-                    racing.add(pool.submit(viewing(start, target, event)));
+                for (UUID person : List.of(viewer, viewer)) {
+                    racing.add(pool.submit(viewing(start, target, person)));
                 }
                 start.countDown();
                 assertThat(List.of(racing.get(0).get(20, TimeUnit.SECONDS), racing.get(1).get(20, TimeUnit.SECONDS)))
@@ -101,8 +103,8 @@ class EntryReadStoreIT {
                 assertThat(views(target)).as("round %d", round).isEqualTo(1);
 
                 CountDownLatch together = new CountDownLatch(1);
-                List<Future<Boolean>> different = List.of(pool.submit(viewing(together, target, UUID.randomUUID())),
-                        pool.submit(viewing(together, target, UUID.randomUUID())));
+                List<Future<Boolean>> different = List.of(pool.submit(viewing(together, target, db.member("가"))),
+                        pool.submit(viewing(together, target, db.member("나"))));
                 together.countDown();
                 different.get(0).get(20, TimeUnit.SECONDS);
                 different.get(1).get(20, TimeUnit.SECONDS);
@@ -114,6 +116,28 @@ class EntryReadStoreIT {
     }
 
     // ---- 좋아요순의 굳힌 순서 ----
+
+    @Test
+    @DisplayName("좋아요순을 다시 처음부터 조회해도 순서·순위가 같으면 같은 행을 다시 쓰고 시각만 새로 적는다. 순서가 달라졌거나 다른 사람이면 새 행이다")
+    void theSameLikesOrderReusesItsRow() {
+        for (int i = 0; i < 21; i++) {
+            db.entry(challenge, db.member("배우 " + i), now.minus(Duration.ofHours(1)).plusSeconds(i + 1));
+        }
+        EntryPage first = entries.list(viewer, challenge, "likes", null, null, now);
+        EntryPage again = entries.list(viewer, challenge, "likes", null, null, now.plusSeconds(300));
+
+        assertThat(again).isEqualTo(first);
+        assertThat(db.count("entry_ranking_snapshots")).isEqualTo(1);
+        assertThat(entries.list(viewer, challenge, "likes", first.nextCursor(), null, now.plusSeconds(899)).entries())
+                .as("다시 굳힌 때부터 10분").hasSize(2);
+
+        like(entry, 1);
+        EntryPage changed = entries.list(viewer, challenge, "likes", null, null, now.plusSeconds(301));
+        assertThat(changed.entries().getFirst().id()).isEqualTo(entry);
+        assertThat(changed.nextCursor()).isNotEqualTo(first.nextCursor());
+        entries.list(db.member("다른 사람"), challenge, "likes", null, null, now.plusSeconds(301));
+        assertThat(db.count("entry_ranking_snapshots")).isEqualTo(3);
+    }
 
     @Test
     @DisplayName("좋아요순 첫 조회는 순서와 순위를 한 행에 굳혀 둔다(기준·보는 사람·챌린지·참여작 id 배열·순위 배열·시각). 커서는 그 행을 읽어 잇고, 10분이 지나거나 기준이 바뀌면 410 cursor_expired 다")
@@ -235,14 +259,13 @@ class EntryReadStoreIT {
     // ---- 문장 ----
 
     @Test
-    @DisplayName("나가는 문장: 조회수는 노출 확인 → 사건 넣기 → 조회수 올리기(재전송은 넣기에서 멈춤). 좋아요순 첫 조회는 굳힌 순서를 한 번 넣고, 커서 조회는 한 번 읽는다. 정리는 표마다 DELETE 하나다")
+    @DisplayName("나가는 문장: 조회수는 노출 확인 → 사건 넣기 → 조회수 올리기(같은 날 다시 본 것은 넣기에서 멈춤). 좋아요순 첫 조회는 앞의 순서를 읽고 굳히며, 커서 조회는 한 번 읽는다. 정리는 표마다 DELETE 하나다")
     void statements() {
-        UUID event = UUID.randomUUID();
-        assertThat(db.statementsOf(() -> entries.view(viewer, entry, event, now))).containsExactly(
+        assertThat(db.statementsOf(() -> entries.view(viewer, entry, now))).containsExactly(
                 "select challenge_entries", "insert entry_view_events on conflict", "update challenge_entries");
-        assertThat(db.statementsOf(() -> entries.view(viewer, entry, event, now))).as("같은 사건")
+        assertThat(db.statementsOf(() -> entries.view(viewer, entry, now))).as("같은 날 다시")
                 .containsExactly("select challenge_entries", "insert entry_view_events on conflict");
-        assertThat(db.statementsOf(() -> entries.view(author, entry, UUID.randomUUID(), now))).as("본인 재생")
+        assertThat(db.statementsOf(() -> entries.view(author, entry, now))).as("본인 재생")
                 .containsExactly("select challenge_entries");
 
         for (int i = 0; i < 21; i++) {
@@ -250,9 +273,9 @@ class EntryReadStoreIT {
         }
         EntryPage first = db.statementsAndResult(() -> entries.list(viewer, challenge, "likes", null, null, now), sent -> {
             assertThat(sent).filteredOn(statement -> statement.contains("entry_ranking_snapshots"))
-                    .containsExactly("insert entry_ranking_snapshots");
+                    .containsExactly("select entry_ranking_snapshots", "insert entry_ranking_snapshots");
             assertThat(sent.subList(0, 2)).as("마감 확인, 챌린지 조회").containsExactly("select challenges", "select challenges");
-            assertThat(sent).as("마감 확인·챌린지·전체 순서·덜 본 참여작 고르기·굳히기·노출 확인·카드").hasSize(7);
+            assertThat(sent).as("마감 확인·챌린지·전체 순서·덜 본 참여작 고르기·앞의 순서·굳히기·노출 확인·카드").hasSize(8);
         });
         db.statementsAndResult(() -> entries.list(viewer, challenge, "likes", first.nextCursor(), null, now), sent -> {
             assertThat(sent).filteredOn(statement -> statement.contains("entry_ranking_snapshots"))
@@ -271,10 +294,10 @@ class EntryReadStoreIT {
 
     // ---- 도움 ----
 
-    private Callable<Boolean> viewing(CountDownLatch start, UUID target, UUID event) {
+    private Callable<Boolean> viewing(CountDownLatch start, UUID target, UUID person) {
         return () -> {
             start.await();
-            return entries.view(viewer, target, event, now);
+            return entries.view(person, target, now);
         };
     }
 

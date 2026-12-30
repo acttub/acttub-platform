@@ -30,10 +30,12 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.platform.web.OutputLanguage;
 import com.acttub.actingapi.coaching.coach.domain.CoachReplyText;
 import com.acttub.actingapi.coaching.coach.domain.PracticeLoopRouter;
 import com.acttub.actingapi.coaching.coach.domain.PurposeHistory;
@@ -69,14 +71,17 @@ public final class PurposeLoop {
             Map.entry(CONCERN_STEP, "어떤 고민인지"), Map.entry(NEED, "무엇이 필요한지"),
             Map.entry(HEAR, "녹음에서 들린 것"), Map.entry(TRY, "그 대사에서 해 볼 것"));
 
-    /** 직전 코치 답이 내준 버튼 중 배우 말과 글이 같은 것(줄 머리의 영상 시간은 빼고 비교한다). 없으면 {@code null}. */
+    /**
+     * 직전 코치 답이 내준 버튼 중 배우 말과 글이 같은 것(줄 머리의 영상 시간은 빼고 비교한다). 없으면 {@code null}.
+     * 고정 버튼은 화면에 어느 말로 보였든 서버가 읽는 값({@link PurposeRouter#DONT_KNOW} 등)으로 돌려준다.
+     */
     static String pressed(JsonNode state, String actorText) {
         if (actorText == null) return null;
         String text = actorText.strip();
         if (text.isEmpty()) return null;
         for (JsonNode choice : loop(state).path("choices")) {
             String label = LenientJson.asText(choice.path("label"), "");
-            if (!label.isEmpty() && (label.equals(text) || withoutTime(label).equals(withoutTime(text)))) return label;
+            if (!label.isEmpty() && (label.equals(text) || withoutTime(label).equals(withoutTime(text)))) return PurposeRouter.meaning(label);
         }
         return null;
     }
@@ -100,10 +105,10 @@ public final class PurposeLoop {
 
     // ---- 모델 출력 ----
 
-    private static final Pattern CHOICES = Pattern.compile("(?s)<보기>\\s*(.*?)\\s*(?:</보기>|$)");
-    private static final Pattern CARD_TAG = Pattern.compile("(?s)<카드>\\s*(.*?)\\s*(?:</카드>|$)");
-    private static final Pattern CHARACTER_CARD = Pattern.compile("(?s)<인물 카드>\\s*(.*?)\\s*(?:</인물 카드>|$)");
-    private static final Pattern SCENE = Pattern.compile("(?s)<장면>\\s*(.*?)\\s*(?:</장면>|$)");
+    private static final Pattern CHOICES = Pattern.compile("(?s)<보기>(.*?)(?:</보기>|$)");
+    private static final Pattern CARD_TAG = Pattern.compile("(?s)<카드>(.*?)(?:</카드>|$)");
+    private static final Pattern CHARACTER_CARD = Pattern.compile("(?s)<인물 카드>(.*?)(?:</인물 카드>|$)");
+    private static final Pattern SCENE = Pattern.compile("(?s)<장면>(.*?)(?:</장면>|$)");
     private static final Pattern BULLET = Pattern.compile("^\\s*(?:[-•*·]|\\d+[.)])\\s*");
     private static final Pattern TIMED_LINE = Pattern.compile("(\\d{1,2}):(\\d{2})\\s*[\"“「『]([^\"”」』]{1,40})[\"”」』]");
     private static final int CHOICE_MAX = 3;
@@ -139,7 +144,7 @@ public final class PurposeLoop {
                 }
                 label = SYMBOL.matcher(label).replaceAll("").strip();
                 label = STRAY_JAMO.matcher(label).replaceFirst("$1").strip();
-                if (label.isEmpty() || "직접 쓰기".equals(label) || DONT_KNOW.equals(label)) continue;
+                if (label.isEmpty() || "직접 쓰기".equals(label) || DONT_KNOW.equals(PurposeRouter.meaning(label))) continue;
                 if (label.length() > CHOICE_LENGTH) label = label.substring(0, CHOICE_LENGTH).strip();
                 final String kept = label;
                 if (choices.stream().noneMatch(c -> c.label().equals(kept))) choices.add(new PurposeView.Choice(kept, at));
@@ -148,13 +153,13 @@ public final class PurposeLoop {
         }
         ObjectNode card = null;
         m = CARD_TAG.matcher(text);
-        if (m.find()) card = cardOf(m.group(1));
+        if (m.find()) card = cardOf(m.group(1).trim());
         ObjectNode character = null;
         m = CHARACTER_CARD.matcher(text);
-        if (m.find()) character = characterCard(m.group(1));
+        if (m.find()) character = characterCard(m.group(1).trim());
         ObjectNode scene = null;
         m = SCENE.matcher(text);
-        if (m.find()) scene = sceneLine(m.group(1));
+        if (m.find()) scene = sceneLine(m.group(1).trim());
         return new Output(List.copyOf(choices), card, character, scene);
     }
 
@@ -341,7 +346,7 @@ public final class PurposeLoop {
     }
 
     /** 첫 응답 뒤: 목적·첫 단계·장면·대사·버튼·카드를 둔다. */
-    static void rememberOpening(ObjectNode state, Purpose purpose, Output output, String design) {
+    static void rememberOpening(ObjectNode state, Purpose purpose, Output output, String design, boolean korean) {
         ObjectNode loop = writable(state);
         loop.put("purpose", purpose.id);
         loop.put("step", 0);
@@ -352,20 +357,20 @@ public final class PurposeLoop {
         if (scene != null) loop.set("scene", scene);
         loop.set("lines", lines(design));
         if (output.card() != null) loop.set("card", output.card());
-        if (output.characterCard() != null) loop.set("character_card", output.characterCard());
-        putChoices(loop, purpose == Purpose.EVALUATE ? cardChoices(loop) : withDontKnow(output.choices()));
+        if (output.characterCard() != null) loop.set("character_card", named(output.characterCard(), korean));
+        putChoices(loop, purpose == Purpose.EVALUATE ? cardChoices(loop, korean) : withDontKnow(output.choices(), korean));
     }
 
     /** 둘째 응답부터: 단계를 옮기고 이번 답의 버튼·카드·장면을 둔다. 정리의 행동 한 줄은 결과 카드의 다음 테이크가 된다. */
-    static void remember(ObjectNode state, Turn turn, Output output, String take) {
-        remember(state, turn, output);
+    static void remember(ObjectNode state, Turn turn, Output output, String take, boolean korean) {
+        remember(state, turn, output, korean);
         if (!turn.wrap() || take == null || take.isBlank() || turn.purpose().character()) return;
         ObjectNode loop = writable(state);
         ObjectNode card = loop.get("card") instanceof ObjectNode existing ? existing : loop.putObject("card");
         card.putObject("next").putNull("at").put("text", take.strip());
     }
 
-    static void remember(ObjectNode state, Turn turn, Output output) {
+    static void remember(ObjectNode state, Turn turn, Output output, boolean korean) {
         ObjectNode loop = writable(state);
         int index = turn.purpose().steps.indexOf(turn.step());
         if (index >= 0) loop.put("step", index);
@@ -375,13 +380,13 @@ public final class PurposeLoop {
         if (!turn.wrap() && !turn.end()) loop.put("questions", LenientJson.asInt(loop.path("questions"), 0) + 1);
         if (ANOTHER_CARD.equals(turn.doing())) loop.put("another", LenientJson.asInt(loop.path("another"), 0) + 1);
         if (output.card() != null) loop.set("card", mergeCard(loop.get("card"), output.card(), turn.wrap()));
-        if (output.characterCard() != null) loop.set("character_card", output.characterCard());
+        if (output.characterCard() != null) loop.set("character_card", named(output.characterCard(), korean));
         if (output.scene() != null) loop.set("scene", output.scene());
         // 영상 없이 말로 정리 뒤 답(answerAfterWrap)은 묻지 않는 답이라 「잘 모르겠어요」도 붙이지 않는다(10/27 dev 재생).
         if (turn.wrap() || turn.end() || answersAfterWrap(turn)) putChoices(loop, List.of());
-        else if (CARD.equals(turn.step())) putChoices(loop, cardChoices(loop));
-        else if (METHOD.equals(turn.step())) putChoices(loop, withDontKnow(untimed(output.choices())));
-        else putChoices(loop, withDontKnow(output.choices()));
+        else if (CARD.equals(turn.step())) putChoices(loop, cardChoices(loop, korean));
+        else if (METHOD.equals(turn.step())) putChoices(loop, withDontKnow(untimed(output.choices()), korean));
+        else putChoices(loop, withDontKnow(output.choices(), korean));
     }
 
     /** 배우가 단계 질문에 답한 말을 그 단계 이름으로 남긴다(다음 응답의 재료). */
@@ -433,10 +438,20 @@ public final class PurposeLoop {
         }
     }
 
-    private static List<PurposeView.Choice> cardChoices(JsonNode loop) {
+    /** 인물 카드의 칸 이름은 화면이 그대로 그린다. 한국어가 아닌 대화에는 영어 이름을 둔다. */
+    private static ObjectNode named(ObjectNode card, boolean korean) {
+        if (korean) return card;
+        for (JsonNode cell : card.path("cells")) {
+            CELLS.stream().filter(names -> names[1].equals(LenientJson.asText(cell.path("key")))).findFirst()
+                    .ifPresent(names -> ((ObjectNode) cell).put("label", names[2]));
+        }
+        return card;
+    }
+
+    private static List<PurposeView.Choice> cardChoices(JsonNode loop, boolean korean) {
         var choices = new ArrayList<PurposeView.Choice>();
-        choices.add(new PurposeView.Choice(FIX_TOGETHER, null));
-        if (LenientJson.asInt(loop.path("another"), 0) < 1) choices.add(new PurposeView.Choice(ANOTHER, null));
+        choices.add(new PurposeView.Choice(PurposeRouter.shown(FIX_TOGETHER, korean), null));
+        if (LenientJson.asInt(loop.path("another"), 0) < 1) choices.add(new PurposeView.Choice(PurposeRouter.shown(ANOTHER, korean), null));
         return choices;
     }
 
@@ -445,9 +460,9 @@ public final class PurposeLoop {
         return choices.stream().map(choice -> new PurposeView.Choice(choice.label(), null)).toList();
     }
 
-    private static List<PurposeView.Choice> withDontKnow(List<PurposeView.Choice> choices) {
+    private static List<PurposeView.Choice> withDontKnow(List<PurposeView.Choice> choices, boolean korean) {
         var all = new ArrayList<>(choices);
-        all.add(new PurposeView.Choice(DONT_KNOW, null));
+        all.add(new PurposeView.Choice(PurposeRouter.shown(DONT_KNOW, korean), null));
         return all;
     }
 
@@ -523,9 +538,18 @@ public final class PurposeLoop {
 
     // ---- 프롬프트 ----
 
-    static String firstPrompt(Purpose purpose) {
+    /**
+     * 목적별 코칭의 지시문은 한국어 하나다. 한국어가 아닌 대화에는 맨 끝에 답할 말({@link OutputLanguage})과, 서버가 읽는
+     * 숨은 칸 이름은 한국어로 두라는 말을 붙인다.
+     */
+    private static String answerIn(Locale language) {
+        String directive = OutputLanguage.directiveFor(language);
+        return directive.isEmpty() ? "" : directive + DirectVideoPrompts.purposeResource("output-language");
+    }
+
+    static String firstPrompt(Purpose purpose, Locale language) {
         return DirectVideoPrompts.purposeResource("first-common") + talkMode(purpose)
-                + "\n\n" + DirectVideoPrompts.purposeResource(purpose.dir + "/first");
+                + "\n\n" + DirectVideoPrompts.purposeResource(purpose.dir + "/first") + answerIn(language);
     }
 
     static String turnPrompt() {
@@ -535,6 +559,11 @@ public final class PurposeLoop {
     /** 목적에 맞는 둘째 응답부터의 공통 지시. 영상 없이 말로 하는 갈래면 영상 없는 모드 지시를 덧붙인다. */
     static String turnPrompt(Purpose purpose) {
         return turnPrompt() + talkMode(purpose);
+    }
+
+    /** 말로 하는 회차의 정해 둔 첫 응답. 모델이 쓰는 첫 응답과 같은 모양(설계·코치 말·보기)이다. */
+    static String fixedOpening(Purpose purpose) {
+        return DirectVideoPrompts.purposeResource(purpose.dir + "/opening");
     }
 
     /** 말로 하는 회차의 모델 입력 맨 앞 한 줄(SOMA-745). 저장하지 않는다. */
@@ -548,8 +577,8 @@ public final class PurposeLoop {
         return purpose != null && purpose.talk() ? "\n\n" + DirectVideoPrompts.purposeResource("talk/mode") : "";
     }
 
-    /** 이번 응답의 지시: 할 일, 목적의 길, 배우가 단계마다 한 말, 카드, 직전 버튼, 방금 한 말. */
-    static String instruction(Turn turn, JsonNode state, String actorText) {
+    /** 이번 응답의 지시: 할 일, 목적의 길, 배우가 단계마다 한 말, 카드, 직전 버튼, 방금 한 말. 한국어가 아니면 끝에 답할 말. */
+    static String instruction(Turn turn, JsonNode state, String actorText, Locale language) {
         ObjectNode loop = loop(state);
         var lines = new ArrayList<String>();
         lines.add("[이번 응답]");
@@ -574,17 +603,14 @@ public final class PurposeLoop {
         // 상황마다 붙는 지시 문장은 다른 지시문처럼 파일에 둔다(purpose/…). 어느 응답에 붙는지만 여기서 정한다.
         if (turn.direct()) {
             // 배우가 방향을 달라고 했다 — 더 묻지 않고 코치가 직접 정해 준다. 무엇으로 정하는지가 영상·말·리딩 녹음마다 다르다.
-            lines.add(DirectVideoPrompts.purposeResource(turn.purpose().listen() ? "reading/direct"
-                    : turn.purpose().talk() ? "talk/direct" : "direct"));
+            lines.add(DirectVideoPrompts.purposeResource(directFile(turn.purpose())));
         }
-        // 인물 이해하기의 정리: 인물 카드를 무엇으로 채우는지가 영상 있음·없음에 따라 다르다.
-        if (turn.purpose().character() && turn.wrap()) lines.add(DirectVideoPrompts.purposeResource(turn.purpose().dir + "/wrap-card"));
         if (answersAfterWrap(turn)) lines.add(DirectVideoPrompts.purposeResource("answer-after-wrap"));
         if (turn.asked()) lines.add(DirectVideoPrompts.purposeResource("asked"));
         if (actorText != null && !actorText.isBlank()) {
             lines.add("- 배우가 방금 한 말: " + actorText.strip().replaceAll("\\s+", " ") + (turn.chip() ? " (버튼을 눌렀다)" : ""));
         }
-        return String.join("\n", lines);
+        return String.join("\n", lines) + answerIn(language);
     }
 
     /** 단계 이름. 영상 없이 말로 하는 인물 이해하기의 첫 질문은 해석이 아니라 작품과 인물을 묻는다(SOMA-1291). */
@@ -593,9 +619,16 @@ public final class PurposeLoop {
         return STEP_NAMES.getOrDefault(step, step);
     }
 
+    private static String directFile(Purpose purpose) {
+        return purpose.listen() ? "reading/direct" : purpose.talk() ? "talk/direct" : "direct";
+    }
+
     private static String taskFile(Turn turn) {
+        // 묻지 않는 목적에는 질문을 시키는 공통 할 일을 붙이지 않는다. 단계에 머무는 말은 모두 답만 한다.
+        boolean asks = !asksNothing(turn.purpose());
         return switch (turn.doing()) {
-            case ANSWER, ACCEPT, EASY, PROPOSE, METHOD -> "common/" + turn.doing();
+            case ANSWER, ACCEPT, EASY, PROPOSE -> asks ? "common/" + turn.doing() : turn.purpose().dir + "/" + ANSWER;
+            case METHOD -> (asks ? "common" : turn.purpose().dir) + "/" + METHOD;
             default -> turn.purpose().dir + "/" + turn.doing();
         };
     }
@@ -612,26 +645,13 @@ public final class PurposeLoop {
         };
     }
 
-    /** 이번 응답의 글자 상한을 설명 길이로 늘리는가. 평가 첫 답·정리·물음에 답하기·코치 제안은 한 문장으로 줄이면 뜻이 빠진다. */
-    static boolean explains(Purpose purpose, Turn turn) {
-        if (turn == null) return purpose == Purpose.EVALUATE;
-        if (turn.asked()) return true;
-        return switch (turn.doing()) {
-            case WRAP, ANSWER, ANOTHER_CARD, PROPOSE, SEEN -> true;
-            default -> false;
-        };
-    }
-
-    /**
-     * 영상 없이 말로: 해 볼 일 하나를 먼저 주고 가볍게 묻는 응답인가(SOMA-1291). 어느 대사인지·무엇이 필요한지·인물 카드 채우기가
-     * 그렇다. 질문만 하던 때보다 길다.
-     */
-    static boolean givesFirst(Purpose purpose, Turn turn) {
-        if (purpose == null || !purpose.talk() || turn == null) return false;
-        return switch (turn.doing()) {
-            case LINE, NEED, CELL -> true;
-            default -> false;
-        };
+    /** 이번 응답의 길이. 할 일에 더해 함께 붙는 지시(함께 물은 것에 먼저 답하기, 코치가 정해 주기)가 시킨 길이까지 쓴다. */
+    static ReplyLength replyLength(Purpose purpose, Turn turn) {
+        if (turn == null) return ReplyLength.in(DirectVideoPrompts.purposeResource(purpose.dir + "/first"));
+        ReplyLength length = ReplyLength.in(DirectVideoPrompts.purposeResource(taskFile(turn)));
+        if (turn.asked()) length = length.longer(ReplyLength.in(DirectVideoPrompts.purposeResource("common/" + ANSWER)));
+        if (turn.direct()) length = length.longer(ReplyLength.in(DirectVideoPrompts.purposeResource(directFile(turn.purpose()))));
+        return length;
     }
 
     /** 코치가 묻지 않는 목적. 평가 받기는 답을 먼저 준다(10/20 사용자 결정): 결과 카드 → 방법 버튼 → 정리. */

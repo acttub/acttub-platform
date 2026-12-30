@@ -32,7 +32,7 @@ class EntryModerationWorkerTest {
     private final RecordingLlmTelemetry telemetry = new RecordingLlmTelemetry();
     private final EntryModerationWorker worker =
             new EntryModerationWorker(moderations, model, failures, telemetry, Clock.fixed(NOW, ZoneOffset.UTC));
-    private final AiReportRepository.Video video = new AiReportRepository.Video("videos/u/r.mp4", "video/mp4", 30_000);
+    private final EntryModerationModel.Video video = new EntryModerationModel.Video("videos/u/r.mp4", "video/mp4", 30_000);
 
     private EntryModerationRepository.Job job(int attempts) {
         var job = new EntryModerationRepository.Job(UUID.randomUUID(), attempts, 1, video, "가지 마", "첫 참여");
@@ -52,11 +52,12 @@ class EntryModerationWorkerTest {
         assertThat(worker.runOnce()).isFalse();
     }
 
-    @Test void attachesTheVerdictWithTheLineAndCaptionInTheInstruction() {
+    @Test void attachesTheVerdictAndSendsTheLineAndCaptionAsMaterial() {
         var job = job(1);
-        when(model.judge(eq(video), anyString())).thenAnswer(call -> {
+        when(model.judge(eq(video), anyString(), anyString())).thenAnswer(call -> {
             String instruction = call.getArgument(1);
-            assertThat(instruction).contains("«가지 마»").contains("«첫 참여»");
+            assertThat(instruction).doesNotContain("가지 마").doesNotContain("첫 참여");
+            assertThat(call.<String>getArgument(2)).contains("«가지 마»").contains("«첫 참여»");
             return new EntryModerationModel.Output("{\"verdict\":\"hide\",\"category\":\"sexual\",\"reason\":\"노출\"}", "m");
         });
         assertThat(worker.runOnce()).isTrue();
@@ -66,7 +67,7 @@ class EntryModerationWorkerTest {
 
     @Test void theModelCallIsMeteredWithoutContent() {
         job(1);
-        when(model.judge(eq(video), anyString()))
+        when(model.judge(eq(video), anyString(), anyString()))
                 .thenReturn(new EntryModerationModel.Output("{\"verdict\":\"keep\"}", "gemini-3-flash-preview", LlmTokens.of(5000, 40, 5040)));
         worker.runOnce();
 
@@ -82,7 +83,7 @@ class EntryModerationWorkerTest {
 
     @Test void aFailedModelCallIsMeteredWithItsKind() {
         job(1);
-        when(model.judge(eq(video), anyString())).thenThrow(new IllegalStateException("timeout"));
+        when(model.judge(eq(video), anyString(), anyString())).thenThrow(new IllegalStateException("timeout"));
         worker.runOnce();
 
         assertThat(telemetry.calls()).singleElement().satisfies(call -> {
@@ -93,7 +94,7 @@ class EntryModerationWorkerTest {
 
     @Test void aFailureBeforeTheLastAttemptIsRetriedLater() {
         job(ChallengeRules.MODERATION_MAX_ATTEMPTS - 1);
-        when(model.judge(eq(video), anyString())).thenThrow(new IllegalStateException("timeout"));
+        when(model.judge(eq(video), anyString(), anyString())).thenThrow(new IllegalStateException("timeout"));
         assertThat(worker.runOnce()).isTrue();
         verify(failures).report(any(IllegalStateException.class), any(FailureContext.class));
         verify(moderations, never()).fail(any(), any());
@@ -101,7 +102,7 @@ class EntryModerationWorkerTest {
 
     @Test void anUnreadableOutputOnTheLastAttemptClosesForOpsReview() {
         var job = job(ChallengeRules.MODERATION_MAX_ATTEMPTS);
-        when(model.judge(eq(video), anyString())).thenReturn(new EntryModerationModel.Output("모르겠어요", "m"));
+        when(model.judge(eq(video), anyString(), anyString())).thenReturn(new EntryModerationModel.Output("모르겠어요", "m"));
         assertThat(worker.runOnce()).isTrue();
         verify(moderations, never()).judged(any(), any(), anyString(), any());
         verify(moderations).fail(job, NOW);

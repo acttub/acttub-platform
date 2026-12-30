@@ -1,7 +1,6 @@
 package com.acttub.actingapi.billing.billing.adapter;
 
 import java.time.Clock;
-import java.time.Instant;
 
 import com.acttub.actingapi.billing.billing.adapter.mail.ResendBillingMailer;
 import com.acttub.actingapi.billing.billing.adapter.toss.TossBillingGateway;
@@ -10,7 +9,9 @@ import com.acttub.actingapi.billing.billing.app.BillingKeyCipher;
 import com.acttub.actingapi.billing.billing.app.BillingMailer;
 import com.acttub.actingapi.billing.billing.app.BillingRepository;
 import com.acttub.actingapi.billing.billing.app.BillingSettings;
+import com.acttub.actingapi.billing.billing.app.CheckoutService;
 import com.acttub.actingapi.billing.billing.app.PgReviewGateway;
+import com.acttub.actingapi.billing.billing.app.ProStatus;
 import com.acttub.actingapi.billing.billing.app.RefundNotifier;
 import com.acttub.actingapi.billing.billing.app.RenewalWorker;
 import com.acttub.actingapi.billing.billing.app.SubscriptionService;
@@ -43,11 +44,8 @@ class BillingConfiguration {
             @Value("${BILLING_WEB_RETURN_URL:}") String returnUrl,
             @Value("${BILLING_TOSS_CLIENT_KEY:}") String clientKey,
             @Value("${BILLING_TOSS_SECRET_KEY:}") String secretKey,
-            @Value("${BILLING_LEGACY_SIGNUP_BEFORE:}") String legacySignupBefore,
-            @Value("${BILLING_LEGACY_LIMITS_FROM:2026-11-30T15:00:00Z}") String legacyLimitsFrom,
             @Value("${BILLING_WEB_YEARLY_ENABLED:false}") boolean webYearly) {
         BillingSettings settings = new BillingSettings(enabled, appEnabled, freeLimits, origin, returnUrl, clientKey, secretKey,
-                legacySignupBefore.isBlank() ? null : Instant.parse(legacySignupBefore.strip()), Instant.parse(legacyLimitsFrom.strip()),
                 webYearly);
         if (enabled) {
             String reason = settings.invalidReason();
@@ -110,9 +108,20 @@ class BillingConfiguration {
     }
 
     @Bean
+    ProStatus proStatus(BillingSettings settings, BillingRepository repository, Clock clock) {
+        return new ProStatus(settings, repository, clock);
+    }
+
+    @Bean
     SubscriptionService subscriptionService(BillingSettings settings, BillingRepository repository,
             AppBillingGateway gateway, BillingKeyCipher cipher, Clock clock, BillingMailer mailer, RefundNotifier refunds) {
         return new SubscriptionService(settings, repository, gateway, cipher, clock, mailer, refunds);
+    }
+
+    @Bean
+    CheckoutService checkoutService(BillingSettings settings, BillingRepository repository, AppBillingGateway gateway,
+            BillingKeyCipher cipher, Clock clock, SubscriptionService payments) {
+        return new CheckoutService(settings, repository, gateway, cipher, clock, payments);
     }
 
     @Bean

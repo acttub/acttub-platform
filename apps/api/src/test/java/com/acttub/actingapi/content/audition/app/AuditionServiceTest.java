@@ -87,6 +87,52 @@ class AuditionServiceTest {
     }
 
     @Test
+    @DisplayName("한 출처를 저장하지 못해도 나머지 출처와 지난 공고 지우기는 계속한다")
+    void oneSourceFailingToSaveDoesNotStopTheOthers() {
+        repository.rejected = "emk";
+        sources.postings.put("emk", List.of(posting("emk", "1", "뮤지컬 오디션", null)));
+        sources.postings.put("otr", List.of(posting("otr", "7", "연극 배우 모집", "협의")));
+
+        AuditionService.CollectResult result = service(true, AuditionRules.DEFAULT_SOURCES).collect();
+
+        assertThat(result.failed()).containsExactly("emk");
+        assertThat(reported).containsExactly("UNEXPECTED AuditionService.collect.emk");
+        assertThat(repository.rows).containsOnlyKeys("otr-7");
+        assertThat(repository.deleteCalls).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("한 칸이 지나치게 긴 공고는 저장하지 않는다")
+    void overlongTextIsNeverStored() {
+        sources.postings.put("otr", List.of(posting("otr", "1", "가".repeat(301), null), posting("otr", "2", "배우 모집", null)));
+
+        service(true, "otr").collect();
+
+        assertThat(repository.rows).containsOnlyKeys("otr-2");
+    }
+
+    @Test
+    @DisplayName("마감일을 못 읽었거나 버린 줄이 절반을 넘으면 저장은 하고 External Failure 로 알린다")
+    void changedColumnsAreStoredAndReported() {
+        sources.postings.put("otr", List.of(posting("otr", "7", "연극 배우 모집", "협의"), posting("otr", "8", "배우 모집", null)));
+        AuditionService on = service(true, "otr");
+
+        sources.dropped = 2;
+        assertThat(on.collect().failed()).isEmpty();
+        assertThat(reported).as("절반까지는 알리지 않는다").isEmpty();
+
+        sources.dropped = 3;
+        on.collect();
+        assertThat(reported).containsExactly("EXTERNAL AuditionService.collect.otr");
+
+        sources.dropped = 0;
+        sources.unreadDeadlines = 1;
+        assertThat(on.collect().stored()).containsExactly("otr=2");
+        assertThat(reported).hasSize(2);
+        assertThat(repository.rows).containsOnlyKeys("otr-7", "otr-8");
+    }
+
+    @Test
     @DisplayName("제목이나 출연료 문구에 휴대폰 번호 모양이 있는 공고는 저장하지 않는다")
     void contactLikeTextIsNeverStored() {
         sources.postings.put("otr", List.of(
@@ -151,14 +197,17 @@ class AuditionServiceTest {
         final List<String> calls = new ArrayList<>();
         final Map<String, List<AuditionPosting>> postings = new LinkedHashMap<>();
         String failing;
+        int dropped;
+        int unreadDeadlines;
 
         @Override
-        public List<AuditionPosting> read(String source, LocalDate today) {
+        public Reading read(String source, LocalDate today) {
             calls.add(source);
             if (source.equals(failing)) {
                 throw new IllegalStateException(source + " is down");
             }
-            return postings.getOrDefault(source, List.of());
+            List<AuditionPosting> read = postings.getOrDefault(source, List.of());
+            return new Reading(read, read.size() + dropped, dropped, unreadDeadlines);
         }
     }
 
@@ -167,9 +216,13 @@ class AuditionServiceTest {
         Instant lastSeen;
         int upserts;
         int deleteCalls;
+        String rejected;
 
         @Override
         public void upsert(List<AuditionPosting> postings, Instant now) {
+            if (postings.getFirst().source().equals(rejected)) {
+                throw new IllegalStateException("row rejected");
+            }
             upserts++;
             postings.forEach(p -> rows.put(p.id(), p));
             lastSeen = lastSeen == null || now.isAfter(lastSeen) ? now : lastSeen;

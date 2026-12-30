@@ -2,6 +2,7 @@ package com.acttub.actingapi.coaching.memory.adapter;
 
 import java.time.Clock;
 
+import com.acttub.actingapi.coaching.coach.app.CoachProfile;
 import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdateWorker;
 import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdates;
 import com.acttub.actingapi.coaching.memory.app.MemoryExtractor;
@@ -21,10 +22,11 @@ class ActorMemoryWorkerConfiguration {
     ActorMemoryUpdateWorker actorMemoryUpdateWorker(
             ActorMemoryUpdates updates,
             MemoryExtractor extractor,
+            CoachProfile profiles,
             OpenAiTextGenerators generators,
             Clock clock,
             FailureReporter failureReporter,
             LlmTelemetry telemetry) {
-        return new ActorMemoryUpdateWorker(updates, extractor, generators.memory(), clock, failureReporter, telemetry);
+        return new ActorMemoryUpdateWorker(updates, extractor, profiles, generators.memory(), clock, failureReporter, telemetry);
     }
 }

@@ -29,6 +29,13 @@ final class MessageDtos {
             @NotNull @Schema(description = "앞뒤 공백을 걷고 1~1000자(코드 포인트). 글자만이다") String body) {
     }
 
+    @Schema(name = "ReadDirectConversationRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    record ReadRequest(
+            @Schema(nullable = true, description = "화면에 보인 마지막 메시지. 그 메시지까지만 읽은 것으로 둔다. 비우면 지금까지 온 것을 모두 읽은 것으로 둔다")
+            UUID upToMessageId) {
+    }
+
     @Schema(name = "DirectConversationReportRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     record ReportRequest(

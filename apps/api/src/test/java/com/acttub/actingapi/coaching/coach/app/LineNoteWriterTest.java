@@ -1,6 +1,7 @@
 package com.acttub.actingapi.coaching.coach.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -181,8 +182,7 @@ class LineNoteWriterTest {
     }
 
     @Test void closingAConversationDoesNotWaitForLineNotes() {
-        var notes = mock(NoteWriter.class);
-        var coach = mock(CoachEngine.class);
+        var coach = mock(Coach.class);
         var profiles = mock(CoachProfile.class);
         var memory = mock(CoachMemory.class);
         CoachSessionSnapshot full = session();
@@ -193,12 +193,12 @@ class LineNoteWriterTest {
         when(conversations.open(any(), any(), any())).thenReturn(conversation);
         when(conversations.loadByConversation(user, conversation)).thenReturn(new Loaded(practice, conversation, "conversing", empty));
         NoteView note = note();
-        when(notes.write(any(), any(), org.mockito.ArgumentMatchers.anyLong(), any())).thenReturn(note);
-        when(coach.start(any(), org.mockito.ArgumentMatchers.eq(conversation))).thenReturn(
-                new CoachResult(empty, new CoachReply("오늘은 여기까지 해요", "complete", StructuredJson.MAPPER.createObjectNode())));
+        when(conversations.note(user, practice)).thenReturn(note);
+        when(coach.turn(any(), isNull(), org.mockito.ArgumentMatchers.eq(conversation), isNull())).thenReturn(
+                new CoachResult(full, new CoachReply("오늘은 여기까지 해요", "complete")));
         modelAnswer = "{\"line_notes\":[" + item("가지 마", "목소리가 커졌어요", "첫 마디를 낮게 해 봐요") + "]}";
         LineNoteWriter lineNotes = writer(id -> true, model());
-        var service = new ConversationService(conversations, coach, notes, new MutableClock(Instant.parse("2026-10-27T00:00:00Z")),
+        var service = new ConversationService(conversations, coach, new MutableClock(Instant.parse("2026-10-27T00:00:00Z")),
                 null, profiles, memory, failures, lineNotes);
         var turn = service.start(user, practice, UUID.randomUUID());
         assertThat(turn.note()).isSameAs(note);

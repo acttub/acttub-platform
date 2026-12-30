@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.sql.Connection;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -13,9 +14,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository.Row;
 import com.acttub.actingapi.platform.web.ApiException;
+import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository;
+import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository.Row;
+import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository.Started;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,14 +42,17 @@ class ScriptCocreateRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("insertPending: 만드는 중인 줄을 넣는다(버전 없음, 지금 버전 0, 수정 0). 같은 (사람, 요청 id) 는 넣지 않고 false 다. 다른 사람의 같은 요청 id 는 넣는다")
-    void insertPendingCreatesOncePerRequest() {
+    @DisplayName("start: 만드는 중인 줄을 넣는다(버전 없음, 지금 버전 0, 수정 0). 같은 (사람, 요청 id) 는 넣지 않고 IN_PROGRESS 다. 다른 사람의 같은 요청 id 는 넣는다. 활성이 아닌 계정은 INACTIVE 다")
+    void startCreatesOncePerRequest() {
         UUID id = UUID.randomUUID();
         UUID request = UUID.randomUUID();
 
-        assertThat(cocreations.insertPending(id, owner, request, now.plusNanos(123_456_789))).isTrue();
-        assertThat(cocreations.insertPending(UUID.randomUUID(), owner, request, now.plusSeconds(5))).isFalse();
-        assertThat(cocreations.insertPending(UUID.randomUUID(), member(), request, now)).isTrue();
+        assertThat(start(id, owner, request, now.plusNanos(123_456_789))).isEqualTo(Started.YES);
+        assertThat(start(UUID.randomUUID(), owner, request, now.plusSeconds(5))).isEqualTo(Started.IN_PROGRESS);
+        assertThat(start(UUID.randomUUID(), member(), request, now)).isEqualTo(Started.YES);
+        UUID gone = member();
+        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", gone);
+        assertThat(start(UUID.randomUUID(), gone, request, now)).isEqualTo(Started.INACTIVE);
 
         Instant stamp = now.plus(123_457, ChronoUnit.MICROS);
         assertThat(cocreations.find(owner, id)).isEqualTo(new Row(id, request, null, null, 0, 0, null, null, null, stamp));
@@ -76,27 +81,36 @@ class ScriptCocreateRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("complete: 조건·버전·모델을 적고 지금 버전을 1 로 둔다. deletePending 은 아직 만드는 중인 줄만 지운다")
-    void completeFillsTheFirstVersionAndDeletePendingSparesIt() {
+    @DisplayName("complete: 만드는 중인 줄에 조건·버전·모델을 적고 지금 버전을 1 로 둔다. 그사이 실패로 바뀌었거나 이미 다 만든 줄이면 409 sample_script_in_progress 이고 그대로다. fail 은 아직 만드는 중인 줄만 실패로 바꾸고 요청 id 를 놓는다")
+    void completeFillsTheFirstVersionAndFailSparesIt() {
         UUID pending = UUID.randomUUID();
         UUID done = UUID.randomUUID();
-        cocreations.insertPending(pending, owner, UUID.randomUUID(), now);
-        cocreations.insertPending(done, owner, UUID.randomUUID(), now);
+        UUID retried = UUID.randomUUID();
+        start(pending, owner, retried, now);
+        start(done, owner, UUID.randomUUID(), now);
 
         cocreations.complete(done, "{\"조건\":1}", "[\"첫 버전\"]", "gemini-test", now.plusSeconds(3));
-        cocreations.deletePending(pending);
-        cocreations.deletePending(done);
+        cocreations.fail(pending);
+        cocreations.fail(done);
+        for (UUID late : List.of(pending, done)) {
+            assertThatThrownBy(() -> cocreations.complete(late, "{}", "[]", "늦은 모델", now.plusSeconds(9)))
+                    .isInstanceOfSatisfying(ApiException.class, failure -> {
+                        assertThat(failure.status()).isEqualTo(409);
+                        assertThat(failure.getMessage()).isEqualTo("sample_script_in_progress");
+                    });
+        }
 
-        assertThat(jdbc.queryForList("SELECT id FROM script_cocreations", UUID.class)).containsExactly(done);
-        assertThat(jdbc.queryForMap("SELECT conditions,versions,current_version,model,revisions_used FROM script_cocreations"))
+        assertThat(cocreations.find(owner, pending).ready()).isFalse();
+        assertThat(cocreations.findByRequest(owner, retried)).as("같은 요청 id 로 다시 만들 수 있다").isNull();
+        assertThat(jdbc.queryForMap("SELECT conditions,versions,current_version,model,revisions_used FROM script_cocreations WHERE id=?", done))
                 .containsEntry("conditions", "{\"조건\":1}").containsEntry("versions", "[\"첫 버전\"]")
                 .containsEntry("current_version", 1).containsEntry("model", "gemini-test").containsEntry("revisions_used", 0);
-        assertThat(instant("SELECT updated_at FROM script_cocreations")).isEqualTo(now.plusSeconds(3));
-        assertThat(instant("SELECT created_at FROM script_cocreations")).isEqualTo(now);
+        assertThat(instant("SELECT updated_at FROM script_cocreations WHERE id=?", done)).isEqualTo(now.plusSeconds(3));
+        assertThat(instant("SELECT created_at FROM script_cocreations WHERE id=?", done)).isEqualTo(now);
     }
 
     @Test
-    @DisplayName("countSince: 그 시각부터(같은 시각 포함) 내가 만든 줄을 만드는 중인 것까지 센다. recentConditions 는 다 만든 줄의 조건을 최근 순으로 limit 개 낸다")
+    @DisplayName("countSince: 그 시각부터(같은 시각 포함) 내가 만든 줄을 만드는 중인 것까지 세고 실패는 뺀다. failedSince 는 실패만 센다. recentConditions 는 다 만든 줄의 조건을 최근 순으로 limit 개 낸다")
     void countSinceAndRecentConditions() {
         UUID oldest = ready(owner, UUID.randomUUID());
         jdbc.update("UPDATE script_cocreations SET created_at=?, conditions='오래된' WHERE id=?", utc(now.minusSeconds(60)), oldest);
@@ -104,8 +118,17 @@ class ScriptCocreateRepositoryIT extends ReadingRepositoryFixture {
         jdbc.update("UPDATE script_cocreations SET conditions='가운데' WHERE id=?", middle);
         UUID newest = ready(owner, UUID.randomUUID());
         jdbc.update("UPDATE script_cocreations SET created_at=?, conditions='최근' WHERE id=?", utc(now.plusSeconds(60)), newest);
-        cocreations.insertPending(UUID.randomUUID(), owner, UUID.randomUUID(), now.plusSeconds(120));
-        ready(member(), UUID.randomUUID());
+        start(UUID.randomUUID(), owner, UUID.randomUUID(), now.plusSeconds(120));
+        UUID failed = UUID.randomUUID();
+        start(failed, owner, UUID.randomUUID(), now);
+        cocreations.fail(failed);
+        cocreations.addFailed(owner, now.plusSeconds(30));
+        UUID other = member();
+        ready(other, UUID.randomUUID());
+        cocreations.addFailed(other, now);
+
+        assertThat(cocreations.failedSince(owner, now)).isEqualTo(2);
+        assertThat(cocreations.failedSince(owner, now.plusNanos(1_000))).isEqualTo(1);
 
         assertThat(cocreations.countSince(owner, now)).isEqualTo(3);
         assertThat(cocreations.countSince(owner, now.plusNanos(1_000))).isEqualTo(2);
@@ -135,27 +158,30 @@ class ScriptCocreateRepositoryIT extends ReadingRepositoryFixture {
                 .as("표시한 시각이 기준과 같으면 아직 멈춘 것이 아니다").isFalse();
         assertThat(cocreations.claim(owner, id, 1, 3, now.plusSeconds(10), now.plusSeconds(1))).as("멈춘 수정").isTrue();
 
-        cocreations.release(id);
+        cocreations.release(id, now.plusSeconds(10));
         jdbc.update("UPDATE script_cocreations SET script_id=? WHERE id=?", script(owner), id);
         assertThat(cocreations.claim(owner, id, 1, 3, now, stale)).as("확정했다").isFalse();
 
         UUID pending = UUID.randomUUID();
-        cocreations.insertPending(pending, owner, UUID.randomUUID(), now);
+        start(pending, owner, UUID.randomUUID(), now);
         assertThat(cocreations.claim(owner, pending, 0, 3, now, stale)).as("아직 만드는 중").isFalse();
     }
 
     @Test
-    @DisplayName("appendVersion: 수정 중인 줄에 버전을 더하고 횟수를 하나 올리고 표시를 푼다. 수정 중이 아니거나 확정했으면 409 sample_script_version_conflict 이고 그대로다. release 는 표시만 푼다")
+    @DisplayName("appendVersion: 수정 중인 줄에 버전을 더하고 횟수를 하나 올리고 표시를 푼다. 수정 중이 아니거나 확정했으면 409 sample_script_version_conflict 이고 그대로다. release 는 표시만 푼다. 둘 다 내가 켠 표시일 때만 한다")
     void appendVersionNeedsTheClaim() {
         UUID id = ready(owner, UUID.randomUUID());
 
-        assertThatThrownBy(() -> cocreations.appendVersion(id, "[\"첫\",\"둘\"]", 2, now))
+        assertThatThrownBy(() -> cocreations.appendVersion(id, now, "[\"첫\",\"둘\"]", 2, now))
                 .isInstanceOfSatisfying(ApiException.class, failure -> {
                     assertThat(failure.status()).isEqualTo(409);
                     assertThat(failure.getMessage()).isEqualTo("sample_script_version_conflict");
                 });
-        cocreations.claim(owner, id, 1, 3, now, now.minusSeconds(120));
-        cocreations.appendVersion(id, "[\"첫\",\"둘\"]", 2, now.plusSeconds(7));
+        Instant since = now.plusNanos(1_500);
+        cocreations.claim(owner, id, 1, 3, since, now.minusSeconds(120));
+        cocreations.release(id, now);
+        assertThatThrownBy(() -> cocreations.appendVersion(id, now, "[]", 2, now)).as("다른 수정이 켠 표시").isInstanceOf(ApiException.class);
+        cocreations.appendVersion(id, since, "[\"첫\",\"둘\"]", 2, now.plusSeconds(7));
 
         assertThat(jdbc.queryForMap("SELECT versions,current_version,revisions_used,busy_since FROM script_cocreations WHERE id=?", id))
                 .containsEntry("versions", "[\"첫\",\"둘\"]").containsEntry("current_version", 2)
@@ -163,12 +189,12 @@ class ScriptCocreateRepositoryIT extends ReadingRepositoryFixture {
         assertThat(instant("SELECT updated_at FROM script_cocreations WHERE id=?", id)).isEqualTo(now.plusSeconds(7));
 
         cocreations.claim(owner, id, 2, 3, now, now.minusSeconds(120));
-        cocreations.release(id);
+        cocreations.release(id, now);
         assertThat(jdbc.queryForMap("SELECT revisions_used,busy_since FROM script_cocreations WHERE id=?", id))
                 .containsEntry("revisions_used", 1).containsEntry("busy_since", null);
 
-        jdbc.update("UPDATE script_cocreations SET busy_since=now(), script_id=? WHERE id=?", script(owner), id);
-        assertThatThrownBy(() -> cocreations.appendVersion(id, "[]", 3, now)).isInstanceOf(ApiException.class);
+        jdbc.update("UPDATE script_cocreations SET busy_since=?, script_id=? WHERE id=?", utc(now), script(owner), id);
+        assertThatThrownBy(() -> cocreations.appendVersion(id, now, "[]", 3, now)).isInstanceOf(ApiException.class);
         assertThat(jdbc.queryForObject("SELECT current_version FROM script_cocreations WHERE id=?", Integer.class, id)).isEqualTo(2);
     }
 
@@ -184,7 +210,7 @@ class ScriptCocreateRepositoryIT extends ReadingRepositoryFixture {
 
         cocreations.claim(owner, id, 3, 3, now, now.minusSeconds(120));
         assertThat(cocreations.restore(owner, id, 1, now)).as("수정 중").isFalse();
-        cocreations.release(id);
+        cocreations.release(id, now);
 
         UUID script = script(owner);
         cocreations.linkScript(member(), id, script, now);
@@ -195,7 +221,7 @@ class ScriptCocreateRepositoryIT extends ReadingRepositoryFixture {
         assertThat(cocreations.restore(owner, id, 1, now)).as("확정했다").isFalse();
 
         UUID pending = UUID.randomUUID();
-        cocreations.insertPending(pending, owner, UUID.randomUUID(), now);
+        start(pending, owner, UUID.randomUUID(), now);
         assertThat(cocreations.restore(owner, pending, 1, now)).as("아직 만드는 중").isFalse();
     }
 
@@ -235,39 +261,37 @@ class ScriptCocreateRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("같은 요청 id 를 두 요청이 함께 넣으면 뒤의 것이 앞의 커밋을 기다렸다가 false 다. 앞의 것이 되돌리면 뒤의 것이 넣는다")
-    void twoInsertsOfTheSameRequest() throws Exception {
+    @DisplayName("한 사람의 만들기가 함께 오면 뒤의 것이 계정 행에서 앞의 커밋을 기다렸다가 센다 — 한도의 마지막 하나는 한 요청만 가진다. 같은 요청 id 면 IN_PROGRESS 다")
+    void startsOfOneMemberTakeTurns() throws Exception {
         UUID request = UUID.randomUUID();
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            for (boolean commit : new boolean[] {false, true}) {
+            for (Started expected : List.of(Started.IN_PROGRESS, Started.OVER_LIMIT)) {
+                jdbc.update("DELETE FROM script_cocreations");
                 CountDownLatch inserted = new CountDownLatch(1);
                 CountDownLatch release = new CountDownLatch(1);
-                Future<Boolean> first = pool.submit(() ->
-                        new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> {
-                            boolean won = cocreations.insertPending(UUID.randomUUID(), owner, request, now);
-                            inserted.countDown();
-                            await(release);
-                            if (!commit) {
-                                status.setRollbackOnly();
-                            }
-                            return won;
-                        }));
+                Future<Started> first = pool.submit(() -> inTransaction(() -> {
+                    Started won = cocreations.start(UUID.randomUUID(), owner, request, now, now, 1, 1);
+                    inserted.countDown();
+                    await(release);
+                    return won;
+                }));
                 await(inserted);
-                Future<Boolean> second = pool.submit(() -> cocreations.insertPending(UUID.randomUUID(), owner, request, now));
-                assertThat(awaitWaiting("script_cocreations")).startsWith("insert into script_cocreations");
+                boolean same = expected == Started.IN_PROGRESS;
+                Future<Started> second = pool.submit(() -> cocreations.start(UUID.randomUUID(), owner,
+                        same ? request : UUID.randomUUID(), now, now, same ? 2 : 1, 1));
+                assertThat(awaitWaiting("from users")).startsWith("select");
                 release.countDown();
 
-                assertThat(first.get(20, TimeUnit.SECONDS)).isTrue();
-                assertThat(second.get(20, TimeUnit.SECONDS)).as(commit ? "앞이 커밋" : "앞이 되돌림").isEqualTo(!commit);
-                if (!commit) {
-                    jdbc.update("DELETE FROM script_cocreations");
-                }
+                assertThat(first.get(20, TimeUnit.SECONDS)).isEqualTo(Started.YES);
+                assertThat(second.get(20, TimeUnit.SECONDS)).isEqualTo(expected);
+                assertThat(count("script_cocreations")).isEqualTo(1);
             }
         } finally {
             pool.shutdownNow();
         }
-        assertThat(count("script_cocreations")).isEqualTo(1);
+        cocreations.addFailed(owner, now);
+        assertThat(cocreations.start(UUID.randomUUID(), owner, UUID.randomUUID(), now, now, 9, 1)).isEqualTo(Started.OVER_FAILED_LIMIT);
     }
 
     @Test
@@ -299,34 +323,41 @@ class ScriptCocreateRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("포트 메서드마다 나가는 문장: 읽기·쓰기 모두 한 문장이고, 잠그고 저장하기는 users 잠금과 생성 행 잠금 뒤에 일의 문장이다")
+    @DisplayName("포트 메서드마다 나가는 문장: 읽기·쓰기 모두 한 문장이고, 시작하기는 users 잠금 뒤에 두 수를 세고 넣으며, 잠그고 저장하기는 users 잠금과 생성 행 잠금 뒤에 일의 문장이다")
     void eachPortMethodSendsTheseStatements() {
         UUID id = UUID.randomUUID();
         UUID request = UUID.randomUUID();
         String select = "select script_cocreations";
         String update = "update script_cocreations";
 
-        assertThat(statementsOf(() -> cocreations.insertPending(id, owner, request, now)))
-                .containsExactly("insert script_cocreations on conflict");
+        assertThat(statementsOf(() -> start(id, owner, request, now))).containsExactly("select users for update",
+                "count script_cocreations", "count script_cocreations", "insert script_cocreations on conflict");
         assertThat(statementsOf(() -> cocreations.complete(id, "{}", "[]", "m", now))).containsExactly(update);
         assertThat(statementsOf(() -> cocreations.find(owner, id))).containsExactly(select);
         assertThat(statementsOf(() -> cocreations.findByRequest(owner, request))).containsExactly(select);
         assertThat(statementsOf(() -> cocreations.countSince(owner, now))).containsExactly("count script_cocreations");
         assertThat(statementsOf(() -> cocreations.recentConditions(owner, 5))).containsExactly(select);
         assertThat(statementsOf(() -> cocreations.claim(owner, id, 1, 3, now, now.minusSeconds(60)))).containsExactly(update);
-        assertThat(statementsOf(() -> cocreations.appendVersion(id, "[]", 2, now))).containsExactly(update);
+        assertThat(statementsOf(() -> cocreations.appendVersion(id, now, "[]", 2, now))).containsExactly(update);
         assertThat(statementsOf(() -> cocreations.restore(owner, id, 1, now))).containsExactly(update);
-        assertThat(statementsOf(() -> cocreations.release(id))).containsExactly(update);
+        assertThat(statementsOf(() -> cocreations.release(id, now))).containsExactly(update);
         assertThat(statementsOf(() -> cocreations.linkScript(owner, id, script(owner), now))).containsExactly(update);
         assertThat(statementsOf(() -> cocreations.withSaveLock(owner, id, row -> cocreations.find(owner, id))))
                 .containsExactly("select users for update", "select script_cocreations for update", select);
-        assertThat(statementsOf(() -> cocreations.deletePending(id))).containsExactly("delete script_cocreations");
+        assertThat(statementsOf(() -> cocreations.fail(id))).containsExactly(update);
+        assertThat(statementsOf(() -> cocreations.addFailed(owner, now))).containsExactly("insert script_cocreations");
+        assertThat(statementsOf(() -> cocreations.failedSince(owner, now))).containsExactly("count script_cocreations");
+    }
+
+    /** 한도에 걸리지 않는 시작. */
+    private Started start(UUID id, UUID user, UUID request, Instant at) {
+        return cocreations.start(id, user, request, at, at, 100, 100);
     }
 
     /** 다 만든 줄: 조건 {@code {"조건":1}}, 버전 {@code ["첫 버전"]}, 지금 버전 1, 모델 gemini-test, 만든 시각 {@link #now}. */
     private UUID ready(UUID user, UUID request) {
         UUID id = UUID.randomUUID();
-        cocreations.insertPending(id, user, request, now);
+        start(id, user, request, now);
         cocreations.complete(id, "{\"조건\":1}", "[\"첫 버전\"]", "gemini-test", now);
         return id;
     }

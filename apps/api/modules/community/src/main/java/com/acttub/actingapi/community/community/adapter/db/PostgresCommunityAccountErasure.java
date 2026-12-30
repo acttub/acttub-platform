@@ -1,5 +1,6 @@
 package com.acttub.actingapi.community.community.adapter.db;
 
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -9,6 +10,8 @@ import com.acttub.actingapi.account.auth.app.AccountErasure;
 import com.acttub.actingapi.account.auth.app.AccountErasureStep;
 import com.acttub.actingapi.account.auth.app.ClosingAccount;
 import com.acttub.actingapi.community.community.app.CommunityImageCleanup;
+import com.acttub.actingapi.community.community.app.CommunityImageKeys;
+import com.acttub.actingapi.community.community.schema.CommunityPostImageEntity;
 import com.acttub.actingapi.community.community.domain.PartnerRecruitment;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
@@ -65,13 +68,17 @@ class PostgresCommunityAccountErasure implements AccountErasure {
     }
 
     private List<UUID> eraseImages(ClosingAccount account) {
-        List<String> imageKeys = entityManager
-                .createQuery("select i.objectKey from CommunityPostImageEntity i where i.uploaderId = :userId", String.class)
+        List<CommunityPostImageEntity> images = entityManager
+                .createQuery("select i from CommunityPostImageEntity i where i.uploaderId = :userId", CommunityPostImageEntity.class)
                 .setParameter("userId", account.userId())
                 .getResultList();
-        List<UUID> scheduled = imageKeys.isEmpty()
+        List<UUID> scheduled = images.isEmpty()
                 ? List.of()
-                : List.of(cleanups.schedule(account.userId(), imageKeys, account.now(), account.now()));
+                : cleanups.scheduleTwice(
+                        account.userId(),
+                        images.stream().flatMap(image -> CommunityImageKeys.stored(image.getObjectKey()).stream()).toList(),
+                        account.now(),
+                        images.stream().map(CommunityPostImageEntity::getExpiresAt).max(Instant::compareTo).orElseThrow());
         entityManager.createQuery("delete from CommunityPostImageEntity i where i.uploaderId = :userId")
                 .setParameter("userId", account.userId())
                 .executeUpdate();

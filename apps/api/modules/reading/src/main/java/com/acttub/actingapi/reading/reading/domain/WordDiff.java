@@ -1,7 +1,10 @@
 package com.acttub.actingapi.reading.reading.domain;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -12,7 +15,7 @@ import java.util.regex.Pattern;
  * 원문과 다르게 말한 어절 (reading.session) — 띄어쓰기·문장부호·괄호 안 지시를 빼고 글자 단위로 맞춰 본 뒤(최장 공통
  * 부분열), 맞지 않는 글자가 있는 원문 어절만 표시한다. 더한 말은 원문에 자리가 없어 표시하지 않는다.
  *
- * <p>앱 {@code lib/reading/word-diff.ts} 에서 옮긴 규칙이다. 어절은 JavaScript {@code \s} 와 같은 공백으로 나눈다 — Java 의
+ * <p>앱 {@code lib/reading/word-diff.ts} 에서 옮긴 규칙이고, 같은 예시({@code reading/word-diff-cases.json})로 견준다. 어절은 JavaScript {@code \s} 와 같은 공백으로 나눈다 — Java 의
  * {@code \s} 는 ASCII 공백만 본다.
  */
 public final class WordDiff {
@@ -35,14 +38,11 @@ public final class WordDiff {
         List<String> words = words(target);
         Map<String, Integer> letters = new HashMap<>();
         List<int[]> units = new ArrayList<>();
-        int depth = 0;
+        BitSet directions = directions(String.join("", words).codePoints().toArray());
+        int at = 0;
         for (int word = 0; word < words.size(); word++) {
             for (int code : words.get(word).codePoints().toArray()) {
-                if (code == '(' || code == '（' || code == '[' || code == '【') {
-                    depth += 1;
-                } else if (code == ')' || code == '）' || code == ']' || code == '】') {
-                    depth = Math.max(0, depth - 1);
-                } else if (depth == 0 && comparable(code)) {
+                if (!directions.get(at++) && comparable(code)) {
                     units.add(new int[] {word, letter(letters, code)});
                 }
             }
@@ -84,6 +84,21 @@ public final class WordDiff {
             out.add(new Word(words.get(word), differs[word]));
         }
         return out;
+    }
+
+    /** 괄호 지문의 자리. 닫힌 괄호만 지문이다 — 지문이 다음 줄로 넘어가 닫히지 않은 괄호 뒤는 대사로 견준다. */
+    private static BitSet directions(int[] codes) {
+        BitSet directions = new BitSet(codes.length);
+        Deque<Integer> opens = new ArrayDeque<>();
+        for (int i = 0; i < codes.length; i++) {
+            int code = codes[i];
+            if (code == '(' || code == '（' || code == '[' || code == '【') {
+                opens.push(i);
+            } else if ((code == ')' || code == '）' || code == ']' || code == '】') && !opens.isEmpty()) {
+                directions.set(opens.pop(), i + 1);
+            }
+        }
+        return directions;
     }
 
     private static List<String> words(String target) {

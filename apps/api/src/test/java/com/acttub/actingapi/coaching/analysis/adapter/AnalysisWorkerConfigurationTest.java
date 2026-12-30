@@ -2,7 +2,6 @@ package com.acttub.actingapi.coaching.analysis.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -14,7 +13,7 @@ import com.acttub.actingapi.coaching.analysis.app.AnalysisResult;
 import com.acttub.actingapi.coaching.analysis.app.AnalysisStore;
 import com.acttub.actingapi.coaching.analysis.app.AnalysisWorker;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
-import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
+import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -23,6 +22,7 @@ class AnalysisWorkerConfigurationTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(AnalysisWorkerConfiguration.class)
             .withBean(com.acttub.actingapi.coaching.analysis.app.PracticeAnalysisStore.class, EmptyPracticeStore::new)
+            .withBean(com.acttub.actingapi.coaching.analysis.app.DurationResolver.class, () -> path -> 1000)
             .withBean(AnalysisProcessor.class, () -> (path, context) -> null)
             .withBean(Clock.class, Clock::systemUTC)
             .withBean(RecordingFailureReporter.class, RecordingFailureReporter::new);
@@ -41,7 +41,7 @@ class AnalysisWorkerConfigurationTest {
         runner.run(context -> assertThat(
                 context.getBeanProvider(AnalysisWorker.class).orderedStream().toList()).isEmpty());
 
-        runner.withBean(ObjectStorage.class, EmptyStorage::new)
+        runner.withBean(ObjectStorage.class, FakeObjectStorage::new)
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     // 0.1.0 ai_jobs 워커 하나다. 옛 external_operations 워커는 SOMA-1140 에서 지웠다.
@@ -56,11 +56,6 @@ class AnalysisWorkerConfigurationTest {
     }
 
     private static class EmptyStore implements AnalysisStore {
-        @Override
-        public com.acttub.actingapi.platform.ledger.ExternalOperationExecution execution(UUID operation, UUID token) {
-            return com.acttub.actingapi.platform.ledger.ExternalOperationExecution.unobserved();
-        }
-
         @Override public UUID claimNext(UUID token, Duration duration, Instant now) { return null; }
         @Override public AnalysisContext getContext(UUID operation) { return null; }
         @Override public UUID complete(UUID operation, UUID token, AnalysisResult result,
@@ -72,17 +67,4 @@ class AnalysisWorkerConfigurationTest {
         @Override public int sweepMaxAttempts(Instant now) { return 0; }
     }
 
-    private static final class EmptyStorage implements ObjectStorage {
-        @Override public void upload(String objectKey, String mimeType, java.nio.file.Path source) { }
-
-        @Override public String presignUpload(String key, String mime, long size, int ttl) {
-            return "";
-        }
-        @Override public String presignPlayback(String key, int ttl) { return ""; }
-        @Override public StoredObjectMetadata head(String key) { return null; }
-        @Override public StoredObjectMetadata downloadToPath(String key, Path destination) {
-            return null;
-        }
-        @Override public void delete(String key) { }
-    }
 }

@@ -10,16 +10,13 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import com.acttub.actingapi.platform.json.LenientJson;
 
-/** 저장된 노트 JSON 을 알아보고 공개 응답으로 투영한다. 노트 조립은 {@link DialogueNote} 가 한다. */
+/** 예전 노트 생성기가 남긴 노트 JSON 을 알아보고 공개 응답으로 투영한다. 지금 노트는 원문을 남기지 않는다. */
 public final class PracticeNote {
-    public static final String VERSION = "acttub.practice_note.v1";
+    private static final String VERSION = "acttub.practice_note.v1";
 
     private PracticeNote() { }
 
-    /** 모델 응답 대신 보존된 근거로 만든 노트인지 별도로 전달한다. 저장된 노트 JSON 계약은 바꾸지 않는다. */
-    public record Generated(ObjectNode note, boolean fallback) { }
-
-    public static boolean isNote(JsonNode value) {
+    private static boolean isNote(JsonNode value) {
         return value != null && VERSION.equals(LenientJson.asText(value.path("schema_version")));
     }
 

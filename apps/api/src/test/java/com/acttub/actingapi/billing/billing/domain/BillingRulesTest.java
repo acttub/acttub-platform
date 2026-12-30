@@ -32,13 +32,15 @@ class BillingRulesTest {
     }
 
     @Test
-    @DisplayName("Pro 권한 — active 와 기간 안의 canceled 만")
+    @DisplayName("Pro 권한 — active, 다시 결제를 시도하는 past_due, 기간 안의 canceled. 스토어 past_due 는 아니다")
     void proRule() {
         Instant end = T0.plusSeconds(10);
         assertThat(BillingRules.pro(Status.ACTIVE, T0.minusSeconds(1), T0)).isTrue();
         assertThat(BillingRules.pro(Status.CANCELED, end, T0)).isTrue();
         assertThat(BillingRules.pro(Status.CANCELED, T0, T0)).isFalse();
-        assertThat(BillingRules.pro(Status.PAST_DUE, end, T0)).isFalse();
+        assertThat(BillingRules.pro(Status.PAST_DUE, T0.minusSeconds(1), T0)).isTrue();
+        assertThat(BillingRules.pro(Status.PAST_DUE, T0.minusSeconds(1), T0, "toss")).isTrue();
+        assertThat(BillingRules.pro(Status.PAST_DUE, end, T0, "apple")).isFalse();
         assertThat(BillingRules.pro(Status.EXPIRED, end, T0)).isFalse();
     }
 

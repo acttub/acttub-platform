@@ -27,11 +27,6 @@ public final class CoachFirstQuestionPrewriter implements AnalysisCompletionList
     }
 
     @Override
-    public void onAnalysisComplete(UUID sessionId) {
-        // 주인을 모르면 대화를 열 수 없다 — 앱의 시작 요청이 쓴다.
-    }
-
-    @Override
     public void onAnalysisComplete(UUID sessionId, UUID userId) {
         if (sessionId == null || userId == null) return;
         background.execute(() -> prewrite.accept(userId, sessionId));

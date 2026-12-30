@@ -21,7 +21,6 @@ import java.util.UUID;
 
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
-import com.acttub.actingapi.platform.ledger.ExternalOperationExecution;
 import com.acttub.actingapi.platform.ledger.ExternalOperationFailureClassification;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.Test;
@@ -37,7 +36,6 @@ class AnalysisWorkerPathsTest {
     final UUID session = UUID.randomUUID();
 
     AnalysisWorkerPathsTest() {
-        when(store.execution(any(), any())).thenReturn(ExternalOperationExecution.unobserved());
         when(store.claimNext(any(), any(), eq(NOW))).thenReturn(operation);
         when(store.complete(any(), any(), any(), any(), any())).thenReturn(UUID.randomUUID());
         when(storage.downloadToPath(any(), any())).thenAnswer(call -> {
@@ -47,8 +45,8 @@ class AnalysisWorkerPathsTest {
     }
 
     AnalysisWorker worker(AnalysisProcessor analyzer) {
-        return new AnalysisWorker(store, storage, analyzer, Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofSeconds(1800),
-                "gemini-2.5-flash", completed::add, reporter);
+        return new AnalysisWorker(store, storage, path -> 1000, analyzer, Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofSeconds(1800),
+                (session, owner) -> completed.add(session), reporter);
     }
 
     AnalysisContext context(String objectKey, String mime, String etag) {
@@ -70,7 +68,7 @@ class AnalysisWorkerPathsTest {
             assertThat(path.getFileName().toString()).endsWith(".video");
             assertThat(path).doesNotExist();
         });
-        verify(store).complete(eq(operation), any(), eq(null), eq("gemini-2.5-flash"), eq(NOW));
+        verify(store).complete(eq(operation), any(), eq(null), eq(AnalysisWorker.NO_MODEL), eq(NOW));
         assertThat(completed).containsExactly(session);
     }
 

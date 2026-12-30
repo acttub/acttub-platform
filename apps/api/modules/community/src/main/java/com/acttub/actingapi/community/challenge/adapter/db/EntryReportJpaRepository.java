@@ -66,19 +66,12 @@ interface EntryReportJpaRepository extends Repository<EntryReportEntity, UUID> {
     @Query("select count(*) from EntryReportEntity r where r.reporterId = :reporterId and r.createdAt >= :since")
     long countSince(UUID reporterId, Instant since);
 
-    /** 그 대상에 처리되지 않은 신고를 넣은 서로 다른 사람 수. */
+    /** 그 대상에 처리되지 않은 신고를 넣은 서로 다른 사람들(AI 검사가 올린 신고에는 사람이 없다). */
     @Query("""
-            select count(distinct r.reporterId) from EntryReportEntity r
-            where r.targetType = :targetType and r.targetId = :targetId and r.status = RECEIVED
+            select distinct r.reporterId from EntryReportEntity r
+            where r.targetType = :targetType and r.targetId = :targetId and r.status = RECEIVED and r.reporterId is not null
             """)
-    long countOpenReporters(EntryReportTarget targetType, UUID targetId);
-
-    /** 위와 같되 사람 신고만 센다(AI 검사가 올린 것은 빼고). */
-    @Query("""
-            select count(distinct r.reporterId) from EntryReportEntity r
-            where r.targetType = :targetType and r.targetId = :targetId and r.status = RECEIVED and r.source = 'user'
-            """)
-    long countOpenUserReporters(EntryReportTarget targetType, UUID targetId);
+    List<UUID> findOpenReporters(EntryReportTarget targetType, UUID targetId);
 
     // ---- 판정 ----
 
@@ -104,12 +97,36 @@ interface EntryReportJpaRepository extends Repository<EntryReportEntity, UUID> {
             """)
     int review(UUID id, EntryReportResolution resolution, String reviewer, String note, Instant now);
 
+    /** 그 대상에 처리되지 않은 신고를 모두 같은 판정으로 닫는다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update EntryReportEntity r
+            set r.status = REVIEWED, r.resolution = :resolution, r.reviewedBy = :reviewer, r.reviewedAt = :now,
+                r.resolutionNote = :note
+            where r.targetType = :targetType and r.targetId = :targetId and r.status = RECEIVED
+            """)
+    int reviewOpen(EntryReportTarget targetType, UUID targetId, EntryReportResolution resolution, String reviewer, String note,
+                   Instant now);
+
     /** 그 대상에 처리되지 않은 신고 수. */
     @Query("""
             select count(*) from EntryReportEntity r
             where r.targetType = :targetType and r.targetId = :targetId and r.status = RECEIVED
             """)
     long countOpen(EntryReportTarget targetType, UUID targetId);
+
+    /**
+     * 운영이 그 대상을 숨기기로 했는가. 사람은 보이는 것만 신고할 수 있으므로, 그 뒤에 사람 신고가 들어왔으면 그사이 다시 보이게 된 것이라
+     * 앞의 판정을 치지 않는다.
+     */
+    @Query("""
+            select count(k) > 0 from EntryReportEntity k
+            where k.targetType = :targetType and k.targetId = :targetId and k.resolution = KEPT_HIDDEN
+              and not exists (select 1 from EntryReportEntity p
+                              where p.targetType = k.targetType and p.targetId = k.targetId and p.reporterId is not null
+                                and p.createdAt > k.reviewedAt)
+            """)
+    boolean keptHidden(EntryReportTarget targetType, UUID targetId);
 
     // ---- 운영 화면 ----
 

@@ -25,6 +25,13 @@ public interface VideoObjectCleanup {
      */
     UUID scheduleObjectDelete(UUID userId, List<String> objectKeys, Instant now, Instant notBefore);
 
+    /**
+     * 장부에 올린 삭제를 거둔다 — 지우지 않기로 한 객체다. <b>자기 트랜잭션을 열지 않는다.</b>
+     *
+     * @return 거두었는가. 이미 집혀 지우는 중이거나 지웠으면 {@code false} 다
+     */
+    boolean cancelObjectDelete(UUID operationId);
+
     /** 방금 올린 것을 커밋 뒤에 바로 한 번 시도한다. 어떤 실패도 밖으로 나가지 않는다. */
     void attemptObjectDelete(List<UUID> operationIds);
 }

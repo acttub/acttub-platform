@@ -85,6 +85,7 @@ API 요청량은 HTTP 재요청·폴링·멱등 응답 재사용도 포함한다
 
 - 공개 health 실패: Cloud SM 표본과 공개 URL을 확인한다. DB 연결은 별도 점검한다.
 - API 5xx(`api-errors`): 건수와 비율 경계를 함께 보고 Sentry에서 같은 환경·기간을 조사한다.
+- API 되풀이 재시작(`api-restarts`): 30분 안에 api가 세 번 이상 새로 떴다. 짧게 죽었다 뜨는 것은 외부 점검과 수집 중단 규칙이 놓친다. 홈서버에서 `docker inspect`의 `RestartCount`와 api 로그 끝의 `OutOfMemoryError`를 본다. 30분 안에 세 번 배포해도 울린다. 배포 중에는 옛 api와 새 api가 함께 수집되므로, 값이 바뀐 횟수가 아니라 가장 늦은 시작 시각이 바뀐 횟수를 센다.
 - 일반 p95(`api-latency`): 최소 요청 수 조건을 넘었는지 먼저 확인한다.
 - 데이터 소스: `vector(0)` 정상 조회가 가능한지, PDC 연결·Prometheus가 살아 있는지 확인한다. 전용 규칙의 Error/No Data는 지속 시간이 지나면 경고한다.
 - 필수 수집: 대상별 `up`의 `environment` label은 [지표 계약](../../deploy/monitoring/README.md#지표-계약)을 따른다. exporter의 실제 내용은 환경별 custom 지표로 구분한다.
@@ -98,7 +99,9 @@ histogram 누락 규칙(`http-histogram`)은 API 프로세스가 뜬 지 5분 �
 
 코치는 `acttub_http_active_seconds_max`가 `http-inflight` 기준을 넘는 **진행 중 서버 HTTP 요청**을 본다. 브라우저가 요청을 취소해도 서버 처리는 계속될 수 있다. count/sum/max는 현재 진행 중 값이므로 `rate()`를 적용하지 않는다. inflight 경로 label은 `route`, 완료 HTTP 경로 label은 `uri`다.
 
-옛 원장 `external_operations`의 상태 표본 gauge와 그것을 읽던 분석 대기·집계 갱신·필수 지표 경고는 그 표에 쓰는 코드가 없어 지웠다(SOMA-1330). 새 원장 `ai_jobs`에는 아직 분석 대기·실패를 보는 지표와 경고가 없다.
+옛 원장 `external_operations`의 상태 표본 gauge와 그것을 읽던 분석 대기·집계 갱신·필수 지표 경고는 그 표에 쓰는 코드가 없어 지웠다(SOMA-1330).
+지금 원장 `ai_jobs`는 `acttub_ai_jobs_oldest_wait_seconds`로 본다. 집을 때가 된 작업(대기 중이거나, 집은 쪽이 죽어 lease가 지난 것) 가운데 가장 오래 기다린 시간이고 밀린 것이 없으면 0이다. api가 30초마다 DB에서 읽어 둔 값이라 DB를 읽지 못하는 동안에는 앞의 작업을 기준으로 계속 는다. `ai-jobs-wait`가 울리면 `ai_jobs`에서 어느 `kind`가 밀렸는지 보고, 그 종류를 집는 작업의 스위치([DEPLOY-HOME §7](DEPLOY-HOME.md#7-db와-호스트-복구))와 api 로그를 확인한다. 기준 10분은 운영 분포를 재기 전에 정한 값이다. 작업의 실패는 지표가 아니라 Sentry로 온다.
+
 설정 가능한 조사 링크에는 토큰·사용자 ID·세션·프롬프트·원문을 넣지 않는다.
 
 ## infrastructure

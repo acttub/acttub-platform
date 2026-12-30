@@ -9,10 +9,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.acttub.actingapi.reading.reading.adapter.db.PronunciationReportJson;
 import com.acttub.actingapi.reading.reading.domain.PronunciationRules;
 import com.acttub.actingapi.reading.reading.domain.PronunciationRules.LineInput;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -31,7 +31,8 @@ import org.junit.jupiter.api.Test;
 class PronunciationReportFixtureTest {
     private static final Path RESPONSES = Path.of("src/test/resources/pron/pron-responses.json");
     private static final Path REPORTS = Path.of("src/test/resources/pron/reports.json");
-    private final ObjectMapper mapper = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
+    private final JsonMapper mapper = PronunciationReportJson.mapper(
+            JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build());
 
     @Test
     void 고정한_채점_서비스_응답으로_만든_보고서가_그대로다() throws IOException {
@@ -70,7 +71,7 @@ class PronunciationReportFixtureTest {
         for (JsonNode session : sessions) {
             List<LineInput> inputs = new ArrayList<>();
             for (JsonNode line : session.path("lines")) {
-                inputs.add(new LineInput(line.path("lineNo").asInt(), line.path("scriptText").asString(),
+                inputs.add(new LineInput(line.path("lineNo").asInt(), null, line.path("scriptText").asString(),
                         line.path("transcript").asString(), HttpPronunciationScorer.parse(line.path("response")).line()));
             }
             out.set(session.path("session").asString(), mapper.valueToTree(PronunciationRules.build(inputs)));

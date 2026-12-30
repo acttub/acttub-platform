@@ -1,5 +1,6 @@
 package com.acttub.actingapi.coaching.coach.app;
 
+import com.acttub.actingapi.integration.llm.StructuredJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
@@ -25,7 +26,7 @@ import com.acttub.actingapi.coaching.coach.domain.PracticeLoopRouter;
 /**
  * 코칭 한 차례의 동작 고정 기록(SOMA-1133). 갈래마다 대화를 실제로 몇 차례 돌려 {@link CoachTurnGoldenRig} 가 적은 글을
  * {@code src/test/resources/frozen/coach-turn/<갈래>.txt} 의 커밋된 기록과 바이트까지 견준다. 기록에는 모델로 나간 요청(영상·대화
- * 기록·지시문·생각 단계), 배우에게 간 말, 저장 상태, handoff, 노트, 관측 기록(metadata 키와 값), 실패 보고, 로그 문구가 있다.
+ * 기록·지시문·생각 단계), 배우에게 간 말, 저장 상태, 노트, 관측 기록(metadata 키와 값), 실패 보고, 로그 문구가 있다.
  *
  * <p>코치 코드를 동작을 바꾸지 않고 나눌 때 이 시험이 그 증명이다. 하나라도 달라지면 깨진다.
  *
@@ -63,17 +64,20 @@ class CoachTurnGoldenTest {
             </보기>""";
 
     static final String ENGLISH_OPENING = """
+            <코치>
+            In this scene, what did she want to get from him in the end?
+            </코치>
             <설계>
             영상: 연기
             대사 확인: 확인됨
-            인물: wants to be held
-            버릇: lets the line trail off
+            말 거는 대상: him (he is leaving)
+            근본 문제: 2 No clear objective
+            버릇: it doesn't show what she wants from him | 곳1: "don't go" | 곳2: "I'm fine"
+            왜 이 배우의 문제인가: the line would sound the same in any scene
+            첫 질문 모양: In this scene, what did [character] want to get from [partner] in the end?
             확인할 대사: don't go
-            근본 문제: 2
-            </설계>
-            <코치>
-            What did she want from him in this scene?
-            </코치>""";
+            인물: wants to be held
+            </설계>""";
 
     static final String SILENT_OPENING = """
             <설계>
@@ -97,7 +101,8 @@ class CoachTurnGoldenTest {
             첫 질문 모양: 이어서
             </설계>
             <코치>
-            지난번엔 끝을 늦춰 보기로 했죠. 이번엔 어땠어요?
+            지난번엔 끝을 늦춰 보기로 했죠.
+            이번엔 어땠어요?
             </코치>""";
 
     static final String PROFILE = "[길이] 100\n[이 배우에게 맞춘 코칭]\n이 배우는 이유를 함께 들을 때 납득했다.\n- 배우가 \"왜요?\"라고 물으면 이유부터 답한다.";
@@ -162,19 +167,6 @@ class CoachTurnGoldenTest {
             헤어지자는 말을 들은 밤 | 헬레네 | 연인
             </장면>""";
 
-    static final String TALK_OPENING = """
-            <설계>
-            입력: 영상 없음 (말로 하는 코칭)
-            장면: 없음
-            </설계>
-            <코치>
-            어떤 게 막혔어요?
-            </코치>
-            <보기>
-            감정이 안 따라와요
-            대사가 입에 안 붙어요
-            </보기>""";
-
     static final String READING_MATERIAL = """
             [리딩 녹음]
             [대본]
@@ -216,8 +208,6 @@ class CoachTurnGoldenTest {
         all.put("practice-loop-no-audio-track", CoachTurnGoldenTest::noAudioTrack);
         all.put("practice-loop-face-mosaic", CoachTurnGoldenTest::faceMosaic);
         all.put("practice-loop-persona-and-profile", CoachTurnGoldenTest::personaAndProfile);
-        all.put("practice-loop-already-arm", CoachTurnGoldenTest::alreadyArm);
-        all.put("practice-loop-evidence-arm", CoachTurnGoldenTest::evidenceArm);
         all.put("practice-loop-cost-switches", CoachTurnGoldenTest::costSwitches);
         all.put("practice-loop-video-budget", CoachTurnGoldenTest::videoBudget);
         all.put("practice-loop-pro-actor", CoachTurnGoldenTest::proActor);
@@ -230,9 +220,9 @@ class CoachTurnGoldenTest {
         all.put("purpose-stuck", CoachTurnGoldenTest::purposeStuck);
         all.put("purpose-character", CoachTurnGoldenTest::purposeCharacter);
         all.put("talk-stuck", CoachTurnGoldenTest::talkStuck);
+        all.put("talk-english", CoachTurnGoldenTest::talkEnglish);
         all.put("talk-character-and-concern", CoachTurnGoldenTest::talkCharacterAndConcern);
         all.put("reading-voice", CoachTurnGoldenTest::readingVoice);
-        all.put("before-practice-loop", CoachTurnGoldenTest::beforePracticeLoop);
         return all;
     }
 
@@ -429,51 +419,21 @@ class CoachTurnGoldenTest {
         rig.turn(CoachTurnGoldenRig.fresh(), null);
     }
 
-    /** 자문위원 성격(b1)과, 자문위원 파일이 없는 배우의 맞춤 코칭(단계 지시 바꿔 끼우기·질문 수 상한·길이). */
+    /** 자문위원 글과, 자문위원 글이 없는 배우의 맞춤 코칭(단계 지시 바꿔 끼우기·질문 수 상한·길이). */
     static void personaAndProfile(CoachTurnGoldenRig rig) {
-        rig.section("자문위원 성격 b1");
-        rig.coach = rig.builder().personas(session -> "b1").build();
+        rig.section("자문위원 글");
+        rig.coach = rig.builder().personas(TestPersonas.advisor()).build();
         rig.model.says(OPENING, "\"가지 마\"에서 끝이 길어요. 그건 어때요?").classifies(signals("answered"));
         var s = rig.turn(CoachTurnGoldenRig.fresh(), null).session();
         rig.turn(s, "붙잡고 싶었어요");
         rig.section("맞춤 코칭");
-        rig.coach = rig.builder().personas(session -> "").build();
+        rig.coach = rig.builder().personas(TestPersonas.nobody()).build();
         var prior = new PriorContext(Map.of("coaching_profile", PROFILE, "tone", "짧게 존댓말로 답한다"), null, true, List.of(), List.of());
         rig.model.says(OPENING, "\"가지 마\"에서 붙잡으려는 것처럼 보였어요. 맞아요?",
                 "\"소소한 행복\"에서도 상대 마음을 떠보는 말로 안 들려요.\n오래된 연인이라도 이 말은 마음을 묻는 말이라서요.\n그럼 상대가 대답해 줬을까요?").classifies(signals("not_yet"), signals("answered"));
         s = rig.turn(CoachTurnGoldenRig.fresh().withPrior(prior), null).session();
         s = rig.turn(s.withPrior(prior), "몰라").session();
         rig.turn(s.withPrior(prior), "같이 즐기고 싶었어요");
-    }
-
-    /** "이미 그렇게 했다" 비교의 실험 쪽: 한 일 묻기(영상 없음) → 다르게 정리 → 닫기. */
-    static void alreadyArm(CoachTurnGoldenRig rig) {
-        rig.coach.withAlreadyShare(100);
-        rig.model.says(OPENING, "그 대사에서 실제로 어떻게 했어요?",
-                "<다음 테이크>\"됐어\"에서 상대를 똑바로 봐도 좋아요</다음 테이크>\n이미 끝을 짧게 했군요. \"가지 마\"는 아직 덜 들렸어요. 이번엔 \"됐어\"에서 상대를 똑바로 보며 말해 봐도 좋아요.");
-        rig.model.classifies(signals("answered", "already"), signals("answered"), signals("answered", "ack"));
-        var s = rig.turn(CoachTurnGoldenRig.fresh(), null).session();
-        s = rig.turn(s, "이미 그렇게 했어요").session();
-        s = rig.turn(s, "말끝을 짧게 했어요").session();
-        rig.turn(s, "네");
-    }
-
-    /** 근거·방법 비교의 실험 쪽: 2단계에서 방법을 물으면 방법부터 답한다. 정리는 길게 둔다. */
-    static void evidenceArm(CoachTurnGoldenRig rig) {
-        rig.coach.withEvidenceShare(100);
-        rig.model.says(OPENING,
-                "예를 들면 \"가지 마\" 끝에서 숨을 끊고 상대를 보는 식이에요.",
-                "\"가지 마\"에서 끝이 길어서 부탁처럼 들려요. 붙잡는 말로 들렸을까요?",
-                "그럼 다음엔 그 사람한테 뭘 해 볼래요?",
-                "<다음 테이크>\"가지 마\"를 짧게 끊고 상대를 봐도 좋아요</다음 테이크>\n\"가지 마\"를 짧게 끊고 상대를 봐도 좋아요. 끊는 순간 상대 눈을 보면 붙잡는 게 보여요. 다음 테이크에서 \"가지 마\"를 들어 봐요.");
-        rig.model.classifies(signals("not_yet", "method"), signals("answered"), signals("answered"), signals("answered", "decided"),
-                signals("answered", "ack"));
-        var s = rig.turn(CoachTurnGoldenRig.fresh(), null).session();
-        s = rig.turn(s, "그래서 어떻게 해요?").session();
-        s = rig.turn(s, "붙잡고 싶었어요").session();
-        s = rig.turn(s, "아니요 부탁처럼 들렸어요").session();
-        s = rig.turn(s, "짧게 끊고 상대를 볼게요").session();
-        rig.turn(s, "네 고마워요");
     }
 
     /** 고정 앞부분·공통 지시 옮기기·무료 배우 후속 답 영상 빼기(대화 안 영상 다시 쓰기와 함께). */
@@ -589,18 +549,18 @@ class CoachTurnGoldenTest {
      * 목적별 코칭은 상한을 채우는 응답이 정리다. 첫 응답에는 걸지 않는다.
      */
     static void freeReplyLimit(CoachTurnGoldenRig rig) {
-        rig.coach.withFreeReplies(userId -> 7);
+        int cap = com.acttub.actingapi.coaching.coach.domain.ReplyBudget.freeCapOf(7);
         rig.section("첫 응답");
         rig.model.says(OPENING);
-        rig.turn(CoachTurnGoldenRig.fresh(), null);
+        rig.turn(CoachTurnGoldenRig.fresh().withFreeReplyCap(cap), null);
         rig.section("연습 루프 배우 답 6번째");
         rig.model.classifies(signals("answered")).says(
                 "<다음 테이크>\"가지 마\"를 짧게 끊어 봐도 좋아요</다음 테이크>\n\"가지 마\"를 짧게 끊어 봐도 좋아요.");
-        rig.turn(loopedAfter(6), "배우 말 6");
+        rig.turn(loopedAfter(6).withFreeReplyCap(cap), "배우 말 6");
         rig.section("연습 루프 배우 답 7번째");
         rig.model.classifies(signals("answered")).says(
                 "<다음 테이크>\"가지 마\"를 짧게 끊어 봐도 좋아요</다음 테이크>\n오늘 말한 마음 그대로예요. \"가지 마\"를 짧게 끊어 봐도 좋아요.");
-        rig.turn(loopedAfter(7), "배우 말 7");
+        rig.turn(loopedAfter(7).withFreeReplyCap(cap), "배우 말 7");
         rig.section("연습 루프 배우 답 6번째에 정리한 뒤 7번째");
         // 6번째 답에서 정리했으면 7번째(마지막) 응답은 정리를 되풀이하지 않고 받아 주고 닫는다. 정리에서 쓴 인정 말로 시작하면 뗀다.
         var wrapped = loopedAfter(7);
@@ -613,23 +573,23 @@ class CoachTurnGoldenTest {
             return state;
         });
         rig.model.classifies(signals("answered")).says("맞아요, 그거예요. 오늘 말한 마음 그대로 다음 테이크에서 확인해 봐요.");
-        rig.turn(wrapped, "네 짧게 끊어 볼게요");
+        rig.turn(wrapped.withFreeReplyCap(cap), "네 짧게 끊어 볼게요");
         rig.section("연습 루프 배우 답 7번째에 그만");
         rig.model.classifies(signals("stop"));
-        rig.turn(loopedAfter(7), "그만할래요");
+        rig.turn(loopedAfter(7).withFreeReplyCap(cap), "그만할래요");
         rig.section("목적별 코칭 배우 답 7번째");
         rig.model.says(STUCK_OPENING);
-        var s = rig.turn(CoachTurnGoldenRig.fresh("", 8000, null, "stuck"), null).session();
+        var s = rig.turn(CoachTurnGoldenRig.fresh("", 8000, null, "stuck").withFreeReplyCap(cap), null).session();
         rig.model.says("<다음 테이크>\"취소해\"를 붙잡듯 말해 봐도 좋아요</다음 테이크>\n\"취소해\"를 붙잡듯 말해 봐도 좋아요.")
                 .classifies(signals("answered"));
-        rig.turn(purposeAfter(s, 7), "그건 잘 모르겠어요 그냥 해볼게요");
+        rig.turn(purposeAfter(s, 7).withFreeReplyCap(cap), "그건 잘 모르겠어요 그냥 해볼게요");
     }
 
     /** 코치 응답 {@code coachTurns}개와 그 사이 배우 말이 오간 연습 루프 대화. 다음은 배우 말 차례다. */
     static CoachSessionSnapshot loopedAfter(int coachTurns) {
         var turns = new java.util.ArrayList<com.acttub.actingapi.coaching.coach.domain.CoachTurnSnapshot>();
         long revision = coachTurns * 2L - 1;
-        var state = CoachingStateReducer.empty().put("revision", revision);
+        var state = StructuredJson.MAPPER.createObjectNode().put("revision", revision);
         var loop = state.putObject(DirectVideoPracticeLoop.STATE_KEY).put("design", "버릇: 말끝을 길게 끈다\n확인할 대사: 가지 마")
                 .put("flow", "a").put("coach_model", "a");
         var statuses = loop.putArray("statuses");
@@ -720,9 +680,9 @@ class CoachTurnGoldenTest {
         rig.turn(s, "붙잡히고 싶었던 것 같아요");
     }
 
-    /** 영상 없이 말로: 따온 대사로 방법까지 건너뛰고, 방법을 달라 하면 정해 주며 정리한다. 다시 연 뒤 물음에는 답만 한다. */
+    /** 영상 없이 말로, 처음 온 배우: 첫 물음은 모델 없이 보낸다. 따온 대사로 방법까지 건너뛰고, 방법을 달라 하면 정해 주며 정리한다. 다시 연 뒤 물음에는 답만 한다. */
     static void talkStuck(CoachTurnGoldenRig rig) {
-        rig.model.says(TALK_OPENING,
+        rig.model.says(
                 "\"가지 마\"가 입에 안 붙는군요. 어떻게 해 볼까요?\n<보기>\n- 상대를 붙잡듯 말하기\n- 끝을 짧게 끊기\n</보기>",
                 "<다음 테이크>\"가지 마\"를 붙잡듯 말해 봐도 좋아요</다음 테이크>\n\"가지 마\"를 붙잡듯 말해 봐도 좋아요. \"사랑해\"라고 덧붙여도 좋아요. 그러면 훨씬 잘 느껴질 거예요.",
                 "\"사랑해\"라고 읽어 보면 돼요. 소리 내어 읽으면 입에 붙어요. 그러면 훨씬 자연스러워질 거예요. 다시 해 볼까요?");
@@ -742,14 +702,24 @@ class CoachTurnGoldenTest {
         rig.turn(opened, "그만");
     }
 
+    /** 영어로 하는 말 코칭: 지시 끝에 답할 말이 붙고, 고정 버튼은 영어로 보이며 눌러도 같은 버튼으로 읽는다. */
+    static void talkEnglish(CoachTurnGoldenRig rig) {
+        rig.model.says("<설계>\n입력: 영상 없음 (말로 하는 코칭)\n장면: 모름 | 모름 | 모름\n</설계>\n<코치>\nWhat got you stuck?\n</코치>\n<보기>\nI can't feel it\nThe line won't stick\n</보기>",
+                "<다음 테이크>you could try holding him back with the first line</다음 테이크>\nTry this practice line I wrote: \"Stay a minute.\" You could try holding him back with it.");
+        var s = rig.turn(CoachTurnGoldenRig.fresh("In a garden with my crush", 0, null, PurposeRouter.TALK_PREFIX + "stuck"), null).session();
+        rig.turn(s, "Not sure");
+    }
+
+    /** 영상 없이 말로, 지난 연습이 있는 배우: 첫 물음도 모델이 쓴다. */
     static void talkCharacterAndConcern(CoachTurnGoldenRig rig) {
+        var prior = new PriorContext(Map.of("goal", "오디션 합격"), null, true, List.of(), List.of());
         rig.section("인물 이해하기(말로)");
         rig.model.says(
                 "<설계>\n입력: 영상 없음 (말로 하는 코칭)\n</설계>\n<코치>\n이 인물은 어떤 사람이에요?\n</코치>\n<보기>\n화를 참는 사람\n</보기>",
                 "화를 참는 사람이군요. 그 전에 무슨 일이 있었어요?\n<인물 카드>\n누구: 화를 참는 사람 (내 말)\n</인물 카드>",
                 "붙잡히고 싶은 마음도 있을 수 있어요. 그래서 참는 게 더 아파 보여요.\n<인물 카드>\n누구: 화를 참는 사람 (내 말)\n직전 상황: 헤어지자는 말을 들었다 (내 말)\n바라는 것: 붙잡히기 (같이 찾음)\n</인물 카드>\n<다음 테이크>참는 말끝에 붙잡고 싶은 마음을 남겨 봐도 좋아요</다음 테이크>");
         rig.model.classifies(signals("answered"), signals("answered"));
-        var s = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeRouter.TALK_PREFIX + "character"), null).session();
+        var s = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeRouter.TALK_PREFIX + "character").withPrior(prior), null).session();
         s = rig.turn(s, "화를 참는 사람이요").session();
         rig.turn(s, "헤어지자는 말을 들었어요");
         rig.section("고민 상담(말로)");
@@ -758,7 +728,7 @@ class CoachTurnGoldenTest {
                 "오디션이 걱정되는군요. 뭐가 있으면 덜 걱정될까요?",
                 "<다음 테이크>오디션 대본 한 장면을 매일 소리 내어 읽어 봐도 좋아요</다음 테이크>\n매일 한 장면을 소리 내어 읽어 봐도 좋아요.");
         rig.model.classifies(signals("answered"));
-        s = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeRouter.TALK_PREFIX + "concern"), null).session();
+        s = rig.turn(CoachTurnGoldenRig.fresh("", 0, null, PurposeRouter.TALK_PREFIX + "concern").withPrior(prior), null).session();
         s = rig.turn(s, "오디션이 걱정돼요").session();
         rig.turn(s, "연습할 시간이 있으면요");
     }
@@ -787,13 +757,5 @@ class CoachTurnGoldenTest {
         rig.turn(s, "어떻게 읽어요?");
         rig.section("그만(리딩 녹음)");
         rig.turn(opened, "그만");
-    }
-
-    /** 연습 루프 상태 없이 시작한 옛 대화: 분류·과제 조립 경로로 답한다. */
-    static void beforePracticeLoop(CoachTurnGoldenRig rig) {
-        rig.model.classifies(signals("unsure"));
-        rig.model.says("겁주려는 마음이 끝까지 가요. 마지막 대사에서 상대를 봐요.");
-        rig.turn(CoachTurnGoldenRig.beforeLoop("말끝을 가볍게 던진 선택이 보여요. 장난스럽게 겁주려는 건가요?", "네 겁주려고요",
-                "그 마음이 끝까지 가요?"), "잘 모르겠어요");
     }
 }

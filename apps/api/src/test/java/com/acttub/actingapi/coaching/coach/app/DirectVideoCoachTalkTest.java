@@ -54,7 +54,12 @@ class DirectVideoCoachTalkTest {
         return TestDirectVideoCoach.of(model, videos, storage, new RecordingFailureReporter(), new RecordingLlmTelemetry()).build();
     }
 
+    /** 지난 연습이 있어 첫 응답도 모델이 쓰는 배우. */
     static CoachSessionSnapshot fresh(String purpose) {
+        return newcomer(purpose).withPrior(new PriorContext(java.util.Map.of("goal", "오디션 합격"), null, true, List.of(), List.of()));
+    }
+
+    static CoachSessionSnapshot newcomer(String purpose) {
         return new CoachSessionSnapshot(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 StructuredJson.MAPPER.createObjectNode(), "", "", "", 0, "그 외", "그 외", null, "open", "", List.of(),
                 PriorContext.EMPTY, "legacy", 0, null, null, PurposeRouter.TALK_PREFIX + purpose).withCoachingState("three_layers_v1", 0, null, "open", "");
@@ -67,11 +72,11 @@ class DirectVideoCoachTalkTest {
 
     @Test void theOpeningNeverTouchesAVideoAndAsksTheConcernQuestion() {
         when(model.reply(isNull(), anyList(), anyString())).thenReturn(CONCERN_OPENING);
-        var result = coach().turn(fresh("concern"), null, UUID.randomUUID());
+        var result = coach().turn(fresh("concern"), null, UUID.randomUUID(), null);
 
         assertThat(result.reply().message()).isEqualTo("요즘 연기하면서 어떤 고민이 있어요?");
         verifyNoInteractions(videos, storage);
-        verify(model, never()).upload(any(), anyString());
+        verify(model, never()).upload(any(), anyString(), any(), any());
         var prompts = ArgumentCaptor.forClass(String.class);
         var history = histories();
         verify(model).reply(isNull(), history.capture(), prompts.capture());
@@ -87,6 +92,17 @@ class DirectVideoCoachTalkTest {
         assertThat(result.session().status()).isEqualTo("open");
     }
 
+    @Test void theFirstQuestionToANewcomerIsSentWithoutWaitingForTheModel() {
+        for (String purpose : List.of("stuck", "character", "concern")) {
+            var result = coach().turn(newcomer(purpose), null, UUID.randomUUID(), null);
+            assertThat(result.reply().status()).isEqualTo("continue");
+            assertThat(result.reply().message()).endsWith(purpose.equals("character") ? "좋아요." : "?");
+            assertThat(PurposeLoop.view(PurposeRouter.TALK_PREFIX + purpose, result.session().coachingState()).choices()).as(purpose).hasSize(4);
+            assertThat(PurposeLoop.history(result.session().coachingState()).questions()).isEqualTo(1);
+        }
+        verifyNoInteractions(model, videos, storage);
+    }
+
     @Test void aNoVideoOpeningIsNeverCutAsNotActingOrTooShort() {
         when(model.reply(isNull(), anyList(), anyString())).thenReturn("""
                 <설계>
@@ -95,7 +111,7 @@ class DirectVideoCoachTalkTest {
                 <코치>
                 어떤 게 막혔어요?
                 </코치>""");
-        var result = coach().turn(fresh("stuck"), null, UUID.randomUUID());
+        var result = coach().turn(fresh("stuck"), null, UUID.randomUUID(), null);
         assertThat(result.reply().message()).isEqualTo("어떤 게 막혔어요?");
         assertThat(result.session().status()).isEqualTo("open");
     }
@@ -103,8 +119,8 @@ class DirectVideoCoachTalkTest {
     @Test void theSecondReplyUsesTheTalkStepAndTheTalkTurnPrompt() {
         when(model.reply(isNull(), anyList(), anyString())).thenReturn(CONCERN_OPENING,
                 "그 마음이면 연습이 무겁겠어요. 언제 제일 긴장돼요?\n<보기>\n심사위원 앞에서요\n대사 직전에요\n연기 중간에요\n</보기>");
-        var opened = coach().turn(fresh("concern"), null, UUID.randomUUID());
-        var result = coach().turn(opened.session(), "오디션만 가면 너무 긴장해요", UUID.randomUUID());
+        var opened = coach().turn(fresh("concern"), null, UUID.randomUUID(), null);
+        var result = coach().turn(opened.session(), "오디션만 가면 너무 긴장해요", UUID.randomUUID(), null);
 
         assertThat(result.reply().message()).isEqualTo("그 마음이면 연습이 무겁겠어요. 언제 제일 긴장돼요?");
         var prompts = ArgumentCaptor.forClass(String.class);
@@ -117,9 +133,9 @@ class DirectVideoCoachTalkTest {
 
     @Test void stoppingATalkSessionClosesWithTheTalkLineInsteadOfANewTake() {
         when(model.reply(isNull(), anyList(), anyString())).thenReturn(CONCERN_OPENING);
-        var opened = coach().turn(fresh("concern"), null, UUID.randomUUID());
+        var opened = coach().turn(fresh("concern"), null, UUID.randomUUID(), null);
         org.mockito.Mockito.clearInvocations(model);
-        var done = coach().turn(opened.session(), "그만", UUID.randomUUID());
+        var done = coach().turn(opened.session(), "그만", UUID.randomUUID(), null);
 
         assertThat(done.reply().message()).isEqualTo("오늘은 여기까지 해요. 다음에 또 이야기해요.");
         assertThat(done.session().closeReason()).isEqualTo("actor_finished");
@@ -146,12 +162,12 @@ class DirectVideoCoachTalkTest {
                 <코치>
                 연습하는 인물은 어떤 사람이라고 봤어요?
                 </코치>""");
-        var opened = coach().turn(fresh("character"), null, UUID.randomUUID());
+        var opened = coach().turn(fresh("character"), null, UUID.randomUUID(), null);
         when(model.reply(isNull(), anyList(), anyString())).thenReturn(
                 "지안은 동훈에게만은 사람으로 보이고 싶어 해요.\n\"고마워요\"에서 고마움을 누르며 말해 봐도 좋아요.");
         var state = (tools.jackson.databind.node.ObjectNode) opened.session().coachingState();
         ((tools.jackson.databind.node.ObjectNode) state.path(PurposeLoop.STATE_KEY)).put("step", 2);
-        var result = coach().turn(opened.session(), "동훈이 자길 사람으로 봐 줬으면 해요", UUID.randomUUID());
+        var result = coach().turn(opened.session(), "동훈이 자길 사람으로 봐 줬으면 해요", UUID.randomUUID(), null);
         assertThat(result.reply().message()).isEqualTo("지안은 동훈에게만은 사람으로 보이고 싶어 해요.");
     }
 
@@ -162,14 +178,14 @@ class DirectVideoCoachTalkTest {
         String wrap = "연습용으로 이 두 줄 써 봐요. \"왜 이제 와?\" \"기다렸잖아.\"\n상대가 미안해하게 따지듯 말해 봐도 좋아요."
                 + "\n<다음 테이크>상대가 미안해하게 따지듯 말해 봐도 좋아요</다음 테이크>";
         when(model.reply(isNull(), anyList(), anyString())).thenReturn(CONCERN_OPENING, need, wrap);
-        var opened = coach().turn(fresh("concern"), null, UUID.randomUUID());
-        var asked = coach().turn(opened.session(), "혼자 연습하는 게 막막해요", UUID.randomUUID());
+        var opened = coach().turn(fresh("concern"), null, UUID.randomUUID(), null);
+        var asked = coach().turn(opened.session(), "혼자 연습하는 게 막막해요", UUID.randomUUID(), null);
         assertThat(asked.reply().message()).as("둘째 응답은 해 볼 일을 먼저 주고 60자로 줄이지 않는다")
                 .isEqualTo("그 마음이면 연습이 더 무겁겠어요. 오늘은 좋아하는 장면 대사 두 줄만 소리 내 읽어 봐도 좋아요. 연습하는 대본이 있어요?");
         assertThat(PurposeLoop.view(PurposeRouter.TALK_PREFIX + "concern", asked.session().coachingState()).step()).isEqualTo("need");
 
         org.mockito.Mockito.clearInvocations(model);
-        var done = coach().turn(asked.session(), "아직 대본이 없어요", UUID.randomUUID());
+        var done = coach().turn(asked.session(), "아직 대본이 없어요", UUID.randomUUID(), null);
         verify(model, never()).classify(anyList(), anyString(), anyList());
         var prompts = ArgumentCaptor.forClass(String.class);
         verify(model).reply(isNull(), anyList(), prompts.capture());
@@ -193,10 +209,10 @@ class DirectVideoCoachTalkTest {
                 "상대 줄과 내 줄을 한 쌍씩 소리 내 읽어 봐도 좋아요. 특히 막히는 대사가 있으면 적어 줄래요?\n<보기>\n첫 대사부터요\n긴 대사요\n처음부터 끝까지요\n</보기>",
                 "연습용으로 이 두 줄 써 봐요. \"잠깐만.\" \"할 말 있어.\"\n상대를 멈춰 세우듯 말해 봐도 좋아요.");
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}", "{\"signals\":[\"not_yet\"]}");
-        var opened = coach().turn(fresh("stuck"), null, UUID.randomUUID());
-        var line = coach().turn(opened.session(), "대사가 입에 안 붙어요", UUID.randomUUID());
+        var opened = coach().turn(fresh("stuck"), null, UUID.randomUUID(), null);
+        var line = coach().turn(opened.session(), "대사가 입에 안 붙어요", UUID.randomUUID(), null);
         assertThat(line.reply().message()).startsWith("상대 줄과 내 줄을 한 쌍씩");
-        var done = coach().turn(line.session(), "모르겠어요", UUID.randomUUID());
+        var done = coach().turn(line.session(), "모르겠어요", UUID.randomUUID(), null);
         assertThat(PurposeLoop.view(PurposeRouter.TALK_PREFIX + "stuck", done.session().coachingState()).step())
                 .as("영상 없이 말로는 첫 「모르겠어요」부터 더 묻지 않는다").isEqualTo("wrap");
         assertThat(done.reply().message()).contains("\"잠깐만.\"");
@@ -208,9 +224,9 @@ class DirectVideoCoachTalkTest {
                 + "\n<보기>\n아직 대본이 없어요\n대본은 있어요\n뭘 골라야 할지 몰라요\n</보기>";
         String wrap = "이런 인물로 해 봐요. 연습용으로 \"너 진짜 이럴 거야? 알았어.\" 이 두 줄을 상대를 포기하듯 내뱉어 봐도 좋아요.";
         when(model.reply(isNull(), anyList(), anyString())).thenReturn(CONCERN_OPENING, need, wrap);
-        var opened = coach().turn(fresh("concern"), null, UUID.randomUUID());
-        var asked = coach().turn(opened.session(), "혼자 연습하는 게 막막해요", UUID.randomUUID());
-        var done = coach().turn(asked.session(), "아직 대본이 없어요", UUID.randomUUID());
+        var opened = coach().turn(fresh("concern"), null, UUID.randomUUID(), null);
+        var asked = coach().turn(opened.session(), "혼자 연습하는 게 막막해요", UUID.randomUUID(), null);
+        var done = coach().turn(asked.session(), "아직 대본이 없어요", UUID.randomUUID(), null);
         assertThat(PurposeLoop.view(PurposeRouter.TALK_PREFIX + "concern", done.session().coachingState()).step()).isEqualTo("wrap");
         assertThat(done.reply().message())
                 .isEqualTo("이런 인물로 해 봐요.\n연습용으로 \"너 진짜 이럴 거야? 알았어.\" 이 두 줄을 상대를 포기하듯 내뱉어 봐도 좋아요.");

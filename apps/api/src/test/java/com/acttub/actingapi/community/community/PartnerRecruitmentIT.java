@@ -128,6 +128,8 @@ class PartnerRecruitmentIT {
                 body("제목 010-1234-5678", "본문", "역할", "저녁", "online"), 422)).isEqualTo("community_contact_info");
         assertThat(detail(post("/v2/community/partner-recruitments"), writer,
                 body("제목", "본문", "역할", "저녁", "phone"), 400)).isEqualTo("invalid_recruitment");
+        assertThat(detail(post("/v2/community/partner-recruitments"), writer,
+                body("제목", "본문", "역할" + "\u0301".repeat(20), "저녁", "online"), 400)).isEqualTo("unreadable_text");
         MockHttpServletResponse unknown = perform(post("/v2/community/partner-recruitments"), writer,
                 "{\"title\":\"t\",\"body\":\"b\",\"roles\":\"r\",\"time_slots\":\"s\",\"practice_mode\":\"online\",\"anonymous\":true}");
         assertThat(unknown.getStatus()).as("익명 칸은 받지 않는다").isEqualTo(422);
@@ -197,7 +199,7 @@ class PartnerRecruitmentIT {
     void recruitingAfterTheWithdrawalFinishedStoresNothing() throws Exception {
         json(delete("/v2/me"), writer, null, 200);
 
-        assertThatThrownBy(() -> recruitments.create(writer, "늦은 글", "본문", "상대역", "저녁", "online"))
+        assertThatThrownBy(() -> recruitments.create(writer, "늦은 글", "본문", "상대역", "저녁", "online", null))
                 .isInstanceOfSatisfying(ApiException.class, failure -> {
                     assertThat(failure.status()).isEqualTo(403);
                     assertThat(failure.getMessage()).isEqualTo("account_deactivated");
@@ -212,7 +214,7 @@ class PartnerRecruitmentIT {
         try {
             AtomicReference<Future<Integer>> withdrawing = new AtomicReference<>();
             UUID postId = new TransactionTemplate(transactions).execute(status -> {
-                UUID created = recruitments.create(writer, "겹친 글", "본문", "상대역", "저녁", "online").id();
+                UUID created = recruitments.create(writer, "겹친 글", "본문", "상대역", "저녁", "online", null).value().id();
                 withdrawing.set(pool.submit(() -> perform(delete("/v2/me"), writer, null).getStatus()));
                 awaitLockWaiter();
                 assertThat(withdrawing.get().isDone()).as("쓰는 중에는 탈퇴가 줄을 선다").isFalse();

@@ -2,6 +2,11 @@ package com.acttub.actingapi.reading.reading.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -11,11 +16,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules.Report;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.support.MutableClock;
 import org.junit.jupiter.api.Test;
@@ -33,42 +36,10 @@ class PronunciationReportServiceTest {
     }
 
     private static PronunciationReportRepository repo(java.util.function.Supplier<PronunciationReportRepository.ReportState> states) {
-        return new PronunciationReportRepository() {
-            @Override
-            public ReportState findOrEnqueue(UUID userId, UUID sessionId, Instant now) {
-                return states.get();
-            }
-
-            @Override
-            public Claimed claimNext(UUID leaseToken, Duration lease, int maxAttempts, Instant now) {
-                return null;
-            }
-
-            @Override
-            public List<LineSource> lines(UUID sessionId) {
-                return List.of();
-            }
-
-            @Override
-            public boolean complete(UUID reportId, UUID leaseToken, String status, String modelVersion, Report report, Instant now) {
-                return false;
-            }
-
-            @Override
-            public boolean fail(UUID reportId, UUID leaseToken, String failure, boolean retry, Instant now) {
-                return false;
-            }
-
-            @Override
-            public Optional<ReportOwner> owner(UUID reportId) {
-                return Optional.empty();
-            }
-
-            @Override
-            public boolean progress(UUID reportId, UUID leaseToken, int done, int total) {
-                return true;
-            }
-        };
+        PronunciationReportRepository repository = mock(PronunciationReportRepository.class);
+        when(repository.findOrEnqueue(any(), any(), any())).thenAnswer(call -> states.get());
+        when(repository.state(any(), any())).thenAnswer(call -> states.get());
+        return repository;
     }
 
     /** 만드는 중이면 정한 시간까지 1초씩 쉬며 다시 본다. 쉬는 동안 시계가 그만큼 간다. */
@@ -93,6 +64,27 @@ class PronunciationReportServiceTest {
 
         assertThat(state.status()).isEqualTo("done");
         assertThat(pauses).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofSeconds(1));
+    }
+
+    @Test
+    void 줄_세우기는_처음_한_번만_하고_붙잡는_동안에는_읽기만_한다() {
+        PronunciationReportRepository repository = repo(() -> new PronunciationReportRepository.ReportState("running", null));
+        new PronunciationReportService(repository, new PronunciationSettings(true, Set.of(ALLOWED), "http://pron:8000",
+                Duration.ofMinutes(10), 3), PRO::equals, clock, Duration.ofSeconds(3), clock::advance).find(ALLOWED, SESSION);
+
+        verify(repository, times(1)).findOrEnqueue(any(), any(), any());
+        verify(repository, times(3)).state(ALLOWED, SESSION);
+    }
+
+    @Test
+    void 붙잡는_동안_회차가_지워지면_404_session_not_found() {
+        PronunciationReportRepository repository = mock(PronunciationReportRepository.class);
+        when(repository.findOrEnqueue(any(), any(), any())).thenReturn(new PronunciationReportRepository.ReportState("queued", null));
+        var service = new PronunciationReportService(repository, new PronunciationSettings(true, Set.of(ALLOWED), "http://pron:8000",
+                Duration.ofMinutes(10), 3), PRO::equals, clock, Duration.ofSeconds(3), clock::advance);
+
+        assertThatThrownBy(() -> service.find(ALLOWED, SESSION)).isInstanceOf(ApiException.class)
+                .hasMessageContaining("session_not_found");
     }
 
     @Test

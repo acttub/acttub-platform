@@ -1,9 +1,7 @@
 package com.acttub.actingapi.reading.reading.adapter.db;
 
-import static com.acttub.actingapi.reading.reading.adapter.db.JoinedColumn.SEPARATOR;
-import static com.acttub.actingapi.reading.reading.adapter.db.JoinedColumn.split;
-
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -13,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.reading.reading.app.ReadingRecordingCleanup;
 import com.acttub.actingapi.reading.reading.app.SessionRepository;
 import com.acttub.actingapi.reading.reading.app.SessionViews.ProgressView;
@@ -20,6 +19,8 @@ import com.acttub.actingapi.reading.reading.app.SessionViews.RecordingView;
 import com.acttub.actingapi.reading.reading.app.SessionViews.SessionCardView;
 import com.acttub.actingapi.reading.reading.app.SessionViews.SessionDetailView;
 import com.acttub.actingapi.reading.reading.domain.DifferentLine;
+import com.acttub.actingapi.reading.reading.domain.LineMatch;
+import com.acttub.actingapi.reading.reading.domain.LineReport;
 import com.acttub.actingapi.reading.reading.domain.LineResult;
 import com.acttub.actingapi.reading.reading.domain.ReadingLayout;
 import com.acttub.actingapi.reading.reading.domain.SessionPlan;
@@ -42,7 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>새 회차는 같은 대본의 진행 중 회차를 건드리지 않는다 — 한 대본에 진행 중 회차가 여럿일 수 있다.
  *
- * <p>회차 번호·구간의 대사 번호·내 대사 수·녹음된 줄 수는 저장하지 않고 조회할 때 센다. 문장은 Spring Data 저장소에 있다.
+ * <p>회차 번호·구간의 대사 번호·내 대사 수·녹음된 줄 수는 저장하지 않고 조회할 때 센다. 대본 줄은 회차가 몇이든 한 번만 읽는다. 문장은 Spring Data 저장소에 있다.
  * 회차 시작과 진행 저장은 요청이 많은 경로라 요청 하나가 보내는 문장의 수를 {@code SessionRepositoryIT} 가 지킨다
  * (apps/api/CONTRACT.md §5-9).
  */
@@ -61,6 +62,7 @@ class PostgresSessionRepository implements SessionRepository {
     private final TransactionTemplate transaction;
     private final ReadingRecordingCleanup cleanup;
     private final ObjectMapper json;
+    private final AccountRowLock accountRows;
 
     PostgresSessionRepository(
             EntityManager entityManager,
@@ -72,7 +74,9 @@ class PostgresSessionRepository implements SessionRepository {
             ReadingSessionRatingJpaRepository ratings,
             PlatformTransactionManager transactionManager,
             ReadingRecordingCleanup cleanup,
-            ObjectMapper json) {
+            ObjectMapper json,
+            AccountRowLock accountRows) {
+        this.accountRows = accountRows;
         this.entityManager = entityManager;
         this.sessions = sessions;
         this.scripts = scripts;
@@ -88,8 +92,8 @@ class PostgresSessionRepository implements SessionRepository {
     @Override
     public Start start(UUID userId, UUID scriptId, UUID requestId, SessionPlan plan, Instant now) {
         return transaction.execute(status -> {
-            // 대본 행을 잡는다 — 같은 대본의 시작이 여기서 줄을 서고, 이관·삭제 뒤에는 남의 것이라 404 다.
-            if (scripts.lockOwned(scriptId, userId).isEmpty()) {
+            // 계정 행 다음에 대본 행을 잡는다 — 같은 대본의 시작이 여기서 줄을 서고, 이관·삭제 뒤에는 남의 것이라 404 다.
+            if (!accountRows.lockActive(userId) || scripts.lockOwned(scriptId, userId).isEmpty()) {
                 return null;
             }
             ReadingSessionJpaRepository.Planned existing = sessions.byRequest(userId, requestId).orElse(null);
@@ -113,13 +117,7 @@ class PostgresSessionRepository implements SessionRepository {
                     || !castIds.containsAll(plan.myCharacterIds())) {
                 return new Start(null, StartOutcome.INVALID_CHARACTERS);
             }
-            // 내 차례인 배역 — 고른 배역과, 고른 배역이 멤버로 든 함께 말하는 줄의 묶음 배역(SOMA-709·785).
-            Set<UUID> turns = new HashSet<>(plan.myCharacterIds());
-            for (ScriptCharacterJpaRepository.Members row : cast) {
-                if (row.getMemberIds() != null && List.of(row.getMemberIds()).stream().anyMatch(plan.myCharacterIds()::contains)) {
-                    turns.add(row.getId());
-                }
-            }
+            Set<UUID> turns = turns(plan.myCharacterIds(), cast);
             Map<UUID, ScriptLineJpaRepository.Outline> lines = new LinkedHashMap<>();
             for (ScriptLineJpaRepository.Outline line : scriptLines.outline(scriptId)) {
                 lines.put(line.getId(), line);
@@ -137,6 +135,9 @@ class PostgresSessionRepository implements SessionRepository {
             if (!mine) {
                 return new Start(null, StartOutcome.EMPTY_RANGE);
             }
+            if (sessions.countOf(scriptId) >= SessionPlan.SESSIONS_MAX) {
+                return new Start(null, StartOutcome.OVER_LIMIT);
+            }
             UUID sessionId = UUID.randomUUID();
             sessions.insert(sessionId, scriptId, userId, requestId, plan.myCharacterIds().toArray(UUID[]::new),
                     ReadingMode.valueOf(plan.mode().toUpperCase(Locale.ROOT)), plan.startLineId(), plan.endLineId(),
@@ -147,14 +148,16 @@ class PostgresSessionRepository implements SessionRepository {
 
     @Override
     public SessionDetailView find(UUID userId, UUID sessionId) {
-        ReadingSessionJpaRepository.Detail row = sessions.detail(sessionId, userId, SEPARATOR).orElse(null);
+        ReadingSessionJpaRepository.Detail row = sessions.detail(sessionId, userId).orElse(null);
         if (row == null) {
             return null;
         }
+        List<RecordingView> recorded = recordings(sessionId);
         List<LineResult> results = lineResults(row.getLineResults(), row.getLineSaid());
         Range range = lines(row.getScriptId(), row.getStartLineId(), row.getEndLineId());
         return new SessionDetailView(
-                card(row, range.layout()),
+                new Cards(range, characters.cast(row.getScriptId()))
+                        .card(row, row.getOrdinal(), recorded.stream().map(RecordingView::lineId).distinct().count()),
                 row.getScriptId(),
                 row.getMode().dbValue(),
                 row.getAdvance().dbValue(),
@@ -164,7 +167,7 @@ class PostgresSessionRepository implements SessionRepository {
                 row.getCurrentLineId(),
                 row.getProgressSeq(),
                 results,
-                recordings(sessionId),
+                recorded,
                 DifferentLine.of(range.dialogues(), results));
     }
 
@@ -173,13 +176,24 @@ class PostgresSessionRepository implements SessionRepository {
         if (scripts.owned(scriptId, userId).isEmpty()) {
             return null;
         }
-        ReadingLayout layout = lines(scriptId, null, null).layout();
-        return sessions.cards(scriptId, userId, SEPARATOR).stream().map(row -> card(row, layout)).toList();
+        List<ReadingSessionJpaRepository.Card> rows = sessions.cards(scriptId, userId);
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Cards cards = new Cards(lines(scriptId, null, null), characters.cast(scriptId));
+        Map<UUID, Long> recorded = new HashMap<>();
+        recordings.recordedLines(scriptId).forEach(row -> recorded.put(row.getSessionId(), row.getLineCount()));
+        List<SessionCardView> views = new ArrayList<>(rows.size());
+        for (ReadingSessionJpaRepository.Card row : rows) {
+            views.add(cards.card(row, views.size() + 1, recorded.getOrDefault(row.getId(), 0L)));
+        }
+        return views.reversed();
     }
 
     @Override
     public Progress saveProgress(UUID userId, UUID sessionId, ProgressChange change, Instant now) {
-        return transaction.execute(status -> {
+        Map<LineResult.Pair, LineMatch.Result> compared = compare(userId, sessionId, change);
+        Locked saved = transaction.execute(status -> {
             ReadingSessionJpaRepository.ProgressState row = sessions.lockProgress(sessionId, userId).orElse(null);
             if (row == null) {
                 return null;
@@ -189,27 +203,21 @@ class PostgresSessionRepository implements SessionRepository {
             long currentSeq = row.getProgressSeq();
             String currentStatus = row.getStatus().dbValue();
             if (row.getStatus() != ReadingSessionStatus.IN_PROGRESS) {
-                return new Progress(
-                        new ProgressView(currentLine, currentElapsed, currentSeq, currentStatus, List.of()),
-                        ProgressOutcome.CLOSED);
+                return new Locked(currentLine, currentElapsed, currentSeq, currentStatus, List.of(), List.of(), ProgressOutcome.CLOSED);
             }
             List<LineResult> stored = lineResults(row.getLineResults(), row.getLineSaid());
             List<DifferentLine.Dialogue> range = lines(row.getScriptId(), row.getStartLineId(), row.getEndLineId()).dialogues();
             if (change.progressSeq() <= currentSeq) {
-                return new Progress(
-                        new ProgressView(currentLine, currentElapsed, currentSeq, currentStatus, DifferentLine.of(range, stored)),
-                        ProgressOutcome.IGNORED);
+                return new Locked(currentLine, currentElapsed, currentSeq, currentStatus, range, stored, ProgressOutcome.IGNORED);
             }
-            // 위치와 줄 결과는 구간 안 대사 줄만 받는다.
+            // 위치와 줄 결과는 구간 안 대사 줄만 받는다. 결과는 줄마다 하나라 구간의 대사 수를 넘지 못한다.
             Map<UUID, String> texts = new HashMap<>();
             range.forEach(line -> texts.put(line.lineId(), line.text()));
-            if (change.currentLineId() != null && !texts.containsKey(change.currentLineId())) {
-                return new Progress(null, ProgressOutcome.INVALID_LINE);
+            if (change.currentLineId() != null && !texts.containsKey(change.currentLineId())
+                    || change.lineResults().stream().anyMatch(result -> !texts.containsKey(result.lineId()))) {
+                return Locked.INVALID_LINE;
             }
-            if (change.lineResults().stream().anyMatch(result -> !texts.containsKey(result.lineId()))) {
-                return new Progress(null, ProgressOutcome.INVALID_LINE);
-            }
-            List<LineResult> merged = LineResult.merge(stored, change.lineResults(), texts);
+            List<LineResult> merged = LineResult.merge(stored, change.lineResults(), texts, compared);
             UUID position = change.complete()
                     ? null
                     : change.currentLineId() == null ? currentLine : change.currentLineId();
@@ -225,16 +233,42 @@ class PostgresSessionRepository implements SessionRepository {
             }
             sessions.saveProgress(sessionId, position, elapsed, change.progressSeq(), lineResultsJson(merged), lineSaidJson(merged),
                     state, change.complete(), now);
-            return new Progress(
-                    new ProgressView(position, elapsed, change.progressSeq(), state.dbValue(), DifferentLine.of(range, merged)),
-                    ProgressOutcome.APPLIED);
+            return new Locked(position, elapsed, change.progressSeq(), state.dbValue(), range, merged, ProgressOutcome.APPLIED);
         });
+        return saved == null ? null : saved.progress();
+    }
+
+    /** 말한 것을 회차를 잠그기 전에 견준다. 반영되지 않을 요청(닫힌 회차, 지난 순번, 대본에 없는 줄)은 견주지 않는다. */
+    private Map<LineResult.Pair, LineMatch.Result> compare(UUID userId, UUID sessionId, ProgressChange change) {
+        if (change.lineResults().stream().noneMatch(LineReport.Said.class::isInstance)) {
+            return Map.of();
+        }
+        Map<UUID, String> texts = new HashMap<>();
+        scriptLines.spokenOf(sessionId, userId, change.progressSeq()).forEach(line -> texts.put(line.id(), line.text()));
+        return change.lineResults().stream().allMatch(result -> texts.containsKey(result.lineId()))
+                ? LineResult.compare(change.lineResults(), texts)
+                : Map.of();
+    }
+
+    /** 잠금 안에서 정한 것. 다르게 말한 어절은 잠금을 놓은 뒤에 고른다. */
+    private record Locked(
+            UUID currentLineId, int elapsedSeconds, long progressSeq, String status, List<DifferentLine.Dialogue> range,
+            List<LineResult> results, ProgressOutcome outcome) {
+        static final Locked INVALID_LINE = new Locked(null, 0, 0, null, List.of(), List.of(), ProgressOutcome.INVALID_LINE);
+
+        Progress progress() {
+            return new Progress(
+                    outcome == ProgressOutcome.INVALID_LINE
+                            ? null
+                            : new ProgressView(currentLineId, elapsedSeconds, progressSeq, status, DifferentLine.of(range, results)),
+                    outcome);
+        }
     }
 
     @Override
     public List<UUID> delete(UUID userId, UUID sessionId, Instant now) {
         return transaction.execute(status -> {
-            if (sessions.lockOwned(sessionId, userId).isEmpty()) {
+            if (!accountRows.lockActive(userId) || sessions.lockOwned(sessionId, userId).isEmpty()) {
                 return null;
             }
             // 녹음 행을 지우면서 객체 키를 같은 트랜잭션에서 장부에 남긴다. 암기 상태는 줄에 매달려 있어 그대로다.
@@ -253,51 +287,83 @@ class PostgresSessionRepository implements SessionRepository {
         });
     }
 
-    private static SessionCardView card(ReadingSessionJpaRepository.Card row, ReadingLayout layout) {
-        int startNo = (int) row.getStartDialogueNo();
-        int endNo = (int) row.getEndDialogueNo();
-        return new SessionCardView(
-                row.getId(),
-                (int) row.getOrdinal(),
-                row.getStatus().dbValue(),
-                List.of(row.getMyCharacterIds()),
-                split(row.getMyCharacterNames()),
-                startNo,
-                endNo,
-                layout.rangeName(startNo, endNo),
-                row.getStatus() == ReadingSessionStatus.IN_PROGRESS
-                        ? layout.progress(startNo, endNo, row.getCurrentLineId())
-                        : null,
-                (int) row.getMyDialogueCount(),
-                (int) row.getRecordedLineCount(),
-                row.getElapsedSeconds(),
-                row.getStartedAt(),
-                row.getEndedAt());
+    /** 내 차례인 배역 — 고른 배역과, 고른 배역이 멤버로 든 함께 말하는 줄의 묶음 배역(SOMA-709·785). */
+    private static Set<UUID> turns(List<UUID> mine, List<? extends ScriptCharacterJpaRepository.Members> cast) {
+        Set<UUID> turns = new HashSet<>(mine);
+        for (ScriptCharacterJpaRepository.Members row : cast) {
+            if (row.getMemberIds() != null && List.of(row.getMemberIds()).stream().anyMatch(mine::contains)) {
+                turns.add(row.getId());
+            }
+        }
+        return turns;
     }
 
-    /** 줄 순서의 녹음. 재생 주소는 서비스가 조회할 때마다 붙인다 — 여기서는 비어 있다. */
+    /** 한 대본의 회차 카드 — 대본 줄과 배역을 한 번 읽어 회차마다 구간의 대사 번호와 내 대사 수를 센다. */
+    private static final class Cards {
+        private final Range range;
+        private final List<ScriptCharacterJpaRepository.Cast> cast;
+        private final Map<UUID, Integer> positions = new HashMap<>();
+        /** 내 배역 → 줄마다 그 줄까지의 내 대사 수. 같은 배역으로 읽은 회차가 나눠 쓴다. */
+        private final Map<List<UUID>, int[]> spoken = new HashMap<>();
+
+        private Cards(Range range, List<ScriptCharacterJpaRepository.Cast> cast) {
+            this.range = range;
+            this.cast = cast;
+            for (ScriptLineJpaRepository.Reading line : range.lines()) {
+                positions.put(line.id(), positions.size());
+            }
+        }
+
+        private SessionCardView card(ReadingSessionJpaRepository.Card row, long ordinal, long recordedLines) {
+            ReadingLayout layout = range.layout();
+            List<UUID> mine = List.of(row.getMyCharacterIds());
+            int startNo = layout.dialogueNoAt(row.getStartLineId());
+            int endNo = layout.dialogueNoAt(row.getEndLineId());
+            int[] mySpoken = spoken.computeIfAbsent(mine, this::spoken);
+            int start = positions.get(row.getStartLineId());
+            return new SessionCardView(
+                    row.getId(),
+                    (int) ordinal,
+                    row.getStatus().dbValue(),
+                    mine,
+                    cast.stream().filter(character -> mine.contains(character.getId()))
+                            .map(ScriptCharacterJpaRepository.Cast::getName).toList(),
+                    startNo,
+                    endNo,
+                    layout.rangeName(startNo, endNo),
+                    row.getStatus() == ReadingSessionStatus.IN_PROGRESS
+                            ? layout.progress(startNo, endNo, row.getCurrentLineId())
+                            : null,
+                    mySpoken[positions.get(row.getEndLineId())] - (start == 0 ? 0 : mySpoken[start - 1]),
+                    (int) recordedLines,
+                    row.getElapsedSeconds(),
+                    row.getStartedAt(),
+                    row.getEndedAt());
+        }
+
+        private int[] spoken(List<UUID> mine) {
+            Set<UUID> turns = turns(mine, cast);
+            int[] counts = new int[range.lines().size()];
+            int count = 0;
+            for (int i = 0; i < counts.length; i++) {
+                ScriptLineJpaRepository.Reading line = range.lines().get(i);
+                counts[i] = line.kind() == ScriptLineKind.DIALOGUE && turns.contains(line.characterId()) ? ++count : count;
+            }
+            return counts;
+        }
+    }
+
+    /** 줄 순서의 녹음. */
     private List<RecordingView> recordings(UUID sessionId) {
-        return recordings.ofSession(sessionId).stream().map(row -> new RecordingView(
-                row.getId(),
-                row.getLineId(),
-                row.getAttemptNo(),
-                row.getDurationMs(),
-                row.getContentType(),
-                row.getByteSize(),
-                row.getTranscript(),
-                row.getTranscriptSource().dbValue(),
-                row.getMatched(),
-                row.getObjectKey(),
-                null,
-                null)).toList();
+        return recordings.ofSession(sessionId).stream().map(PostgresRecordingRepository::view).toList();
     }
 
     private static boolean dialogue(ScriptLineJpaRepository.Outline line) {
         return line.getKind() == ScriptLineKind.DIALOGUE;
     }
 
-    /** 대본의 표시값(대사 번호·장면)과 회차 구간 안 대사 줄의 원문, 줄 순서. */
-    private record Range(ReadingLayout layout, List<DifferentLine.Dialogue> dialogues) {
+    /** 대본의 줄과 표시값(대사 번호·장면), 회차 구간 안 대사 줄의 원문, 줄 순서. */
+    private record Range(List<ScriptLineJpaRepository.Reading> lines, ReadingLayout layout, List<DifferentLine.Dialogue> dialogues) {
     }
 
     /**
@@ -313,7 +379,7 @@ class PostgresSessionRepository implements SessionRepository {
                 .filter(line -> line.spoken() != null)
                 .map(line -> new DifferentLine.Dialogue(line.id(), layout.dialogueNo(line.id()), line.spoken()))
                 .toList();
-        return new Range(layout, dialogues);
+        return new Range(lines, layout, dialogues);
     }
 
     /** {@code line_results} 에 {@code line_said} 의 말한 것을 붙인다. */

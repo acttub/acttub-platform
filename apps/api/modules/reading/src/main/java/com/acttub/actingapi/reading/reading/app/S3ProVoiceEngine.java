@@ -1,6 +1,5 @@
 package com.acttub.actingapi.reading.reading.app;
 
-import java.io.ByteArrayOutputStream;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -9,6 +8,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.IntPredicate;
@@ -34,6 +34,11 @@ public final class S3ProVoiceEngine implements VoiceEngine {
     static final Duration CLIENT_ERROR_CLOSE = Duration.ofMinutes(10);
     /** 5xx·시간 초과·연결 실패로 닫아 두는 시간. */
     static final Duration SERVER_ERROR_CLOSE = Duration.ofMinutes(1);
+    /**
+     * 마지막 단계는 5xx·시간 초과·연결 실패가 이만큼 이어져야 닫는다. 뒤에 갈 단계가 없어서, 한 번에 닫으면 한 사람의 실패로 그 1분
+     * 동안 모든 배우의 새 줄이 막힌다.
+     */
+    static final int LAST_STAGE_FAILURES = 3;
 
     /** 자리 → Fish 목소리({@code reference_id}). 스펙의 표와 같다. */
     static final Map<String, String> VOICES = Map.of(
@@ -76,22 +81,20 @@ public final class S3ProVoiceEngine implements VoiceEngine {
     /** 조각을 동시에 만들어 잇는다. 만든 단계는 조각들 가운데 단계 순서상 가장 뒤다. */
     @Override
     public Voiced synthesize(String text, String voice, Purpose purpose, Instant deadline) {
-        List<Made> parts = VoiceChunks.each(text, part -> make(part, voice, purpose, deadline));
-        ByteArrayOutputStream pcm = new ByteArrayOutputStream();
-        int latest = 0;
-        boolean paid = false;
-        for (Made part : parts) {
-            pcm.writeBytes(part.pcm);
-            latest = Math.max(latest, part.step);
-            paid |= steps.get(part.step).stage.paid();
-        }
-        return new Voiced(WavPcm.build(Loudness.normalize(pcm.toByteArray(), RATE), RATE), steps.get(latest).stage.name(), paid);
+        List<Made> parts = VoiceChunks.each(text, part -> make(part, voice, purpose, deadline), this::paid);
+        byte[] wav = WavPcm.join(parts.stream().map(part -> part.pcm).toList());
+        Loudness.normalize(wav, WavPcm.HEADER_BYTES, RATE);
+        int latest = parts.stream().mapToInt(part -> part.step).max().orElseThrow();
+        return new Voiced(wav, steps.get(latest).stage.name(), parts.stream().anyMatch(this::paid));
     }
 
-    /** 단계 하나에 줄 시간: 글 길이에 맞춘 시간과 마감까지 남은 시간 가운데 짧은 쪽. */
-    static Duration timeout(String text, Duration remaining) {
-        Duration byLength = BASE_TIMEOUT.plus(TIMEOUT_PER_100_CHARS.multipliedBy((text.length() + 99) / 100));
-        return byLength.compareTo(remaining) < 0 ? byLength : remaining;
+    private boolean paid(Made part) {
+        return steps.get(part.step).stage.paid();
+    }
+
+    /** 글 길이에 맞춘 시간 제한. */
+    private static Duration timeoutFor(String text) {
+        return BASE_TIMEOUT.plus(TIMEOUT_PER_100_CHARS.multipliedBy((text.length() + 99) / 100));
     }
 
     /** 조각 하나의 PCM 과 그것을 만든 단계의 순서. */
@@ -115,12 +118,20 @@ public final class S3ProVoiceEngine implements VoiceEngine {
             Duration remaining = Duration.between(now, deadline);
             if (remaining.compareTo(MIN_REMAINING) < 0) break;
             if (!step.enter()) continue;
+            Duration full = timeoutFor(text);
+            Duration timeout = full.compareTo(remaining) < 0 ? full : remaining;
             try {
-                return new Made(step.stage.synthesize(text, voice, timeout(text, remaining)), at);
+                byte[] pcm = step.stage.synthesize(text, voice, timeout);
+                step.failuresInARow.set(0);
+                return new Made(pcm, at);
             } catch (VoiceStage.Failure failure) {
                 OnFailure rule = OnFailure.of(failure.status());
                 if (rule.stops) throw new Rejected(failure);
-                step.closeUntil(rule.reopensAt.apply(failure, clock.instant()));
+                // 마감이 가까워 제 시간보다 짧게 준 호출의 시간 초과는 단계가 고장 났다는 뜻이 아니다.
+                boolean cutShort = failure.status() == 0 && timeout.compareTo(full) < 0;
+                boolean keepOpen = rule == OnFailure.UNAVAILABLE && at == steps.size() - 1
+                        && (cutShort || step.failuresInARow.incrementAndGet() < LAST_STAGE_FAILURES);
+                if (!keepOpen) step.closeUntil(rule.reopensAt.apply(failure, clock.instant()));
                 last = failure;
             } finally {
                 step.leave();
@@ -164,6 +175,8 @@ public final class S3ProVoiceEngine implements VoiceEngine {
     private static final class Step {
         private final VoiceStage stage;
         private final AtomicReference<Instant> closedUntil = new AtomicReference<>(Instant.MIN);
+        /** 성공 없이 이어진 5xx·시간 초과·연결 실패 수. 마지막 단계만 센다. */
+        private final AtomicInteger failuresInARow = new AtomicInteger();
         /** {@code null} 이면 동시 수 제한이 없다. */
         private final Semaphore slots;
 

@@ -3,9 +3,7 @@ package com.acttub.actingapi.account.auth.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -57,8 +55,8 @@ class AuthServiceRaceTest {
     private AuthService service(ProviderVerifier... verifiers) {
         return new AuthService(
                 new ProviderRegistry(List.of(verifiers), "google,apple,kakao,naver"),
-                mock(AppleTokenClient.class), kakao, naver, accounts, mock(TransferredGuests.class), consents, jwt,
-                signupTokens, new AccountSecrets("jwt-secret", null, null), new RecordingFailureReporter(), CLOCK);
+                mock(AppleTokenClient.class), kakao, naver, accounts, consents, signupTokens,
+                new AccountSecrets("jwt-secret", null, null), new RecordingFailureReporter(), CLOCK);
     }
 
     private ProviderVerifier verifier(String provider, ProviderIdentity identity) {
@@ -84,7 +82,7 @@ class AuthServiceRaceTest {
     void resubmittedSignupReturnsTheAccountTheFirstSubmissionCreated() {
         when(accounts.findByIdentity("google", "g-1")).thenReturn(MEMBER);
 
-        AuthenticatedUser user = service().signup(signupToken("a@b.c"), List.of(), true);
+        AuthenticatedUser user = service().signup(signupToken("a@b.c"), List.of(), true, null);
 
         assertThat(user).isEqualTo(MEMBER);
     }
@@ -92,21 +90,21 @@ class AuthServiceRaceTest {
     @Test
     void signupThatLosesTheRaceToTheSameIdentityReturnsTheWinner() {
         when(accounts.findByIdentity("google", "g-1")).thenReturn(null, MEMBER);
-        when(accounts.createAccount(eq("google"), eq("g-1"), eq("a@b.c"), any(), any(), anyBoolean(), eq(NOW)))
+        when(accounts.createAccount(new NewAccount("google", "g-1", "a@b.c", null, List.of(), true, null), NOW))
                 .thenThrow(new DataIntegrityViolationException("uq_user_identities"));
 
-        assertThat(service().signup(signupToken("a@b.c"), List.of(), true)).isEqualTo(MEMBER);
+        assertThat(service().signup(signupToken("a@b.c"), List.of(), true, null)).isEqualTo(MEMBER);
     }
 
     @Test
     void signupThatLosesTheRaceToTheSameEmailIsTheEmailTakenConflict() {
         when(accounts.findByIdentity("google", "g-1")).thenReturn(null, null);
-        when(accounts.createAccount(any(), any(), any(), any(), any(), anyBoolean(), any()))
+        when(accounts.createAccount(any(), any()))
                 .thenThrow(new DataIntegrityViolationException("uq_users_email"));
         when(accounts.findByEmail("a@b.c")).thenReturn(OTHER);
         when(accounts.providersOf(OTHER.id())).thenReturn(List.of("kakao"));
 
-        assertThatThrownBy(() -> service().signup(signupToken("a@b.c"), List.of(), true))
+        assertThatThrownBy(() -> service().signup(signupToken("a@b.c"), List.of(), true, null))
                 .isInstanceOfSatisfying(ApiException.class, conflict -> {
                     assertThat(conflict.status()).isEqualTo(409);
                     assertThat(conflict.getMessage()).isEqualTo("account_exists_with_different_provider");
@@ -117,18 +115,18 @@ class AuthServiceRaceTest {
     @Test
     void signupRaceWithNoWinnerAndNoVerifiedEmailIsRethrown() {
         DataIntegrityViolationException race = new DataIntegrityViolationException("unknown");
-        when(accounts.createAccount(any(), any(), any(), any(), any(), anyBoolean(), any())).thenThrow(race);
+        when(accounts.createAccount(any(), any())).thenThrow(race);
 
-        assertThatThrownBy(() -> service().signup(signupToken(null), List.of(), true)).isSameAs(race);
+        assertThatThrownBy(() -> service().signup(signupToken(null), List.of(), true, null)).isSameAs(race);
     }
 
     @Test
     void refreshForAnAccountThatNoLongerExistsIsInvalid() {
         String refresh = jwt.issueRefreshToken(MEMBER.id()).value();
         when(accounts.getRefresh(JwtService.hashToken(refresh)))
-                .thenReturn(new RefreshToken(UUID.randomUUID(), MEMBER.id(), null, NOW.plusSeconds(60), null, "ios"));
+                .thenReturn(new RefreshToken(UUID.randomUUID(), MEMBER.id(), null, NOW.plusSeconds(60), null, null, "ios"));
 
-        assertThatThrownBy(() -> service().beginRefresh(refresh))
+        assertThatThrownBy(() -> new SessionTokens(accounts, mock(TransferredGuests.class), jwt, CLOCK).begin(refresh))
                 .isInstanceOfSatisfying(ApiException.class, invalid -> {
                     assertThat(invalid.status()).isEqualTo(401);
                     assertThat(invalid.getMessage()).isEqualTo("invalid_refresh_token");
@@ -178,6 +176,20 @@ class AuthServiceRaceTest {
                 .login("google", new LoginCredentials("id-token", null, null, null, null));
 
         assertThat(outcome).isEqualTo(new AuthService.LoginOutcome.SignedIn(OTHER));
+    }
+
+    @Test
+    void aWithdrawalThatFinishesDuringTheLoginIsRefused() {
+        when(accounts.findByIdentity("google", "g-1")).thenReturn(
+                new AuthenticatedUser(MEMBER.id(), "old@b.c", UserStatus.ACTIVE));
+        when(accounts.find(MEMBER.id())).thenReturn(new AuthenticatedUser(MEMBER.id(), null, UserStatus.DEACTIVATED));
+
+        assertThatThrownBy(() -> service(verifier("google", new ProviderIdentity("g-1", "a@b.c", true)))
+                .login("google", new LoginCredentials("id-token", null, null, null, null)))
+                .isInstanceOfSatisfying(ApiException.class, closed -> {
+                    assertThat(closed.status()).isEqualTo(403);
+                    assertThat(closed.getMessage()).isEqualTo("account_deactivated");
+                });
     }
 
     @Test

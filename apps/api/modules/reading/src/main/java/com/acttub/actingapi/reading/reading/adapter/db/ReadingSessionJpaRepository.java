@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.reading.reading.domain.SessionPlan;
 import com.acttub.actingapi.reading.reading.schema.ReadingSessionEntity;
 import com.acttub.actingapi.platform.schema.ReadingAdvance;
 import com.acttub.actingapi.platform.schema.ReadingMode;
@@ -19,7 +20,7 @@ import tools.jackson.databind.JsonNode;
 /** {@code reading_sessions} 를 읽고 쓰는 문장(apps/api/CONTRACT.md §5-9). 잠그는 조회는 방언 덕에 {@code for update} 로 나간다(§5-2). */
 interface ReadingSessionJpaRepository extends Repository<ReadingSessionEntity, UUID> {
 
-    /** 회차의 대본과 구간, 내 배역. */
+    /** 회차의 대본과 구간, 내 배역, 지금 줄(끝난 회차면 {@code null}). */
     interface Range {
         UUID getScriptId();
 
@@ -28,17 +29,23 @@ interface ReadingSessionJpaRepository extends Repository<ReadingSessionEntity, U
         UUID getEndLineId();
 
         UUID[] getMyCharacterIds();
+
+        UUID getCurrentLineId();
     }
 
     @Query("""
             select rs.scriptId as scriptId, rs.startLineId as startLineId, rs.endLineId as endLineId,
-                   rs.myCharacterIds as myCharacterIds
+                   rs.myCharacterIds as myCharacterIds, rs.currentLineId as currentLineId
             from ReadingSessionEntity rs
             where rs.id = :sessionId and rs.userId = :userId
             """)
     Optional<Range> range(UUID sessionId, UUID userId);
 
-    /** 카드의 칸과 집계 — 회차 번호, 내 배역, 구간의 대사 번호, 내 대사 수, 녹음된 줄 수. 저장하지 않고 조회할 때 센다. */
+    /** 지금 읽는 줄. 끝난 회차면 비어 있다. */
+    @Query("select rs.currentLineId from ReadingSessionEntity rs where rs.id = :sessionId and rs.userId = :userId")
+    Optional<UUID> currentLine(UUID sessionId, UUID userId);
+
+    /** 카드에 쓰는 회차의 칸. 대사 번호·내 대사 수·배역 이름은 대본 줄과 배역을 한 번 읽어 센다. */
     interface Card {
         UUID getId();
 
@@ -50,37 +57,26 @@ interface ReadingSessionJpaRepository extends Repository<ReadingSessionEntity, U
 
         Instant getEndedAt();
 
+        UUID getStartLineId();
+
+        UUID getEndLineId();
+
         UUID getCurrentLineId();
 
-        long getOrdinal();
-
         UUID[] getMyCharacterIds();
-
-        /** 배역 순서로 {@code sep} 을 끼워 이은 이름. 내 배역이 없으면 {@code null}. */
-        String getMyCharacterNames();
-
-        long getStartDialogueNo();
-
-        long getEndDialogueNo();
-
-        long getMyDialogueCount();
-
-        long getRecordedLineCount();
     }
 
-    /** 카드에 회차의 속성과 진행을 더한 것. */
+    /** 카드에 회차의 속성과 진행, 회차 번호를 더한 것. */
     interface Detail extends Card {
         UUID getScriptId();
+
+        long getOrdinal();
 
         ReadingMode getMode();
 
         ReadingAdvance getAdvance();
 
         Boolean getRecord();
-
-        UUID getStartLineId();
-
-        UUID getEndLineId();
 
         long getProgressSeq();
 
@@ -91,47 +87,30 @@ interface ReadingSessionJpaRepository extends Repository<ReadingSessionEntity, U
 
     String CARD_SELECT = """
             select rs.id as id, rs.status as status, rs.elapsedSeconds as elapsedSeconds, rs.startedAt as startedAt,
-                   rs.endedAt as endedAt, rs.currentLineId as currentLineId,
-                   (select count(*) from ReadingSessionEntity o
-                    where o.scriptId = rs.scriptId and (o.startedAt, o.id) <= (rs.startedAt, rs.id)) as ordinal,
-                   rs.myCharacterIds as myCharacterIds,
-                   (select listagg(c.name, :sep) within group (order by c.sortOrder) from ScriptCharacterEntity c
-                    where array_contains(rs.myCharacterIds, c.id)) as myCharacterNames,
-                   (select count(*) from ScriptLineEntity l
-                    where l.scriptId = rs.scriptId and l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.DIALOGUE
-                      and l.ordinal <= sl.ordinal) as startDialogueNo,
-                   (select count(*) from ScriptLineEntity l
-                    where l.scriptId = rs.scriptId and l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.DIALOGUE
-                      and l.ordinal <= el.ordinal) as endDialogueNo,
-                   (select count(*) from ScriptLineEntity l
-                    where l.scriptId = rs.scriptId and l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.DIALOGUE
-                      and l.ordinal between sl.ordinal and el.ordinal
-                      and (array_contains(rs.myCharacterIds, l.characterId)
-                           or exists (select 1 from ScriptCharacterEntity lc
-                                      where lc.id = l.characterId
-                                        and array_overlaps(lc.memberIds, rs.myCharacterIds)))) as myDialogueCount,
-                   (select count(distinct r.lineId) from ReadingRecordingEntity r
-                    where r.readingSessionId = rs.id) as recordedLineCount
-            """;
-
-    String CARD_FROM = """
-            from ReadingSessionEntity rs
-            join ScriptLineEntity sl on sl.id = rs.startLineId
-            join ScriptLineEntity el on el.id = rs.endLineId
+                   rs.endedAt as endedAt, rs.startLineId as startLineId, rs.endLineId as endLineId,
+                   rs.currentLineId as currentLineId, rs.myCharacterIds as myCharacterIds
             """;
 
     @Query(CARD_SELECT + """
                    , rs.scriptId as scriptId, rs.mode as mode, rs.advance as advance, rs.record as record,
-                   rs.startLineId as startLineId, rs.endLineId as endLineId, rs.progressSeq as progressSeq,
-                   rs.lineResults as lineResults, rs.lineSaid as lineSaid
-            """ + CARD_FROM + "where rs.id = :sessionId and rs.userId = :userId")
-    Optional<Detail> detail(UUID sessionId, UUID userId, String sep);
-
-    @Query(CARD_SELECT + CARD_FROM + """
-            where rs.scriptId = :scriptId and rs.userId = :userId
-            order by rs.startedAt desc, rs.id desc
+                   rs.progressSeq as progressSeq, rs.lineResults as lineResults, rs.lineSaid as lineSaid,
+                   (select count(*) from ReadingSessionEntity o
+                    where o.scriptId = rs.scriptId and (o.startedAt, o.id) <= (rs.startedAt, rs.id)) as ordinal
+            from ReadingSessionEntity rs
+            where rs.id = :sessionId and rs.userId = :userId
             """)
-    List<Card> cards(UUID scriptId, UUID userId, String sep);
+    Optional<Detail> detail(UUID sessionId, UUID userId);
+
+    /** 그 대본의 회차 전부, 먼저 시작한 것부터. 대본마다 {@link SessionPlan#SESSIONS_MAX} 개까지다. */
+    @Query(CARD_SELECT + """
+            from ReadingSessionEntity rs
+            where rs.scriptId = :scriptId and rs.userId = :userId
+            order by rs.startedAt, rs.id
+            """)
+    List<Card> cards(UUID scriptId, UUID userId);
+
+    @Query("select count(*) from ReadingSessionEntity rs where rs.scriptId = :scriptId")
+    long countOf(UUID scriptId);
 
     /** 같은 요청 id 로 이미 시작한 회차의 계획. */
     interface Planned {
@@ -227,14 +206,14 @@ interface ReadingSessionJpaRepository extends Repository<ReadingSessionEntity, U
     @Query("select rs.scriptId from ReadingSessionEntity rs where rs.id = :sessionId and rs.userId = :userId")
     Optional<UUID> scriptOf(UUID sessionId, UUID userId);
 
-    /** 이 회차가 그 사람이 가장 먼저 시작한 회차인가(같은 시각이면 id 가 작은 것). 내 회차가 아니거나 없으면 false. */
+    /** 이 회차가 그 사람의 남은 회차 가운데 가장 먼저 시작한 것이면(같은 시각이면 id 가 작은 것) 시작한 시각. 내 회차가 아니거나 없으면 비어 있다. */
     @Query("""
-            select exists (select 1 from ReadingSessionEntity s
-                           where s.id = :sessionId and s.userId = :userId
-                             and not exists (select 1 from ReadingSessionEntity e
-                                             where e.userId = s.userId and (e.startedAt, e.id) < (s.startedAt, s.id)))
+            select s.startedAt from ReadingSessionEntity s
+            where s.id = :sessionId and s.userId = :userId
+              and not exists (select 1 from ReadingSessionEntity e
+                              where e.userId = s.userId and (e.startedAt, e.id) < (s.startedAt, s.id))
             """)
-    boolean isFirstOf(UUID userId, UUID sessionId);
+    Optional<Instant> firstStartedAt(UUID userId, UUID sessionId);
 
     /** 내 대본이고 내 회차가 아직 하나도 없는가. */
     @Query("""
@@ -270,13 +249,18 @@ interface ReadingSessionJpaRepository extends Repository<ReadingSessionEntity, U
     @Query("select rs.id from ReadingSessionEntity rs where rs.id = :sessionId and rs.userId = :userId")
     Optional<UUID> lockOwned(UUID sessionId, UUID userId);
 
+    /** {@code fromLineId} 를 구간 시작·끝·위치로 가리키고 구간이 순번 {@code ordinal} 까지 닿는 회차의 그 자리를 {@code toLineId} 로 옮긴다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update ReadingSessionEntity rs
-            set rs.startLineId = :startLineId, rs.endLineId = :endLineId, rs.currentLineId = :currentLineId
-            where rs.id = :sessionId
+            set rs.startLineId = case when rs.startLineId = :fromLineId then :toLineId else rs.startLineId end,
+                rs.endLineId = case when rs.endLineId = :fromLineId then :toLineId else rs.endLineId end,
+                rs.currentLineId = case when rs.currentLineId = :fromLineId then :toLineId else rs.currentLineId end
+            where rs.scriptId = :scriptId
+              and (rs.startLineId = :fromLineId or rs.endLineId = :fromLineId or rs.currentLineId = :fromLineId)
+              and :ordinal <= (select e.ordinal from ScriptLineEntity e where e.id = rs.endLineId)
             """)
-    int moveRange(UUID sessionId, UUID startLineId, UUID endLineId, UUID currentLineId);
+    int repoint(UUID scriptId, UUID fromLineId, UUID toLineId, int ordinal);
 
     /** 구간이 그 줄로 끝나던 회차의 끝을 새 줄로 옮긴다(줄 나누기). */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

@@ -14,11 +14,16 @@ spring:
       # 번갈아 쟀을 때 빠르기는 같았고 DB 메모리만 늘었다. 배포 중에는 API 가 잠깐 둘이라 500 개를 쓰므로
       # DB 의 max_connections 는 600 이다(deploy/home/compose.yml 의 db).
       maximum-pool-size: 250
+      # DB 오류 글에서 값(Detail, 실패한 묶음의 SQL)을 뺀다. 오류 글은 Sentry 로 나간다. 제약 이름은 글에 남고 코드는
+      # 서버 오류 객체에서 읽는다.
+      data-source-properties:
+        logServerErrorDetail: false
+        # 묶어 보내는 INSERT(PostgresScriptRepository 의 대본 줄)를 여러 줄짜리 문장 하나로 바꾼다. 1,000줄을 넣는 시간이 3분의 2로 준다.
+        reWriteBatchedInserts: true
   flyway:
     enabled: true
     locations: classpath:db/migration
-    # 기존 DB(dev·운영)는 애플리케이션이 아니라 별도 baseline 명령으로 기록한다.
-    # 여기서 true 로 켜면 "빈 DB 가 아닌데 V1 을 건너뛰는" 판정을 애플리케이션이 조용히 내리게 된다.
+    # 기존 DB(dev·운영)는 baseline 기록이 이미 있다. 여기서 true 로 켜면 "빈 DB 가 아닌데 V1 을 건너뛰는" 판정을 애플리케이션이 조용히 내리게 된다.
     baseline-on-migrate: false
   jpa:
     open-in-view: false
@@ -101,7 +106,7 @@ sentry:
   dsn: ${SENTRY_DSN:}
   environment: ${SENTRY_ENVIRONMENT:local}
   release: ${SENTRY_RELEASE:unknown}
-  # 쿠키·헤더·IP·요청 본문을 SDK 가 알아서 담지 않게 한다. 주소는 이 대상이 아니라서
+  # 쿠키·IP·요청 본문을 SDK 가 알아서 담지 않게 한다. 주소와 나머지 요청 머리는 이 대상이 아니라서
   # UrlScrubbingCallback 이 따로 지운다.
   send-default-pii: false
   # 1단계는 에러만 본다. 트레이싱은 켜지 않는다.

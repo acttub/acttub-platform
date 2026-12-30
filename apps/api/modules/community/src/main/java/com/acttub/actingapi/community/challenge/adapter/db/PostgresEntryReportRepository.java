@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import com.acttub.actingapi.account.auth.app.AccountFacts;
 import com.acttub.actingapi.community.challenge.app.ReportRepository;
 import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
 import com.acttub.actingapi.platform.schema.ChallengeEntryStatus;
@@ -38,12 +39,13 @@ class PostgresEntryReportRepository implements ReportRepository {
     private final ChallengeJpaRepository challenges;
     private final EntryLocks locks;
     private final ChallengeSettlement settlement;
+    private final AccountFacts accounts;
 
     PostgresEntryReportRepository(EntryReportJpaRepository reports, ChallengeEntryJpaRepository entries,
                                   EntryCommentJpaRepository comments, ChallengeJpaRepository challenges, EntryLocks locks,
-                                  ChallengeSettlement settlement) {
+                                  ChallengeSettlement settlement, AccountFacts accounts) {
         this.reports = reports; this.entries = entries; this.comments = comments; this.challenges = challenges;
-        this.locks = locks; this.settlement = settlement;
+        this.locks = locks; this.settlement = settlement; this.accounts = accounts;
     }
 
     @Override @Transactional
@@ -80,7 +82,7 @@ class PostgresEntryReportRepository implements ReportRepository {
                 if (reporter.equals(challenge.hostUserId())) throw new ApiException(422, "self_report");
                 text = challenge.line();
                 insert(id, reporter, requestId, fingerprint, type, report, 1, text, now);
-                if (reports.countOpenReporters(type, report.targetId()) >= ChallengeRules.CHALLENGE_REPORT_THRESHOLD) {
+                if (reportedBy(type, report.targetId(), ChallengeRules.CHALLENGE_REPORT_THRESHOLD)) {
                     challenges.sendToReview(report.targetId());
                 }
             }
@@ -95,7 +97,12 @@ class PostgresEntryReportRepository implements ReportRepository {
      */
     private boolean hidesEntry(UUID entryId) {
         if (!"passed".equals(entries.findModerationStatus(entryId).orElse(null))) return true;
-        return reports.countOpenUserReporters(EntryReportTarget.ENTRY, entryId) >= ChallengeRules.PASSED_ENTRY_REPORT_THRESHOLD;
+        return reportedBy(EntryReportTarget.ENTRY, entryId, ChallengeRules.PASSED_ENTRY_REPORT_THRESHOLD);
+    }
+
+    /** 처리되지 않은 신고를 낸 서로 다른 사람이 그 수에 닿았는가. 탈퇴한 사람의 신고는 세지 않는다. */
+    private boolean reportedBy(EntryReportTarget type, UUID targetId, int threshold) {
+        return reports.findOpenReporters(type, targetId).stream().filter(accounts::active).limit(threshold).count() == threshold;
     }
 
     /** 같은 요청의 재전송, 또는 같은 사람의 같은 대상 재신고(처리 뒤라도 다시 숨기지 않는다). 없으면 {@code null}. */
@@ -147,7 +154,7 @@ class PostgresEntryReportRepository implements ReportRepository {
 
     /**
      * 판정. 대상 행을 잠그고 이 신고를 처리한 뒤, dismissed 는 그 대상에 처리되지 않은 신고가 남지 않았을 때만
-     * 운영 숨김을 푼다. 푸는 것은 숨김뿐이라 작성자의 비공개·삭제·탈퇴와 챌린지 종료는 그대로다. kept_hidden 은 숨김
+     * 운영 숨김을 푼다(숨기기로 한 참여작은 풀지 않는다). 푸는 것은 숨김뿐이라 작성자의 비공개·삭제·탈퇴와 챌린지 종료는 그대로다. kept_hidden 은 숨김
      * (챌린지는 검토)을 유지한다. 참여작·챌린지 판정 뒤에는 기다리던 종료 순위를 확정해 본다.
      */
     @Override @Transactional
@@ -162,18 +169,24 @@ class PostgresEntryReportRepository implements ReportRepository {
         };
         if (reports.lockStatus(id).orElseThrow() != EntryReportStatus.RECEIVED) throw new ApiException(422, "report_already_reviewed");
         EntryReportResolution decided = RESOLUTIONS.convertToEntityAttribute(resolution);
-        reports.review(id, decided, reviewer, note, now);
-        long open = reports.countOpen(type, target);
-        // kept_hidden 은 지금 상태(참여작·댓글의 숨김, 챌린지의 검토)를 그대로 둔다. 챌린지를 아예 내릴지는 운영이
-        // moderation 경로로 따로 정한다. 참여작은 아직 보이는 채 올라온 것(AI 확인 필요·검사 실패, 검사 통과 뒤 신고 하나)도
-        // 있으므로 숨김 유지는 숨긴다.
-        if (decided == EntryReportResolution.KEPT_HIDDEN && type == EntryReportTarget.ENTRY) entries.hideByReport(target, now);
-        if (decided != EntryReportResolution.KEPT_HIDDEN && open == 0) {
-            switch (type) {
-                // 운영이 풀었으면 사람이 본 것이다 — AI 판정(숨김·확인 필요·실패)은 통과로 바꾼다.
-                case ENTRY -> entries.releaseFromReports(target, ChallengeEntryStatus.VISIBLE);
-                case COMMENT -> comments.unhide(target);
-                case CHALLENGE -> challenges.releaseFromReview(target);
+        if (decided == EntryReportResolution.KEPT_HIDDEN) {
+            // 같은 대상의 남은 신고도 함께 닫는다. 남겨 두면 그것을 기각하는 순간 숨기기로 한 것이 다시 풀린다.
+            reports.reviewOpen(type, target, decided, reviewer, note, now);
+            // 지금 상태(참여작·댓글의 숨김, 챌린지의 검토)를 그대로 둔다. 챌린지를 아예 내릴지는 운영이 moderation 경로로
+            // 따로 정한다. 참여작은 아직 보이는 채 올라온 것(AI 확인 필요·검사 실패, 검사 통과 뒤 신고 하나)도 있으므로 숨긴다.
+            if (type == EntryReportTarget.ENTRY) entries.hideByReport(target, now);
+        } else {
+            reports.review(id, decided, reviewer, note, now);
+            if (reports.countOpen(type, target) == 0) {
+                switch (type) {
+                    // 운영이 풀었으면 사람이 본 것이다 — AI 판정(숨김·확인 필요·실패)은 통과로 바꾼다.
+                    // 앞서 숨기기로 한 참여작이면 그 뒤에 AI 검사가 올린 신고를 기각한 것이므로 숨긴 채로 둔다.
+                    case ENTRY -> {
+                        if (!reports.keptHidden(type, target)) entries.releaseFromReports(target, ChallengeEntryStatus.VISIBLE);
+                    }
+                    case COMMENT -> comments.unhide(target);
+                    case CHALLENGE -> challenges.releaseFromReview(target);
+                }
             }
         }
         if (challenge != null) settlement.settle(challenge, now);

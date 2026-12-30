@@ -1,9 +1,10 @@
 package com.acttub.actingapi.community.challenge.domain;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 
@@ -15,7 +16,6 @@ public final class NotificationRules {
     public static final Duration WINDOW = Duration.ofMinutes(10);
     public static final Duration RETENTION = Duration.ofDays(90);
     public static final int PAGE = 20;
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final LocalTime NIGHT_STARTS = LocalTime.of(21, 0);
     private static final LocalTime MORNING = LocalTime.of(9, 0);
 
@@ -113,8 +113,7 @@ public final class NotificationRules {
     public static String pushBody(String kind, boolean korean) {
         return switch (kind) {
             case "entry_liked", "entry_commented" -> korean ? "내 참여작에 새 반응이 있어요" : "New reactions on your entry";
-            case "challenge_ended" -> korean ? "참여한 챌린지가 끝났어요" : "A challenge you joined has ended";
-            default -> korean ? "AI 리포트가 준비됐어요" : "Your AI report is ready";
+            default -> korean ? "참여한 챌린지가 끝났어요" : "A challenge you joined has ended";
         };
     }
 }

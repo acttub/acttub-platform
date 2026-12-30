@@ -6,10 +6,10 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import com.acttub.actingapi.account.auth.app.AccountRowLock;
-import com.acttub.actingapi.reading.reading.app.ReadingExampleRepository;
-import com.acttub.actingapi.reading.reading.domain.ReadingExample;
-import com.acttub.actingapi.reading.reading.domain.ReadingExampleAudio;
-import com.acttub.actingapi.reading.reading.schema.ReadingExampleEntity;
+import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.reading.reading.app.script.ReadingExampleRepository;
+import com.acttub.actingapi.reading.reading.domain.script.ReadingExample;
+import com.acttub.actingapi.reading.reading.domain.script.ReadingExampleAudio;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -20,7 +20,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.reading.reading.schema.ReadingExampleEntity;
 
 /**
  * 예시 대본의 Postgres 구현 — {@code reading_examples} (V61, 미리 만든 음성 audio 는 V62). draft 는 jsonb 를 글로

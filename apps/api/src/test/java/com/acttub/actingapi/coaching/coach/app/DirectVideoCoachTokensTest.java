@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
+import com.acttub.actingapi.integration.observation.EmptyReplyException;
 import com.acttub.actingapi.integration.observation.ReplyTrace;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
@@ -44,7 +45,7 @@ class DirectVideoCoachTokensTest {
             Files.writeString(path, "original video bytes");
             return new StoredObjectMetadata(20, "video/mp4", "\"etag\"");
         });
-        when(model.upload(any(), eq("video/mp4"))).thenReturn(file);
+        when(model.upload(any(), eq("video/mp4"), any(), any())).thenReturn(file);
         when(model.ready(file)).thenReturn(true);
         when(model.model()).thenReturn(MODEL);
         when(model.classify(anyList(), anyString(), anyList())).thenAnswer(used(MODEL, LlmTokens.of(3, 1, 4), "{\"signals\":[\"answered\"]}"));
@@ -61,7 +62,7 @@ class DirectVideoCoachTokensTest {
     }
 
     void turn(DirectVideoCoach coach) {
-        coach.turn(DirectVideoCoachBranchTest.looped("버릇: 말끝", List.of(""), "a", "첫 질문"), "붙잡고 싶었어", UUID.randomUUID());
+        coach.turn(DirectVideoCoachBranchTest.looped("버릇: 말끝", List.of(""), "a", "첫 질문"), "붙잡고 싶었어", UUID.randomUUID(), null);
     }
 
     LlmCall recorded(LlmStep step) {
@@ -86,7 +87,7 @@ class DirectVideoCoachTokensTest {
         when(model.reply(eq(file), anyList(), anyString()))
                 .thenAnswer(call -> {
                     ReplyTrace.current().add(MODEL, LlmTokens.of(100, 20, 120));
-                    throw new IllegalStateException("empty video coaching reply");
+                    throw new EmptyReplyException("empty video coaching reply");
                 })
                 .thenAnswer(used(MODEL, LlmTokens.of(90, 10, 100), SHORT_REPLY));
         turn(coach());
@@ -101,7 +102,7 @@ class DirectVideoCoachTokensTest {
         var session = DirectVideoCoachBranchTest.looped("버릇: 말끝", List.of(""), "a", "첫 질문");
         ((tools.jackson.databind.node.ObjectNode) session.coachingState().path(DirectVideoPracticeLoop.STATE_KEY)).put("coach_model", "b");
         TestDirectVideoCoach.of(model, videos, storage, new RecordingFailureReporter(), telemetry).compared(alternate, 100).build()
-                .turn(session, "붙잡고 싶었어", UUID.randomUUID());
+                .turn(session, "붙잡고 싶었어", UUID.randomUUID(), null);
         LlmCall coachTurn = recorded(LlmStep.COACH_TURN);
         assertThat(coachTurn.model()).isEqualTo("gemini-3.8-flash");
         assertThat(coachTurn.tokens()).isEqualTo(LlmTokens.of(200, 40, 240));

@@ -90,6 +90,25 @@ class ClasspathAdmissionsCatalogTest {
     }
 
     @Test
+    void lastYearsNoticeCarriesNoApplyDatesAndDatesAreReal() {
+        String dates = """
+                {"universities":[{"id":"u1"}],
+                 "notices":[
+                   {"id":"now","university_id":"u1","admission_year":2027,"apply_start":"2027-01-04","apply_end":"2027-01-07"},
+                   {"id":"old","university_id":"u1","admission_year":2026,"apply_end":"2025-12-31"},
+                   {"id":"old-cleared","university_id":"u1","admission_year":2026,"practical_date":"2026-01-20"},
+                   {"id":"typo","university_id":"u1","admission_year":2027,"apply_start":"2027.01.04","announce_date":"2027-02-30"}]}
+                """;
+
+        assertThatThrownBy(() -> new ClasspathAdmissionsCatalog(reading(dates)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("invalid admissions data: "
+                        + "old: 지난 학년도(2026) 공고에 접수일이 있음; "
+                        + "typo: 날짜가 YYYY-MM-DD 가 아님 2027.01.04; "
+                        + "typo: 날짜가 YYYY-MM-DD 가 아님 2027-02-30");
+    }
+
+    @Test
     void sameYearResultsAreToldApartBySegment() {
         String results = """
                 {"universities":[{"id":"u1"}],

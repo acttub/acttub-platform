@@ -5,6 +5,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.coaching.coach.domain.PracticeLoopRouter;
@@ -14,8 +16,6 @@ import com.acttub.actingapi.platform.resource.AppResources;
 /** Only tasks selected by application routing are sent to the coach. */
 final class DirectVideoPrompts {
     private DirectVideoPrompts() {}
-    static String common() { return resource("common"); }
-    static String classifier() { return resource("classifier"); }
     /**
      * 얼굴 가리기 회차(practice.start)에 코치 지시문 앞에 붙이는 한 줄 사실. 프롬프트 파일은 바꾸지 않는다 — 소리 없는 영상의
      * 서버 사실({@link #withAudioFacts})과 같은 자리다.
@@ -74,7 +74,7 @@ final class DirectVideoPrompts {
     /**
      * 같은 장면을 이어서 찍은 회차의 첫 응답에 붙이는 지시. 지난 회차가 없으면 빈 문자열이다.
      *
-     * <p>2026-10-14 23:17 운영(자문 최윤희 2차): 1차 끝에서 배우가 "초반부터 한번 웃어볼게"라고 정했고 코치도
+     * <p>2026-10-14 23:17 운영(자문 2차): 1차 끝에서 배우가 "초반부터 한번 웃어볼게"라고 정했고 코치도
      * 2차 영상의 미소를 <설계>에 적었다. 그런데 첫 응답은 1단계 첫 질문(1차와 글자까지 같은 질문)으로 다시 시작했고,
      * 배우는 "이거 아까 답변했던 건데"라고 했다. 지난 맥락은 앞쪽 "배우에 대해 지금까지 알고 있는 것"에도 있지만
      * 그 칸은 1,200자에서 잘리고 맨 뒤가 대화 발췌라, 지난 시도를 여기서 잘리지 않게 한 번 더 붙인다.
@@ -92,7 +92,9 @@ final class DirectVideoPrompts {
         return text.toString();
     }
 
-    /** 긴 코치 말을 줄이기만 하는 지시. 한국어가 아니면 그 말로 줄이라는 말을 덧붙인다. */
+    /** 이어서 찍은 회차의 첫 응답이 할 일. */
+    static String continueTask() { return resource("practice-loop-continue"); }
+
     /** 비유·반복 질문만 고치는 다듬기 호출의 지시. */
     static String practiceLoopPolish(java.util.Locale language) {
         String base = resource("practice-loop-polish");
@@ -100,8 +102,9 @@ final class DirectVideoPrompts {
         return korean ? base : base + com.acttub.actingapi.platform.web.OutputLanguage.directiveFor(language);
     }
 
-    static String practiceLoopShorten(java.util.Locale language) {
-        String base = resource("practice-loop-shorten");
+    /** 긴 코치 말을 {@code target} 자 안쪽으로 줄이기만 하는 지시. 한국어가 아니면 그 말로 줄이라는 말을 덧붙인다. */
+    static String practiceLoopShorten(int target, java.util.Locale language) {
+        String base = resource("practice-loop-shorten").replace("{{length}}", String.valueOf(target));
         boolean korean = language == null || "ko".equals(language.getLanguage());
         return korean ? base : base + com.acttub.actingapi.platform.web.OutputLanguage.directiveFor(language);
     }
@@ -113,23 +116,6 @@ final class DirectVideoPrompts {
     static String practiceLoopTurn() { return resource("practice-loop-turn"); }
 
     static String practiceLoopTurnEnglish() { return resource("practice-loop-turn.en"); }
-
-    /** 근거·방법 비교(SOMA-955) 실험 쪽의 한국어 파일이 있는 할 일. 나머지 할 일과 영어는 지금 파일을 쓴다. */
-    private static final java.util.Set<String> EVIDENCE_TASKS = java.util.Set.of("answer", "gap", "point-out", "wrap-up");
-
-    /** 실험 쪽(SOMA-955) 한국어 대화는 {@code evidence/practice-loop-turn}을 쓴다. */
-    static String practiceLoopTurn(java.util.Locale language, boolean evidence) {
-        boolean korean = language == null || "ko".equals(language.getLanguage());
-        return evidence && korean ? resource("evidence/practice-loop-turn") : practiceLoopTurn(language);
-    }
-
-    /** 실험 쪽(SOMA-955) 한국어 대화의 답하기·어긋남 보기·짚어주기·정리하기는 {@code evidence/tasks/ko}를 쓴다. */
-    static String practiceLoopTask(String doing, java.util.Locale language, boolean evidence) {
-        boolean korean = language == null || "ko".equals(language.getLanguage());
-        String id = TASK_FILES.get(doing);
-        if (evidence && korean && id != null && EVIDENCE_TASKS.contains(id)) return resource("evidence/tasks/ko/" + id);
-        return practiceLoopTask(doing, language);
-    }
 
     /** 답할 말에 맞는 둘째 응답부터의 공통 지시. 말을 고르는 규칙은 {@link #practiceLoop(UUID, java.util.Locale)}와 같다. */
     static String practiceLoopTurn(java.util.Locale language) {
@@ -153,14 +139,8 @@ final class DirectVideoPrompts {
             java.util.Map.entry(PracticeLoopRouter.POINT_OUT, "point-out"),
             java.util.Map.entry(PracticeLoopRouter.POINT_OUT_OTHER, "point-out-other"),
             java.util.Map.entry(PracticeLoopRouter.LET_GO, "let-go"),
-            java.util.Map.entry(PracticeLoopRouter.ANSWER, "answer"),
-            java.util.Map.entry(PracticeLoopRouter.ASK_DONE, "ask-done"),
-            java.util.Map.entry(PracticeLoopRouter.WRAP_DONE, "wrap-done"));
+            java.util.Map.entry(PracticeLoopRouter.ANSWER, "answer"));
 
-    /**
-     * 할 일 하나의 상황별 프롬프트. 한국어는 {@code tasks/ko}, 그 밖의 말은 {@code tasks/en}에서 읽는다.
-     * 파일이 없는 할 일이면 예외 — 서버가 정한 할 일과 파일이 어긋난 것이다.
-     */
     /** 첫 응답 <설계>의 근본 문제 칸(번호나 이름)으로 고르는 "이 문제를 푸는 길" 파일. */
     private static final java.util.List<String[]> ROOTS = java.util.List.of(
             new String[] {"1", "집중", "focus"}, new String[] {"2", "목적", "purpose"}, new String[] {"3", "캐릭터", "character"},
@@ -207,6 +187,10 @@ final class DirectVideoPrompts {
         return "\n\n" + resource("openings/rejected").replace("{{count}}", String.valueOf(count)).replace("{{list}}", list.toString().strip());
     }
 
+    /**
+     * 할 일 하나의 상황별 프롬프트. 한국어는 {@code tasks/ko}, 그 밖의 말은 {@code tasks/en}에서 읽는다.
+     * 파일이 없는 할 일이면 예외 — 서버가 정한 할 일과 파일이 어긋난 것이다.
+     */
     static String practiceLoopTask(String doing, java.util.Locale language) {
         String id = TASK_FILES.get(doing);
         if (id == null) throw new IllegalStateException("practice loop task is missing: " + doing);
@@ -222,83 +206,13 @@ final class DirectVideoPrompts {
         return task == null ? null : task.replace(" 어때요?", "").replace("한 뒤 \"어때요?\"로 묻는다", "한다");
     }
 
-    /**
-     * 프롬프트 id 로 덧붙일 글(SOMA-622). 기본("a")·빈 값·모르는 id 면 빈 문자열.
-     * 자문위원 id 는 {@code personas/advisors/<id>.txt}(한국어 대화), {@code <id>.en.txt}(그 밖의 말, 있을 때만)를 쓴다.
-     * 예전 대화에 저장된 "b1" 은 한국어 대화에서만 그대로 붙는다. 맨 앞의 길이 줄({@code [길이] 90})은 떼고 준다.
-     * 자문위원 id 면 그 파일을, {@link #ACTOR_PROFILE} 이면 기억 갱신이 쓴 맞춤 코칭({@code profile})을 같은 자리에 붙인다
-     * (SOMA-795). 맞춤 코칭은 한국어로 쓰므로 한국어 대화에만 붙는다.
-     */
-    static String persona(String id, java.util.Locale language, String profile) {
-        return personaFile(id, language, profile).map(DirectVideoPrompts::withoutLengthLine).orElse("");
-    }
+    /** 여러 지시문이 함께 쓰는 문단. 한 줄에 {@code {{shared/이름}}} 만 적으면 그 자리에 {@code shared/이름.txt} 를 넣는다. */
+    private static final Pattern SHARED = Pattern.compile("(?m)^\\{\\{(shared/[a-z-]+)}}$");
 
-    /**
-     * 이 프롬프트를 받은 대화에서 코치 말을 줄이기 시작하는 길이. 길이 줄이 없으면 공용 상한이다. 맞춤 코칭의 길이 줄은 모델이 정한
-     * 값이라 {@link #PROFILE_MIN_REPLY}~{@link #PROFILE_MAX_REPLY} 안으로 묶는다.
-     */
-    static int personaReplyLimit(String id, java.util.Locale language, String profile) {
-        java.util.Optional<Integer> length = personaFile(id, language, profile).flatMap(DirectVideoPrompts::lengthLine);
-        if (ACTOR_PROFILE.equals(id)) {
-            return length.map(n -> Math.max(PROFILE_MIN_REPLY, Math.min(PROFILE_MAX_REPLY, n)))
-                    .orElse(LONG_REPLY);
-        }
-        return length.orElse(LONG_REPLY);
-    }
-
-    /** 프롬프트를 받은 대화에서 줄이기가 말투와 길이를 공용 코치 쪽으로 되돌리지 않게 하는 줄. */
-    static String personaShortenNote(String id, java.util.Locale language, String profile) {
-        if (persona(id, language, profile).isEmpty()) return "";
-        if ("b1".equals(id)) {
-            return "\n- 말투는 원래 말의 말투를 그대로 둔다. 원래 말이 \"~해요.\"로 방향을 줬으면 \"~해 봐도 좋아요\"로 바꾸지 않는다. 쿠션어나 칭찬을 더하지 않는다.";
-        }
-        int target = personaReplyLimit(id, language, profile) - 10;
-        return "\n- 이 배우에게는 위의 50자 대신 공백 포함 " + target + "자 안쪽이 목표다. 이유를 말하는 한 문장은 지우지 않는다. 말투는 원래 말의 말투를 그대로 둔다.";
-    }
-
-    /** 자문위원 파일이 없는 배우에게 기억 갱신이 쓴 맞춤 코칭을 붙이는 프롬프트 id(SOMA-795). 대화 상태에 이 id 로 남는다. */
-    static final String ACTOR_PROFILE = "actor-profile";
-    /** 코치 말이 길다고 보는 글자 수(공백 포함). 목표는 50자 안쪽이고 이보다 길면 줄이기 호출을 한다. */
-    static final int LONG_REPLY = 60;
-    /** 배우가 이유·방법·예시·설명·피드백을 달라고 했을 때의 길이. 이때는 50자에 맞추려고 답을 줄이지 않는다. */
-    static final int EXPLAIN_REPLY = 120;
-    static final int PROFILE_MIN_REPLY = 60;
-    static final int PROFILE_MAX_REPLY = 160;
-
-    private static java.util.Optional<String> personaFile(String id, java.util.Locale language, String profile) {
-        if (id == null || id.isBlank() || CoachPersonas.DEFAULT.equals(id)) return java.util.Optional.empty();
-        boolean korean = language == null || "ko".equals(language.getLanguage());
-        if (ACTOR_PROFILE.equals(id)) {
-            ActorCoaching coaching = korean ? ActorCoaching.parse(profile) : null;
-            return coaching == null ? java.util.Optional.empty() : java.util.Optional.of(coaching.personaText());
-        }
-        if ("b1".equals(id)) return korean ? java.util.Optional.of(resource("personas/b1")) : java.util.Optional.empty();
-        if (!id.matches("[a-z][a-z-]*")) return java.util.Optional.empty();
-        return optionalResource("personas/advisors/" + id + (korean ? "" : ".en"));
-    }
-
-    private static final java.util.regex.Pattern LENGTH_LINE = java.util.regex.Pattern.compile("\\A\\[(?:길이|length)\\]\\s*(\\d{2,3})\\s*\\R?");
-
-    private static String withoutLengthLine(String text) {
-        return LENGTH_LINE.matcher(text).replaceFirst("").strip();
-    }
-
-    private static java.util.Optional<Integer> lengthLine(String text) {
-        var match = LENGTH_LINE.matcher(text);
-        return match.find() ? java.util.Optional.of(Integer.parseInt(match.group(1))) : java.util.Optional.empty();
-    }
-
-    private static java.util.Optional<String> optionalResource(String name) {
-        String path = "/coaching/direct-video/" + name + ".txt";
-        return AppResources.exists(path) ? java.util.Optional.of(AppResources.text(path).strip()) : java.util.Optional.empty();
-    }
-
-    static String forRoutes(List<DirectVideoRoute> routes) {
-        return common() + "\n\n" + routes.stream().map(route -> resource(route.id))
-                .collect(Collectors.joining("\n\n"));
-    }
-    private static String resource(String name) {
-        return AppResources.text("/coaching/direct-video/" + name + ".txt").strip();
+    /** 지시문 하나. 함께 쓰는 문단까지 넣은 글이다. */
+    static String resource(String name) {
+        String text = AppResources.text("/coaching/direct-video/" + name + ".txt").strip();
+        return SHARED.matcher(text).replaceAll(found -> Matcher.quoteReplacement(resource(found.group(1))));
     }
 
     /** 목적별 코칭 프롬프트(SOMA-719). coaching/direct-video/purpose/<이름>.txt */
@@ -306,33 +220,33 @@ final class DirectVideoPrompts {
         return resource("purpose/" + name);
     }
 
-    // 하나라도 빠졌으면 이 클래스가 초기화되지 않는다(CoachEngine 이 켜질 때 초기화한다).
+    // 하나라도 빠졌으면 이 클래스가 초기화되지 않는다({@link DirectVideoCoach} 를 만들 때 초기화한다).
     static {
         requiredFiles().forEach(DirectVideoPrompts::resource);
     }
 
     /**
-     * 이 클래스와 {@link PurposeLoop} 가 이름으로 꺼내는 지시문 전부. 자문위원 개인 프롬프트는 자문위원 목록을 읽는
-     * {@code PostgresCoachPersonas} 가 확인한다. 나머지 파일과 이 목록이 같은지는 {@code DirectVideoPromptsFilesTest} 가 본다.
+     * 이 클래스와 {@link PurposeLoop} 가 이름으로 꺼내는 지시문 전부. 폴더의 파일과 이 목록이 같은지는
+     * {@code DirectVideoPromptsFilesTest} 가 본다.
      */
     static List<String> requiredFiles() {
-        var names = new ArrayList<>(List.of("common", "classifier", "no-audio", "practice-loop", "practice-loop.en",
+        var names = new ArrayList<>(List.of("no-audio", "practice-loop", "practice-loop.en",
                 "practice-loop-continue", "practice-loop-continue.en", "practice-loop-polish", "practice-loop-shorten",
-                "practice-loop-classify", "practice-loop-turn", "practice-loop-turn.en", "evidence/practice-loop-turn",
-                "openings/rejected", "personas/b1"));
-        for (DirectVideoRoute route : DirectVideoRoute.values()) names.add(route.id);
+                "practice-loop-classify", "practice-loop-turn", "practice-loop-turn.en",
+                "openings/rejected"));
+        for (String part : List.of("turn-coach", "turn-voice", "turn-evidence", "first-voice", "first-evidence", "acting")) names.add("shared/" + part);
         for (String language : List.of("ko", "en")) {
             for (String task : TASK_FILES.values()) names.add("tasks/" + language + "/" + task);
             for (String[] root : ROOTS) names.add("roots/" + language + "/" + root[2]);
         }
-        for (String task : EVIDENCE_TASKS) names.add("evidence/tasks/ko/" + task);
         for (PurposeRouter.Purpose purpose : PurposeRouter.Purpose.values()) {
             for (String part : List.of("first", "path", "wrap")) names.add("purpose/" + purpose.dir + "/" + part);
+            if (purpose.talk()) names.add("purpose/" + purpose.dir + "/opening");
         }
-        for (String name : List.of("first-common", "turn", "direct", "asked", "answer-after-wrap",
+        for (String name : List.of("first-common", "turn", "output-language", "direct", "asked", "answer-after-wrap",
                 "common/answer", "common/accept", "common/easy", "common/propose", "common/method",
-                "evaluate/another", "stuck/line", "stuck/seen", "character/cell", "character/wrap-card",
-                "talk/mode", "talk/direct", "talk/stuck/line", "talk/character/cell", "talk/character/wrap-card",
+                "evaluate/another", "evaluate/answer", "evaluate/method", "stuck/line", "stuck/seen", "character/cell",
+                "talk/mode", "talk/direct", "talk/stuck/line", "talk/character/cell",
                 "talk/concern/need", "reading/mode", "reading/direct", "reading/try")) {
             names.add("purpose/" + name);
         }

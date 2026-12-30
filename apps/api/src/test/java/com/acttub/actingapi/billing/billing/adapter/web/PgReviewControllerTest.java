@@ -397,10 +397,11 @@ class PgReviewControllerTest {
         // 쿠키 없음, 남의 쿠키
         assertThat(success(null, state, checkout.customerKey(), AUTH_KEY).getStatus()).isEqualTo(302);
         assertThat(success("forged", state, checkout.customerKey(), AUTH_KEY).getStatus()).isEqualTo(302);
-        // state 불일치/누락
+        // state 불일치/누락 — 이 세션의 시도도, 보이는 결과도 바꾸지 않는다
+        PgReviewResult before = result(cookie);
         success(cookie, "wrong", checkout.customerKey(), AUTH_KEY);
-        assertThat(result(cookie).errorCode()).isEqualTo("state_mismatch");
         success(cookie, null, checkout.customerKey(), AUTH_KEY);
+        assertThat(result(cookie)).isEqualTo(before);
         assertThat(gateway.calls).isEmpty();
         // customerKey 불일치는 시도를 닫는다
         success(cookie, state, "pgr_other", AUTH_KEY);
@@ -420,7 +421,7 @@ class PgReviewControllerTest {
         String state = param(checkout.successUrl(), "state");
 
         success(cookie, "wrong", checkout.customerKey(), AUTH_KEY);
-        assertThat(result(cookie).errorCode()).isEqualTo("state_mismatch");
+        assertThat(result(cookie).status()).isEqualTo("idle");
         assertThat(gateway.calls).isEmpty();
 
         success(cookie, state, checkout.customerKey(), AUTH_KEY);

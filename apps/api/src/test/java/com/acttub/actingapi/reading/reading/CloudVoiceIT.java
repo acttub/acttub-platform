@@ -78,10 +78,11 @@ class CloudVoiceIT {
         assertThat(response.getStatus()).isEqualTo(200);
         JsonNode body = mapper.readTree(response.getContentAsString());
         assertThat(body.propertyNames().iterator()).toIterable().containsExactlyInAnyOrder(
-                "available", "free_until", "consent", "daily_limit", "daily_used", "reason", "pro_only", "voices");
+                "available", "free_until", "consent", "daily_limit", "daily_used", "reason", "pro_only", "voice_model", "voices");
         assertThat(body.path("available").booleanValue(false)).isTrue();
         assertThat(body.path("reason").stringValue(null)).isEqualTo("pro");
         assertThat(body.path("pro_only").booleanValue(false)).isFalse();
+        assertThat(body.path("voice_model").stringValue(null)).as("저장본 열쇠에 쓰는 이름").isEqualTo("test-tts-model");
         assertThat(body.path("free_until").isNull()).isTrue();
         assertThat(body.path("consent").stringValue(null)).isEqualTo("granted");
         // Pro 에게 daily_limit 칸은 계정별 월 한도를 담는다(SOMA-949).
@@ -191,8 +192,8 @@ class CloudVoiceIT {
         // SOMA-1060: 무료 배우의 고품질 목소리 첫 리딩은 대본마다가 아니라 계정당 한 번이다.
         UUID first = scriptWithLine(user);
         UUID second = scriptWithLine(user);
-        assertThat(voices.firstReadingScript(user, first)).isTrue();
-        assertThat(voices.firstReadingScript(user, second)).isTrue();
+        assertThat(voices.firstReadingScript(user, first, LocalDate.of(2026, 11, 1))).isTrue();
+        assertThat(voices.firstReadingScript(user, second, LocalDate.of(2026, 11, 1))).isTrue();
 
         // 다른 사람의 리딩은 내 첫 리딩을 막지 않는다.
         UUID other = UUID.randomUUID();
@@ -203,7 +204,7 @@ class CloudVoiceIT {
         UUID firstSession = readingSession(user, first, Instant.parse("2026-11-02T00:00:00Z"));
         assertThat(voices.firstReadingSession(user, firstSession)).isTrue();
         // 한 번 읽은 계정은 새 대본도 첫 리딩이 아니다.
-        assertThat(voices.firstReadingScript(user, second)).isFalse();
+        assertThat(voices.firstReadingScript(user, second, LocalDate.of(2026, 11, 1))).isFalse();
         UUID secondSession = readingSession(user, second, Instant.parse("2026-11-03T00:00:00Z"));
         assertThat(voices.firstReadingSession(user, secondSession)).isFalse();
         // 같은 대본을 다시 읽어도 첫 리딩이 아니다.
@@ -257,6 +258,45 @@ class CloudVoiceIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM reading_voice_cache", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT stage FROM reading_voice_cache", String.class))
                 .as("만든 단계를 저장 기록에 남긴다").isEqualTo(GeminiVoiceEngine.ID);
+    }
+
+    @Test
+    @DisplayName("line_id 로 요청하면 서버 대본의 글과 배역 목소리로 읽고 글로 요청한 것과 같은 저장본을 쓴다. 구간에 없는 줄·조각은 400 이다")
+    void reading_cloudVoice_aLineIdIsReadWithTheServersScript() throws Exception {
+        UUID script = scriptWithLine(user);
+        UUID role = UUID.randomUUID();
+        jdbc.update("INSERT INTO script_characters(id,script_id,name,sort_order,voice_preset) VALUES (?,?,'지호',0,'M1')", role, script);
+        UUID line = UUID.randomUUID();
+        jdbc.update("INSERT INTO script_lines(id,script_id,ordinal,kind,character_id,text) VALUES (?,?,1,'dialogue',?,'(웃으며) 가지 마.')",
+                line, script, role);
+        UUID mixed = UUID.randomUUID();
+        jdbc.update("INSERT INTO script_lines(id,script_id,ordinal,kind,character_id,text,speech) VALUES (?,?,2,'dialogue',?,'고마워. Thanks.',?)",
+                mixed, script, role, "\u27E6ko\u27E7고마워. \u27E6en\u27E7Thanks.");
+        UUID session = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO reading_sessions(id,script_id,user_id,request_id,my_character_ids,mode,start_line_id,end_line_id,
+                                             advance,record,status,current_line_id,started_at,updated_at)
+                VALUES (?,?,?,?,CAST('{}' AS uuid[]),'read',?,?,'silence',true,'in_progress',?,now(),now())
+                """, session, script, user, UUID.randomUUID(), line, mixed, line);
+
+        assertThat(cached("{\"session_id\":\"%s\",\"line_id\":\"%s\"}".formatted(session, line))).isFalse();
+        assertThat(cached("{\"text\":\"가지 마.\",\"voice\":\"M1\"}")).as("글로 요청하는 옛 앱").isTrue();
+        assertThat(cached("{\"session_id\":\"%s\",\"line_id\":\"%s\",\"part\":1}".formatted(session, mixed))).isFalse();
+        assertThat(cached("{\"text\":\"Thanks.\",\"voice\":\"M1\"}")).isTrue();
+
+        for (String body : List.of("{\"session_id\":\"%s\",\"line_id\":\"%s\",\"part\":2}".formatted(session, mixed),
+                "{\"session_id\":\"%s\",\"line_id\":\"%s\"}".formatted(session, UUID.randomUUID()),
+                "{\"line_id\":\"%s\"}".formatted(line))) {
+            var response = synthesize(body);
+            assertThat(response.getStatus()).as(body).isEqualTo(400);
+            assertThat(mapper.readTree(response.getContentAsString()).path("detail").stringValue(null)).isEqualTo("invalid_voice_request");
+        }
+    }
+
+    private boolean cached(String body) throws Exception {
+        var response = synthesize(body);
+        assertThat(response.getStatus()).as(body).isEqualTo(200);
+        return mapper.readTree(response.getContentAsString()).path("cached").booleanValue(false);
     }
 
     @Test

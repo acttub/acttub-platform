@@ -3,6 +3,7 @@ package com.acttub.actingapi.content.admin.app;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import com.acttub.actingapi.content.admin.app.AdminMetrics.AdminChallenge;
@@ -33,19 +34,22 @@ public interface AdminMetricsRepository {
      * 최근 코치 세션. 오브젝트 키는 재생 주소를 만들 수 있을 때만 채워져 있다.
      * {@code ids} 가 비어 있지 않으면 그 세션들만 최신순으로 준다.
      */
-    List<SessionRow> sessions(int limit, List<String> excludeEmails, List<UUID> ids);
+    List<SessionRow> sessions(int limit, TeamFilter team, List<UUID> ids);
 
     /**
      * 이메일 SHA-256(소문자·앞뒤 공백 제거)이 {@code advisorEmailHashes} 에 든 계정의 코치 대화, 최신순.
      * 해시가 비면 아무것도 읽지 않는다.
      */
-    List<AdvisorSessionRow> advisorSessions(int limit, java.util.Set<String> advisorEmailHashes);
+    List<AdvisorSessionRow> advisorSessions(int limit, Set<String> advisorEmailHashes);
 
     /**
      * ops 화면에서 사람을 이름으로 찾기 위한 가명 → 프로필 이름 표. 이름이 있는 활성 계정만, 가명순.
      * 탈퇴·보존기간 만료 계정은 넣지 않는다. 이메일·user id 는 projection 에 넣지 않는다.
      */
     List<AdminMetrics.AdminActorName> actorNames();
+
+    /** 자문위원 계정의 가명과 목록의 이메일 해시, 가명순. 대화는 읽지 않는다. */
+    List<AdminMetrics.AdminAdvisorActor> advisorActors(Set<String> advisorEmailHashes);
 
     /** 자문단 대화 한 건과 그 영상의 오브젝트 키(지워졌거나 없으면 null). 재생 주소는 서비스가 만든다. */
     record AdvisorSessionRow(AdminMetrics.AdminAdvisorSession session, String objectKey) {
@@ -56,7 +60,7 @@ public interface AdminMetricsRepository {
      * 팀 계정은 빼지 않고 {@code *_real}·{@code is_team} 으로 표시만 한다(수집기 계약).
      * 팀은 이메일 목록과, 이메일이 없는 게스트를 위한 가명 목록(md5(user_id) 앞 8자리) 둘로 정한다.
      */
-    String opsCore(List<String> excludeEmails, List<String> excludeActors);
+    String opsCore(TeamFilter team);
 
     /**
      * 이탈 설문과 노트 평가를 한 시간순 목록으로 읽는다. 연락처·원본 user id·이메일은 projection 에
@@ -64,8 +68,7 @@ public interface AdminMetricsRepository {
      */
     List<AdminFeedbackItem> feedback(
             int limit,
-            List<String> excludeEmails,
-            List<String> excludeActors,
+            TeamFilter team,
             boolean includeTeam);
 
     /**
@@ -74,14 +77,12 @@ public interface AdminMetricsRepository {
      */
     List<AdminChallenge> challenges(
             int limit,
-            List<String> excludeEmails,
-            List<String> excludeActors);
+            TeamFilter team);
 
     /** 공개·비공개 챌린지 참여 영상. 개인 식별자와 원본 저장소 정보는 projection 에 넣지 않는다. */
     List<AdminChallengeVideo> challengeVideos(
             int limit,
-            List<String> excludeEmails,
-            List<String> excludeActors,
+            TeamFilter team,
             String visibility);
 
     /**
@@ -90,14 +91,12 @@ public interface AdminMetricsRepository {
      */
     List<AdminMetrics.AdminChallengeComment> challengeComments(
             int limit,
-            List<String> excludeEmails,
-            List<String> excludeActors);
+            TeamFilter team);
 
     /** 재생이 허용된 참여작의 오브젝트 키. 없음·팀·삭제·파기된 영상은 모두 빈 값이다. */
     Optional<String> challengeVideoObjectKey(
             UUID entryId,
-            List<String> excludeEmails,
-            List<String> excludeActors);
+            TeamFilter team);
 
     /**
      * 업로드만 하고 아직 연습·챌린지에 쓰이지 않은 업로드(ops-core {@code upload_only_rows})의 오브젝트 키.
@@ -105,27 +104,23 @@ public interface AdminMetricsRepository {
      */
     Optional<String> uploadOnlyVideoObjectKey(
             UUID uploadIntentId,
-            List<String> excludeEmails,
-            List<String> excludeActors);
+            TeamFilter team);
 
     /** 활성 계정의 리딩 회차 목록. 자유 본문과 저장소 키는 projection 에 넣지 않는다. */
     List<AdminReadingSession> readingSessions(
             int limit,
             String status,
-            List<String> excludeEmails,
-            List<String> excludeActors);
+            TeamFilter team);
 
     /** 활성 계정의 리딩 회차와 그 대본·녹음. 부모 연결이 하나라도 어긋나면 빈 값이다. */
     Optional<AdminReadingSessionDetail> readingSession(
             UUID sessionId,
-            List<String> excludeEmails,
-            List<String> excludeActors);
+            TeamFilter team);
 
     /** 재생이 허용된 리딩 녹음의 m4a 오브젝트 키. 탈퇴 보관으로 연결이 끊긴 행은 빈 값이다. */
     Optional<String> readingRecordingObjectKey(
             UUID recordingId,
-            List<String> excludeEmails,
-            List<String> excludeActors);
+            TeamFilter team);
 
     /** 세션 한 줄. 재생 주소는 아직 붙지 않았다 — 그것은 서비스가 스토리지에 물어 채운다. */
     record SessionRow(

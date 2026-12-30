@@ -16,7 +16,8 @@ import io.micrometer.core.instrument.Timer;
  *
  * <p>지표는 {@code acttub_reading_recording_upload_seconds} 하나이고 라벨은 {@code stage}·{@code conversion} 둘뿐이다.
  * 사용자·회차·요청을 알아볼 값은 라벨에 넣지 않는다. 시계열은 기동할 때 모두 만들어 두어 수가 고정이다.
- * {@code conversion} 은 올라온 파일이 m4a 가 아니어서 ffmpeg 변환을 타는지(transcoded) 건너뛰는지(skipped)다.
+ * {@code conversion} 은 올라온 파일이 m4a 가 아니어서 ffmpeg 변환을 타는지(transcoded) 건너뛰는지(skipped)다. 길이를 읽지 못해 변환하는
+ * m4a 는 사전 확인까지 skipped 이고 그 뒤가 transcoded 다.
  *
  * <p>재는 일은 흐름을 바꾸지 않는다. 단계가 예외로 끝나도 쓴 시간은 남기고 예외는 그대로 나간다.
  */
@@ -30,7 +31,7 @@ public final class RecordingUploadMetrics {
         Duration.ofSeconds(60), Duration.ofSeconds(120)
     };
 
-    /** 요청 하나가 지나는 순서대로. 정리·다시 받아쓰기는 할 일이 있을 때만 남긴다. */
+    /** 요청 하나가 지나는 순서대로. 다시 받아쓰기는 할 일이 있을 때만 남긴다. */
     public enum Stage {
         /** 컨테이너가 multipart 본문을 끝까지 읽어 파트로 나누기까지(기기에서 올라오는 시간 포함). */
         RECEIVE,
@@ -46,8 +47,6 @@ public final class RecordingUploadMetrics {
         STORAGE,
         /** 회차 행을 잠그고 녹음 행을 쓰는 저장 트랜잭션(커밋 포함). */
         STORE,
-        /** 커밋 뒤 장부의 정리 시도(앞 객체 S3 지우기 포함). 대체·거절로 남은 객체가 있을 때만. */
-        CLEANUP,
         /** 서버 다시 받아쓰기 큐에 넣기. 넣을 때만. */
         RETRANSCRIBE;
 

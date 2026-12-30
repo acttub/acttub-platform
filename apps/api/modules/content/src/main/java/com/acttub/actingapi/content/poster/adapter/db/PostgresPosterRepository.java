@@ -66,7 +66,7 @@ class PostgresPosterRepository implements PosterRepository {
                 draft.startsAt(), draft.endsAt(), platforms(draft), draft.locale(), draft.minAppVersion(),
                 draft.frequency(), draft.audience(), draft.dismissible(), draft.badge(), draft.title(), draft.body(),
                 draft.image(), draft.audio(), draft.ctaLabel(), draft.ctaAction(), draft.ctaTarget(), draft.footnote(),
-                draft.imageBg(), now) == 0 ? Optional.<Poster>empty() : find(id));
+                draft.imageBg(), firstActiveAt(draft, now), now) == 0 ? Optional.<Poster>empty() : find(id));
     }
 
     @Override
@@ -76,14 +76,19 @@ class PostgresPosterRepository implements PosterRepository {
                     draft.priority(), draft.startsAt(), draft.endsAt(), platforms(draft), draft.locale(),
                     draft.minAppVersion(), draft.frequency(), draft.audience(), draft.dismissible(), draft.badge(),
                     draft.title(), draft.body(), draft.image(), draft.audio(), draft.ctaLabel(), draft.ctaAction(),
-                    draft.ctaTarget(), draft.footnote(), draft.imageBg(), now) == 0 ? Optional.<Poster>empty()
-                    : find(id));
+                    draft.ctaTarget(), draft.footnote(), draft.imageBg(),
+                    firstActiveAt(draft, now), now) == 0 ? Optional.<Poster>empty() : find(id));
         } catch (DataIntegrityViolationException race) {
             if (UniqueViolation.of(race, "uq_app_posters_slug_locale")) {
                 return Optional.empty();
             }
             throw race;
         }
+    }
+
+    /** 이번에 켜면 지금. 전에 켠 시각이 있으면 고치는 문장이 그것을 남긴다. */
+    private static Instant firstActiveAt(PosterDraft draft, Instant now) {
+        return draft.active() ? now : null;
     }
 
     private static String[] platforms(PosterDraft draft) {

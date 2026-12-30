@@ -1,12 +1,14 @@
 package com.acttub.actingapi.community.challenge.adapter.db;
 
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-import com.acttub.actingapi.community.challenge.app.AiReportRepository.Video;
+import com.acttub.actingapi.community.challenge.app.EntryModerationModel.Video;
 import com.acttub.actingapi.community.challenge.app.EntryModerationRepository;
 import com.acttub.actingapi.community.challenge.app.EntryModerationVerdict;
 import com.acttub.actingapi.community.challenge.app.EntryModerationVerdict.Decision;
+import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
 import com.acttub.actingapi.platform.persistence.NativeTuples;
 import com.acttub.actingapi.platform.schema.ChallengeEntryStatus;
 import com.acttub.actingapi.platform.schema.EntryReportReason;
@@ -49,12 +51,14 @@ class PostgresEntryModerationRepository implements EntryModerationRepository {
                         JOIN users u ON u.id=e.user_id
                         JOIN videos v ON v.id=e.video_id
                         WHERE e.moderation_status='pending' AND e.moderation_attempts<:max AND e.status<>'deleted'
+                          AND (e.moderation_next_at IS NULL OR e.moderation_next_at<=:now)
                           AND u.status='active' AND v.purged_at IS NULL
-                        ORDER BY e.created_at,e.id
+                        ORDER BY e.moderation_next_at NULLS FIRST,e.created_at,e.id
                         LIMIT 1
                         FOR UPDATE OF e SKIP LOCKED
                     ), claimed AS (
-                        UPDATE challenge_entries SET moderation_attempts=moderation_attempts+1
+                        UPDATE challenge_entries SET moderation_attempts=moderation_attempts+1,
+                               moderation_next_at=CASE WHEN moderation_attempts=0 THEN CAST(:soon AS timestamptz) ELSE CAST(:later AS timestamptz) END
                         FROM next WHERE challenge_entries.id=next.id
                         RETURNING challenge_entries.id,challenge_entries.challenge_id,challenge_entries.video_id,
                                   challenge_entries.moderation_attempts,challenge_entries.content_version,challenge_entries.caption
@@ -62,7 +66,10 @@ class PostgresEntryModerationRepository implements EntryModerationRepository {
                     SELECT c.id,c.moderation_attempts,c.content_version,c.caption,ch.line,
                            v.object_key,v.content_type,v.duration_ms
                     FROM claimed c JOIN videos v ON v.id=c.video_id JOIN challenges ch ON ch.id=c.challenge_id
-                    """, Tuple.class).setParameter("max", maxAttempts));
+                    """, Tuple.class).setParameter("max", maxAttempts).setParameter("now", now.atOffset(ZoneOffset.UTC))
+                    // 집을 때 다음 시각까지 적는다 — 실패하거나 도중에 죽어도 그때까지는 다른 참여작이 집힌다.
+                    .setParameter("soon", now.plus(ChallengeRules.RETRY_SOON).atOffset(ZoneOffset.UTC))
+                    .setParameter("later", now.plus(ChallengeRules.RETRY_LATER).atOffset(ZoneOffset.UTC)));
             if (rows.isEmpty()) return null;
             Tuple row = rows.getFirst();
             Number duration = (Number) row.get("duration_ms");
@@ -77,8 +84,8 @@ class PostgresEntryModerationRepository implements EntryModerationRepository {
     @Override
     public void judged(Job job, EntryModerationVerdict verdict, String model, Instant now) {
         transaction.executeWithoutResult(tx -> {
-            ChallengeEntryJpaRepository.ModerationState entry = lockCurrent(job, now);
-            if (entry == null) return;
+            ChallengeEntryJpaRepository.ModerationState entry = lock(job, now);
+            if (entry == null || !current(job, entry) && !(aboutTheVideo(verdict) && undecided(entry))) return;
             String status = switch (verdict.decision()) {
                 case PASS -> "passed";
                 case HIDE -> "flagged";
@@ -86,16 +93,22 @@ class PostgresEntryModerationRepository implements EntryModerationRepository {
             };
             // 모델이 얼굴 여부를 답하지 않으면(null) 이미 아는 값을 지우지 않는다.
             entries.judge(job.entryId(), status, model, now, verdict.face());
-            if (verdict.decision() == Decision.PASS) return;
+            if (Boolean.FALSE.equals(verdict.face())) entries.openFaceless(job.entryId(), now);
+            if (verdict.decision() == Decision.PASS) {
+                if (entry.status() == ChallengeEntryStatus.HIDDEN_BY_REPORT && reportedByOnePerson(job.entryId()))
+                    entries.releaseFromReports(job.entryId(), ChallengeEntryStatus.VISIBLE);
+                return;
+            }
             if (verdict.decision() == Decision.HIDE) entries.hideByReport(job.entryId(), now);
-            report(job.entryId(), verdict.reportReason(), verdict.reportNote(), entry.contentVersion(), entry.caption(), now);
+            report(job.entryId(), verdict.reportReason(), verdict.reportNote(), job.contentVersion(), job.caption(), now);
         });
     }
 
     @Override
     public void fail(Job job, Instant now) {
         transaction.executeWithoutResult(tx -> {
-            if (lockCurrent(job, now) != null) closeFailed(job.entryId(), now);
+            ChallengeEntryJpaRepository.ModerationState entry = lock(job, now);
+            if (entry != null && current(job, entry)) closeFailed(job.entryId(), now);
         });
     }
 
@@ -130,18 +143,42 @@ class PostgresEntryModerationRepository implements EntryModerationRepository {
         transaction.executeWithoutResult(tx -> entries.fillFace(entryId, face));
     }
 
-    /** 집은 그대로(검사 차례·같은 시도·같은 내용)인 참여작을 잠근다. 아니면 {@code null}. */
-    private ChallengeEntryJpaRepository.ModerationState lockCurrent(Job job, Instant now) {
+    /** 지우지 않은 참여작을 잠근다. 없으면 {@code null}. */
+    private ChallengeEntryJpaRepository.ModerationState lock(Job job, Instant now) {
         var parent = entries.findChallengeId(job.entryId());
         if (parent.isEmpty()) return null;
         // 신고와 같은 순서로 잠근다 — 마감 집계가 먼저다.
         settlement.aggregateIfDue(parent.get(), now);
-        var locked = entries.lockModeration(job.entryId());
-        if (locked.isEmpty()) return null;
-        var row = locked.get();
-        if (!"pending".equals(row.moderationStatus()) || row.moderationAttempts() != job.attempts()
-                || row.contentVersion() != job.contentVersion() || row.status() == ChallengeEntryStatus.DELETED) return null;
-        return row;
+        return entries.lockModeration(job.entryId()).filter(row -> row.status() != ChallengeEntryStatus.DELETED).orElse(null);
+    }
+
+    /** 집은 그대로인가 — 아직 검사 차례이고 같은 시도, 같은 내용이다. */
+    private static boolean current(Job job, ChallengeEntryJpaRepository.ModerationState row) {
+        return "pending".equals(row.moderationStatus()) && row.moderationAttempts() == job.attempts()
+                && row.contentVersion() == job.contentVersion();
+    }
+
+    /**
+     * 집은 뒤 캡션이 바뀌었어도 붙일 판정인가 — 영상은 바뀌지 않으므로 숨김은 그대로 맞다. 광고·연락처(spam)는 캡션 때문일 수 있어
+     * 바뀐 캡션으로 다시 검사한다.
+     */
+    private static boolean aboutTheVideo(EntryModerationVerdict verdict) {
+        return verdict.decision() == Decision.HIDE && !"spam".equals(verdict.category());
+    }
+
+    /** 아직 판정이 없는가 — 검사 차례이거나, 비공개 중에 캡션이 바뀌어 결과를 비운 것이다. */
+    private static boolean undecided(ChallengeEntryJpaRepository.ModerationState row) {
+        return row.moderationStatus() == null || "pending".equals(row.moderationStatus());
+    }
+
+    /**
+     * 숨은 참여작이 검사 전에 한 사람의 신고로 숨은 것인가. 통과한 참여작은 {@link ChallengeRules#PASSED_ENTRY_REPORT_THRESHOLD} 명부터 숨기므로 다시
+     * 보이고, 신고는 운영이 볼 수 있게 남는다. 운영이 숨기기로 한 것은 그때 신고가 모두 닫혀 열린 신고가 없으므로 여기 들지 않는다.
+     */
+    private boolean reportedByOnePerson(UUID entryId) {
+        int people = reports.findOpenReporters(EntryReportTarget.ENTRY, entryId).size();
+        return people > 0 && people < ChallengeRules.PASSED_ENTRY_REPORT_THRESHOLD
+                && reports.countOpen(EntryReportTarget.ENTRY, entryId) == people;
     }
 
     /** 잠근 참여작을 실패로 닫고 운영 확인으로 올린다. 영상은 보이게 둔다. */

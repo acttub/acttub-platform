@@ -24,9 +24,6 @@ import com.acttub.actingapi.platform.http.RestClients;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
@@ -35,8 +32,7 @@ import org.springframework.test.web.client.ResponseCreator;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
 
-/** 매일 28일이 지난 Langfuse 기록을 관찰 목록에서 찾아 한 번에 지운다. 실패는 보고만 하고 다음 날 다시 한다. */
-@ExtendWith(OutputCaptureExtension.class)
+/** 매일 28일이 지난 Langfuse 기록을 관찰 목록에서 찾아 모두 지운다. 실패는 보고만 하고 다음 날 다시 한다. */
 class LangfuseRetentionSchedulerTest {
     private static final Instant NOW = Instant.parse("2026-12-01T19:50:00Z");
     /** NOW 에서 28일 전. 쿼리 문자열에서는 {@code :} 가 {@code %3A} 가 된다. */
@@ -94,62 +90,50 @@ class LangfuseRetentionSchedulerTest {
         assertThat(failures.reports()).isEmpty();
     }
 
-    /** 무료 요금제는 지우기 요청이 하루 50번이고 한 번에 1,000개다. 넘치는 것은 다음 날 지운다. */
+    /** 한 요청에 1,000개까지라 넘치면 나눠 보낸다. 계량 기록은 앞에 둔다. */
     @Test
-    void deletesAtMostOneBatchPerRunAndLeavesTheRestForTheNextRun(CapturedOutput output) {
-        String thousandAndOne = IntStream.rangeClosed(1, LangfuseTelemetry.DELETE_LIMIT + 1)
-                .mapToObj(i -> "{\"id\":\"o" + i + "\",\"traceId\":\"t" + i + "\"}")
-                .collect(Collectors.joining(",", "{\"data\":[", "],\"meta\":{}}"));
-        expectMeterLookups();
-        server.expect(requestTo(OBSERVATIONS)).andRespond(json(thousandAndOne));
+    void deletesInBatchesUntilNothingIsLeft() {
+        expectMeterLookups(LlmFeature.READING_CLOUD_VOICE);
+        server.expect(requestTo(OBSERVATIONS)).andRespond(json(observations(1, LangfuseTelemetry.DELETE_LIMIT, "next")));
         server.expect(requestTo(TRACES))
                 .andExpect(method(HttpMethod.DELETE))
                 .andExpect(jsonPath("$.traceIds.length()").value(LangfuseTelemetry.DELETE_LIMIT))
-                .andExpect(jsonPath("$.traceIds[0]").value("t1"))
-                .andExpect(jsonPath("$.traceIds", Matchers.not(Matchers.hasItem("t1001"))))
-                .andRespond(json("{}"));
-
-        scheduler(ENABLED).run();
-
-        server.verify();
-        assertThat(output).contains("다음 회차에 지운다");
-    }
-
-    /** 원문 기록이 한 회차 상한을 채워도 그날 계량 기록은 빠지지 않는다. 빠지면 다음 날부터 관찰 목록에서만 찾힌다. */
-    @Test
-    void meteringDayTracesKeepTheirPlaceWhenContentFillsTheBatch() {
-        String thousandAndOne = IntStream.rangeClosed(1, LangfuseTelemetry.DELETE_LIMIT + 1)
-                .mapToObj(i -> "{\"id\":\"o" + i + "\",\"traceId\":\"t" + i + "\"}")
-                .collect(Collectors.joining(",", "{\"data\":[", "],\"meta\":{}}"));
-        expectMeterLookups(LlmFeature.READING_CLOUD_VOICE);
-        server.expect(requestTo(OBSERVATIONS)).andRespond(json(thousandAndOne));
-        server.expect(requestTo(TRACES))
-                .andExpect(jsonPath("$.traceIds.length()").value(LangfuseTelemetry.DELETE_LIMIT))
                 .andExpect(jsonPath("$.traceIds[0]").value(meterTrace(LlmFeature.READING_CLOUD_VOICE)))
+                .andExpect(jsonPath("$.traceIds[1]").value("t1"))
+                .andRespond(json("{}"));
+        server.expect(requestTo(OBSERVATIONS + "&cursor=next")).andRespond(json(observations(1_000, 1_002, null)));
+        server.expect(requestTo(TRACES))
+                .andExpect(content().json("{\"traceIds\":[\"t1000\",\"t1001\",\"t1002\"]}", JsonCompareMode.STRICT))
                 .andRespond(json("{}"));
 
         scheduler(ENABLED).run();
 
         server.verify();
+        assertThat(failures.reports()).isEmpty();
     }
 
-    /** 커서가 있는 빈 쪽이 이어져도 한 회차의 읽기는 상한에서 멈춘다. 읽기 API 는 분당 30번이다. */
+    /** 커서가 앞으로 가지 않으면 끝없이 돌지 않고 알린다. */
     @Test
-    void stopsReadingAtThePageCap() {
+    void reportsAListThatRepeatsTheSamePage() {
         expectMeterLookups();
-        server.expect(times(LangfuseTelemetry.MAX_OBSERVATION_PAGES),
-                        requestTo(Matchers.startsWith("http://langfuse-web:3000/api/public/v2/observations")))
-                .andRespond(json("{\"data\":[{\"id\":\"o1\",\"traceId\":\"t1\"}],\"meta\":{\"cursor\":\"next\"}}"));
-        server.expect(requestTo(TRACES)).andExpect(jsonPath("$.traceIds").value(Matchers.contains("t1")))
-                .andRespond(json("{}"));
+        server.expect(times(2), requestTo(Matchers.startsWith("http://langfuse-web:3000/api/public/v2/observations")))
+                .andRespond(json(observations(1, 1, "next")));
 
         scheduler(ENABLED).run();
 
         server.verify();
+        assertThat(failures.contexts()).containsExactly("LangfuseRetentionScheduler.run");
+    }
+
+    private static String observations(int first, int last, String cursor) {
+        return IntStream.rangeClosed(first, last)
+                .mapToObj(i -> "{\"id\":\"o" + i + "\",\"traceId\":\"t" + i + "\"}")
+                .collect(Collectors.joining(",", "{\"data\":[",
+                        "],\"meta\":{" + (cursor == null ? "" : "\"cursor\":\"" + cursor + "\"") + "}}"));
     }
 
     /**
-     * 계량 기록은 기능·날짜마다 기록 하나에 하루치 관찰이 모인다. 관찰 목록에서 찾으면 그 관찰이 읽기 상한을 먹어 원문 기록을 못 찾는다.
+     * 계량 기록은 기능·날짜마다 기록 하나에 하루치 관찰이 모인다. 관찰 목록에서 찾으면 기록 하나 때문에 여러 쪽을 읽는다.
      * 그래서 기록 id 를 계산해 있는지만 묻고, 28일 창에 들어오기 하루 전(27일 전 날짜)에 원문 기록과 같은 요청으로 지운다.
      */
     @Test
@@ -246,7 +230,7 @@ class LangfuseRetentionSchedulerTest {
 
     private LangfuseRetentionScheduler scheduler(Map<String, String> environment) {
         var telemetry = new LangfuseTelemetry(new ObjectMapper(), environment::get, Runnable::run, builder::build);
-        return new LangfuseRetentionScheduler(telemetry, Clock.fixed(NOW, ZoneOffset.UTC), failures);
+        return new LangfuseRetentionScheduler(telemetry, Clock.fixed(NOW, ZoneOffset.UTC), failures, Duration.ZERO);
     }
 
     private static ResponseCreator json(String body) {

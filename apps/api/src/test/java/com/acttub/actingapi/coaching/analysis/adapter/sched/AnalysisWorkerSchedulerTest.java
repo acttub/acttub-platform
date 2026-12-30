@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -13,8 +14,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 import com.acttub.actingapi.coaching.analysis.app.AnalysisWorker;
+import com.acttub.actingapi.coaching.practice.app.PracticeVideoPurge;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -93,6 +96,32 @@ class AnalysisWorkerSchedulerTest {
         scheduler(worker, executor, reporter).poll();
 
         assertThat(reporter.reports()).isEmpty();
+    }
+
+    /** 새 작업은 다음 주기를 기다리지 않는다. 워커가 마지막 확인을 끝내는 사이에 들어와도 놓치지 않는다. */
+    @Test
+    void anAddedJobIsTakenAtOnceEvenWhenTheWorkerWasAboutToStop() throws Exception {
+        AnalysisWorker worker = mock(AnalysisWorker.class);
+        CountDownLatch looking = new CountDownLatch(1);
+        CountDownLatch addedMeanwhile = new CountDownLatch(1);
+        CountDownLatch lookedAgain = new CountDownLatch(2);
+        when(worker.runOnce()).thenAnswer(call -> {
+            looking.countDown();
+            addedMeanwhile.await(5, TimeUnit.SECONDS);
+            lookedAgain.countDown();
+            return false;
+        });
+        runner.withBean(AnalysisWorker.class, () -> worker)
+                .withPropertyValues("ANALYSIS_WORKER_POLL_INTERVAL_SEC=3600")
+                .run(context -> {
+                    AnalysisWorkerScheduler scheduler = context.getBean(AnalysisWorkerScheduler.class);
+                    scheduler.added();
+                    assertThat(looking.await(5, TimeUnit.SECONDS)).isTrue();
+                    // 자리가 하나뿐이라 새로 시작하지 못한다. 그래도 도는 워커가 한 번 더 본다.
+                    scheduler.added();
+                    addedMeanwhile.countDown();
+                    assertThat(lookedAgain.await(5, TimeUnit.SECONDS)).isTrue();
+                });
     }
 
     /** 끌 때(배포) 기한 안에 끝나는 분석은 기다리고, 그 뒤로 새 작업을 집지 않는다(SOMA-1332). */
@@ -183,15 +212,41 @@ class AnalysisWorkerSchedulerTest {
         assertThat(Duration.ofNanos(interruptedAt.get() - closingAt.get())).isLessThan(Duration.ofMillis(2_000));
     }
 
+    @Test
+    void aFailedSweepStillPurgesTheVideosThatAreDue() {
+        AnalysisWorker worker = mock(AnalysisWorker.class);
+        when(worker.sweep()).thenThrow(new IllegalStateException("sweep failed"));
+        PracticeVideoPurge purge = mock(PracticeVideoPurge.class);
+        RuntimeException purgeFailure = new IllegalStateException("purge failed");
+        doThrow(purgeFailure).when(purge).run();
+        RecordingFailureReporter reporter = new RecordingFailureReporter();
+
+        scheduler(worker, purge, mock(ThreadPoolTaskExecutor.class), reporter).sweep();
+
+        verify(purge).run();
+        assertThat(reporter.reports()).extracting(RecordingFailureReporter.Report::failure).contains(purgeFailure).hasSize(2);
+    }
+
+    private static AnalysisWorkerScheduler scheduler(
+            AnalysisWorker worker, ThreadPoolTaskExecutor executor, RecordingFailureReporter reporter) {
+        return scheduler(worker, mock(PracticeVideoPurge.class), executor, reporter);
+    }
+
     @SuppressWarnings("unchecked")
     private static AnalysisWorkerScheduler scheduler(
             AnalysisWorker worker,
+            PracticeVideoPurge purge,
             ThreadPoolTaskExecutor executor,
             RecordingFailureReporter reporter) {
         ObjectProvider<AnalysisWorker> provider = mock(ObjectProvider.class);
         // 원장마다 워커 하나다(옛 external_operations·0.1.0 ai_jobs) — 스케줄러는 있는 것을 모두 돌린다.
         when(provider.orderedStream())
                 .thenAnswer(invocation -> worker == null ? java.util.stream.Stream.empty() : java.util.stream.Stream.of(worker));
-        return new AnalysisWorkerScheduler(provider, executor, reporter, 20);
+        ObjectProvider<PracticeVideoPurge> purges = mock(ObjectProvider.class);
+        doAnswer(invocation -> {
+            invocation.getArgument(0, Consumer.class).accept(purge);
+            return null;
+        }).when(purges).ifAvailable(any());
+        return new AnalysisWorkerScheduler(provider, purges, executor, reporter, 20);
     }
 }

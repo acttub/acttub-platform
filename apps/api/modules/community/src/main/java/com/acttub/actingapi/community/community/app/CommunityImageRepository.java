@@ -8,7 +8,7 @@ import java.util.UUID;
 public interface CommunityImageRepository {
 
     /**
-     * 올릴 자리를 만든다. 아직 글에 붙지 않은 이 사람의 올리기가 {@code pendingLimit} 개 이상이면 만들지 않고 거짓.
+     * 올릴 자리를 만든다. 글에 붙지 않은 이 사람의 올리기(올라왔거나 아직 시한이 남은 것)가 {@code pendingLimit} 개 이상이면 만들지 않고 거짓.
      */
     boolean begin(PendingImage image, int pendingLimit, Instant now);
 
@@ -24,6 +24,19 @@ public interface CommunityImageRepository {
      * @return 장부의 id 들
      */
     List<UUID> sweepUnattached(Instant before, Instant now);
+
+    /** 익명 글에 붙어 있고 객체 키에 올린 사람의 id 가 든 사진. */
+    List<LegacyImage> legacyAnonymous(int limit);
+
+    /**
+     * 사진의 키를 바꾸고 옛 객체의 삭제를 장부에 올린다. 그사이 행이 지워졌거나 키가 바뀌었으면 행은 두고 새 객체의 삭제를 올린다.
+     *
+     * @return 장부의 id 들
+     */
+    List<UUID> rename(LegacyImage image, String objectKey, Instant now);
+
+    record LegacyImage(UUID id, UUID uploaderId, String objectKey, Instant expiresAt) {
+    }
 
     record PendingImage(
             UUID id,

@@ -6,10 +6,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import com.acttub.actingapi.content.appconfig.app.AppConfig;
 import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
-import com.acttub.actingapi.reading.reading.domain.CocreateRules;
+import com.acttub.actingapi.content.appconfig.app.AppConfig;
 import com.acttub.actingapi.reading.reading.domain.LineMatch;
+import com.acttub.actingapi.reading.reading.domain.script.CocreateRules;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -35,8 +35,6 @@ class AppConfigConfigurationTest {
         assertThat(c.cocreateEn().emotions()).containsExactly("Hurt", "Excitement", "Anger", "Sadness", "Nervousness", "Calm");
         assertThat(c.cocreateEn().situations())
                 .containsExactly("Reunion after years", "Breakup", "Right before an audition", "Family fight", "Confession", "Apology");
-        assertThat(c.homeTips().get("ko")).hasSize(7).first().isEqualTo("대사 전에 숨을 한 번 쉬면, 말보다 시선이 먼저 움직여요.");
-        assertThat(c.homeTips().get("en")).hasSize(7);
         assertThat(c.challenge()).isEqualTo(new AppConfig.Challenge(3, 60, List.of(7, 14)));
     }
 
@@ -82,7 +80,7 @@ class AppConfigConfigurationTest {
                   "rating": { "coach_every": 5 },
                   "reading": { "silence_ms": -1, "advance_coverage": 0.8, "monologue_pass": 0.1 },
                   "cocreate": { "emotions": ["설렘", "없는 감정"], "situations": ["  ", "첫 만남"] },
-                  "home_tips": { "ko": ["새 팁"] },
+                  "없앤_칸": { "ko": ["모르는 칸은 무시한다"] },
                   "challenge": { "entry_min_seconds": 5, "entry_max_seconds": 999, "durations_days": [30] }
                 }
                 """);
@@ -93,8 +91,6 @@ class AppConfigConfigurationTest {
         assertThat(c.reading().monologuePass()).as("서버 판정선은 파일로 못 바꾼다").isEqualTo(0.72);
         assertThat(c.cocreate().emotions()).as("서버가 받지 않는 감정은 뺀다").containsExactly("설렘");
         assertThat(c.cocreate().situations()).containsExactly("첫 만남");
-        assertThat(c.homeTips().get("ko")).containsExactly("새 팁");
-        assertThat(c.homeTips().get("en")).hasSize(7);
         assertThat(c.challenge()).as("최대 길이·기간은 서버 규칙").isEqualTo(new AppConfig.Challenge(5, 60, List.of(7, 14)));
     }
 

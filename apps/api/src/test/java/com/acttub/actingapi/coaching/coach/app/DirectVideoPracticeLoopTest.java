@@ -68,15 +68,14 @@ class DirectVideoPracticeLoopTest {
 
     @Test void markersAreStoredOnceUnderTheLoopKey() {
         ObjectNode state = StructuredJson.MAPPER.createObjectNode();
-        DirectVideoPracticeLoop.rememberPersona(state, "b1");
-        DirectVideoPracticeLoop.rememberPersona(state, "b2");
+        DirectVideoPracticeLoop.rememberPersona(state, "advisor-1");
         DirectVideoPracticeLoop.rememberFlow(state, "b");
         DirectVideoPracticeLoop.rememberFlow(state, "a");
         DirectVideoPracticeLoop.rememberCoachModel(state, "b");
         DirectVideoPracticeLoop.rememberCoachModel(state, "a");
         DirectVideoPracticeLoop.markInputIssue(state, "silent");
         DirectVideoPracticeLoop.markNotActing(state, "뉴스");
-        assertThat(DirectVideoPracticeLoop.storedPersona(state)).isEqualTo("b1");
+        assertThat(DirectVideoPracticeLoop.storedPersona(state)).isEqualTo("advisor-1");
         assertThat(LenientJson.asText(state.path(DirectVideoPracticeLoop.STATE_KEY).path("flow"))).isEqualTo("b");
         assertThat(DirectVideoPracticeLoop.storedCoachModel(state)).isEqualTo("b");
         assertThat(DirectVideoPracticeLoop.wasCut(state)).isTrue();
@@ -176,9 +175,13 @@ class DirectVideoPracticeLoopTest {
         assertThat(DirectVideoPracticeLoop.closingNextTake(null)).isEmpty();
     }
 
-    @Test void noNoteWithoutALoopDesignOrAfterACut() {
+    @Test void aDesignWithNothingToKeepLeavesARecordAndOnlyACutLeavesNoNote() {
         assertThat(DirectVideoPracticeLoop.note(session(null, "", "그 외", "그 외", ""), 1)).isNull();
-        assertThat(DirectVideoPracticeLoop.note(session(state("인물: 떠나는 사람"), "", "그 외", "그 외", ""), 1)).isNull();
+        var record = DirectVideoPracticeLoop.note(session(state("인물: 떠나는 사람"), "", "그 외", "그 외", ""), 1);
+        assertThat(record.kind()).isEqualTo("record_only");
+        assertThat(record.title()).isNull();
+        assertThat(record.nextTake()).isNull();
+        assertThat(record.summaryQuotes()).isEmpty();
         ObjectNode cut = state("버릇: 말끝");
         DirectVideoPracticeLoop.markNotActing(cut, "뉴스");
         assertThat(DirectVideoPracticeLoop.note(session(cut, "", "그 외", "그 외", ""), 1)).isNull();
@@ -267,7 +270,10 @@ class DirectVideoPracticeLoopTest {
         // 10/26 운영: 첫 질문 뒤 바로 그만 — 설계의 "다음 테이크: 없음"이 노트 제안으로 남았다.
         String talkDesign = "입력: 영상 없음 (말로 하는 코칭)\n장면: 모름 | 모름 | 모름\n대사 시간: 없음\n다음 테이크: 없음";
         ObjectNode stopped = state(talkDesign, "", "목적: character\n배우의 말: 그만\n단계: view\n할 일: 끝\n다음 테이크: 없음");
-        assertThat(DirectVideoPracticeLoop.note(session(stopped, "", "그 외", "그 외", "", "첫 말", "그만"), 1)).isNull();
+        var stoppedNote = DirectVideoPracticeLoop.note(session(stopped, "", "그 외", "그 외", "", "첫 말", "그만"), 1);
+        assertThat(stoppedNote.kind()).isEqualTo("record_only");
+        assertThat(stoppedNote.nextTake()).isNull();
+        assertThat(stoppedNote.summaryQuotes()).as("그만하겠다는 말은 요약이 아니다").isEmpty();
         // 10/25 운영 afedbad8: 막힌 곳 풀기 정리에서 제안을 정했는데 설계에 다음 테이크 줄이 없어 빈 노트가 됐다.
         String stuckDesign = "입력: 영상 없음 (말로 하는 코칭)\n장면: 모름 | 모름 | 모름\n대사 시간: 없음";
         ObjectNode wrapped = state(stuckDesign, "",
@@ -325,11 +331,16 @@ class DirectVideoPracticeLoopTest {
         assertThat(LenientJson.asText(quotes.get(0).path("source_ref"))).isEqualTo(CoachTurns.turnId(session, 1));
     }
 
-    @Test void purposeNotesWithoutCardOrAnswersKeepAnEmptySummary() {
+    @Test void purposeNotesWithoutCardOrAnswersQuoteTheActorsLastWords() {
         String stuckDesign = "입력: 영상 없음 (말로 하는 코칭)\n장면: 모름 | 모름 | 모름";
         ObjectNode state = state(stuckDesign, "", "목적: stuck\n배우의 말: 답\n단계: wrap\n할 일: 정리하기\n다음 테이크: 뜸 들이기");
         state.putObject(PurposeLoop.STATE_KEY).put("purpose", "stuck");
-        assertThat(DirectVideoPracticeLoop.note(session(state, "", "그 외", "그 외", "", "첫 말", "톤"), 2).summaryQuotes()).isEmpty();
+        CoachSessionSnapshot session = session(state, "", "그 외", "그 외", "", "첫 말", "톤이요", "그럼 해 봐요", "잘 모르겠어요");
+        var quotes = DirectVideoPracticeLoop.note(session, 2).summaryQuotes();
+        assertThat(quotes).as("모르겠다는 말은 건너뛴다").hasSize(1);
+        assertThat(LenientJson.asText(quotes.get(0).path("quote"))).isEqualTo("톤이요");
+        assertThat(LenientJson.asText(quotes.get(0).path("kind"))).isEqualTo("actor");
+        assertThat(LenientJson.asText(quotes.get(0).path("source_ref"))).isEqualTo(CoachTurns.turnId(session, 1));
     }
 
     @Test void theLoopHistoryIsReadOnceFromTheStateWithBlanksForMissingOrNonTextStatuses() throws Exception {

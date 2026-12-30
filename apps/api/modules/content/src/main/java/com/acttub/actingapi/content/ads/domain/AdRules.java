@@ -63,6 +63,9 @@ public final class AdRules {
         if (draft.priority() < 0 || draft.priority() > PRIORITY_MAX) {
             return violation("priority", "priority must be 0-" + PRIORITY_MAX, draft.priority());
         }
+        if (draft.sharePercent() < 0 || draft.sharePercent() > AdDraft.SHARE_PERCENT_MAX) {
+            return violation("share_percent", "share_percent must be 0-" + AdDraft.SHARE_PERCENT_MAX, draft.sharePercent());
+        }
         for (String key : draft.slots()) {
             if (AdSlot.of(key).isEmpty()) {
                 return violation("slots", "unknown ad slot", key);
@@ -99,9 +102,6 @@ public final class AdRules {
     }
 
     private static Optional<Violation> checkHouse(AdDraft draft) {
-        if (draft.sharePercent() < 0 || draft.sharePercent() > AdDraft.SHARE_PERCENT_MAX) {
-            return violation("share_percent", "share_percent must be 0-" + AdDraft.SHARE_PERCENT_MAX, draft.sharePercent());
-        }
         if (draft.appPath() == null || !draft.appPath().startsWith("/") || draft.appPath().length() > LINK_MAX) {
             return violation("app_path", "app_path must start with /", draft.appPath());
         }

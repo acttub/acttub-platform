@@ -56,6 +56,7 @@ class PlayProductionTrack {
     private static final Logger LOG = LoggerFactory.getLogger(PlayProductionTrack.class);
     private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
 
+    private final boolean keyGiven;
     private final ServiceAccount account;
     private final String packageName;
     private final String api;
@@ -72,6 +73,7 @@ class PlayProductionTrack {
     }
 
     PlayProductionTrack(String key, String packageName, String api, Clock clock, RestClient.Builder http) {
+        this.keyGiven = key != null && !key.isBlank();
         this.account = ServiceAccount.read(key);
         this.packageName = packageName.strip();
         this.api = api;
@@ -80,6 +82,11 @@ class PlayProductionTrack {
         if (account == null) {
             LOG.warn("play service account missing or unreadable — android minimum version stays as is");
         }
+    }
+
+    /** 키를 주었는가. 주었는데 못 읽는 것은 고장이지 설정하지 않은 것이 아니다. */
+    boolean keyGiven() {
+        return keyGiven;
     }
 
     synchronized Optional<AppVersion> live() {

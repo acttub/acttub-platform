@@ -73,7 +73,7 @@ class DirectVideoPracticeIT {
             Files.writeString(call.getArgument(1, Path.class), "test video");
             return new StoredObjectMetadata(10, "video/mp4", "etag");
         });
-        when(model.upload(any(), anyString())).thenReturn(file);
+        when(model.upload(any(), anyString(), any(), any())).thenReturn(file);
         when(model.ready(file)).thenReturn(true);
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"intention\"]}");
         when(model.reply(eq(file), anyList(), anyString())).thenReturn("영상에서 상대를 붙잡는 흐름이 보여요.");
@@ -143,8 +143,7 @@ class DirectVideoPracticeIT {
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(409);
         assertThat(LenientJson.asText(json.readTree(response.getContentAsString()).path("detail"))).isEqualTo("conversation_closed");
-        verify(model, never()).upload(any(), anyString());
-        verify(model, never()).upload(any(), anyString(), any());
+        verify(model, never()).upload(any(), anyString(), any(), any());
         verify(model, never()).reply(any(), anyList(), anyString());
         verifyNoInteractions(text);
     }
@@ -161,8 +160,7 @@ class DirectVideoPracticeIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM coach_notes", Integer.class)).isZero();
         assertThat(jdbc.queryForList("SELECT state::text FROM coach_conversations", String.class))
                 .allSatisfy(value -> { if (value != null) assertThat(value).doesNotContain("input_issue", "not_acting"); });
-        verify(model, never()).upload(any(), anyString());
-        verify(model, never()).upload(any(), anyString(), any());
+        verify(model, never()).upload(any(), anyString(), any(), any());
         verify(model, never()).reply(any(), anyList(), anyString());
         verifyNoInteractions(text);
     }
@@ -188,7 +186,8 @@ class DirectVideoPracticeIT {
                 "request_id", UUID.randomUUID(), "text", "그만"));
         assertThat(LenientJson.asText(ended.at("/conversation/status"))).isEqualTo("closed");
         assertThat(LenientJson.asText(ended.at("/conversation/close_reason"))).isEqualTo("user_ended");
-        assertThat(LenientJson.asText(ended.at("/note/report/schema_version"))).isEqualTo("acttub.public_practice_note.v1");
+        assertThat(LenientJson.asText(ended.at("/note/format"))).isEqualTo("v2");
+        assertThat(ended.at("/note/report").isNull()).as("원문은 옛 노트에만 있다").isTrue();
         for (String tableColumn : List.of("coach_conversations.state", "coach_notes.legacy_report")) {
             String[] parts = tableColumn.split("\\.");
             assertThat(jdbc.queryForList("SELECT " + parts[1] + "::text FROM " + parts[0], String.class))

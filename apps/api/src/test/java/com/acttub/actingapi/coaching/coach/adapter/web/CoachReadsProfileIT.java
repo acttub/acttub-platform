@@ -5,9 +5,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,12 +12,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.coaching.coach.adapter.db.CoachStorageFixtures;
-import com.acttub.actingapi.integration.llm.GeneratedText;
-import com.acttub.actingapi.integration.llm.StructuredJson;
-import com.acttub.actingapi.integration.llm.TextGenerator;
-import com.acttub.actingapi.integration.llm.TokenUsage;
 import com.acttub.actingapi.support.RecordingFailureReporter;
-import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,31 +26,25 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.coaching.coach.app.ScriptedCoach;
 
 /**
- * account.profile: 코치 대화와 노트가 프로필을 읽는다 — HTTP 로 프로필을 저장하고, 실제 Postgres 를 거쳐,
- * <b>모델 포트가 받은 입력</b>까지 본다.
+ * account.profile: 코치가 프로필과 지난 맥락을 읽는다 — HTTP 로 프로필을 저장하고, 실제 Postgres 를 거쳐,
+ * <b>코치가 받은 회차</b>까지 본다.
  *
- * <p>스텁은 모델 하나뿐이다. 프로필 저장소도 코치가 프로필을 읽는 포트도 실물이다 — 여기서 보려는
- * 것이 "설정에서 고친 값이 다음 코치 대화의 입력에 실린다"는 이음 전체이기 때문이다.
- *
- * <p>⚠ 입력이 맞다는 것까지만 본다. 모델이 그 입력으로 잘 말하는지는 실제 모델로 돌리는 eval 과 사람의
- * 의미 검토가 본다.
+ * <p>대신하는 것은 코치 하나({@link ScriptedCoach})다. 프로필 저장소도 코치가 프로필을 읽는 포트도 실물이다 — 여기서 보려는
+ * 것이 "설정에서 고친 값이 다음 코치 대화의 입력에 실린다"는 이음 전체이기 때문이다. 운영 코치가 그 칸을 모델에 싣고 이름을
+ * 기록에서 가리는 것은 {@code DirectVideoPracticeIT} 가 본다.
  */
-// 기억 갱신 워커를 끈다. 워커도 같은 모델 포트(여기서는 스텁 큐)를 쓰므로, 앞 테스트가 닫은 대화가 남긴
-// 기억 갱신 작업을 워커가 집어 가면 다음 테스트가 큐에 넣은 응답을 먼저 소비한다 — CI 에서 그렇게 502/500 이
-// 났다. 워커의 동작은 MemoryUpdateWorkerIT 가 따로 본다.
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
 @AutoConfigureMockMvc
-@Import({RecordingFailureReporter.Fixture.class, CoachReadsProfileIT.GeneratorFixture.class})
+@Import({RecordingFailureReporter.Fixture.class, CoachReadsProfileIT.CoachFixture.class})
 class CoachReadsProfileIT {
-    private static final String COACH_REPLY = "{\"message\":\"질문\",\"status\":\"continue\",\"handoff\":null}";
     private static final String OBSERVATIONS = "[{\"start_ms\":0,\"end_ms\":100,\"what\":\"멈춘다\","
             + "\"quote\":\"가지 마\",\"dimension\":\"호흡\",\"confidence\":0.9}]";
     private static final String REPORT_BODY = """
@@ -84,20 +70,11 @@ class CoachReadsProfileIT {
     JwtService jwt;
 
     @Autowired
-    RecordingGenerator generator;
+    ScriptedCoach coach;
 
-    @Autowired
-    RecordingLlmTelemetry telemetry;
-
-    /** 엔진이 삼키고 보고만 하는 실패를 붙잡아 둔다 — 502 의 까닭이 단언 메시지에 실린다. */
+    /** 삼키고 보고만 하는 실패를 붙잡아 둔다 — 502 의 까닭이 단언 메시지에 실린다. */
     @Autowired
     RecordingFailureReporter failures;
-
-    @Autowired
-    com.acttub.actingapi.coaching.coach.app.NoteWriter notes;
-
-    @Autowired
-    com.acttub.actingapi.coaching.coach.app.ConversationRepository conversations;
 
     @MockitoSpyBean
     com.acttub.actingapi.coaching.coach.app.CoachProfile profiles;
@@ -112,8 +89,7 @@ class CoachReadsProfileIT {
     void setUp() throws Exception {
         jdbc.execute("TRUNCATE TABLE users, consent_documents RESTART IDENTITY CASCADE");
         fixtures = new CoachStorageFixtures(jdbc);
-        generator.reset();
-        telemetry.clear();
+        coach.reset();
         failures.clear();
         user = fixtures.insertUser();
         saveProfile(profile("exam_prep"));
@@ -122,42 +98,21 @@ class CoachReadsProfileIT {
     @Test
     @DisplayName("account.profile: 설정에서 경력을 고친 뒤 새 코치 대화를 시작하면 코치에 넘기는 입력에 고친 값이 들어 있다")
     void accountProfile_experienceChangedInSettingsReachesTheNextCoachConversation() throws Exception {
-        generator.enqueue(COACH_REPLY);
+        coach.says("질문");
         startPractice(analyzedPractice());
-        assertThat(generator.lastInput()).contains("- 연기 경력: 입시생");
+        assertThat(coach.lastActorBlock()).contains("- 연기 경력: 입시생");
 
         saveProfile(profile("over_5y"));
-        generator.enqueue(COACH_REPLY);
+        coach.says("질문");
         startPractice(analyzedPractice());
 
-        assertThat(generator.lastInput())
+        assertThat(coach.lastActorBlock())
                 .startsWith("## 배우 프로필\n")
                 .contains("- 이름: " + NAME, "- 성별: 여성", "- 만 나이: ", "- 추구하는 방향: 매체(TV·영화)",
                         "- 연기 경력: 5년 이상", "- 최종 목표: 전문 배우")
                 .doesNotContain("입시생")
                 // 생년월일은 넘기지 않는다. 만 나이만 간다.
                 .doesNotContain("2001-03-14");
-        assertTheNameStaysOutOfTheTelemetry("- 성별: 여성");
-    }
-
-    @Test
-    @DisplayName("account.profile: 후속 응답과 재생성도 그 턴에 다시 읽은 프로필을 받는다")
-    void accountProfile_replyAndRegenerationCarryTheProfileReadAgainOnThatTurn() throws Exception {
-        UUID session = openLegacySession();
-        Map<String, Object> changed = profile("y1_to_3");
-        changed.put("goal", "hobby");
-        saveProfile(changed);
-        // 첫 응답은 금지어에 걸려 같은 턴 안에서 다시 만든다.
-        generator.enqueue("{\"message\":\"점수로 볼게요\"}");
-        generator.enqueue(COACH_REPLY);
-
-        reply(session, null);
-
-        assertThat(generator.inputs()).hasSize(2).allSatisfy(input -> assertThat(input)
-                .startsWith("## 배우 프로필\n")
-                .contains("- 연기 경력: 1–3년", "- 최종 목표: 취미")
-                .doesNotContain("입시생", "전문 배우"));
-        assertThat(generator.inputs().get(1)).as("재생성").contains("금지어가 노출됐습니다");
     }
 
     @Test
@@ -168,109 +123,14 @@ class CoachReadsProfileIT {
         unspecified.put("directions", List.of("stage", "media"));
         saveProfile(unspecified);
         rememberGoal();
-        generator.enqueue(COACH_REPLY);
+        coach.says("질문");
 
         startPractice(analyzedPractice());
 
-        assertThat(generator.lastInput())
+        assertThat(coach.lastActorBlock())
                 .contains("- 성별: 선택 안 함", "- 추구하는 방향: 매체(TV·영화), 무대(연극·뮤지컬)")
                 .contains("## 배우에 대해 지금까지 알고 있는 것", "- 배우가 말한 목표: 입시 합격")
                 .doesNotContain("- 성별: 남", "- 나이:");
-    }
-
-    @Test
-    @DisplayName("account.profile: 종료 노트는 최신 프로필을 입력으로 받고 저장된 노트 조회는 다시 생성하지 않는다")
-    void accountProfile_closingNoteReceivesProfileAndReadingItDoesNotRegenerate() throws Exception {
-        UUID practice = analyzedPractice();
-        UUID conversation = insertConversation(practice, List.of("첫 질문", "숨이 막혔어요", "그 다음은요", "목이 잠겼어요"));
-        generator.enqueue("{\"message\":\"오늘은 여기까지 해요\",\"status\":\"complete\",\"handoff\":{\"end_reason\":\"user_ended\"}}");
-        generator.enqueue(REPORT_BODY);
-
-        JsonNode closed = reply(conversation, null);
-
-        assertProfileAtTheTopOfTheNoteInput("입시생");
-        assertThat(closed.path("note").isNull()).isFalse();
-        assertThat(closed.toString()).doesNotContain(NAME);
-        int calls = generator.inputs().size();
-        saveProfile(profile("under_1y"));
-        JsonNode note = successful(get("/v2/practices/{id}/note", practice).header("Authorization", bearer()));
-        assertThat(note).isEqualTo(closed.path("note"));
-        assertThat(generator.inputs()).hasSize(calls);
-        assertThat(jdbc.queryForObject(
-                "SELECT coalesce(string_agg(legacy_report::text, ' '), '') FROM coach_notes", String.class))
-                .doesNotContain(NAME, "입시생", "1년 미만");
-        assertTheNameStaysOutOfTheTelemetry("여성");
-    }
-
-    /**
-     * 모델에 보내는 입력은 그대로 두고, 바깥 수탁사(Langfuse)로 나가는 기록에서만 이름을 가린다. 탈퇴가 이름을
-     * 파기해도 거기 남은 것은 서버가 지울 수 없다. 나머지 프로필은 입력을 읽는 사람이 맥락을 알 수 있게 남긴다.
-     */
-    /**
-     * 모델에는 이름을 그대로 보내고, 텔레메트리에는 가려 보낸다. 프로필이 실리지 않는 호출(라우팅 경로의 분류)은
-     * 어느 쪽에도 프로필이 없다 — 기록에 이름도, 남겨 두는 값도 없어야 한다.
-     */
-    private void assertTheNameStaysOutOfTheTelemetry(String keptProfileValue) {
-        List<String> inputs = generator.inputs();
-        assertThat(inputs).as("모델에 보내는 입력").isNotEmpty().anySatisfy(input -> assertThat(input).contains(NAME));
-        assertThat(telemetry.calls()).as("텔레메트리로 나가는 입력").hasSameSizeAs(inputs);
-        for (int i = 0; i < inputs.size(); i++) {
-            String recorded = telemetry.calls().get(i).input();
-            assertThat(recorded).as("텔레메트리 %d", i).doesNotContain(NAME);
-            if (inputs.get(i).contains(NAME)) {
-                assertThat(recorded).as("프로필이 실린 호출 %d 의 기록", i).contains(keptProfileValue);
-            } else {
-                assertThat(recorded).as("프로필 없는 호출 %d 의 기록", i).doesNotContain(keptProfileValue);
-            }
-        }
-    }
-
-    private void assertProfileAtTheTopOfTheNoteInput(String experience) throws Exception {
-        JsonNode input = mapper.readTree(generator.lastInput());
-        assertThat(LenientJson.asText(input.path("actor_profile").path("name"))).isEqualTo(NAME);
-        assertThat(LenientJson.asText(input.path("actor_profile").path("experience"))).isEqualTo(experience);
-        assertThat(input.path("confirmed_handoff").has("actor_profile")).isFalse();
-        assertThat(generator.lastInstructions())
-                .contains("[actor_profile]", "프로필의 최종 목표를 이번 장면의 목표로 채우지 않는다");
-    }
-
-    // ---- fixtures ----
-
-    @Test
-    @DisplayName("practice.note: 다음 촬영에는 배우의 방향이 아니라 실제 촬영 제안을 저장하고 보여 준다")
-    void practiceNote_nextTakeKeepsTheProposedActionDistinctFromActorDirection() throws Exception {
-        UUID practice = structuredPractice();
-        UUID conversation = insertConversation(practice, List.of());
-        var stored = (tools.jackson.databind.node.ObjectNode) StructuredJson.resource("/coaching/handoff.json");
-        var handoff = stored.deepCopy();
-        handoff.put("schema_version", "acttub.coach_handoff.v2");
-        var context = (tools.jackson.databind.node.ObjectNode) stored.path("coaching_state").path("context").deepCopy();
-        context.putNull("reading");
-        handoff.set("context", context);
-        handoff.remove("coaching_state");
-        handoff.putArray("conversation").addObject().put("id", "m1").put("role", "actor")
-                .put("text", "붙잡고는 싶은데 애원하는 것처럼 보이긴 싫어.");
-        var loaded = conversations.loadByConversation(user, conversation);
-        var ended = loaded.session().withCoachingState("three_layers_v1", 3,
-                stored.path("coaching_state"), "closed", "user_ended");
-        String instruction = "'가지 마'에서 마지막 음절을 길게 늘이지 않고 찍어보세요.";
-        generator.enqueue("""
-                {"summary":[
-                  {"source_ref":"m1","quote":"붙잡고는 싶은데 애원하는 것처럼 보이긴 싫어."},
-                  {"source_ref":"e4","quote":"마지막 음절 ‘마’의 소리가 앞선 음절들보다 길게 이어진다."}],
-                 "next_take":{"instruction":"%s",
-                   "comparison":"같은 대목에서 말끝의 길이와 원했던 말투를 비교해보세요.","basis_refs":["m1","e4"]}}
-                """.formatted(instruction));
-        notes.write(loaded, new com.acttub.actingapi.coaching.coach.app.CoachResult(ended,
-                new com.acttub.actingapi.coaching.coach.app.CoachReply("여기까지 남길게요", "complete", handoff)),
-                3, CoachStorageFixtures.NOW);
-
-        JsonNode note = successful(get("/v2/practices/{id}/note", practice).header("Authorization", bearer()));
-
-        assertThat(LenientJson.asText(note.path("kind"))).isEqualTo("action");
-        assertThat(LenientJson.asText(note.path("next_take"))).isEqualTo(instruction);
-        assertThat(note.path("next_take")).isNotEqualTo(note.at("/report/direction/text"));
-        assertThat(LenientJson.asText(note.at("/report/practice/instruction"))).isEqualTo(LenientJson.asText(note.path("next_take")));
     }
 
     @ParameterizedTest
@@ -280,9 +140,9 @@ class CoachReadsProfileIT {
         UUID practice = analyzedPractice();
         UUID conversation = null;
         if (followup) {
-            generator.enqueue(COACH_REPLY);
+            coach.says("질문");
             conversation = UUID.fromString(LenientJson.asText(startPractice(practice).at("/conversation/id")));
-            generator.reset();
+            coach.reset();
         }
         RuntimeException failure = failProfile ? new IllegalStateException("profile value invalid")
                 : new org.springframework.dao.DataAccessResourceFailureException("memory database unavailable");
@@ -293,7 +153,7 @@ class CoachReadsProfileIT {
                     org.mockito.ArgumentMatchers.eq(user), org.mockito.ArgumentMatchers.any(UUID.class),
                     org.mockito.ArgumentMatchers.isNull());
         }
-        generator.enqueue(COACH_REPLY);
+        coach.says("질문");
         JsonNode answer = followup
                 ? successful(post("/v2/coach/reply").contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", bearer()).content(mapper.writeValueAsString(Map.of(
@@ -309,8 +169,8 @@ class CoachReadsProfileIT {
                     : com.acttub.actingapi.platform.observability.FailureKind.EXTERNAL);
             assertThat(report.context()).isEqualTo(failProfile ? "ConversationService.actorProfile" : "ConversationService.priorContext");
         });
-        if (failProfile) assertThat(generator.lastInput()).doesNotContain("## 배우 프로필");
-        else assertThat(generator.lastInput()).contains("## 배우 프로필");
+        if (failProfile) assertThat(coach.lastActorBlock()).doesNotContain("## 배우 프로필");
+        else assertThat(coach.lastActorBlock()).contains("## 배우 프로필");
     }
 
     @Test
@@ -361,11 +221,11 @@ class CoachReadsProfileIT {
         jdbc.update("UPDATE practices SET root_id=?,ordinal=2 WHERE id=?", previous, current);
         // 숨긴 묶음에서도 이어하기는 된다. 숨김은 기록 목록의 표시만 바꾼다.
         jdbc.update("UPDATE practices SET hidden_at=now() WHERE id=?", previous);
-        generator.enqueue(COACH_REPLY);
+        coach.says("질문");
 
         startPractice(current);
 
-        assertThat(generator.lastInput())
+        assertThat(coach.lastActorBlock())
                 .contains("지난 회차에서 숨을 길게 쉬었어요", "호흡의 끝", "제안: 한 번 천천히 말해 보기")
                 .doesNotContain("다른 장면의 비밀", "무관한 노트", "무관한 제안", "해보기로 했지만 아직 안 해본 것");
     }
@@ -389,11 +249,11 @@ class CoachReadsProfileIT {
                 """, UUID.randomUUID(), conversation);
         UUID current = analyzedPractice();
         jdbc.update("UPDATE practices SET root_id=?,ordinal=2 WHERE id=?", previous, current);
-        generator.enqueue(COACH_REPLY);
+        coach.says("질문");
 
         startPractice(current);
 
-        assertThat(generator.lastInput()).contains("목표 엄마를 끝까지 보기", "버릇 고개를 크게 돌림",
+        assertThat(coach.lastActorBlock()).contains("목표 엄마를 끝까지 보기", "버릇 고개를 크게 돌림",
                 "이유: \"트라우마 때문에 마주하기 어려워서 일부러 돌렸어\"", "아니라고 한 것: 시선", "제안: 손을 꽉 쥐기");
     }
 
@@ -412,11 +272,11 @@ class CoachReadsProfileIT {
         assertThat(LenientJson.asText(visibleNote.at("/report/title"))).isEqualTo("생성된 리포트");
         UUID current = analyzedPractice();
         jdbc.update("UPDATE practices SET root_id=?,ordinal=2 WHERE id=?", previous, current);
-        generator.enqueue(COACH_REPLY);
+        coach.says("질문");
 
         startPractice(current);
 
-        assertThat(generator.lastInput()).contains("생성된 리포트", "다음: 방향");
+        assertThat(coach.lastActorBlock()).contains("생성된 리포트", "다음: 방향");
     }
 
     private void closeWithNote(UUID practice, String actorText, String title, String nextTake) {
@@ -439,7 +299,7 @@ class CoachReadsProfileIT {
         jdbc.update("""
                 INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,experience_version,
                                       blockage_kind,sub_branch,situation)
-                VALUES (?,?,?,?,1,'conversing','legacy','분석','캐릭터 분석','문 앞에서 돌아선다')
+                VALUES (?,?,?,?,1,'conversing','three_layers_v1','분석','캐릭터 분석','문 앞에서 돌아선다')
                 """, practice, user, video, practice);
         jdbc.update("""
                 INSERT INTO analyses(id,practice_id,format,status,model,record,completed_at)
@@ -485,15 +345,10 @@ class CoachReadsProfileIT {
     private UUID structuredPractice() {
         UUID practice = analyzedPractice();
         UUID analysis = jdbc.queryForObject("SELECT id FROM analyses WHERE practice_id=?", UUID.class, practice);
-        jdbc.update("UPDATE practices SET experience_version='three_layers_v1' WHERE id=?", practice);
-        var record = (tools.jackson.databind.node.ObjectNode) StructuredJson.resource("/coaching/record.json");
+        var record = (tools.jackson.databind.node.ObjectNode) mapper.readTree(getClass().getResourceAsStream("/coaching/record.json"));
         record.put("record_id", analysis.toString());
         jdbc.update("UPDATE analyses SET format='video_record_v1',record=CAST(? AS jsonb) WHERE practice_id=?", record.toString(), practice);
         return practice;
-    }
-
-    private UUID openLegacySession() {
-        return insertConversation(analyzedPractice(), List.of("저장된 질문", "배우 말"));
     }
 
     private UUID insertConversation(UUID practice, List<String> messages) {
@@ -507,15 +362,6 @@ class CoachReadsProfileIT {
         return conversation;
     }
 
-    private JsonNode reply(UUID sessionId, String contract) throws Exception {
-        var request = post("/v2/coach/reply")
-                .contentType(MediaType.APPLICATION_JSON)
-                .header("Authorization", bearer())
-                .content(mapper.writeValueAsString(Map.of("conversation_id", sessionId,
-                        "request_id", UUID.randomUUID(), "text", "정리해줘")));
-        return successful(contract == null ? request : request.header("X-Acttub-Contract", contract));
-    }
-
     private JsonNode successful(
             org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) throws Exception {
         var response = mvc.perform(request).andReturn().getResponse();
@@ -524,7 +370,7 @@ class CoachReadsProfileIT {
                         .map(report -> "[" + report.context() + "] " + report.failure().getClass().getSimpleName() + ": " + report.failure().getMessage()
                                 + " @ " + java.util.Arrays.stream(report.failure().getStackTrace()).limit(4)
                                         .map(StackTraceElement::toString).toList()
-                                + " inputs=" + generator.inputs().size())
+)
                         .toList())
                 .isEqualTo(200);
         return mapper.readTree(response.getContentAsString());
@@ -535,60 +381,10 @@ class CoachReadsProfileIT {
     }
 
     @TestConfiguration
-    static class GeneratorFixture {
+    static class CoachFixture {
         @Bean
-        @Primary
-        RecordingGenerator profileRecordingGenerator() {
-            return new RecordingGenerator();
-        }
-
-        @Bean
-        @Primary
-        RecordingLlmTelemetry profileRecordingTelemetry() {
-            return new RecordingLlmTelemetry();
-        }
-    }
-
-    /** 모델 포트의 스텁. 받은 지시문과 입력을 <b>호출마다</b> 남긴다 — 재생성은 한 턴에 두 번 부른다. */
-    static final class RecordingGenerator implements TextGenerator {
-        private final Deque<String> responses = new ArrayDeque<>();
-        private final List<String> instructions = new ArrayList<>();
-        private final List<String> inputs = new ArrayList<>();
-
-        @Override
-        public synchronized GeneratedText generate(String systemInstructions, String input) {
-            instructions.add(systemInstructions);
-            inputs.add(input);
-            if (responses.isEmpty()) {
-                throw new AssertionError("unexpected LLM call");
-            }
-            return new GeneratedText(responses.removeFirst(), new TokenUsage(0, 0, 0));
-        }
-
-        synchronized void enqueue(String response) {
-            responses.addLast(response);
-        }
-
-        synchronized List<String> inputs() {
-            return List.copyOf(inputs);
-        }
-
-        synchronized List<String> instructions() {
-            return List.copyOf(instructions);
-        }
-
-        synchronized String lastInput() {
-            return inputs.getLast();
-        }
-
-        synchronized String lastInstructions() {
-            return instructions.getLast();
-        }
-
-        synchronized void reset() {
-            responses.clear();
-            instructions.clear();
-            inputs.clear();
+        ScriptedCoach scriptedCoach() {
+            return new ScriptedCoach();
         }
     }
 }

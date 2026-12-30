@@ -31,7 +31,8 @@ interface AppPosterJpaRepository extends Repository<AppPosterEntity, UUID> {
 
     @Query("""
             select p from AppPosterEntity p
-            where (p.startsAt is null or p.startsAt <= :now)
+            where p.firstActiveAt is not null
+              and (p.startsAt is null or p.startsAt <= :now)
               and array_position(p.platforms, :platform) > 0
               and (p.locale is null or p.locale = :locale)
             order by coalesce(p.startsAt, p.createdAt) desc, p.id
@@ -52,16 +53,18 @@ interface AppPosterJpaRepository extends Repository<AppPosterEntity, UUID> {
     @Query("""
             insert into AppPosterEntity (id, slug, revision, active, priority, startsAt, endsAt, platforms, locale,
                                          minAppVersion, frequency, audience, dismissible, badge, title, body, image,
-                                         audio, ctaLabel, ctaAction, ctaTarget, footnote, imageBg, createdAt, updatedAt)
+                                         audio, ctaLabel, ctaAction, ctaTarget, footnote, imageBg, firstActiveAt, createdAt,
+                                         updatedAt)
             values (:id, :slug, 1, :active, :priority, :startsAt, :endsAt, :platforms, :locale,
                     :minAppVersion, :frequency, :audience, :dismissible, :badge, :title, :body, :image,
-                    :audio, :ctaLabel, :ctaAction, :ctaTarget, :footnote, :imageBg, :now, :now)
+                    :audio, :ctaLabel, :ctaAction, :ctaTarget, :footnote, :imageBg, :firstActiveAt, :now, :now)
             on conflict do nothing
             """)
     int insertUnlessTaken(UUID id, String slug, boolean active, int priority, Instant startsAt, Instant endsAt,
             String[] platforms, String locale, String minAppVersion, String frequency, String audience,
             boolean dismissible, String badge, String title, String body, String image, String audio, String ctaLabel,
-            String ctaAction, String ctaTarget, String footnote, String imageBg, Instant now);
+            String ctaAction, String ctaTarget, String footnote, String imageBg, Instant firstActiveAt,
+            Instant now);
 
     /**
      * 다른 포스터가 같은 {@code (slug, locale)}(언어 없음끼리도 같다)을 쓰면 0행이다. revision 은 열 값에 더해 올리므로 함께
@@ -78,7 +81,7 @@ interface AppPosterJpaRepository extends Repository<AppPosterEntity, UUID> {
                 p.audience = :audience, p.dismissible = :dismissible, p.badge = :badge, p.title = :title,
                 p.body = :body, p.image = :image, p.audio = :audio, p.ctaLabel = :ctaLabel,
                 p.ctaAction = :ctaAction, p.ctaTarget = :ctaTarget, p.footnote = :footnote, p.imageBg = :imageBg,
-                p.updatedAt = :now
+                p.firstActiveAt = coalesce(p.firstActiveAt, :firstActiveAt), p.updatedAt = :now
             where p.id = :id
               and not exists (select 1 from AppPosterEntity o
                               where o.id <> :id and o.slug = :slug
@@ -87,5 +90,6 @@ interface AppPosterJpaRepository extends Repository<AppPosterEntity, UUID> {
     int updateUnlessTaken(UUID id, boolean bump, String slug, boolean active, int priority, Instant startsAt,
             Instant endsAt, String[] platforms, String locale, String minAppVersion, String frequency, String audience,
             boolean dismissible, String badge, String title, String body, String image, String audio, String ctaLabel,
-            String ctaAction, String ctaTarget, String footnote, String imageBg, Instant now);
+            String ctaAction, String ctaTarget, String footnote, String imageBg, Instant firstActiveAt,
+            Instant now);
 }

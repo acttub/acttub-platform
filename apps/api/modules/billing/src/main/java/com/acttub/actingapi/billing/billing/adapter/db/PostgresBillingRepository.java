@@ -1,5 +1,7 @@
 package com.acttub.actingapi.billing.billing.adapter.db;
 
+import static com.acttub.actingapi.platform.persistence.NativeTuples.instant;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -16,13 +18,13 @@ import com.acttub.actingapi.billing.billing.domain.StoreState;
 import com.acttub.actingapi.billing.billing.schema.BillingCheckoutEntity;
 import com.acttub.actingapi.billing.billing.schema.BillingPaymentEntity;
 import com.acttub.actingapi.billing.billing.schema.BillingSubscriptionEntity;
-import com.acttub.actingapi.account.consent.app.TermsPublication;
 import com.acttub.actingapi.platform.persistence.NativeTuples;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -50,15 +52,11 @@ class PostgresBillingRepository implements BillingRepository {
 
     private final AccountRowLock accountRows;
 
-    private final TermsPublication terms;
-
     PostgresBillingRepository(EntityManager entityManager, BillingSubscriptionJpaRepository subscriptions,
             BillingCheckoutJpaRepository checkouts, BillingPaymentJpaRepository payments, BillingProGrantJpaRepository grants,
             PostgresBillingStatusTransitions transitions,
             PlatformTransactionManager transactionManager,
-            AccountRowLock accountRows,
-            TermsPublication terms) {
-        this.terms = terms;
+            AccountRowLock accountRows) {
         this.accountRows = accountRows;
         this.entityManager = entityManager;
         this.subscriptions = subscriptions;
@@ -70,73 +68,49 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<Subscription> find(UUID userId) {
-        return transaction.execute(tx -> subscriptions.findByUserId(userId).map(PostgresBillingRepository::subscription));
+        return subscriptions.findByUserId(userId).map(PostgresBillingRepository::subscription);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<Subscription> findById(UUID subscriptionId) {
-        return transaction.execute(tx -> subscriptions.findById(subscriptionId).map(PostgresBillingRepository::subscription));
+        return subscriptions.findById(subscriptionId).map(PostgresBillingRepository::subscription);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<String> displayName(UUID userId) {
-        return transaction.execute(tx -> {
-            var rows = entityManager.createNativeQuery("""
-                    SELECT COALESCE(NULLIF(btrim(p.name), ''), NULLIF(btrim(u.nickname), ''))
-                    FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
-                    WHERE u.id = :userId
-                    """)
-                    .setParameter("userId", userId)
-                    .getResultList();
-            if (rows.isEmpty() || rows.get(0) == null || rows.get(0).toString().isBlank()) {
-                return Optional.<String>empty();
-            }
-            return Optional.of(rows.get(0).toString().strip());
-        });
+        var rows = entityManager.createNativeQuery("""
+                SELECT COALESCE(NULLIF(btrim(p.name), ''), NULLIF(btrim(u.nickname), ''))
+                FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
+                WHERE u.id = :userId
+                """)
+                .setParameter("userId", userId)
+                .getResultList();
+        if (rows.isEmpty() || rows.get(0) == null || rows.get(0).toString().isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(rows.get(0).toString().strip());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<String> email(UUID userId) {
-        return transaction.execute(tx -> {
-            var rows = entityManager.createNativeQuery("SELECT email FROM users WHERE id=:userId")
-                    .setParameter("userId", userId)
-                    .getResultList();
-            if (rows.isEmpty() || rows.get(0) == null) {
-                return Optional.<String>empty();
-            }
-            return Optional.of(rows.get(0).toString());
-        });
+        var rows = entityManager.createNativeQuery("SELECT email FROM users WHERE id=:userId")
+                .setParameter("userId", userId)
+                .getResultList();
+        if (rows.isEmpty() || rows.get(0) == null) {
+            return Optional.empty();
+        }
+        return Optional.of(rows.get(0).toString());
     }
 
     @Override
-    public Optional<Instant> signedUpAt(UUID userId) {
-        return transaction.execute(tx -> {
-            var rows = entityManager.createNativeQuery("SELECT created_at FROM users WHERE id=:userId")
-                    .setParameter("userId", userId)
-                    .getResultList();
-            if (rows.isEmpty() || rows.get(0) == null) {
-                return Optional.<Instant>empty();
-            }
-            Object value = rows.get(0);
-            if (value instanceof OffsetDateTime offset) {
-                return Optional.of(offset.toInstant());
-            }
-            if (value instanceof Instant direct) {
-                return Optional.of(direct);
-            }
-            return Optional.of(((java.sql.Timestamp) value).toInstant());
-        });
-    }
-
-    @Override
-    public Optional<Instant> termsV2PublishedAt() {
-        return transaction.execute(tx -> terms.paidTermsPublishedAt());
-    }
-
-    @Override
+    @Transactional(readOnly = true)
     public Optional<Instant> grantEnd(UUID userId, Instant now) {
-        return transaction.execute(tx -> Optional.ofNullable(grants.latestEnd(userId, now)));
+        return Optional.ofNullable(grants.latestEnd(userId, now));
     }
 
     @Override
@@ -154,8 +128,9 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<Checkout> findOpenCheckout(String stateHash, Instant now) {
-        return transaction.execute(tx -> checkouts.findOpen(stateHash, now).map(PostgresBillingRepository::checkout));
+        return checkouts.findOpen(stateHash, now).map(PostgresBillingRepository::checkout);
     }
 
     @Override
@@ -171,9 +146,9 @@ class PostgresBillingRepository implements BillingRepository {
                 return null;
             }
             // upsert 는 한 문장이고, RETURNING 대신 같은 트랜잭션에서 회원의 한 행을 다시 읽는다.
-            subscriptions.saveCard(UUID.randomUUID(), userId, customerKey, sealedBillingKey, cardCompany, cardNumber,
+            int saved = subscriptions.saveCard(UUID.randomUUID(), userId, customerKey, sealedBillingKey, cardCompany, cardNumber,
                     (int) BillingRules.AMOUNT, now);
-            return subscriptions.idOf(userId).orElseThrow();
+            return saved == 0 ? null : subscriptions.idOf(userId).orElseThrow();
         });
     }
 
@@ -280,7 +255,7 @@ class PostgresBillingRepository implements BillingRepository {
                       AND ((s.status IN ('active','canceled') AND s.current_period_end <= CAST(:now AS timestamptz))
                            OR (s.status='past_due' AND s.next_retry_at <= CAST(:now AS timestamptz)))
                       AND (s.lease_until IS NULL OR s.lease_until < CAST(:now AS timestamptz))
-                      -- 결과를 모르는 결제가 있으면 그 결제를 먼저 확인한다(같은 키로 다시 묻는 쪽이 맡는다).
+                      -- 결과를 모르는 결제가 있으면 그 결제를 먼저 확인한다(다시 묻는 쪽이 맡는다).
                       AND NOT EXISTS (SELECT 1 FROM billing_payments p
                                       WHERE p.subscription_id=s.id AND p.status NOT IN ('done','failed'))
                     ORDER BY s.current_period_end
@@ -312,19 +287,27 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<Payment> findPayment(String orderId) {
-        return transaction.execute(tx -> payments.findByOrderId(orderId).map(PostgresBillingRepository::payment));
+        return payments.findByOrderId(orderId).map(PostgresBillingRepository::payment);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public boolean hasUnresolvedPayment(UUID userId) {
-        return transaction.execute(tx -> payments.countUnresolved(userId) > 0);
+        return payments.countUnresolved(userId) > 0;
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<Payment> lastPayment(UUID subscriptionId, Instant periodStart) {
-        return transaction.execute(tx -> payments.findFirstBySubscriptionIdAndPeriodStartOrderByAttemptDesc(subscriptionId,
-                periodStart).map(PostgresBillingRepository::payment));
+        return payments.findFirstBySubscriptionIdAndPeriodStartOrderByAttemptDesc(subscriptionId,
+                periodStart).map(PostgresBillingRepository::payment);
+    }
+
+    @Override
+    public Optional<Payment> lastServedPayment(UUID subscriptionId) {
+        return transaction.execute(tx -> payments.findLastServed(subscriptionId).map(PostgresBillingRepository::payment));
     }
 
     @Override
@@ -333,21 +316,23 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     @Override
-    public Optional<Payment> claimUnknownPayment(Instant now, Duration quietFor, int maxChecks) {
+    public Optional<UnknownPayment> claimUnknownPayment(Instant now, Duration quietFor, int maxChecks, Duration stuckQuietFor) {
         return transaction.execute(tx -> first(NativeTuples.list(entityManager.createNativeQuery("""
                 UPDATE billing_payments SET check_count=check_count+1, updated_at=CAST(:now AS timestamptz)
                 WHERE id = (
                     SELECT id FROM billing_payments
-                    WHERE status NOT IN ('done','failed') AND updated_at < CAST(:quiet AS timestamptz)
-                      AND check_count < :maxChecks
+                    WHERE status NOT IN ('done','failed') AND updated_at <
+                      CASE WHEN check_count < :maxChecks THEN CAST(:quiet AS timestamptz) ELSE CAST(:stuckQuiet AS timestamptz) END
                     ORDER BY updated_at
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED)
-                RETURNING
+                RETURNING check_count,
                 """ + PAYMENT_COLUMNS, Tuple.class)
                 .setParameter("now", at(now))
                 .setParameter("quiet", at(now.minus(quietFor)))
-                .setParameter("maxChecks", maxChecks))).map(PostgresBillingRepository::payment));
+                .setParameter("stuckQuiet", at(now.minus(stuckQuietFor)))
+                .setParameter("maxChecks", maxChecks)))
+                .map(row -> new UnknownPayment(payment(row), ((Number) row.get("check_count")).intValue())));
     }
 
     @Override
@@ -379,23 +364,6 @@ class PostgresBillingRepository implements BillingRepository {
         return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
     }
 
-    private static Instant instant(Tuple row, String column) {
-        Object value = row.get(column);
-        if (value == null) {
-            return null;
-        }
-        if (value instanceof OffsetDateTime offset) {
-            return offset.toInstant();
-        }
-        if (value instanceof Instant direct) {
-            return direct;
-        }
-        if (value instanceof java.sql.Timestamp timestamp) {
-            return timestamp.toInstant();
-        }
-        throw new IllegalStateException("unexpected timestamp type for " + column);
-    }
-
     // ── 스토어 구독(apple·google, RevenueCat) ──────────────────────
 
     /** 값이 없을 때 null 을 바인딩하면 드라이버가 타입을 못 정하므로 SQL 자리에 NULL 을 바로 쓴다. */
@@ -410,23 +378,29 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     @Override
-    public StoreSave saveStore(UUID userId, StoreState state, Instant now) {
+    public StoreSave saveStore(UUID userId, StoreState state, Instant readAt) {
         if (!BillingRules.PROVIDER_APPLE.equals(state.provider()) && !BillingRules.PROVIDER_GOOGLE.equals(state.provider())) {
             throw new IllegalArgumentException("not a store provider");
         }
-        // 활성 사용자일 때만 넣는다(탈퇴한 사람의 늦은 웹훅이 줄을 되살리지 않게). 토스로 이용 중인 줄은 WHERE 가 막는다.
+        // 활성 사용자일 때만 넣는다(탈퇴한 사람의 늦은 웹훅이 줄을 되살리지 않게). 토스로 이용 중인 줄은 WHERE 가 막고, 자동결제가
+        // 실패해 있는 토스 줄은 유효한 스토어 구독만 넘겨받는다(빌링키가 지워져 토스가 더 결제하지 않는다). 먼저 읽은 상태가 늦게 오면
+        // store_read_at 이 막는다. 토스 줄로 바뀌어도 그 시각은 남아 있다.
         String sql = """
-                INSERT INTO billing_subscriptions(id,user_id,status,provider,plan,store_product_id,store_transaction_id,amount,
-                    current_period_start,current_period_end,canceled_at,created_at,updated_at)
-                SELECT :id,:userId,:status,:provider,:plan,:product,%s,:amount,%s,%s,%s,CAST(:now AS timestamptz),CAST(:now AS timestamptz)
+                INSERT INTO billing_subscriptions(id,user_id,status,provider,plan,store_product_id,store_transaction_id,store_read_at,
+                    amount,current_period_start,current_period_end,canceled_at,created_at,updated_at)
+                SELECT :id,:userId,:status,:provider,:plan,:product,%s,CAST(:readAt AS timestamptz),
+                    :amount,%s,%s,%s,CAST(:readAt AS timestamptz),CAST(:readAt AS timestamptz)
                 WHERE EXISTS (SELECT 1 FROM users WHERE id=:userId AND status='active')
                 ON CONFLICT (user_id) DO UPDATE SET status=EXCLUDED.status, provider=EXCLUDED.provider, plan=EXCLUDED.plan,
                     store_product_id=EXCLUDED.store_product_id, store_transaction_id=EXCLUDED.store_transaction_id,
+                    store_read_at=EXCLUDED.store_read_at,
                     customer_key=NULL, billing_key=NULL, card_company=NULL, card_number=NULL, amount=EXCLUDED.amount,
                     current_period_start=EXCLUDED.current_period_start, current_period_end=EXCLUDED.current_period_end,
                     canceled_at=EXCLUDED.canceled_at, retry_count=0, next_retry_at=NULL, lease_until=NULL,
                     updated_at=EXCLUDED.updated_at
-                WHERE billing_subscriptions.provider<>'toss' OR billing_subscriptions.status='expired'
+                WHERE (billing_subscriptions.provider<>'toss' OR billing_subscriptions.status='expired'
+                        OR (billing_subscriptions.status='past_due' AND EXCLUDED.status IN ('active','canceled')))
+                    AND (billing_subscriptions.store_read_at IS NULL OR billing_subscriptions.store_read_at<=EXCLUDED.store_read_at)
                 RETURNING id
                 """.formatted(state.storeTransactionId() == null ? "NULL" : ":txn",
                 timestampOrNull("start", state.periodStart()), timestampOrNull("end", state.periodEnd()),
@@ -440,7 +414,7 @@ class PostgresBillingRepository implements BillingRepository {
                     .setParameter("product", state.productId())
                     .setParameter("plan", BillingRules.Plan.ofStoreProduct(state.productId()).db())
                     .setParameter("amount", (int) BillingRules.storeAmount(state.productId()))
-                    .setParameter("now", at(now));
+                    .setParameter("readAt", at(readAt));
             if (state.storeTransactionId() != null) {
                 query.setParameter("txn", state.storeTransactionId());
             }
@@ -453,8 +427,8 @@ class PostgresBillingRepository implements BillingRepository {
     }
 
     @Override
-    public boolean expireStore(UUID userId, Instant now) {
-        return transaction.execute(tx -> transitions.expireStore(userId, now)) > 0;
+    public boolean expireStore(UUID userId, Instant readAt) {
+        return transaction.execute(tx -> transitions.expireStore(userId, readAt)) > 0;
     }
 
     private static Subscription subscription(BillingSubscriptionEntity row) {

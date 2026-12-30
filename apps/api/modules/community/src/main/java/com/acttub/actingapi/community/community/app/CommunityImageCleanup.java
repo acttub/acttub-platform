@@ -19,6 +19,12 @@ public interface CommunityImageCleanup {
      */
     UUID schedule(UUID userId, List<String> objectKeys, Instant now, Instant notBefore);
 
+    /**
+     * 지금 지우고, 올리기 주소가 {@code addressExpiresAt} 까지 살아 있으면 그 뒤에 한 번 더 지운다 — 주소는 올리기를 마친 뒤에도 시한까지
+     * 쓸 수 있다.
+     */
+    List<UUID> scheduleTwice(UUID userId, List<String> objectKeys, Instant now, Instant addressExpiresAt);
+
     /** 방금 올린 것을 커밋 뒤에 바로 한 번 시도한다. 어떤 실패도 밖으로 나가지 않는다. */
     void attempt(List<UUID> operationIds);
 }

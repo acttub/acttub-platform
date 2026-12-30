@@ -63,8 +63,9 @@ class MemoryScopeTest {
         List<MemoryScope.Row> rows = List.of(
                 new MemoryScope.Row("blockage", "복합적인 감정을 소리 지르지 않고 표현하는 가운데, 표현과 표정에서 막히는 지점을 골랐다.",
                         false, null),
-                new MemoryScope.Row("habits", "상대에게서 무엇을 얻으려는지 드러나지 않는다는 지적이 있었고 배우가 받아들였다", false, null),
+                new MemoryScope.Row("tone", "없음", false, null),
+                new MemoryScope.Row("habits", "화면에서 시선이 자꾸 아래로 떨어진다", false, null),
                 new MemoryScope.Row("wants", "골랐다", true, null));
-        assertThat(MemoryScope.forScene(rows, SCENE_A)).containsOnlyKeys("wants");
+        assertThat(MemoryScope.forScene(rows, SCENE_A)).containsOnlyKeys("wants", "habits");
     }
 }

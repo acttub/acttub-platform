@@ -11,7 +11,6 @@ import com.acttub.actingapi.community.challenge.app.ChallengeRepository.Draft;
 import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.CanonicalJson;
-import com.acttub.actingapi.platform.web.Hashing;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -25,12 +24,12 @@ public class ChallengeService {
     public ChallengeRepository.Creation create(UUID owner, UUID requestId, Draft draft) {
         draft = checked(draft);
         if (!ChallengeRules.duration(draft.durationDays())) throw new ApiException(422, "invalid_duration");
-        return challenges.create(owner, requestId, fingerprint(draft), draft, clock.instant());
+        return challenges.create(owner, requestId, canonical.fingerprint(draft), draft, clock.instant());
     }
     public ChallengeRepository.Creation createTeam(UUID requestId, Draft draft, LocalDate featuredOn) {
         draft = checked(draft);
         if (!ChallengeRules.duration(draft.durationDays())) throw new ApiException(422, "invalid_duration");
-        return challenges.createTeam(requestId, fingerprint(Arrays.asList(draft, featuredOn == null ? null : featuredOn.toString())),
+        return challenges.createTeam(requestId, canonical.fingerprint(Arrays.asList(draft, featuredOn == null ? null : featuredOn.toString())),
                 draft, featuredOn, clock.instant());
     }
 
@@ -73,9 +72,5 @@ public class ChallengeService {
                     List.of("body", field), "Value error, invalid length", raw);
         }
         return min == 0 && normalized.isEmpty() ? null : normalized;
-    }
-
-    private String fingerprint(Object draft) {
-        return Hashing.sha256Hex(canonical.bytes(draft));
     }
 }

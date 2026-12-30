@@ -52,7 +52,7 @@ class DirectVideoCoachCostTest {
 
     DirectVideoCoachCostTest() {
         source("etag");
-        when(model.upload(any(), eq("video/mp4"))).thenReturn(file);
+        when(model.upload(any(), eq("video/mp4"), any(), any())).thenReturn(file);
         when(model.ready(file)).thenReturn(true);
         when(model.model()).thenReturn(MODEL);
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
@@ -73,7 +73,7 @@ class DirectVideoCoachCostTest {
 
     /** 배우가 적은 칸이 있는 연습 루프 회차. 첫 칸이 코치 말이다. */
     CoachSessionSnapshot session(String... turns) {
-        ObjectNode state = CoachingStateReducer.empty().put("revision", 4);
+        ObjectNode state = StructuredJson.MAPPER.createObjectNode().put("revision", 4);
         ObjectNode loop = state.putObject(DirectVideoPracticeLoop.STATE_KEY).put("design", "버릇: 말끝").put("flow", "a")
                 .put("coach_model", "a");
         loop.putArray("statuses").add("");
@@ -97,13 +97,13 @@ class DirectVideoCoachCostTest {
         reset(model);
         rewire();
         var prompts = ArgumentCaptor.forClass(String.class);
-        coach.turn(session, actorText, UUID.randomUUID());
+        coach.turn(session, actorText, UUID.randomUUID(), null);
         verify(model, atLeastOnce()).reply(eq(file), anyList(), prompts.capture());
         return prompts.getAllValues().getFirst();
     }
 
     void rewire() {
-        when(model.upload(any(), eq("video/mp4"))).thenReturn(file);
+        when(model.upload(any(), eq("video/mp4"), any(), any())).thenReturn(file);
         when(model.ready(file)).thenReturn(true);
         when(model.model()).thenReturn(MODEL);
         when(model.classify(anyList(), anyString(), anyList())).thenReturn("{\"signals\":[\"answered\"]}");
@@ -144,23 +144,23 @@ class DirectVideoCoachCostTest {
         var coach = coach(counting()).withVideoTokenBudget(100);
         var session = session("누구를 봤어요?");
 
-        coach.turn(session, "붙잡고 싶었어", UUID.randomUUID());
+        coach.turn(session, "붙잡고 싶었어", UUID.randomUUID(), null);
         assertThat(lastTurn().metadata()).containsEntry("video_budget_omitted", "false").containsEntry("video_budget_tokens", "64");
-        coach.turn(session, "붙잡고 싶었어", UUID.randomUUID());
+        coach.turn(session, "붙잡고 싶었어", UUID.randomUUID(), null);
         assertThat(lastTurn().metadata()).containsEntry("video_budget_omitted", "false").containsEntry("video_budget_tokens", "128");
         verify(model, times(2)).reply(eq(file), anyList(), anyString());
 
         // 128 ≥ 100: 이번 답부터 영상 없이 글만 보낸다(내려놓기와 같은 영상 생략 경로).
-        coach.turn(session, "붙잡고 싶었어", UUID.randomUUID());
+        coach.turn(session, "붙잡고 싶었어", UUID.randomUUID(), null);
         assertThat(lastTurn().metadata()).containsEntry("video_budget_omitted", "true")
                 .containsEntry("video_omitted", "true").containsEntry("video_budget_tokens", "138");
         verify(model).reply(isNull(), anyList(), anyString());
         verify(model, times(2)).reply(eq(file), anyList(), anyString());
-        verify(model, times(2)).upload(any(), anyString());
+        verify(model, times(2)).upload(any(), anyString(), any(), any());
 
         // 다시 찍은 영상(원본 etag 가 다름)은 0 부터 다시 센다.
         source("etag-2");
-        coach.turn(session, "붙잡고 싶었어", UUID.randomUUID());
+        coach.turn(session, "붙잡고 싶었어", UUID.randomUUID(), null);
         assertThat(lastTurn().metadata()).containsEntry("video_budget_omitted", "false").containsEntry("video_budget_tokens", "64");
         verify(model, times(3)).reply(eq(file), anyList(), anyString());
     }
@@ -168,7 +168,7 @@ class DirectVideoCoachCostTest {
     @Test void aZeroBudgetNeverOmitsTheVideo() {
         var coach = coach(counting()).withVideoTokenBudget(0);
         var session = session("누구를 봤어요?");
-        for (int i = 0; i < 4; i++) coach.turn(session, "붙잡고 싶었어", UUID.randomUUID());
+        for (int i = 0; i < 4; i++) coach.turn(session, "붙잡고 싶었어", UUID.randomUUID(), null);
         verify(model, never()).reply(isNull(), anyList(), anyString());
         assertThat(lastTurn().metadata()).containsEntry("video_budget_omitted", "false").containsEntry("video_budget_tokens", "256");
     }

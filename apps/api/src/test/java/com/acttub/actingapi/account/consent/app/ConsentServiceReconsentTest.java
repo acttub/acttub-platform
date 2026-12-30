@@ -62,7 +62,9 @@ class ConsentServiceReconsentTest {
         for (ConsentDocument document : List.of(termsV0, termsV1, termsV2, retentionV1, retentionV2)) {
             when(repository.findDocument(document.id())).thenReturn(document);
         }
-        return new ConsentService(repository, List::of, Clock.fixed(now, ZoneOffset.UTC), schedule);
+        Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+        return new ConsentService(
+                repository, new RecentConsentDocuments(repository, clock, Duration.ZERO), List::of, clock, schedule);
     }
 
     private void decided(ConsentDocument document) {

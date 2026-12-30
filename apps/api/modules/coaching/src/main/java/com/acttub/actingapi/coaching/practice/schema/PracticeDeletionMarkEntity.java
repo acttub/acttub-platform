@@ -9,8 +9,8 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
 /**
- * {@code practice_deletion_marks}(V85) — 지운 회차 하나의 무료 횟수 표시. 지워도 오늘 쓴 무료 코칭 횟수에서 빠지지 않게 회차를
- * 만든 시각을 남기고, 40일 뒤 매일 정리가 지운다(practice.library 「연습 삭제」). 넣기와 지우기는 HQL 이고, 횟수를 세는 쪽은
+ * {@code practice_deletion_marks}(V85) — 무료 횟수 표시. 지운 회차가 오늘 쓴 무료 코칭 횟수에서 빠지지 않게 회차를 만든 시각을
+ * 남기고, 그만둔 회차를 다시 분석하면 그 시각을 남긴다. 40일 뒤 매일 정리가 지운다(practice.library 「연습 삭제」). 넣기와 지우기는 HQL 이고, 횟수를 세는 쪽은
  * 회차 조회의 native 문장이다.
  */
 @Entity

@@ -3,6 +3,7 @@ package com.acttub.actingapi.coaching.coach.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Locale;
 
 import com.acttub.actingapi.integration.llm.StructuredJson;
 import tools.jackson.databind.JsonNode;
@@ -49,7 +50,7 @@ class PurposeLoopTest {
                 kind(PracticeLoopRouter.Kind.QUESTION), 3);
         assertThat(asked.doing()).isEqualTo("answer");
         assertThat(PurposeRouter.answersAfterWrap(asked)).isTrue();
-        assertThat(PurposeLoop.firstPrompt(PurposeRouter.Purpose.READING)).contains("[리딩 녹음으로 하는 코칭]")
+        assertThat(PurposeLoop.firstPrompt(PurposeRouter.Purpose.READING, null)).contains("[리딩 녹음으로 하는 코칭]")
                 .doesNotContain("[영상 없이 말로 하는 코칭]");
     }
 
@@ -105,7 +106,7 @@ class PurposeLoopTest {
         var twice = PurposeRouter.decide(PurposeRouter.Purpose.STUCK, PurposeLoop.history(state("{\"step\":2,\"stays\":1,\"dont_knows\":1}")), "잘 모르겠어요", "잘 모르겠어요", null, 4);
         assertThat(twice.wrap()).as("대화에서 두 번째 모르겠다면 더 묻지 않고 코치가 정해 준다").isTrue();
         assertThat(twice.direct()).isTrue();
-        assertThat(PurposeLoop.instruction(twice, state("{}"), "잘 모르겠어요")).contains("더 묻지 않는다");
+        assertThat(PurposeLoop.instruction(twice, state("{}"), "잘 모르겠어요", null)).contains("더 묻지 않는다");
         var again = state("{\"step\":2,\"stays\":1}");
         assertThat(PurposeRouter.decide(PurposeRouter.Purpose.STUCK, PurposeLoop.history(again), "음", null, kind(PracticeLoopRouter.Kind.SHORT), 4).doing())
                 .isEqualTo("propose");
@@ -128,11 +129,11 @@ class PurposeLoopTest {
     }
 
     @Test void aQuestionAskedAlongWithAnAnswerIsAnsweredFirst() {
-        var asked = new PracticeLoopRouter.Classified(PracticeLoopRouter.Kind.ANSWER, false, "model", "question");
+        var asked = new PracticeLoopRouter.Classified(PracticeLoopRouter.Kind.ANSWER, false, "model", "question", true, false, false, false);
         var turn = PurposeRouter.decide(PurposeRouter.Purpose.STUCK, PurposeLoop.history(state("{\"step\":2}")), "알려 주려고요. 근데 왜요?", null, asked, 3);
         assertThat(turn.doing()).isEqualTo("method");
         assertThat(turn.asked()).isTrue();
-        assertThat(PurposeLoop.instruction(turn, state("{\"step\":2}"), "알려 주려고요. 근데 왜요?")).contains("그 물음에 먼저");
+        assertThat(PurposeLoop.instruction(turn, state("{\"step\":2}"), "알려 주려고요. 근데 왜요?", null)).contains("그 물음에 먼저");
     }
 
     @Test void stuckAndCharacterAskAtMostTwiceThenTheCoachDecides() {
@@ -157,9 +158,9 @@ class PurposeLoopTest {
                 kind(PracticeLoopRouter.Kind.QUESTION), 2);
         assertThat(stayedTwice.advanced() && stayedTwice.asked()).as("두 번 머물러 넘어가도 물음엔 먼저 답한다").isTrue();
         var cell = PurposeRouter.Turn.moving(PurposeRouter.Purpose.CHARACTER, "cell", "답", false, "view");
-        assertThat(PurposeLoop.instruction(cell, state("{}"), "엄마요")).doesNotContain("(영상)으로 채운다");
+        assertThat(PurposeLoop.instruction(cell, state("{}"), "엄마요", null)).doesNotContain("(영상)으로 채운다");
         var wrap = PurposeRouter.Turn.moving(PurposeRouter.Purpose.CHARACTER, "wrap", "답", false, "cell");
-        assertThat(PurposeLoop.instruction(wrap, state("{}"), "엄마요")).contains("(영상)으로 채운다", "다른 가능성");
+        assertThat(PurposeLoop.instruction(wrap, state("{}"), "엄마요", null)).contains("(영상)으로 채운다", "다른 가능성");
     }
 
     @Test void theReplyCapForcesTheWrap() {
@@ -278,7 +279,7 @@ class PurposeLoopTest {
         ObjectNode state = StructuredJson.MAPPER.createObjectNode();
         var opening = PurposeLoop.extract("<카드>\n잘 된 곳: 0:03 붙잡는 게 보여요\n아쉬운 곳: 0:12 화내는 쪽으로 들려요\n</카드>");
         PurposeLoop.rememberOpening(state, PurposeRouter.Purpose.EVALUATE, opening,
-                "대사 확인: 확인됨\n대사 시간: 0:03 \"가르쳐 줘\"\n장면: 이별 직후 | 헬레네 | 연인");
+                "대사 확인: 확인됨\n대사 시간: 0:03 \"가르쳐 줘\"\n장면: 이별 직후 | 헬레네 | 연인", true);
         var view = PurposeLoop.view("evaluate", state);
         assertThat(view.step()).isEqualTo("card");
         assertThat(view.choices()).extracting(PurposeView.Choice::label).containsExactly("코치와 같이 고치기", "다른 것도 봐 주세요");
@@ -287,10 +288,10 @@ class PurposeLoopTest {
         assertThat(view.scene().partner()).isEqualTo("연인");
 
         var wrap = PurposeRouter.Turn.moving(PurposeRouter.Purpose.EVALUATE, "wrap", "버튼", true, "method");
-        PurposeLoop.remember(state, wrap, PurposeLoop.extract("정리\n<보기>\n남은 버튼\n</보기>"));
+        PurposeLoop.remember(state, wrap, PurposeLoop.extract("정리\n<보기>\n남은 버튼\n</보기>"), true);
         assertThat(PurposeLoop.view("evaluate", state).choices()).as("정리 뒤에는 버튼이 없다").isEmpty();
         var wrapped = StructuredJson.MAPPER.createObjectNode();
-        PurposeLoop.remember(wrapped, wrap, PurposeLoop.extract("정리"), "\"취소해\"에서 붙잡듯 말해 봐도 좋아요");
+        PurposeLoop.remember(wrapped, wrap, PurposeLoop.extract("정리"), "\"취소해\"에서 붙잡듯 말해 봐도 좋아요", true);
         assertThat(PurposeLoop.view("evaluate", wrapped).card().next().text()).as("정리의 행동이 카드의 다음 테이크").isEqualTo("\"취소해\"에서 붙잡듯 말해 봐도 좋아요");
         assertThat(PurposeLoop.view(null, state)).isNull();
     }
@@ -323,14 +324,14 @@ class PurposeLoopTest {
         ObjectNode state = StructuredJson.MAPPER.createObjectNode();
         PurposeLoop.rememberAnswer(state, "reason", "  감정이  안 따라와요 ");
         var turn = PurposeRouter.Turn.moving(PurposeRouter.Purpose.STUCK, "line", "버튼", true, "reason");
-        String instruction = PurposeLoop.instruction(turn, state, "감정이 안 따라와요");
+        String instruction = PurposeLoop.instruction(turn, state, "감정이 안 따라와요", null);
         assertThat(instruction).contains("목적: 막힌 곳 풀기", "이번 응답이 하는 단계: 어느 대사인지",
                 "배우가 「어떻게 막혔는지」 질문에 한 답: 감정이 안 따라와요", "(버튼을 눌렀다)", "[막힌 곳 풀기의 길]");
     }
 
     @Test void everyPurposeHasAFirstPrompt() {
         for (var purpose : PurposeRouter.Purpose.values()) {
-            assertThat(PurposeLoop.firstPrompt(purpose)).startsWith("역할:").contains("<설계>", "</코치>");
+            assertThat(PurposeLoop.firstPrompt(purpose, null)).startsWith("역할:").contains("<설계>", "</코치>");
         }
     }
 
@@ -339,6 +340,45 @@ class PurposeLoopTest {
         assertThat(VisibleCoachText.visible("정리예요.\n<인물 카드>\n누구: 망설이는 사람\n</인물 카드>", false)).isEqualTo("정리예요.\n");
         JsonNode none = null;
         assertThat(PurposeLoop.view("stuck", none).step()).isEqualTo("reason");
+    }
+
+    // ---- 한국어가 아닌 대화 ----
+
+    @Test void anActorWhoDoesNotUseKoreanGetsTheLanguageDirectiveAtTheEndOfBothPrompts() {
+        var turn = PurposeRouter.Turn.moving(PurposeRouter.Purpose.TALK_STUCK, "line", "답", false, "reason");
+        for (String prompt : List.of(PurposeLoop.firstPrompt(PurposeRouter.Purpose.TALK_STUCK, Locale.ENGLISH),
+                PurposeLoop.instruction(turn, state("{}"), "I freeze at the end", Locale.ENGLISH))) {
+            assertThat(prompt).contains("[Output language]", "in English", "Keep every tag, field name and fixed value in Korean")
+                    .endsWith("at most 30 characters.");
+        }
+        assertThat(PurposeLoop.firstPrompt(PurposeRouter.Purpose.TALK_STUCK, Locale.KOREAN))
+                .isEqualTo(PurposeLoop.firstPrompt(PurposeRouter.Purpose.TALK_STUCK, null)).doesNotContain("[Output language]");
+    }
+
+    @Test void fixedButtonsAreShownInEnglishAndStillReadAsTheSameButton() {
+        ObjectNode state = StructuredJson.MAPPER.createObjectNode();
+        PurposeLoop.rememberOpening(state, PurposeRouter.Purpose.TALK_STUCK,
+                PurposeLoop.extract("<보기>\nI can't feel it\nNot sure\n</보기>"), "", false);
+        assertThat(PurposeLoop.view("talk:stuck", state).choices()).extracting(PurposeView.Choice::label)
+                .containsExactly("I can't feel it", "Not sure");
+        assertThat(PurposeLoop.pressed(state, "Not sure")).isEqualTo(PurposeRouter.DONT_KNOW);
+        assertThat(PurposeLoop.pressed(state, "I can't feel it")).isEqualTo("I can't feel it");
+
+        ObjectNode card = StructuredJson.MAPPER.createObjectNode();
+        PurposeLoop.rememberOpening(card, PurposeRouter.Purpose.EVALUATE, PurposeLoop.extract(""), "", false);
+        var labels = PurposeLoop.view("evaluate", card).choices().stream().map(PurposeView.Choice::label).toList();
+        assertThat(labels).containsExactly("Fix it with the coach", "Show me something else");
+        assertThat(labels).extracting(label -> PurposeLoop.pressed(card, label))
+                .containsExactly(PurposeRouter.FIX_TOGETHER, PurposeRouter.ANOTHER);
+    }
+
+    @Test void theCharacterCardNamesItsCellsInTheActorsLanguage() {
+        ObjectNode state = StructuredJson.MAPPER.createObjectNode();
+        PurposeLoop.rememberOpening(state, PurposeRouter.Purpose.TALK_CHARACTER,
+                PurposeLoop.extract("<인물 카드>\n누구: someone holding back (내 말)\n바라는 것: to be asked to stay (같이 찾음)\n</인물 카드>"), "", false);
+        assertThat(PurposeLoop.view("talk:character", state).characterCard().cells()).extracting(PurposeView.Cell::label, PurposeView.Cell::value)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("Who", "someone holding back"),
+                        org.assertj.core.groups.Tuple.tuple("Wants", "to be asked to stay"));
     }
 
     // ---- 영상 없이 말로 (SOMA-745) ----
@@ -362,10 +402,10 @@ class PurposeLoopTest {
         assertThat(PurposeLoop.turnPrompt(PurposeRouter.Purpose.STUCK)).isEqualTo(PurposeLoop.turnPrompt());
         assertThat(PurposeLoop.turnPrompt(PurposeRouter.Purpose.TALK_STUCK)).startsWith(PurposeLoop.turnPrompt())
                 .contains("[영상 없이 말로 하는 코칭]");
-        assertThat(PurposeLoop.firstPrompt(PurposeRouter.Purpose.CHARACTER)).doesNotContain("[영상 없이 말로 하는 코칭]");
+        assertThat(PurposeLoop.firstPrompt(PurposeRouter.Purpose.CHARACTER, null)).doesNotContain("[영상 없이 말로 하는 코칭]");
         for (PurposeRouter.Purpose purpose : List.of(PurposeRouter.Purpose.TALK_STUCK, PurposeRouter.Purpose.TALK_CHARACTER,
                 PurposeRouter.Purpose.CONCERN)) {
-            assertThat(PurposeLoop.firstPrompt(purpose)).contains("[영상 없이 말로 하는 코칭]", "영상 없이]");
+            assertThat(PurposeLoop.firstPrompt(purpose, null)).contains("[영상 없이 말로 하는 코칭]", "영상 없이]");
             assertThat(PurposeLoop.talkOpening(purpose)).contains("영상 없이", PurposeLoop.label(purpose));
         }
     }
@@ -375,14 +415,14 @@ class PurposeLoopTest {
                 PurposeRouter.Purpose.CONCERN)) {
             for (String step : purpose.steps.subList(1, purpose.steps.size())) {
                 var turn = PurposeRouter.Turn.moving(purpose, step, "답", false, null);
-                assertThat(PurposeLoop.instruction(turn, null, "말")).as(purpose + " " + step).contains("[이번 응답]", "영상 없이");
+                assertThat(PurposeLoop.instruction(turn, null, "말", null)).as(purpose + " " + step).contains("[이번 응답]", "영상 없이");
             }
         }
     }
 
     @Test void aTalkStuckAnswerThatQuotesTheLineSkipsWhichLine() {
         ObjectNode state = StructuredJson.MAPPER.createObjectNode();
-        PurposeLoop.rememberOpening(state, PurposeRouter.Purpose.TALK_STUCK, PurposeLoop.extract(""), "");
+        PurposeLoop.rememberOpening(state, PurposeRouter.Purpose.TALK_STUCK, PurposeLoop.extract(""), "", true);
         var quoted = PurposeRouter.decide(PurposeRouter.Purpose.TALK_STUCK, PurposeLoop.history(state), "\"취소해\"에서 울먹거려요", null,
                 new PracticeLoopRouter.Classified(PracticeLoopRouter.Kind.ANSWER, true, "model"), 1);
         assertThat(quoted.step()).isEqualTo("method");
@@ -390,18 +430,18 @@ class PurposeLoopTest {
                 new PracticeLoopRouter.Classified(PracticeLoopRouter.Kind.ANSWER, true, "model"), 1);
         assertThat(plain.step()).isEqualTo("line");
         var concern = StructuredJson.MAPPER.createObjectNode();
-        PurposeLoop.rememberOpening(concern, PurposeRouter.Purpose.CONCERN, PurposeLoop.extract(""), "");
+        PurposeLoop.rememberOpening(concern, PurposeRouter.Purpose.CONCERN, PurposeLoop.extract(""), "", true);
         assertThat(PurposeRouter.decide(PurposeRouter.Purpose.CONCERN, PurposeLoop.history(concern), "오디션이 무서워요", null,
                 new PracticeLoopRouter.Classified(PracticeLoopRouter.Kind.ANSWER, true, "model"), 1).step()).isEqualTo("need");
     }
 
     @Test void theTalkCharacterWrapAndDirectionNeverAskForVideoCells() {
         var wrap = PurposeRouter.Turn.directing(PurposeRouter.Purpose.TALK_CHARACTER, "답", false, null, false);
-        String instruction = PurposeLoop.instruction(wrap, null, "모르겠어요");
+        String instruction = PurposeLoop.instruction(wrap, null, "모르겠어요", null);
         assertThat(instruction).contains("배우가 한 말과 배우가 적은 대사로 직접 정한다", "(영상) 칸은 쓰지 않는다")
                 .doesNotContain("코치가 영상에서 본 것으로 직접 정한다");
         var take = StructuredJson.MAPPER.createObjectNode();
-        PurposeLoop.remember(take, wrap, PurposeLoop.extract(""), "지안 앞에서 기다려 봐도 좋아요");
+        PurposeLoop.remember(take, wrap, PurposeLoop.extract(""), "지안 앞에서 기다려 봐도 좋아요", true);
         assertThat(take.path(PurposeLoop.STATE_KEY).has("card")).as("인물 정리는 결과 카드를 만들지 않는다").isFalse();
     }
 
@@ -413,7 +453,7 @@ class PurposeLoopTest {
         assertThat(method.doing()).isEqualTo("answer");
         assertThat(method.wrap()).isFalse();
         assertThat(method.end()).isFalse();
-        assertThat(PurposeLoop.instruction(method, wrapped, "예시로 읽어줄 수 있어?")).contains("정리는 이미 했다");
+        assertThat(PurposeLoop.instruction(method, wrapped, "예시로 읽어줄 수 있어?", null)).contains("정리는 이미 했다");
         // 분류가 답이어도 물음표가 있으면 답한다(10/26 운영 2ccd52cd).
         var drama = PurposeRouter.decide(PurposeRouter.Purpose.TALK_STUCK, PurposeLoop.history(wrapped), "드라마에 나온 연기를 따라 하고싶으면 어떻게 하나요?", null, ANSWERED, 5);
         assertThat(drama.doing()).isEqualTo("answer");
@@ -441,12 +481,12 @@ class PurposeLoopTest {
         ObjectNode wrapped = state("{\"step\":3,\"questions\":2,\"choices\":[]}");
         var turn = PurposeRouter.decide(PurposeRouter.Purpose.TALK_STUCK, PurposeLoop.history(wrapped), "예시로 읽어줄 수 있어?", null,
                 kind(PracticeLoopRouter.Kind.METHOD), 3);
-        PurposeLoop.remember(wrapped, turn, PurposeLoop.extract("<코치>팁</코치>\n<보기>\n하나\n</보기>"));
+        PurposeLoop.remember(wrapped, turn, PurposeLoop.extract("<코치>팁</코치>\n<보기>\n하나\n</보기>"), true);
         assertThat(PurposeLoop.loop(wrapped).path("choices").size()).as("잘 모르겠어요도 붙이지 않는다").isZero();
         // 정리 전 답은 예전처럼 버튼과 잘 모르겠어요를 둔다.
         ObjectNode early = state("{\"step\":0,\"questions\":1}");
         var line = PurposeRouter.decide(PurposeRouter.Purpose.TALK_STUCK, PurposeLoop.history(early), "감정이 안 따라와요", null, ANSWERED, 1);
-        PurposeLoop.remember(early, line, PurposeLoop.extract("<코치>어느 대사요?</코치>\n<보기>\n첫 대사\n</보기>"));
+        PurposeLoop.remember(early, line, PurposeLoop.extract("<코치>어느 대사요?</코치>\n<보기>\n첫 대사\n</보기>"), true);
         assertThat(PurposeLoop.loop(early).path("choices").size()).isEqualTo(2);
     }
 
@@ -466,7 +506,7 @@ class PurposeLoopTest {
         assertThat(chip.wrap()).isTrue();
         assertThat(chip.direct()).isTrue();
         assertThat(chip.dontKnow()).isTrue();
-        assertThat(PurposeLoop.instruction(chip, line, "잘 모르겠어요")).contains("연습용 대사");
+        assertThat(PurposeLoop.instruction(chip, line, "잘 모르겠어요", null)).contains("연습용 대사");
         var early = state("{\"step\":0,\"questions\":1}");
         for (PurposeRouter.Purpose talk : List.of(PurposeRouter.Purpose.TALK_STUCK, PurposeRouter.Purpose.TALK_CHARACTER, PurposeRouter.Purpose.CONCERN)) {
             var written = PurposeRouter.decide(talk, PurposeLoop.history(early), "잘 모르겠어요", null, kind(PracticeLoopRouter.Kind.MISSED), 1);
@@ -509,6 +549,22 @@ class PurposeLoopTest {
                 .isEqualTo("cell");
     }
 
+    @Test void evaluationNeverReceivesATaskThatAsksAQuestion() {
+        for (String doing : List.of("answer", "accept", "easy", "propose", "method")) {
+            var turn = new PurposeRouter.Turn(PurposeRouter.Purpose.EVALUATE, "method", doing, false, false, "답", false, null, false, false, false);
+            assertThat(PurposeLoop.instruction(turn, null, "말", null)).as(doing).contains("물음표를 쓰지 않는다")
+                    .doesNotContain("질문 한 문장", "둘 중 고르는 질문");
+        }
+    }
+
+    @Test void buttonsWalkEveryStepWhileTypedAnswersStopAfterTwoQuestions() {
+        var afterTwoQuestions = PurposeLoop.history(state("{\"step\":1,\"questions\":2}"));
+        assertThat(PurposeRouter.decide(PurposeRouter.Purpose.STUCK, afterTwoQuestions, "0:12 \"취소해\"", "0:12 \"취소해\"", null, 2).doing())
+                .isEqualTo("seen");
+        assertThat(PurposeRouter.decide(PurposeRouter.Purpose.STUCK, afterTwoQuestions, "취소해 할 때요", null, ANSWERED, 2).doing())
+                .isEqualTo("wrap");
+    }
+
     @Test void talkSecondRepliesGiveSomethingToTryAndMayRunLonger() {
         for (String step : List.of("line", "need", "cell")) {
             var purpose = switch (step) {
@@ -517,15 +573,15 @@ class PurposeLoopTest {
                 default -> PurposeRouter.Purpose.TALK_CHARACTER;
             };
             var turn = PurposeRouter.Turn.moving(purpose, step, "답", false, null);
-            assertThat(PurposeLoop.givesFirst(purpose, turn)).as(step).isTrue();
-            assertThat(PurposeLoop.instruction(turn, null, "말")).as(step).contains("해 봐도 좋아요", "90자 안쪽");
+            assertThat(PurposeLoop.replyLength(purpose, turn).target()).as(step).isEqualTo(90);
+            assertThat(PurposeLoop.instruction(turn, null, "말", null)).as(step).contains("해 봐도 좋아요", "90자 안쪽");
         }
-        assertThat(PurposeLoop.givesFirst(PurposeRouter.Purpose.STUCK, PurposeRouter.Turn.moving(PurposeRouter.Purpose.STUCK, "line", "답", false, null)))
-                .as("영상 있는 막힌 곳은 그대로").isFalse();
-        assertThat(PurposeLoop.firstPrompt(PurposeRouter.Purpose.TALK_CHARACTER)).contains("어떤 작품의 누구예요?", "아직 대본이 없어요")
+        assertThat(PurposeLoop.replyLength(PurposeRouter.Purpose.STUCK, PurposeRouter.Turn.moving(PurposeRouter.Purpose.STUCK, "line", "답", false, null)))
+                .as("영상 있는 막힌 곳은 그대로").isEqualTo(ReplyLength.SHORT);
+        assertThat(PurposeLoop.firstPrompt(PurposeRouter.Purpose.TALK_CHARACTER, null)).contains("어떤 작품의 누구예요?", "아직 대본이 없어요")
                 .doesNotContain("어떤 사람이라고 봤어요?\" 또는");
         var answered = state("{\"step\":1,\"answers\":{\"view\":\"햄릿의 오필리아\"}}");
-        assertThat(PurposeLoop.instruction(PurposeRouter.Turn.moving(PurposeRouter.Purpose.TALK_CHARACTER, "cell", "답", false, "view"), answered, "말"))
+        assertThat(PurposeLoop.instruction(PurposeRouter.Turn.moving(PurposeRouter.Purpose.TALK_CHARACTER, "cell", "답", false, "view"), answered, "말", null))
                 .contains("배우가 「어떤 작품의 누구인지」 질문에 한 답: 햄릿의 오필리아");
     }
 

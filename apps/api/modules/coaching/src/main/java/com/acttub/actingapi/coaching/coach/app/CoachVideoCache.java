@@ -29,7 +29,7 @@ import com.acttub.actingapi.platform.observability.FailureReporter;
  * 영상으로 재 보니 올리기 3.7초 + 처리 대기 4.1초로, 답 하나 대기(중간값 17.6초)의 절반 가까이였다. 그래서 대화가 이어지는 동안은
  * 처음 올린 영상을 서버 메모리에 기억해 두고 다시 쓴다.
  *
- * <p>지우는 때: 대화가 닫히거나 답이 실패하면 바로, 마지막으로 쓴 뒤 {@code idle} 동안 다시 쓰지 않으면.
+ * <p>지우는 때: 대화가 닫히면 바로, 마지막으로 쓴 뒤 {@code idle} 동안 다시 쓰지 않으면. 답만 실패했으면 남긴다 — 배우가 다시 보낸다.
  * 원본(저장소 키·etag)이 바뀌면 옛 영상을 지우고 다시 올린다.
  * {@code idle} 이 0 이면 아무것도 기억하지 않는다 — 예전처럼 답마다 올리고 지운다(롤백).
  *
@@ -86,7 +86,8 @@ public final class CoachVideoCache implements AutoCloseable {
     public record Prepared(DirectVideoModel.InputInspection inspection, DirectVideoModel.Video video) { }
 
     private record Entry(Key key, DirectVideoModel.Video video, Instant lastUsed) { }
-    private record Warm(Key key, CompletableFuture<Prepared> result, Instant started) { }
+    /** @param duration 올리기 끝 준비가 원본을 받아 잰 길이(밀리초). 재지 못했으면 null 로 끝난다. 회차 준비에는 없다 */
+    private record Warm(Key key, CompletableFuture<Prepared> result, Instant started, CompletableFuture<Integer> duration) { }
 
     private final DirectVideoModel model;
     private final Duration idle;
@@ -209,6 +210,11 @@ public final class CoachVideoCache implements AutoCloseable {
         return entry.video();
     }
 
+    /** {@link #take} 와 같지만 이 서버가 기억하는 것만 본다. 첫 답은 늘 새 영상이라 다른 서버의 것까지 찾지 않는다. */
+    DirectVideoModel.Video kept(Key key) {
+        return enabled() && key != null && entries.containsKey(key.practiceId()) ? take(key) : null;
+    }
+
     /** 대화가 이어진다 — 다음 답에서 다시 쓰도록 기억한다. 같은 회차의 다른 영상이 있었으면 그 영상은 지운다. */
     public void keep(Key key, DirectVideoModel.Video video) {
         if (!enabled() || key == null || video == null) return;
@@ -216,7 +222,7 @@ public final class CoachVideoCache implements AutoCloseable {
         if (previous != null && !same(previous.video(), video)) delete(previous.video());
     }
 
-    /** 대화가 닫혔거나 답이 실패했다. 기억한 영상을 지우고, 지운 영상을 돌려준다(없으면 null). */
+    /** 대화가 닫혔다. 기억한 영상을 지우고, 지운 영상을 돌려준다(없으면 null). */
     public DirectVideoModel.Video forget(UUID practiceId) {
         if (practiceId == null) return null;
         Warm warm = warming.remove(practiceId);
@@ -238,7 +244,7 @@ public final class CoachVideoCache implements AutoCloseable {
     public boolean warm(Key key, Supplier<Prepared> work) {
         if (!enabled() || key == null || key.practiceId() == null || work == null) return false;
         var result = new CompletableFuture<Prepared>();
-        Warm warm = new Warm(key, result, clock.instant());
+        Warm warm = new Warm(key, result, clock.instant(), null);
         Warm previous = warming.put(key.practiceId(), warm);
         if (previous != null) discard(previous);
         start(result, work, "CoachVideoCache.warm");
@@ -248,12 +254,14 @@ public final class CoachVideoCache implements AutoCloseable {
     /**
      * 올리기가 끝난 원본의 준비를 뒤에서 시작한다. 회차가 아직 없어 원본(저장소 키·etag)으로 기억하고, 첫 질문의
      * {@link #claimWarm} 이 같은 원본이면 가져간다. 같은 원본의 준비가 이미 있으면 다시 하지 않는다.
+     *
+     * @param duration {@code work} 가 원본을 받아 재면 알려 줄 길이({@link #sourceDuration})
      */
-    public boolean warmSource(String objectKey, String etag, Supplier<Prepared> work) {
+    public boolean warmSource(String objectKey, String etag, CompletableFuture<Integer> duration, Supplier<Prepared> work) {
         if (!enabled() || objectKey == null || objectKey.isBlank() || work == null) return false;
         Key key = new Key(null, objectKey, etag);
         var result = new CompletableFuture<Prepared>();
-        if (sourceWarming.putIfAbsent(sourceId(key), new Warm(key, result, clock.instant())) != null) return false;
+        if (sourceWarming.putIfAbsent(sourceId(key), new Warm(key, result, clock.instant(), duration)) != null) return false;
         start(result, work, "CoachVideoCache.warmSource");
         return true;
     }
@@ -282,6 +290,22 @@ public final class CoachVideoCache implements AutoCloseable {
             return false;
         }
         return true;
+    }
+
+    /**
+     * 올리기 끝에서 준비하고 있는 이 원본의 길이(밀리초). 아직 받는 중이면 {@code wait} 까지 기다린다. 준비가 없거나, 실패했거나,
+     * 이미 다른 회차가 가져갔으면 null 이다 — 그때는 분석 작업이 원본을 받아 다시 준비한다.
+     */
+    Integer sourceDuration(Key key, Duration wait) {
+        Warm warm = warmingSource(key) ? sourceWarming.get(sourceId(key)) : null;
+        if (warm == null) return null;
+        try {
+            Integer measured = warm.duration().get(wait.toMillis(), TimeUnit.MILLISECONDS);
+            return warmingSource(key) ? measured : null;
+        } catch (TimeoutException | ExecutionException | InterruptedException notReady) {
+            if (notReady instanceof InterruptedException) Thread.currentThread().interrupt();
+            return null;
+        }
     }
 
     private void start(CompletableFuture<Prepared> result, Supplier<Prepared> work, String where) {

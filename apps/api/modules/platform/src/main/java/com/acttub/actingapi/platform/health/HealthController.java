@@ -2,6 +2,7 @@ package com.acttub.actingapi.platform.health;
 
 import java.util.List;
 
+import com.acttub.actingapi.platform.config.GeminiModel;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessLevel;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,14 +22,14 @@ import org.springframework.web.bind.annotation.RestController;
 @Access(AccessLevel.OUTSIDE_GATE)
 public class HealthController {
 
-    /** 영상 분석이 쓰는 Gemini 모델명. 기본값은 이관 전 파이썬 구현과 같게 두었다. */
+    /** 코칭과 영상 분석이 쓰는 Gemini 모델명. */
     private final String model;
     /** {@code RENDER_GIT_COMMIT} 의 앞 7자, 미설정 시 {@code "unknown"}. */
     private final String commit;
     private final ApplicationAvailability availability;
 
     public HealthController(
-            @Value("${GEMINI_MODEL:gemini-2.5-flash}") String model,
+            @Value(GeminiModel.VALUE) String model,
             @Value("${RENDER_GIT_COMMIT:unknown}") String renderGitCommit,
             ApplicationAvailability availability) {
         this.model = model;

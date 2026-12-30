@@ -12,7 +12,7 @@ import com.acttub.actingapi.platform.web.ApiException;
  * 예전처럼 원본 fp32 를 받는다. 파일 목록과 크기·해시는 그 묶음의 정본이라 바뀌면 판(prefix)을 새로 만든다.
  */
 public final class VoiceModelService {
-    static final int EXPIRES_IN_SECONDS = 3600;
+    public static final int EXPIRES_IN_SECONDS = 3600;
 
     public record File(String name, long bytes, String sha256, String url) {}
 

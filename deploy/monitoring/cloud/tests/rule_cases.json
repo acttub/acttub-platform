@@ -2108,5 +2108,142 @@
         ]
       }
     ]
+  },
+  {
+    "name": "5분마다 죽고 1분 뒤 뜨는 api 는 세 번째 재시작부터 울린다",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "process_start_time_seconds{job=\"api\",environment=\"dev\"}",
+        "values": "100+0x3 _ 400+0x3 _ 700+0x3 _ 1000+0x3 _ 1300+0x3"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "14m",
+        "alertname": "api-restarts",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "15m",
+        "alertname": "api-restarts",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      },
+      {
+        "eval_time": "19m",
+        "alertname": "api-restarts",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "무중단 배포 한 번은 옛 api 와 새 api 를 번갈아 읽어도 한 번으로 센다",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "process_start_time_seconds{job=\"api\",environment=\"dev\"}",
+        "values": "100+0x5 400 100 400 100 400 100 400+0x30"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "9m",
+        "alertname": "api-restarts",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "12m",
+        "alertname": "api-restarts",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "30m",
+        "alertname": "api-restarts",
+        "exp_alerts": []
+      }
+    ]
+  },
+  {
+    "name": "재시작이 멈추면 30분 뒤 풀린다",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "process_start_time_seconds{job=\"api\",environment=\"dev\"}",
+        "values": "100 200 300 400+0x60"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "3m",
+        "alertname": "api-restarts",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      },
+      {
+        "eval_time": "20m",
+        "alertname": "api-restarts",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      },
+      {
+        "eval_time": "40m",
+        "alertname": "api-restarts",
+        "exp_alerts": []
+      }
+    ]
+  },
+  {
+    "name": "AI 작업 대기 지연 threshold/recovery boundary",
+    "interval": "1m",
+    "input_series": [
+      {
+        "series": "up{job=\"api\",environment=\"dev\"}",
+        "values": "1+0x10"
+      },
+      {
+        "series": "acttub_ai_jobs_oldest_wait_seconds{environment=\"dev\"}",
+        "values": "540 600 660 0 0"
+      }
+    ],
+    "alert_rule_test": [
+      {
+        "eval_time": "1m",
+        "alertname": "ai-jobs-wait",
+        "exp_alerts": []
+      },
+      {
+        "eval_time": "2m",
+        "alertname": "ai-jobs-wait",
+        "exp_alerts": [
+          {
+            "exp_labels": {},
+            "exp_annotations": {}
+          }
+        ]
+      },
+      {
+        "eval_time": "3m",
+        "alertname": "ai-jobs-wait",
+        "exp_alerts": []
+      }
+    ]
   }
 ]

@@ -1,7 +1,5 @@
 package com.acttub.actingapi.platform.schema;
 
-import jakarta.persistence.Converter;
-
 /**
  * {@code practices.experience_version} 의 값 — 그 회차가 탄 코칭 갈래 (practice.start, ADR-027).
  *
@@ -24,12 +22,5 @@ public enum ExperienceVersion implements PgEnum {
     @Override
     public String dbValue() {
         return dbValue;
-    }
-
-    @Converter(autoApply = false)
-    public static class JpaConverter extends PgEnumConverter<ExperienceVersion> {
-        public JpaConverter() {
-            super(ExperienceVersion.class);
-        }
     }
 }

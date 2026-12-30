@@ -40,6 +40,9 @@ public class RefreshTokenEntity extends AppGeneratedUuidEntity {
     @Column(name = "revoked_at")
     Instant revokedAt;
 
+    @Column(name = "discarded_at")
+    Instant discardedAt;
+
     protected RefreshTokenEntity() {
     }
 
@@ -78,6 +81,10 @@ public class RefreshTokenEntity extends AppGeneratedUuidEntity {
         return revokedAt;
     }
 
+    public Instant getDiscardedAt() {
+        return discardedAt;
+    }
+
     public String getDeviceInfo() {
         return deviceInfo;
     }
@@ -89,5 +96,11 @@ public class RefreshTokenEntity extends AppGeneratedUuidEntity {
 
     public void revoke(Instant now) {
         revokedAt = now;
+    }
+
+    /** 앱이 받지 못했다고 보고 버린다. 대신 준 토큰에 이어 두어, 뒤에 이 토큰이 나타나도 같은 세션을 찾아간다. */
+    public void discard(UUID replacement, Instant now) {
+        discardedAt = now;
+        replaceWith(replacement, now);
     }
 }

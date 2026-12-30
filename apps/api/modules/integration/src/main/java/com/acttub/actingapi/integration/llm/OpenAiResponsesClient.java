@@ -43,12 +43,11 @@ public class OpenAiResponsesClient implements TextGenerator {
     private final String featureKeyName;
 
     static final String LEGACY_KEY = "OPENAI_API_KEY";
-    static final String COACH_KEY = "OPENAI_COACH_API_KEY";
 
-    /** 기존/비직접 코칭용 기본 클라이언트: OPENAI_COACH_API_KEY, 없으면 OPENAI_API_KEY. */
+    /** 공용 키(OPENAI_API_KEY) 클라이언트. 기능은 {@link OpenAiTextGenerators} 가 내주는 전용 키 클라이언트로 부른다. */
     @Autowired
     public OpenAiResponsesClient(ObjectMapper objectMapper, AiGateway gateway) {
-        this(objectMapper, COACH_KEY, gateway);
+        this(objectMapper, LEGACY_KEY, gateway);
     }
 
     /** 기능 전용 키 변수를 지정한 클라이언트. 비어 있으면 OPENAI_API_KEY 로 대체한다. */
@@ -68,7 +67,7 @@ public class OpenAiResponsesClient implements TextGenerator {
             OpenAiHttpTransport transport,
             AiGateway gateway,
             Function<String, String> environment) {
-        this(objectMapper, transport, transport, timeout -> transport, gateway, environment, COACH_KEY);
+        this(objectMapper, transport, transport, timeout -> transport, gateway, environment, LEGACY_KEY);
     }
 
     OpenAiResponsesClient(
@@ -78,7 +77,7 @@ public class OpenAiResponsesClient implements TextGenerator {
             Function<Duration, OpenAiHttpTransport> timedTransports,
             AiGateway gateway,
             Function<String, String> environment) {
-        this(objectMapper, transport, boundedTransport, timedTransports, gateway, environment, COACH_KEY);
+        this(objectMapper, transport, boundedTransport, timedTransports, gateway, environment, LEGACY_KEY);
     }
 
     OpenAiResponsesClient(
@@ -111,8 +110,9 @@ public class OpenAiResponsesClient implements TextGenerator {
         body.put("model", model);
         body.put("instructions", instructions);
         body.put("input", input);
+        // 넣고 받은 글을 OpenAI 쪽에 남기지 않는다. 빼면 그쪽 기본값이 저장이다.
+        body.put("store", false);
         if (options != null) {
-            body.put("store", false);
             body.put("max_output_tokens", options.maxOutputTokens());
             body.putObject("reasoning").put("effort", options.reasoningEffort());
             if (options.schema() != null) {
@@ -185,7 +185,8 @@ public class OpenAiResponsesClient implements TextGenerator {
         String key = ApiKeys.firstNonBlank(value(featureKeyName), value(LEGACY_KEY));
         if (key.isEmpty()) {
             throw new IllegalStateException(
-                    "OpenAI 호출에는 " + featureKeyName + " 또는 " + LEGACY_KEY + " 환경변수가 필요합니다.");
+                    "OpenAI 호출에는 " + (LEGACY_KEY.equals(featureKeyName) ? "" : featureKeyName + " 또는 ") + LEGACY_KEY
+                            + " 환경변수가 필요합니다.");
         }
         return key;
     }

@@ -1,6 +1,7 @@
 package com.acttub.actingapi.reading.reading.domain;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,15 +25,21 @@ public record LineResult(UUID lineId, String outcome, int misses, String said) {
      * 한 번이고, 같은 말을 다시 보내도 같은 결과다). 비교하지 않는 말(무발화·한도 초과)은 넣지 않는다.
      *
      * @param texts 보낸 줄의 원문
+     * @param compared 미리 견준 결과({@link #compare}). 여기 없는 짝(그사이 원문이 바뀐 줄)은 지금 견준다
      */
-    public static List<LineResult> merge(List<LineResult> stored, List<LineReport> incoming, Map<UUID, String> texts) {
+    public static List<LineResult> merge(
+            List<LineResult> stored, List<LineReport> incoming, Map<UUID, String> texts, Map<Pair, LineMatch.Result> compared) {
         Map<UUID, LineResult> byLine = new LinkedHashMap<>();
         for (LineResult result : stored) {
             byLine.put(result.lineId(), result);
         }
         for (LineReport report : incoming) {
             LineResult result = switch (report) {
-                case LineReport.Said said -> judge(said, texts.get(said.lineId()));
+                case LineReport.Said said -> {
+                    Pair pair = new Pair(said.said(), texts.get(said.lineId()));
+                    LineMatch.Result match = compared.get(pair);
+                    yield judge(said, match == null ? LineMatch.compare(pair.said(), pair.target()) : match);
+                }
                 case LineReport.Reported reported ->
                         new LineResult(reported.lineId(), reported.outcome(), reported.misses(), null);
             };
@@ -43,8 +50,23 @@ public record LineResult(UUID lineId, String outcome, int misses, String said) {
         return new ArrayList<>(byLine.values());
     }
 
-    private static LineResult judge(LineReport.Said report, String target) {
-        return switch (LineMatch.compare(report.said(), target)) {
+    /** 견주는 두 글 — 말한 것과 원문. */
+    public record Pair(String said, String target) {
+    }
+
+    /** 말한 것을 보낸 줄을 원문과 견준다. 회차를 잠그기 전에 부른다 — 긴 줄이 많으면 견주는 동안 다른 요청이 기다린다. */
+    public static Map<Pair, LineMatch.Result> compare(List<LineReport> incoming, Map<UUID, String> texts) {
+        Map<Pair, LineMatch.Result> compared = new HashMap<>();
+        for (LineReport report : incoming) {
+            if (report instanceof LineReport.Said said) {
+                compared.computeIfAbsent(new Pair(said.said(), texts.get(said.lineId())), pair -> LineMatch.compare(pair.said(), pair.target()));
+            }
+        }
+        return compared;
+    }
+
+    private static LineResult judge(LineReport.Said report, LineMatch.Result match) {
+        return switch (match) {
             case PASS -> new LineResult(report.lineId(), PASSED, 0, report.said());
             case MISS -> new LineResult(report.lineId(), UNMATCHED, 1, report.said());
             case NO_SPEECH, TOO_LONG -> null;

@@ -65,11 +65,8 @@ class PracticeDeletionStoreIT {
     @BeforeEach
     void setUp() {
         jdbc.execute("TRUNCATE TABLE users, consent_documents CASCADE");
-        retentionDocument = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO consent_documents(id,type,version,title,body,required,published_at)
-                VALUES (?,'retention','v1','보관','보관 본문',false,?)
-                """, retentionDocument, timestamp(now.minusSeconds(86_400)));
+        retentionDocument = retentionDocument("ko", now.minusSeconds(86_400));
+        retentionDocument("en", now.minusSeconds(86_399));
         user = user();
         other = user();
         SqlRecorder.STATEMENTS.get().clear();
@@ -258,6 +255,16 @@ class PracticeDeletionStoreIT {
     private UUID user() {
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", id);
+        return id;
+    }
+
+    /** 발행기는 한국어 문서를 먼저, 번역본을 그 뒤에 넣는다. 회원의 결정은 한국어 문서에만 적힌다. */
+    private UUID retentionDocument(String locale, Instant publishedAt) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO consent_documents(id,type,version,locale,title,body,required,published_at)
+                VALUES (?,'retention','v1',?,'보관','보관 본문',false,?)
+                """, id, locale, timestamp(publishedAt));
         return id;
     }
 

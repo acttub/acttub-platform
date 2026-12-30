@@ -251,7 +251,7 @@
       "post" : {
         "tags" : [ "v2-practices" ],
         "summary" : "Create Practice Journal",
-        "description" : "고정 질문 4개의 답으로 그 회차의 배우 일지를 만든다. 서버가 코칭 대화로 자동 칸(오늘 한 연습·장면과 인물·받은 피드백)을\n만들고 배우의 답은 고치지 않고 그대로 둔다. 자동 칸을 만들지 못하면 배우의 답만으로 저장한다(draft_status=failed).\n새로 만들면 201, 이미 있으면 다시 만들지 않고 그 일지를 200 으로 준다. 없는 회차·남의 회차는 404 practice_not_found.",
+        "description" : "고정 질문 4개의 답으로 그 회차의 배우 일지를 만든다. 배우의 답은 고치지 않고 그대로 두고 자동 칸(오늘 한 연습·장면과 인물·\n받은 피드백)은 비운다(draft_status=ready).\n새로 만들면 201, 이미 있으면 다시 만들지 않고 그 일지를 200 으로 준다. 없는 회차·남의 회차는 404 practice_not_found.",
         "operationId" : "create_practice_journal_v2_practices__practice_id__journal_post",
         "parameters" : [ {
           "name" : "practice_id",
@@ -465,42 +465,6 @@
                 }
               }
             }
-          },
-          "422" : {
-            "description" : "Validation Error",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "HTTPBearer" : [ ]
-        } ]
-      }
-    },
-    "/v2/me/web-attribution" : {
-      "put" : {
-        "tags" : [ "v2-me" ],
-        "summary" : "Record Web Attribution",
-        "description" : "웹 주소에서 받은 안전한 UTM을 현재 계정의 최초 유입 출처로 적는다. 인증과 현재 개인정보\n수집·이용 동의만 필요해 게스트도 프로필 없이 부를 수 있다. source=web_utm,\nplatform=web은 서버가 고정한다. 같은 계정에 다시 보내면 처음 값을 유지한 채 204다.\n이 값은 클라이언트 자기 보고 유입이며 광고 플랫폼 귀속과 별개다.",
-        "operationId" : "record_web_attribution_v2_me_web_attribution_put",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/WebAttributionRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "204" : {
-            "description" : "Successful Response"
           },
           "422" : {
             "description" : "Validation Error",
@@ -1385,7 +1349,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Create Script Upload",
-        "description" : "대본 원본 파일을 올릴 자리를 내준다. 기기는 upload_url 에 Content-Type: content_type 으로 파일을 PUT 하고\n(주소는 15분, 크기는 byte_size 로 서명에 묶인다) complete 를 부른다. 50,000,000바이트 초과 422\nscript_file_too_large, 확장자가 txt·docx·pdf·hwp·hwpx 밖이면 422 script_file_unreadable, 동의 없음 403\nscript_split_consent_required, 스토리지 없음 503 storage_not_configured.",
+        "description" : "대본 원본 파일을 올릴 자리를 내준다. 기기는 upload_url 에 Content-Type: content_type 으로 파일을 PUT 하고\n(주소는 15분, 크기는 byte_size 로 서명에 묶인다) complete 를 부른다. 50,000,000바이트 초과 422\nscript_file_too_large, 확장자가 txt·docx·pdf·hwp·hwpx 밖이면 422 script_file_unreadable, 동의 없음 403\nscript_split_consent_required, 24시간 동안 50개를 넘겨 받으면 429 script_split_daily_limit, 스토리지 없음\n503 storage_not_configured.",
         "operationId" : "create_script_upload_v2_reading_uploads_post",
         "requestBody" : {
           "content" : {
@@ -1428,7 +1392,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Complete Script Upload",
-        "description" : "올라온 파일을 받아 글자를 뽑아 둔다. 끝나면 204 이고 다시 불러도(대본에 연결된 뒤에도) 204 다. 그 뒤\nPOST /v2/reading/imports 에 upload_id 를 싣는다. 아직 안 올라왔으면 422 script_upload_not_ready, 글자를 못\n뽑으면(형식 밖·한글 97·스캔한 PDF·암호·깨진 파일·빈 문서·받기와 뽑기 45초 초과) 422 script_file_unreadable,\n뽑은 글이 100,000자를 넘으면 422 script_too_long, 서버의 읽기 자리(한 번에 하나)가 10초 안에 나지 않으면 429\nscript_upload_busy, 없는 것과 남의 것은 404 script_upload_not_found.",
+        "description" : "올라온 파일을 받아 글자를 뽑아 둔다. 끝나면 204 이고 다시 불러도(대본에 연결된 뒤에도) 204 다. 그 뒤\nPOST /v2/reading/imports 에 upload_id 를 싣는다. 아직 안 올라왔으면 422 script_upload_not_ready, 글자를 못\n뽑으면(형식 밖·한글 97·스캔한 PDF·암호·깨진 파일·빈 문서·받기와 뽑기 45초 초과) 422 script_file_unreadable,\n뽑은 글이 100,000자나 10,000줄(빈 줄 빼고)을 넘으면 422 script_too_long 이고, 이 둘은 다시 불러도 읽지 않고 같은\n답을 한다(고친 파일은 새 자리로 올린다). 읽기 자리(서버에 하나, 한 사람은 한 번에 하나)가 10초 안에 나지 않으면 429\nscript_upload_busy, 없는 것과 남의 것은 404 script_upload_not_found.",
         "operationId" : "complete_script_upload_v2_reading_uploads__upload_id__complete_post",
         "parameters" : [ {
           "name" : "upload_id",
@@ -1454,7 +1418,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Upload Line Recording",
-        "description" : "내 대사 한 줄의 녹음을 multipart 한 요청으로 올린다: request_id·line_id·attempt_no·audio(파일)·\nduration_ms·transcript_source(stt·none)·transcript?·matched?. 서버가 m4a(AAC)가 아니면 변환해 저장한다.\nmatched 는 서버가 transcript 를 그 줄 원문과 비교해 정한다(보낸 matched 는 받기만 한다).\n같은 request_id 는 같은 행(200), 같은 줄의 더 큰 attempt_no 는 대체(201), 더 작은 번호는 200 현재 값.\n10,000,000바이트·180초 초과 422 recording_too_long, 소리가 들어 있을 수 없는 파일(저장할 m4a 1,000바이트 미만) 422 recording_empty, 총량(회원 1GB·게스트 100MB) 초과 422 recording_quota,\n구간 밖·상대역·지문 줄 422 invalid_line, 지워진 회차 404, 변환 실패 503 audio_conversion_failed.\ncompleted 회차에도 받는다.",
+        "description" : "내 대사 한 줄의 녹음을 multipart 한 요청으로 올린다: request_id·line_id·attempt_no·audio(파일)·\nduration_ms·transcript_source(stt·none)·transcript?·matched?. 서버가 m4a(AAC)가 아니거나 길이를 읽지 못하면 변환해 저장한다.\nmatched 는 서버가 transcript 를 그 줄 원문과 비교해 정한다(보낸 matched 는 받기만 한다).\n같은 request_id 는 같은 행(200), 같은 줄의 더 큰 attempt_no 는 대체(201), 더 작은 번호는 200 현재 값.\n10,000,000바이트·180초 초과(m4a 는 파일에 적힌 길이도 본다) 422 recording_too_long, 소리가 들어 있을 수 없는 파일(저장할 m4a 1,000바이트 미만) 422 recording_empty, 총량(회원 1GB·게스트 100MB) 초과 422 recording_quota,\n구간 밖·상대역·지문 줄 422 invalid_line, 지워진 회차 404, 변환 실패 503 audio_conversion_failed.\ncompleted 회차에도 받는다.",
         "operationId" : "upload_reading_recording_v2_reading_sessions__session_id__recordings_post",
         "parameters" : [ {
           "name" : "session_id",
@@ -1557,7 +1521,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Create Script",
-        "description" : "기기가 나눈 대본(원문·배역·줄)을 한 요청으로 저장한다. 같은 request_id 에 같은 본문이 다시 오면\n먼저 만든 대본을 200 으로 돌려주고, 다른 본문이면 422 request_fingerprint_mismatch 다. 배역 없음\n422 no_characters, 비거나 겹치는 배역 이름 422 invalid_characters, 원문·줄 본문 100,000자\n초과 422 script_too_long, 대본 수 회원 100·게스트 20 초과 422 script_limit.",
+        "description" : "기기가 나눈 대본(원문·배역·줄)을 한 요청으로 저장한다. 같은 request_id 에 같은 본문이 다시 오면\n먼저 만든 대본을 200 으로 돌려주고, 다른 본문이면 422 request_fingerprint_mismatch 다. 배역 없음\n422 no_characters, 비거나 겹치거나 200자를 넘는 배역 이름 422 invalid_characters, 원문·줄 본문 100,000자나\n줄 10,000개나 배역 1,000개 초과 422 script_too_long, 대본 수 회원 100·게스트 20 초과 422 script_limit.",
         "operationId" : "create_script_v2_reading_scripts_post",
         "parameters" : [ {
           "name" : "X-Request-Id",
@@ -1651,7 +1615,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Start Reading Session",
-        "description" : "내 배역·방식·구간·넘김·녹음을 정해 회차를 시작한다. 같은 대본의 진행 중 회차는 그대로 남는다(여럿일 수\n있다). 같은 request_id 가 다시 오면 먼저 만든 회차를 200 으로 돌려주고, 속성이 다르면\n422 request_fingerprint_mismatch. 내 배역이 없거나 그 대본의 배역이 아니면 422 invalid_characters,\n구간의 줄이 그 대본의 대사 줄이 아니면 422 invalid_line, 시작 줄이 끝 줄 뒤이거나 구간 안에 내 대사가\n없으면 422 empty_range. current_line_id 는 구간의 첫 대사 줄이다.",
+        "description" : "내 배역·방식·구간·넘김·녹음을 정해 회차를 시작한다. 같은 대본의 진행 중 회차는 그대로 남는다(여럿일 수\n있다). 같은 request_id 가 다시 오면 먼저 만든 회차를 200 으로 돌려주고, 속성이 다르면\n422 request_fingerprint_mismatch. 내 배역이 없거나 그 대본의 배역이 아니면 422 invalid_characters,\n구간의 줄이 그 대본의 대사 줄이 아니면 422 invalid_line, 시작 줄이 끝 줄 뒤이거나 구간 안에 내 대사가\n없으면 422 empty_range, 이 대본의 회차가 이미 1,000개면 422 session_limit. current_line_id 는 구간의 첫\n대사 줄이다.",
         "operationId" : "start_reading_session_v2_reading_scripts__script_id__sessions_post",
         "parameters" : [ {
           "name" : "script_id",
@@ -1723,7 +1687,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Split Script Line",
-        "description" : "줄 하나를 둘로 나눈다(나누기가 한 줄로 합친 대사). 앞 글은 그 줄(id 그대로)에 남고 뒤 글은 바로 뒤에 같은\n종류·배역의 새 줄이 되며, 뒤 줄들의 순서가 하나씩 밀린다. 회차·녹음·외운 줄은 앞 줄을 계속 가리키고, 구간이 그\n줄로 끝나던 회차는 끝을 뒤 줄로 옮긴다. 두 글은 앞뒤 공백을 정리하고 비거나 5,000자를 넘으면 422 배열이다. 없는\n줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.",
+        "description" : "줄 하나를 둘로 나눈다(나누기가 한 줄로 합친 대사). 앞 글은 그 줄(id 그대로)에 남고 뒤 글은 바로 뒤에 같은\n종류·배역의 새 줄이 되며, 뒤 줄들의 순서가 하나씩 밀린다. 회차·녹음·외운 줄은 앞 줄을 계속 가리키고, 구간이 그\n줄로 끝나던 회차는 끝을 뒤 줄로 옮긴다. 두 글은 앞뒤 공백을 정리하고 비거나 5,000자를 넘으면 422 배열이다. 대본이\n100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.",
         "operationId" : "split_script_line_v2_reading_scripts__script_id__lines__line_id__split_post",
         "parameters" : [ {
           "name" : "script_id",
@@ -1785,7 +1749,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Insert Script Line After",
-        "description" : "고른 줄 바로 아래에 새 줄 하나를 넣는다(SOMA-816). 뒤 줄들의 순서가 하나씩 밀리고 기존 줄의 id 는 그대로라\n회차·녹음·외운 줄의 연결이 남는다. 구간이 그 줄로 끝나던 회차의 구간은 그대로다(새 줄은 구간 밖). 대사면 이\n대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line. 글은 앞뒤 공백을 정리하고\n비거나 5,000자를 넘으면 422 배열이다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.\n고친 대본 전체를 돌려준다.",
+        "description" : "고른 줄 바로 아래에 새 줄 하나를 넣는다(SOMA-816). 뒤 줄들의 순서가 하나씩 밀리고 기존 줄의 id 는 그대로라\n회차·녹음·외운 줄의 연결이 남는다. 구간이 그 줄로 끝나던 회차의 구간은 그대로다(새 줄은 구간 밖). 대사면 이\n대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line. 글은 앞뒤 공백을 정리하고\n비거나 5,000자를 넘으면 422 배열이다. 대본이 100,000자나 10,000줄을 넘게 늘면 422 script_too_long 이다.\n없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found.\n고친 대본 전체를 돌려준다.",
         "operationId" : "insert_script_line_after_v2_reading_scripts__script_id__lines__line_id__insert_after_post",
         "parameters" : [ {
           "name" : "script_id",
@@ -1847,7 +1811,7 @@
       "post" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Import Script",
-        "description" : "대본 글(raw_text)이나 읽어 둔 원본 파일(upload_id) 하나를 받아 서버가 배역·대사로 나누는 작업을 접수한다.\nupload_id 가 없거나 남의 것이면 404 script_upload_not_found, 아직 읽지 않았으면 422 script_upload_not_ready,\n이미 대본이 된 원본은 그 글로 같은 글 판정을 해 200 duplicate_script_id 이고, allow_duplicate 로 새 대본을\n만들려 하면 422 script_upload_used(파일을 다시 올린다).\n새 요청은 202, 같은 request_id 의 재전송과 같은\n글로 진행 중인 요청은 200 으로 같은 import_id 를 돌려준다. 같은 글이 이미 내 대본이면 200 duplicate_script_id.\n예시 대본과 같은 글은 모델 없이 바로 저장돼 상태가 곧 succeeded 이고 동의도 묻지 않는다(게스트도 된다). 그 밖의\n글은 동의 없음 403 script_split_consent_required,\n원문 100,000자 초과 422 script_too_long, 대본 수 한도 422 script_limit, 하루 20개 초과 429\nscript_split_daily_limit, 같은 request_id 에 다른 본문 422 request_fingerprint_mismatch. allow_duplicate(R2.7\n「새로 넣기」)는 같은 글의 대본이 있어도 새로 나누고, skip_script_check(R2.8 「그래도 나누기」)는 대본 여부\n판정을 묻지 않는다. 둘 다 요청 지문에 든다.",
+        "description" : "대본 글(raw_text)이나 읽어 둔 원본 파일(upload_id) 하나를 받아 배역·대사로 나눠 저장하고 결과를 돌려준다.\n나누지 못한 글도 202 이고 status 가 failed 다. 배역의 성별은 응답 뒤에 채운다.\nupload_id 가 없거나 남의 것이면 404 script_upload_not_found, 아직 읽지 않았으면 422 script_upload_not_ready,\n이미 대본이 된 원본은 그 글로 같은 글 판정을 해 200 duplicate_script_id 이고, allow_duplicate 로 새 대본을\n만들려 하면 422 script_upload_used(파일을 다시 올린다).\n새 요청은 202, 같은 request_id 의 재전송은 200 으로 같은 import_id 와 결과를 돌려준다. 같은 글이 이미 내 대본이면\n200 duplicate_script_id 이고 나머지 칸은 null 이다.\n예시 대본과 같은 글은 모델을 쓰지 않아 동의를 묻지 않는다(게스트도 된다). 그 밖의\n글은 동의 없음 403 script_split_consent_required,\n원문 100,000자나 10,000줄(빈 줄 빼고), 한 줄 20,000자 초과 422 script_too_long, 대본 수 한도 422 script_limit, 하루 20개 초과 429\nscript_split_daily_limit, 나누기 자리가 20초 안에 나지 않음 429 script_upload_busy, 같은 request_id 에 다른 본문 422 request_fingerprint_mismatch. allow_duplicate(R2.7\n「새로 넣기」)는 같은 글의 대본이 있어도 새로 나누고, skip_script_check(R2.8 「그래도 나누기」)는 산문처럼\n보여도 거르지 않는다. 둘 다 요청 지문에 든다.",
         "operationId" : "import_script_v2_reading_imports_post",
         "requestBody" : {
           "content" : {
@@ -1861,7 +1825,7 @@
         },
         "responses" : {
           "202" : {
-            "description" : "접수됨 — import_id 로 상태를 묻는다",
+            "description" : "나눴다 — status 가 succeeded 면 script_id, failed 면 failure 가 있다",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -1871,7 +1835,7 @@
             }
           },
           "200" : {
-            "description" : "재전송·진행 중(import_id) 또는 같은 글의 대본이 이미 있음(duplicate_script_id)",
+            "description" : "재전송(import_id 와 결과) 또는 같은 글의 대본이 이미 있음(duplicate_script_id)",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -2096,7 +2060,7 @@
       "post" : {
         "tags" : [ "v2-practices" ],
         "summary" : "Start Practice",
-        "description" : "보관함의 영상으로 새 묶음의 첫 회차를 만든다 — 회차 하나와 분석 작업 하나가 한 트랜잭션이다.\n상황·인물·목표와 막힘은 모두 선택이고 시작 뒤에는 바꾸지 않는다. 제목(선택, 200자)을 적으면 앞뒤\n공백을 떼어 묶음 제목이 되고 공백뿐이면 없는 것이다 — 뒤에 바꾸는 길은 묶음 속성 수정이다. 영상이 없거나 남의 것이거나\n파일이 파기됐으면 422 video_not_ready, 게스트가 하루 세 번을 넘기면 429\nguest_daily_analysis_limit, 같은 요청 id 에 다른 본문이면 422 request_fingerprint_mismatch 다.",
+        "description" : "보관함의 영상으로 새 묶음의 첫 회차를 만든다 — 회차 하나와 분석 작업 하나가 한 트랜잭션이다.\n상황·인물·목표와 막힘은 모두 선택이고 시작 뒤에는 바꾸지 않는다. 제목(선택, 200자)을 적으면 앞뒤\n공백을 떼어 묶음 제목이 되고 공백뿐이면 없는 것이다 — 뒤에 바꾸는 길은 묶음 속성 수정이다. 영상이 없거나 남의 것이거나\n파일이 파기됐으면 422 video_not_ready, 게스트가 하루 한도를 넘기면 429\nguest_daily_analysis_limit, 같은 요청 id 에 다른 본문이면 422 request_fingerprint_mismatch 다.",
         "operationId" : "start_practice_v2_practices_post",
         "parameters" : [ {
           "name" : "X-Request-Id",
@@ -2105,14 +2069,6 @@
           "schema" : {
             "type" : "string",
             "title" : "X-Request-Id"
-          }
-        }, {
-          "name" : "X-Acttub-Contract",
-          "in" : "header",
-          "required" : false,
-          "schema" : {
-            "type" : "string",
-            "title" : "X-Acttub-Contract"
           }
         } ],
         "requestBody" : {
@@ -2174,14 +2130,6 @@
           "schema" : {
             "type" : "string",
             "title" : "X-Request-Id"
-          }
-        }, {
-          "name" : "X-Acttub-Contract",
-          "in" : "header",
-          "required" : false,
-          "schema" : {
-            "type" : "string",
-            "title" : "X-Acttub-Contract"
           }
         } ],
         "requestBody" : {
@@ -2258,7 +2206,7 @@
       "post" : {
         "tags" : [ "v2-practices" ],
         "summary" : "Retry Practice Analysis",
-        "description" : "실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중\n회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed 다.\n게스트의 하루 세 번을 한 번 쓴다.",
+        "description" : "실패로 닫힌 회차의 분석을 다시 건다 — 새 작업과 함께 analyzing 으로 돌아간다. 묶음에 다른 진행 중\n회차가 있으면 409 practice_in_progress 이고, 아직 실패하지 않은 회차면 409 analysis_not_failed,\n영상 파일이 파기됐으면 422 video_not_ready 다. 게스트의 하루 한도를 한 번 쓰고(429\nguest_daily_analysis_limit), 무료 코칭 한도는 그만둔 회차일 때만 쓴다(429 free_daily_coaching_limit).",
         "operationId" : "retry_practice_analysis_v2_practices__practice_id__analyze_post",
         "parameters" : [ {
           "name" : "practice_id",
@@ -2295,49 +2243,6 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/Practice"
-                }
-              }
-            }
-          },
-          "422" : {
-            "description" : "Validation Error",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "HTTPBearer" : [ ]
-        } ]
-      }
-    },
-    "/v2/practice-feedback" : {
-      "post" : {
-        "tags" : [ "v2-practice-feedback" ],
-        "summary" : "Submit Practice Feedback",
-        "description" : "나가기 직전의 소감을 접수한다.\n\n저장은 DB 커밋으로 끝난다. 시트 복제는 뒤의 일이라 실패해도 접수는 유지되고 매일 도는\n일이 다시 보낸다. 같은 request_id 의 재전송은 행을 늘리지 않고 같은 id 를 돌려준다.",
-        "operationId" : "submit_practice_feedback_v2_practice_feedback_post",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/PracticeFeedbackRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "201" : {
-            "description" : "Successful Response",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/PracticeFeedbackResponse"
                 }
               }
             }
@@ -2608,7 +2513,7 @@
       "post" : {
         "tags" : [ "v2-messages" ],
         "summary" : "Mark Direct Conversation Read",
-        "description" : "지금까지 온 메시지를 읽은 것으로 둔다. 다시 불러도 같다. 참여자가 아니면 404 conversation_not_found.",
+        "description" : "up_to_message_id 의 메시지까지 읽은 것으로 둔다. 목록을 받은 뒤에 온 메시지는 안 읽음으로 남는다. 본문이 없거나 비었으면 지금까지 온 메시지를 모두 읽은 것으로 둔다. 읽은 자리는 뒤로 가지 않고 다시 불러도 같다. 참여자가 아니면 404 conversation_not_found, 이 대화의 메시지가 아니면 404 message_not_found.",
         "operationId" : "mark_read_v2_messages_conversations__conversation_id__read_post",
         "parameters" : [ {
           "name" : "conversation_id",
@@ -2620,6 +2525,15 @@
             "title" : "Conversation Id"
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReadDirectConversationRequest"
+              }
+            }
+          }
+        },
         "responses" : {
           "204" : {
             "description" : "Successful Response"
@@ -2740,19 +2654,32 @@
         } ]
       }
     },
-    "/v2/me/practice-feedback/claim" : {
+    "/v2/me/under-14" : {
       "post" : {
         "tags" : [ "v2-me" ],
-        "summary" : "Claim Practice Feedback Prompt",
-        "description" : "자동 노출 직전에 부른다. asked_now 가 참인 기기만 시트를 띄운다.\n\n두 기기가 동시에 불러도 하나만 참을 받는다. 오프라인에서는 부르지 않는다 —\n새 자동 노출은 하지 않고 이미 쓴 제출만 다시 보낸다.",
-        "operationId" : "claim_practice_feedback_v2_me_practice_feedback_claim_post",
+        "summary" : "Close Underage Account",
+        "description" : "가입 중에 만 14세 미만 생년월일을 고른 사람이 안내를 확인하면 부른다. 계정과 이메일, 신원, 동의\n기록을 바로 파기하고 204다. 생년월일은 저장하지 않는다. 만 14세 이상이면 422 not_under_14,\n프로필을 이미 채운 회원이면 422 under_14이고 둘 다 계정은 그대로다. 파기가 끝난 뒤 같은\n토큰으로 다시 부르면 401이다.",
+        "operationId" : "close_underage_account_v2_me_under_14_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UnderageClosureRequest"
+              }
+            }
+          },
+          "required" : true
+        },
         "responses" : {
-          "200" : {
-            "description" : "Successful Response",
+          "204" : {
+            "description" : "Successful Response"
+          },
+          "422" : {
+            "description" : "Validation Error",
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/PracticeFeedbackStatus"
+                  "$ref" : "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2865,6 +2792,49 @@
         } ]
       }
     },
+    "/v2/invite/redeem" : {
+      "post" : {
+        "tags" : [ "v2-invite" ],
+        "summary" : "Redeem Invite Code",
+        "description" : "받은 초대 코드를 넣는다. 한 사람이 1분에 10번까지다.",
+        "operationId" : "redeem_invite_v2_invite_redeem_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InviteRedeemRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InviteMe"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
     "/v2/guest/transfer-code" : {
       "post" : {
         "tags" : [ "v2-guest" ],
@@ -2935,7 +2905,7 @@
       "post" : {
         "tags" : [ "v2-challenges" ],
         "summary" : "Record Challenge Entry View",
-        "description" : "3초 이상 재생된 사건 하나. 같은 event_id 는 한 번만 세고 본인 재생은 세지 않는다. 볼 수 없는 참여작은 404.",
+        "description" : "3초 이상 재생된 사건 하나. 같은 사람의 재생은 하루(한국 날짜)에 한 번만 세고 본인 재생은 세지 않는다. 볼 수 없는 참여작은 404.",
         "operationId" : "record_view_v2_entries__id__views_post",
         "parameters" : [ {
           "name" : "id",
@@ -3102,90 +3072,6 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/EntryComment"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "HTTPBearer" : [ ]
-        } ]
-      }
-    },
-    "/v2/entries/{id}/ai-report" : {
-      "get" : {
-        "tags" : [ "v2-challenges" ],
-        "summary" : "Get Challenge AI Report",
-        "description" : "본인만 본다(남의 것·없는 것 404). 지금 표본 조건을 벗어난 참여작에 기댄 견주기 문장은 빠진다.",
-        "operationId" : "get_ai_report_v2_entries__id__ai_report_get",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid",
-            "title" : "Id"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ChallengeAiReport"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "HTTPBearer" : [ ]
-        } ]
-      },
-      "post" : {
-        "tags" : [ "v2-challenges" ],
-        "summary" : "Request Challenge AI Report",
-        "description" : "본인 참여작(공개·비공개)의 AI 리포트를 뒤에서 만든다. 결과가 있으면 그것(200), 만드는 중이면 그 작업(202)이고\n같은 request_id 재전송도 같다. 실패한 뒤의 요청은 새 생성이며 하루 3회(429 daily_report_request_limit).\n파일이 파기된 참여작은 422 video_not_ready, 남의·삭제된 참여작은 404.",
-        "operationId" : "request_ai_report_v2_entries__id__ai_report_post",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid",
-            "title" : "Id"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/ChallengeAiReportRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "202" : {
-            "description" : "Accepted",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ChallengeAiReport"
-                }
-              }
-            }
-          },
-          "200" : {
-            "description" : "Existing",
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ChallengeAiReport"
                 }
               }
             }
@@ -3401,6 +3287,16 @@
           "required" : true
         },
         "responses" : {
+          "200" : {
+            "description" : "Replay",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PostPayload"
+                }
+              }
+            }
+          },
           "201" : {
             "description" : "Successful Response",
             "content" : {
@@ -3634,6 +3530,16 @@
           "required" : true
         },
         "responses" : {
+          "200" : {
+            "description" : "Replay",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CommentPayload"
+                }
+              }
+            }
+          },
           "201" : {
             "description" : "Successful Response",
             "content" : {
@@ -3677,6 +3583,16 @@
           "required" : true
         },
         "responses" : {
+          "200" : {
+            "description" : "Replay",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PostPayload"
+                }
+              }
+            }
+          },
           "201" : {
             "description" : "Created",
             "content" : {
@@ -3776,6 +3692,16 @@
           "required" : true
         },
         "responses" : {
+          "200" : {
+            "description" : "Replay",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FeedbackRequestCreated"
+                }
+              }
+            }
+          },
           "201" : {
             "description" : "Successful Response",
             "content" : {
@@ -3880,6 +3806,50 @@
         } ]
       }
     },
+    "/v2/coach/start/stream" : {
+      "post" : {
+        "tags" : [ "v2-coach" ],
+        "summary" : "Start Coach Conversation (stream)",
+        "description" : "/v2/coach/start 와 같다. 첫 코치 말을 text/event-stream(delta·done·error)으로 쓰는 대로 보낸다.",
+        "operationId" : "start_coach_conversation_stream_v2_coach_start_stream_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CoachStartRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "type" : "string",
+                  "description" : "delta {text} 여러 번 뒤에 done(CoachTurnResult) 또는 error {status, detail}"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
     "/v2/coach/reply" : {
       "post" : {
         "tags" : [ "v2-coach" ],
@@ -3903,6 +3873,50 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CoachTurnResult"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/coach/reply/stream" : {
+      "post" : {
+        "tags" : [ "v2-coach" ],
+        "summary" : "Reply To Coach (stream)",
+        "description" : "/v2/coach/reply 와 같다. 코치 답을 text/event-stream(delta·done·error)으로 쓰는 대로 보낸다.",
+        "operationId" : "reply_to_coach_stream_v2_coach_reply_stream_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CoachReplyRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "type" : "string",
+                  "description" : "delta {text} 여러 번 뒤에 done(CoachTurnResult) 또는 error {status, detail}"
                 }
               }
             }
@@ -4165,6 +4179,94 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MyChallengeEntry"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/billing/subscription/cancel" : {
+      "post" : {
+        "tags" : [ "v2-billing" ],
+        "summary" : "Cancel Subscription",
+        "description" : "자동결제를 해지한다. 이번 기간 끝까지는 Pro 다. 구독이 없으면 409 no_subscription.",
+        "operationId" : "cancel_subscription_v2_billing_subscription_cancel_post",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BillingMe"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/billing/store/sync" : {
+      "post" : {
+        "tags" : [ "v2-billing" ],
+        "summary" : "Sync Store Subscription",
+        "description" : "앱이 구매·복원 뒤 부른다. 서버가 스토어 구독 상태를 다시 읽어 반영하고 지금 상태를 준다. 본문은 읽지 않는다.",
+        "operationId" : "sync_store_subscription_v2_billing_store_sync_post",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BillingMe"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/billing/checkout" : {
+      "post" : {
+        "tags" : [ "v2-billing" ],
+        "summary" : "Start Billing Checkout",
+        "description" : "일회용 카드 등록 창 주소를 만든다. 본문은 없어도 되고, 그때는 월 구독 시작이다.",
+        "operationId" : "start_billing_checkout_v2_billing_checkout_post",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BillingCheckoutRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BillingCheckout"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation Error",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -4659,7 +4761,7 @@
       "patch" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Update Script",
-        "description" : "제목과 배역의 이름·목소리만 고친다. 줄은 받지 않는다(줄은 /lines/{line_id} 로 고친다). 이름은 앞뒤 공백을 정리하고 비어 있거나 같은\n대본 안에서 겹치면 422 invalid_characters. voice_preset 은 키가 있을 때만 바꾸며 null 은 \"자동\"이다.",
+        "description" : "제목과 배역의 이름·목소리만 고친다. 줄은 받지 않는다(줄은 /lines/{line_id} 로 고친다). 이름은 앞뒤 공백을 정리하고 비어 있거나 200자를\n넘거나 같은 대본 안에서 겹치면 422 invalid_characters. voice_preset 은 키가 있을 때만 바꾸며 null 은 \"자동\"이다.",
         "operationId" : "update_script_v2_reading_scripts__script_id__patch",
         "parameters" : [ {
           "name" : "script_id",
@@ -4752,7 +4854,7 @@
       "patch" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Update Script Line",
-        "description" : "줄 하나의 종류·배역·글을 고친다(나누기가 틀린 줄을 바로잡는다). 줄 id·순서는 그대로라 회차·녹음·외운 줄의\n연결이 남는다. 대사면 이 대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line.\n대사가 아니게 바꾸면 배역은 저절로 빠진다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404\nscript_not_found. 고친 대본 전체를 돌려준다.",
+        "description" : "줄 하나의 종류·배역·글을 고친다(나누기가 틀린 줄을 바로잡는다). 줄 id·순서는 그대로라 회차·녹음·외운 줄의\n연결이 남는다. 대사면 이 대본의 배역이 있어야 하고 지문·장면이면 배역이 없다 — 어기면 422 invalid_line.\n대사가 아니게 바꾸면 배역은 저절로 빠지고, 그 줄을 구간 끝이나 위치로 가리키던 회차는 지울 때처럼 남는 대사로\n옮긴다. 남는 대사가 없는 회차가 있으면 422 empty_range, 고친 글로 대본이 100,000자를 넘게 늘면 422\nscript_too_long 이고 아무것도 바꾸지 않는다. 없는 줄은 404 line_not_found, 없는·남의 대본은 404 script_not_found. 고친 대본 전체를 돌려준다.",
         "operationId" : "update_script_line_v2_reading_scripts__script_id__lines__line_id__patch",
         "parameters" : [ {
           "name" : "script_id",
@@ -4811,6 +4913,37 @@
       }
     },
     "/v2/practices/{root_id}/group" : {
+      "get" : {
+        "tags" : [ "v2-practices" ],
+        "summary" : "Get Practice Group",
+        "description" : "묶음 하나 — 모양은 목록의 한 묶음과 같다. 목록과 달리 숨긴 묶음도 준다. 없는 것과 남의 것, 첫 회차 id 가 아닌 것은\n같은 404 practice_not_found.",
+        "operationId" : "get_practice_group_v2_practices__root_id__group_get",
+        "parameters" : [ {
+          "name" : "root_id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Root Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Successful Response",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PracticeGroup"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      },
       "delete" : {
         "tags" : [ "v2-practices" ],
         "summary" : "Delete Practice Group",
@@ -5087,7 +5220,7 @@
       "patch" : {
         "tags" : [ "v2-challenges" ],
         "summary" : "Update Challenge Entry",
-        "description" : "작성자만 캡션·공개 범위를 바꾼다(남의 것 404). 비공개 전환은 언제든 된다. 공개 전환은 진행 중 visible 챌린지의\n정상 참여작만 된다 — 종료 422 challenge_closed, 신고 숨김 422 entry_hidden, 파일 파기 422 video_not_ready.\n다시 공개해도 published_at 은 처음 값이다. face_mosaic 로 얼굴 모자이크를 켜고 끈다.",
+        "description" : "작성자만 캡션·공개 범위를 바꾼다(남의 것 404). 비공개 전환은 언제든 된다. 공개 전환은 진행 중 visible 챌린지의\n정상 참여작만 된다 — 종료 422 challenge_closed, 신고 숨김 422 entry_hidden, 파일 파기 422 video_not_ready.\n다시 공개해도 published_at 은 처음 값이다. 공개한 적이 있는 참여작의 캡션을 바꿔 AI 검사를 다시 받는 것은 하루 20번까지고\n넘으면 429 daily_entry_limit 다. face_mosaic 로 얼굴 모자이크를 켜고 끈다.",
         "operationId" : "update_entry_v2_entries__id__patch",
         "parameters" : [ {
           "name" : "id",
@@ -5475,6 +5608,72 @@
         } ]
       }
     },
+    "/v2/reading/sessions/{session_id}/voice-coaching" : {
+      "get" : {
+        "tags" : [ "v2-reading" ],
+        "summary" : "Get Reading Voice Coaching",
+        "description" : "리딩 녹음으로 바로 코칭을 시작할 수 있는가. 남의·없는 회차는 404 session_not_found.",
+        "operationId" : "reading_voice_coaching_v2_reading_sessions__session_id__voice_coaching_get",
+        "parameters" : [ {
+          "name" : "session_id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Session Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReadingVoiceCoaching"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/reading/sessions/{session_id}/pronunciation" : {
+      "get" : {
+        "tags" : [ "v2-reading" ],
+        "summary" : "Get Reading Pronunciation",
+        "description" : "리딩 회차의 발음 보고서와 채점 진행. 허용 사용자가 아니면 404 pronunciation_not_available.",
+        "operationId" : "reading_pronunciation_v2_reading_sessions__session_id__pronunciation_get",
+        "parameters" : [ {
+          "name" : "session_id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid",
+            "title" : "Session Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PronunciationState"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
     "/v2/reading/scripts/{script_id}/memorization" : {
       "get" : {
         "tags" : [ "v2-reading" ],
@@ -5548,7 +5747,7 @@
       "get" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Get Import",
-        "description" : "나누기 요청의 상태. 1초 간격으로 묻는다. 없는 것과 남의 것은 같은 404 import_not_found 다.",
+        "description" : "나누기 요청의 결과. 접수 응답과 같은 값이라 접수 응답만 읽는 앱은 묻지 않아도 된다. 없는 것과 남의 것은 같은 404 import_not_found 다.",
         "operationId" : "get_import_v2_reading_imports__import_id__get",
         "parameters" : [ {
           "name" : "import_id",
@@ -5830,7 +6029,7 @@
       "get" : {
         "tags" : [ "v2-practices" ],
         "summary" : "List Practice Days",
-        "description" : "연습한 날짜(한국 시간 YYYY-MM-DD, 오래된 순). 노트가 생긴 코칭 회차·끝까지 읽은 리딩 회차·올린 참여작을 센다. 숨긴 기록도 센다. 홈의 연속일·주간 원·누적 연습일이 쓴다(SOMA-1003).",
+        "description" : "연습한 날짜(한국 시간 YYYY-MM-DD, 오래된 순). 노트가 생긴 코칭 회차·끝까지 읽은 리딩 회차·올린 참여작을 센다. 숨긴 기록도 센다. `counts` 는 같은 날들의 종류별 횟수다. 홈의 연속일·주간 원·누적 연습일과 프로필의 이번 달 연습이 쓴다(SOMA-1003).",
         "operationId" : "list_practice_days_v2_practices_days_get",
         "responses" : {
           "200" : {
@@ -6178,6 +6377,29 @@
         } ]
       }
     },
+    "/v2/invite/me" : {
+      "get" : {
+        "tags" : [ "v2-invite" ],
+        "summary" : "Get My Invite",
+        "description" : "내 초대 코드와 코드 넣기 가능 여부. 기능이 꺼져 있으면 404 invite_unavailable.",
+        "operationId" : "invite_me_v2_invite_me_get",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InviteMe"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
     "/v2/entries/{id}/share-frames/{frame}/preview" : {
       "get" : {
         "tags" : [ "v2-challenges" ],
@@ -6267,6 +6489,17 @@
         "tags" : [ "v2-consents" ],
         "summary" : "Get Consent Entry",
         "operationId" : "get_consent_entry_v2_consents_entry_get",
+        "parameters" : [ {
+          "name" : "include_body",
+          "in" : "query",
+          "description" : "false 면 문서 본문을 빈 글로 준다. 판정만 다시 볼 때 쓴다.",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : true,
+            "title" : "Include Body"
+          }
+        } ],
         "responses" : {
           "200" : {
             "description" : "Successful Response",
@@ -6392,6 +6625,61 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CategoryListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/coaching-rewards" : {
+      "get" : {
+        "tags" : [ "v2-coaching-rewards" ],
+        "summary" : "Get Coaching Reward",
+        "description" : "지금 「광고 보고 1회 더」 버튼을 보일까.",
+        "operationId" : "coaching_reward_v2_coaching_rewards_get",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CoachingRewardStatus"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
+    "/v2/coaching-rewards/requests/{request_id}" : {
+      "get" : {
+        "tags" : [ "v2-coaching-rewards" ],
+        "summary" : "Get Coaching Reward Grant",
+        "description" : "광고를 띄울 때 만든 요청 id 로 1회가 지급됐는가. 모르는 id 는 false.",
+        "operationId" : "coaching_reward_grant_v2_coaching_rewards_requests__request_id__get",
+        "parameters" : [ {
+          "name" : "request_id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "title" : "Request Id"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CoachingRewardGrant"
                 }
               }
             }
@@ -6602,6 +6890,29 @@
         }
       }
     },
+    "/v2/billing/me" : {
+      "get" : {
+        "tags" : [ "v2-billing" ],
+        "summary" : "Get My Billing",
+        "description" : "구독 상태와 Pro 권한. 결제 기능이 닫혀 있으면 404 billing_unavailable.",
+        "operationId" : "billing_me_v2_billing_me_get",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BillingMe"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "HTTPBearer" : [ ]
+        } ]
+      }
+    },
     "/v2/auth/providers" : {
       "get" : {
         "tags" : [ "v2-auth" ],
@@ -6759,7 +7070,7 @@
       "get" : {
         "tags" : [ "v2-app" ],
         "summary" : "Get App Config",
-        "description" : "앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 홈 오늘의 팁,\n챌린지 영상 길이·기간. 서버 설정 APP_CONFIG_FILE 로 바꾸고 api 를 다시 띄우면 바뀐다. 앱은 못 받으면\n마지막으로 받은 값(없으면 앱에 든 값)을 쓴다.",
+        "description" : "앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간. 서버 설정 APP_CONFIG_FILE 로 바꾸고 api 를 다시 띄우면 바뀐다. 앱은 못 받으면\n마지막으로 받은 값(없으면 앱에 든 값)을 쓴다.",
         "operationId" : "get_app_config_v2_app_config_get",
         "responses" : {
           "200" : {
@@ -6823,6 +7134,16 @@
         "tags" : [ "v2-admissions" ],
         "summary" : "List Admissions",
         "operationId" : "list_admissions_v2_admissions_get",
+        "parameters" : [ {
+          "name" : "view",
+          "in" : "query",
+          "description" : "list 를 보내면 목록 화면이 쓰는 칸만 채우고 나머지는 비운다. 모양은 같다",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "title" : "View"
+          }
+        } ],
         "responses" : {
           "200" : {
             "description" : "Successful Response",
@@ -7707,61 +8028,6 @@
           }
         },
         "title" : "PortfolioIntroRequest"
-      },
-      "WebAttributionRequest" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "channel" : {
-            "type" : "string",
-            "maxLength" : 64,
-            "minLength" : 1,
-            "pattern" : "^[A-Za-z0-9][A-Za-z0-9._-]*$",
-            "title" : "Channel"
-          },
-          "medium" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "maxLength" : 64,
-              "pattern" : "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Medium"
-          },
-          "campaign" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "maxLength" : 64,
-              "pattern" : "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Campaign"
-          },
-          "content" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "maxLength" : 64,
-              "pattern" : "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Content"
-          },
-          "term" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "maxLength" : 64,
-              "pattern" : "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Term"
-          }
-        },
-        "required" : [ "channel" ],
-        "title" : "WebAttributionRequest"
       },
       "SignupAttributionRequest" : {
         "type" : "object",
@@ -8800,15 +9066,27 @@
         "properties" : {
           "text" : {
             "type" : "string",
+            "description" : "읽을 글. line_id 로 요청하면 쓰지 않는다",
             "title" : "Text"
           },
           "voice" : {
             "type" : "string",
+            "description" : "목소리 자리(M1~M5·F1~F5). line_id 로 요청하면 쓰지 않는다",
             "title" : "Voice"
           },
           "session_id" : {
             "type" : "string",
             "title" : "Session Id"
+          },
+          "line_id" : {
+            "type" : "string",
+            "description" : "읽을 줄. session_id 와 함께 보내면 서버가 그 줄의 글과 목소리로 만든다",
+            "title" : "Line Id"
+          },
+          "part" : {
+            "type" : "integer",
+            "description" : "여러 말로 나눠 읽는 줄(speech 의 ⟦en⟧ 표시)의 조각 번호, 0부터. 없으면 0",
+            "title" : "Part"
           }
         },
         "title" : "SynthesizeRequest"
@@ -9032,6 +9310,7 @@
           "title" : {
             "type" : "string",
             "maxLength" : 200,
+            "minLength" : 0,
             "title" : "Title"
           },
           "source" : {
@@ -9080,6 +9359,7 @@
           },
           "text" : {
             "type" : "string",
+            "maxLength" : 5000,
             "title" : "Text"
           }
         },
@@ -9202,7 +9482,7 @@
           "gender" : {
             "anyOf" : [ {
               "type" : "string",
-              "description" : "대본에서 읽은 배역의 성별(m 남·f 여). 나누기 작업이 모델 답에서 채우고, 모르거나 다른 경로로 만든 대본이면 null",
+              "description" : "대본에서 읽은 배역의 성별(m 남·f 여). 나누기 작업이 채우고, 모르거나 다른 경로로 만든 대본이면 null",
               "enum" : [ "m", "f" ]
             }, {
               "type" : "null"
@@ -9876,10 +10156,40 @@
               "type" : "null"
             } ],
             "title" : "Duplicate Script Id"
+          },
+          "status" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "enum" : [ "pending", "running", "succeeded", "failed" ]
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Status"
+          },
+          "script_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Script Id"
+          },
+          "failure" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ScriptImportFailure"
+            }, {
+              "type" : "null"
+            } ]
           }
         },
-        "required" : [ "duplicate_script_id", "import_id" ],
+        "required" : [ "duplicate_script_id", "failure", "import_id", "script_id", "status" ],
         "title" : "ReadingImportTicket"
+      },
+      "ScriptImportFailure" : {
+        "type" : "string",
+        "enum" : [ "not_script", "no_characters", "script_too_long", "script_limit", "failed" ],
+        "title" : "ScriptImportFailure"
       },
       "ReadingExampleStartRequest" : {
         "type" : "object",
@@ -10059,11 +10369,20 @@
           "face_mosaic" : {
             "anyOf" : [ {
               "type" : "boolean",
-              "description" : "얼굴 가리기. 기본 false. 켜면 분석·코치는 원본 대신 서버가 얼굴을 가린 사본을 본다. 사본을 만들지 못하면(얼굴을 못 찾음 포함) 원본을 쓰지 않고 분석이 실패로 닫힌다. 원본은 지우지 않는다. 영상 없는 회차에서는 무시한다."
+              "description" : "얼굴 가리기. 기본 false. 켜면 분석·코치는 원본 대신 서버가 얼굴을 가린 사본을 본다. 얼굴이 한 번도 잡히지 않으면 원본으로 분석하고, 사본을 만들지 못하면 원본을 쓰지 않고 분석이 실패로 닫힌다. 원본은 지우지 않는다. 영상 없는 회차에서는 무시한다."
             }, {
               "type" : "null"
             } ],
             "title" : "Face Mosaic"
+          },
+          "purge_video_after_coaching" : {
+            "anyOf" : [ {
+              "type" : "boolean",
+              "description" : "코칭이 끝나면 영상 파일 지우기. 기본 false. 켜면 서버가 대화가 닫힌 뒤 이 회차의 영상 파일을 파기한다(파일만 파기와 같다). 대화가 닫히지 않으면 시작한 지 하루 뒤에 파기한다. 공개 챌린지 참여작이 쓰는 영상은 비공개로 바뀔 때까지 남는다. 영상 없는 회차에서는 무시한다."
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Purge Video After Coaching"
           },
           "reading_session_id" : {
             "anyOf" : [ {
@@ -10304,7 +10623,8 @@
           },
           "failure_reason" : {
             "anyOf" : [ {
-              "type" : "string"
+              "type" : "string",
+              "enum" : [ "gemini_timeout", "gemini_parse_error", "unsupported_media", "face_mosaic_unavailable", "practice_not_found", "max_attempts", "external", "unexpected", "expected", "shutdown", "cancelled", "account_deactivated" ]
             }, {
               "type" : "null"
             } ],
@@ -10391,6 +10711,15 @@
               "type" : "null"
             } ],
             "title" : "Face Mosaic"
+          },
+          "purge_video_after_coaching" : {
+            "anyOf" : [ {
+              "type" : "boolean",
+              "description" : "코칭이 끝나면 영상 파일 지우기. 기본 false. 켜면 서버가 대화가 닫힌 뒤 이 회차의 영상 파일을 파기한다(파일만 파기와 같다). 대화가 닫히지 않으면 시작한 지 하루 뒤에 파기한다. 공개 챌린지 참여작이 쓰는 영상은 비공개로 바뀔 때까지 남는다. 이어받지 않는다 — 생략·null 이면 지우지 않는다."
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Purge Video After Coaching"
           }
         },
         "required" : [ "request_id" ],
@@ -10443,80 +10772,6 @@
         },
         "required" : [ "request_id" ],
         "title" : "PracticeAnalyzeRequest"
-      },
-      "PracticeFeedbackRequest" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "request_id" : {
-            "type" : "string",
-            "format" : "uuid",
-            "title" : "Request Id"
-          },
-          "practice_id" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "format" : "uuid"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Practice Id"
-          },
-          "screen" : {
-            "type" : "string",
-            "enum" : [ "coach", "report" ],
-            "pattern" : "coach|report",
-            "title" : "Screen"
-          },
-          "trigger" : {
-            "type" : "string",
-            "enum" : [ "x", "leave", "back" ],
-            "pattern" : "x|leave|back",
-            "title" : "Trigger"
-          },
-          "body" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "description" : "공백 정리 뒤 1~100 유니코드 코드 포인트. 생략하면 건너뛰기다."
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Body"
-          },
-          "contact_email" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "maxLength" : 80
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Contact Email"
-          },
-          "contact_phone" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "maxLength" : 80
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Contact Phone"
-          }
-        },
-        "required" : [ "request_id", "screen", "trigger" ],
-        "title" : "PracticeFeedbackRequest"
-      },
-      "PracticeFeedbackResponse" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "id" : {
-            "type" : "string",
-            "format" : "uuid",
-            "title" : "Id"
-          }
-        },
-        "required" : [ "id" ],
-        "title" : "PracticeFeedbackResponse"
       },
       "PortfolioPhotoUploadRequest" : {
         "type" : "object",
@@ -10730,6 +10985,23 @@
         "required" : [ "reason" ],
         "title" : "DirectConversationReportRequest"
       },
+      "ReadDirectConversationRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "up_to_message_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "화면에 보인 마지막 메시지. 그 메시지까지만 읽은 것으로 둔다. 비우면 지금까지 온 것을 모두 읽은 것으로 둔다"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Up To Message Id"
+          }
+        },
+        "title" : "ReadDirectConversationRequest"
+      },
       "SendDirectMessageRequest" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -10779,21 +11051,19 @@
         "required" : [ "body", "conversation_id", "created_at", "id", "mine" ],
         "title" : "DirectMessagePayload"
       },
-      "PracticeFeedbackStatus" : {
+      "UnderageClosureRequest" : {
         "type" : "object",
         "additionalProperties" : false,
         "properties" : {
-          "asked" : {
-            "type" : "boolean",
-            "title" : "Asked"
-          },
-          "asked_now" : {
-            "type" : "boolean",
-            "title" : "Asked Now"
+          "birth_date" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2014-03-14",
+            "title" : "Birth Date"
           }
         },
-        "required" : [ "asked", "asked_now" ],
-        "title" : "PracticeFeedbackStatus"
+        "required" : [ "birth_date" ],
+        "title" : "UnderageClosureRequest"
       },
       "PhotoUploadRequest" : {
         "type" : "object",
@@ -10859,8 +11129,12 @@
               "type" : "array",
               "description" : "연 묶음들 — 그때까지 포함된 사건 전부가 읽음",
               "items" : {
-                "type" : "string"
-              }
+                "type" : "string",
+                "maxLength" : 200,
+                "minLength" : 0
+              },
+              "maxItems" : 100,
+              "minItems" : 0
             }, {
               "type" : "null"
             } ],
@@ -10876,6 +11150,58 @@
           }
         },
         "title" : "NotificationReadRequest"
+      },
+      "InviteRedeemRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "description" : "받은 초대 코드. 대소문자·띄어쓰기·하이픈은 서버가 가린다",
+            "maxLength" : 32,
+            "minLength" : 0,
+            "title" : "Code"
+          }
+        },
+        "required" : [ "code" ],
+        "title" : "InviteRedeemRequest"
+      },
+      "InviteMe" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "title" : "Code"
+          },
+          "can_redeem" : {
+            "type" : "boolean",
+            "title" : "Can Redeem"
+          },
+          "redeem_until" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Redeem Until"
+          },
+          "redeemed" : {
+            "type" : "boolean",
+            "title" : "Redeemed"
+          },
+          "rewarded" : {
+            "type" : "boolean",
+            "title" : "Rewarded"
+          },
+          "reward_count" : {
+            "type" : "integer",
+            "title" : "Reward Count"
+          }
+        },
+        "required" : [ "can_redeem", "code", "redeem_until", "redeemed", "reward_count", "rewarded" ],
+        "title" : "InviteMe"
       },
       "TransferCodeResponse" : {
         "type" : "object",
@@ -10937,6 +11263,7 @@
           "event_id" : {
             "type" : "string",
             "format" : "uuid",
+            "description" : "재생 사건 id. 받기만 하고 세는 데는 쓰지 않는다",
             "title" : "Event Id"
           }
         },
@@ -11066,112 +11393,6 @@
         },
         "required" : [ "author", "author_withdrawn", "body", "created_at", "id", "is_mine", "status" ],
         "title" : "EntryComment"
-      },
-      "ChallengeAiReportRequest" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "request_id" : {
-            "type" : "string",
-            "format" : "uuid",
-            "title" : "Request Id"
-          }
-        },
-        "required" : [ "request_id" ],
-        "title" : "ChallengeAiReportRequest"
-      },
-      "AiReportEvidence" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "properties" : {
-          "start_ms" : {
-            "type" : "integer",
-            "title" : "Start Ms"
-          },
-          "end_ms" : {
-            "type" : "integer",
-            "title" : "End Ms"
-          },
-          "text" : {
-            "type" : "string",
-            "title" : "Text"
-          }
-        },
-        "required" : [ "end_ms", "start_ms", "text" ],
-        "title" : "AiReportEvidence"
-      },
-      "ChallengeAiReport" : {
-        "type" : "object",
-        "additionalProperties" : false,
-        "description" : "관찰·견주기·한계·제안. 점수·등급·순위가 없고 표본은 이름·id 없이 \"다른 참여작들\"이다",
-        "properties" : {
-          "entry_id" : {
-            "type" : "string",
-            "format" : "uuid",
-            "title" : "Entry Id"
-          },
-          "status" : {
-            "type" : "string",
-            "enum" : [ "pending", "ready", "failed" ],
-            "title" : "Status"
-          },
-          "observations" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/AiReportEvidence"
-            },
-            "title" : "Observations"
-          },
-          "comparisons" : {
-            "type" : "array",
-            "description" : "지금도 표본 조건을 지키는 참여작에 기댄 문장만",
-            "items" : {
-              "type" : "string"
-            },
-            "title" : "Comparisons"
-          },
-          "limits" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            },
-            "title" : "Limits"
-          },
-          "suggestion" : {
-            "anyOf" : [ {
-              "type" : "string"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Suggestion"
-          },
-          "sample_count" : {
-            "type" : "integer",
-            "description" : "견주기에 쓴 표본 가운데 지금도 조건을 지키는 수",
-            "title" : "Sample Count"
-          },
-          "attempt_count" : {
-            "type" : "integer",
-            "description" : "이번 생성의 실행 수(최대 3)",
-            "title" : "Attempt Count"
-          },
-          "requested_at" : {
-            "type" : "string",
-            "format" : "date-time",
-            "title" : "Requested At"
-          },
-          "completed_at" : {
-            "anyOf" : [ {
-              "type" : "string",
-              "format" : "date-time"
-            }, {
-              "type" : "null"
-            } ],
-            "title" : "Completed At"
-          }
-        },
-        "required" : [ "attempt_count", "comparisons", "completed_at", "entry_id", "limits", "observations", "requested_at", "sample_count", "status", "suggestion" ],
-        "title" : "ChallengeAiReport"
       },
       "ConsentDecision" : {
         "type" : "string",
@@ -11316,6 +11537,16 @@
               "type" : "null"
             } ],
             "title" : "Challenge Id"
+          },
+          "request_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "기기가 만든 요청 id(선택). 같은 id·같은 본문의 재전송은 새로 쓰지 않고 처음 글을 200 으로 준다. 본문이 다르면 422 request_fingerprint_mismatch"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Request Id"
           }
         },
         "required" : [ "body", "category_slug" ],
@@ -11617,6 +11848,16 @@
               "type" : "null"
             } ],
             "title" : "Parent Comment Id"
+          },
+          "request_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "기기가 만든 요청 id(선택). 같은 id·같은 본문의 재전송은 새로 쓰지 않고 처음 댓글을 200 으로 준다. 본문이 다르면 422 request_fingerprint_mismatch"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Request Id"
           }
         },
         "required" : [ "body" ],
@@ -11734,6 +11975,16 @@
             "type" : "string",
             "enum" : [ "online", "in_person", "either" ],
             "title" : "Practice Mode"
+          },
+          "request_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "기기가 만든 요청 id(선택). 같은 id·같은 본문의 재전송은 새로 쓰지 않고 처음 글을 200 으로 준다. 본문이 다르면 422 request_fingerprint_mismatch"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Request Id"
           }
         },
         "required" : [ "body", "practice_mode", "roles", "time_slots", "title" ],
@@ -11810,6 +12061,16 @@
             "maxLength" : 5000,
             "minLength" : 1,
             "title" : "Question"
+          },
+          "request_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "기기가 만든 요청 id(선택). 같은 id·같은 본문의 재전송은 새로 쓰지 않고 처음 글을 200 으로 준다. 본문이 다르면 422 request_fingerprint_mismatch"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Request Id"
           }
         },
         "required" : [ "question", "video_id" ],
@@ -12571,7 +12832,7 @@
           "face_mosaic" : {
             "anyOf" : [ {
               "type" : "boolean",
-              "description" : "얼굴 모자이크. 기본 false. 켜면 서버가 얼굴을 픽셀 모자이크한 사본을 만들고 다른 사람에게는 그 사본만\n준다. 사본이 준비되기 전이나 만들지 못하면(얼굴을 못 찾음 포함) 다른 사람에게 보이지 않는다.\n본인 재생과 AI 리포트는 원본이다."
+              "description" : "얼굴 모자이크. 기본 false. 켜면 서버가 얼굴을 픽셀 모자이크한 사본을 만들고 다른 사람에게는 그 사본만\n준다. 사본이 준비되기 전이나 만들지 못하면 다른 사람에게 보이지 않는다. 영상에서 얼굴을 못 찾았을 때는\nAI 검사도 얼굴이 없다고 본 것만 모자이크를 끄고 원본으로 공개하고, 아니면 mosaic_failure no_face 로 본인에게 묻는다.\n본인 재생은 원본이다."
             }, {
               "type" : "null"
             } ],
@@ -12719,6 +12980,16 @@
             } ],
             "title" : "Mosaic Status"
           },
+          "mosaic_failure" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "mosaic_status 가 failed 인 까닭. no_face 면 얼굴을 찾지 못했고 AI 검사가 얼굴이 없다고 확인하지도 않아 공개하지 않고 본인의 답을 기다린다 — face_mosaic false 로 고치면 원본으로 공개한다. 그 밖에는 null",
+              "enum" : [ "no_face" ]
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Mosaic Failure"
+          },
           "poster_url" : {
             "anyOf" : [ {
               "type" : "string",
@@ -12766,6 +13037,149 @@
         "required" : [ "character", "ends_at", "id", "line", "work" ],
         "title" : "MyChallengeEntryParent"
       },
+      "BillingMe" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "enum" : [ "none", "active", "canceled", "past_due", "expired" ],
+            "title" : "Status"
+          },
+          "pro" : {
+            "type" : "boolean",
+            "title" : "Pro"
+          },
+          "amount" : {
+            "type" : "integer",
+            "title" : "Amount"
+          },
+          "period_end" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Period End"
+          },
+          "next_billing_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Next Billing At"
+          },
+          "card_company" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Card Company"
+          },
+          "card_last4" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Card Last4"
+          },
+          "retry_count" : {
+            "type" : "integer",
+            "title" : "Retry Count"
+          },
+          "limits_enforced" : {
+            "type" : "boolean",
+            "title" : "Limits Enforced"
+          },
+          "provider" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "결제한 곳 — 웹 토스·App Store·Play. 구독이 없으면 null",
+              "enum" : [ "toss", "apple", "google" ]
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Provider"
+          },
+          "grant_ends_at" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "date-time",
+              "description" : "카드 없이 준 Pro 기간의 끝"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Grant Ends At"
+          },
+          "app_enabled" : {
+            "type" : "boolean",
+            "description" : "앱의 Pro 화면과 구매 진입을 여는가",
+            "title" : "App Enabled"
+          },
+          "plan" : {
+            "type" : "string",
+            "enum" : [ "monthly", "yearly" ],
+            "title" : "Plan"
+          }
+        },
+        "required" : [ "amount", "app_enabled", "card_company", "card_last4", "grant_ends_at", "limits_enforced", "next_billing_at", "period_end", "plan", "pro", "provider", "retry_count", "status" ],
+        "title" : "BillingMe"
+      },
+      "BillingCheckoutRequest" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "purpose" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "subscribe·change_card. 생략하면 subscribe",
+              "maxLength" : 32,
+              "minLength" : 0
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Purpose"
+          },
+          "plan" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "description" : "monthly·yearly. 생략하면 monthly(SOMA-1068)",
+              "maxLength" : 32,
+              "minLength" : 0
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Plan"
+          }
+        },
+        "title" : "BillingCheckoutRequest"
+      },
+      "BillingCheckout" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "checkout_url" : {
+            "type" : "string",
+            "title" : "Checkout Url"
+          },
+          "return_url" : {
+            "type" : "string",
+            "title" : "Return Url"
+          },
+          "expires_at" : {
+            "type" : "string",
+            "format" : "date-time",
+            "title" : "Expires At"
+          }
+        },
+        "required" : [ "checkout_url", "expires_at", "return_url" ],
+        "title" : "BillingCheckout"
+      },
       "SignupAction" : {
         "type" : "string",
         "enum" : [ "granted", "declined" ],
@@ -12799,16 +13213,71 @@
             "items" : {
               "$ref" : "#/components/schemas/SignupDecision"
             },
+            "maxItems" : 50,
+            "minItems" : 0,
             "title" : "Decisions"
           },
           "age_confirmed" : {
             "type" : "boolean",
             "description" : "\"만 14세 이상이에요\" 확인. true면 확인 시각을 남긴다. 다음 단계에서 필수가 된다.",
             "title" : "Age Confirmed"
+          },
+          "utm" : {
+            "$ref" : "#/components/schemas/SignupUtm"
           }
         },
         "required" : [ "decisions", "signup_token" ],
         "title" : "SignupRequest"
+      },
+      "SignupUtm" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "description" : "웹 가입의 광고 표시 값(선택). 새 계정의 최초 유입 출처로 계정과 함께 저장한다. 값은 영문·숫자로\n시작하고 영문·숫자·점·밑줄·하이픈만 쓴 1~64자다. 어긋난 칸은 비우고, source가 없거나\n어긋나면 출처를 남기지 않는다. 어느 쪽이든 가입은 된다.",
+        "properties" : {
+          "source" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "example" : "instagram"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Source"
+          },
+          "medium" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "example" : "paid_social"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Medium"
+          },
+          "campaign" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Campaign"
+          },
+          "content" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Content"
+          },
+          "term" : {
+            "anyOf" : [ {
+              "type" : "string"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Term"
+          }
+        },
+        "title" : "SignupUtm"
       },
       "AuthUser" : {
         "type" : "object",
@@ -13233,7 +13702,9 @@
               "type" : "array",
               "items" : {
                 "$ref" : "#/components/schemas/ReadingLineResultInput"
-              }
+              },
+              "maxItems" : 10000,
+              "minItems" : 0
             }, {
               "type" : "null"
             } ],
@@ -13323,7 +13794,8 @@
           "title" : {
             "anyOf" : [ {
               "type" : "string",
-              "maxLength" : 200
+              "maxLength" : 200,
+              "minLength" : 0
             }, {
               "type" : "null"
             } ],
@@ -13572,7 +14044,7 @@
           "face_mosaic" : {
             "anyOf" : [ {
               "type" : "boolean",
-              "description" : "얼굴 모자이크. 생략·null 이면 그대로. true 면 켜고(실패한 것은 다시 만든다) false 면 끄고 만든 사본을\n지운다 — 끄면 공개 참여작은 원본이 다른 사람에게 보인다."
+              "description" : "얼굴 모자이크. 생략·null 이면 그대로. true 면 켜고(실패했거나 얼굴을 못 찾은 것은 다시 만든다) false 면 끄고 만든 사본을\n지운다 — 끄면 공개 참여작은 원본이 다른 사람에게 보인다."
             }, {
               "type" : "null"
             } ],
@@ -13713,6 +14185,11 @@
             "type" : "boolean",
             "title" : "Pro Only"
           },
+          "voice_model" : {
+            "type" : "string",
+            "description" : "서버가 지금 고품질 목소리를 만드는 모델의 이름. 앱은 받아 둔 음성을 이 이름과 함께 기억해, 이름이 바뀌면 옛 음성을 쓰지 않는다",
+            "title" : "Voice Model"
+          },
           "voices" : {
             "$ref" : "#/components/schemas/VoiceSet",
             "description" : "이 사람이 상대 대사를 들을 엔진의 목소리 목록(reading.cast 「목소리 목록」)"
@@ -13836,6 +14313,73 @@
           }
         },
         "title" : "ModelResponse"
+      },
+      "ReadingVoiceCoaching" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "available" : {
+            "type" : "boolean",
+            "title" : "Available"
+          },
+          "practice_id" : {
+            "anyOf" : [ {
+              "type" : "string",
+              "format" : "uuid",
+              "description" : "이 리딩 회차로 이미 시작한 코칭"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Practice Id"
+          }
+        },
+        "required" : [ "available", "practice_id" ],
+        "title" : "ReadingVoiceCoaching"
+      },
+      "PronunciationProgress" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "description" : "채점할 줄 가운데 끝낸 줄 수",
+        "properties" : {
+          "done" : {
+            "type" : "integer",
+            "title" : "Done"
+          },
+          "total" : {
+            "type" : "integer",
+            "title" : "Total"
+          }
+        },
+        "required" : [ "done", "total" ],
+        "title" : "PronunciationProgress"
+      },
+      "PronunciationState" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "enum" : [ "not_ready", "queued", "running", "done", "skipped", "failed" ],
+            "title" : "Status"
+          },
+          "report" : {
+            "anyOf" : [ {
+              "description" : "done·skipped 일 때 보고서. 안의 칸은 docs/specs/reading/pronunciation.md 가 정한다"
+            }, {
+              "type" : "null"
+            } ],
+            "title" : "Report"
+          },
+          "progress" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/PronunciationProgress"
+            }, {
+              "type" : "null"
+            } ]
+          }
+        },
+        "required" : [ "progress", "report", "status" ],
+        "title" : "PronunciationState"
       },
       "ReadingScriptCard" : {
         "type" : "object",
@@ -14109,17 +14653,12 @@
           },
           "percent" : {
             "type" : "integer",
-            "description" : "화면 진행률(0~100%). 줄을 다 나눈 뒤의 단계(빠진 줄·줄 검토·마무리)까지 센다. 성공한 작업만 100 이다.",
+            "description" : "화면 진행률(0~100%). 접수하면서 다 나누므로 성공한 요청은 100, 나머지는 0 이다.",
             "title" : "Percent"
           }
         },
         "required" : [ "done_lines", "percent", "total_lines" ],
         "title" : "ReadingImportProgress"
-      },
-      "ScriptImportFailure" : {
-        "type" : "string",
-        "enum" : [ "not_script", "no_characters", "script_too_long", "script_limit", "failed" ],
-        "title" : "ScriptImportFailure"
       },
       "ReadingExample" : {
         "type" : "object",
@@ -14520,6 +15059,30 @@
         "required" : [ "duration_ms", "limitations", "missing_ranges", "observed_scene", "processed_ranges", "record_id", "record_version", "schema_version", "spoken_content", "status" ],
         "title" : "VideoRecordSummaryResponse"
       },
+      "PracticeDayCount" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "day" : {
+            "type" : "string",
+            "title" : "Day"
+          },
+          "coaching" : {
+            "type" : "integer",
+            "title" : "Coaching"
+          },
+          "reading" : {
+            "type" : "integer",
+            "title" : "Reading"
+          },
+          "challenge" : {
+            "type" : "integer",
+            "title" : "Challenge"
+          }
+        },
+        "required" : [ "challenge", "coaching", "day", "reading" ],
+        "title" : "PracticeDayCount"
+      },
       "PracticeDays" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -14530,9 +15093,16 @@
               "type" : "string"
             },
             "title" : "Days"
+          },
+          "counts" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PracticeDayCount"
+            },
+            "title" : "Counts"
           }
         },
-        "required" : [ "days" ],
+        "required" : [ "counts", "days" ],
         "title" : "PracticeDays"
       },
       "DirectUnreadCountResponse" : {
@@ -14869,7 +15439,7 @@
           },
           "target_available" : {
             "type" : "boolean",
-            "description" : "대상이 삭제·비공개·숨김으로 볼 수 없으면 false(본인 AI 리포트는 예외)",
+            "description" : "대상이 삭제·비공개·숨김으로 볼 수 없으면 false",
             "title" : "Target Available"
           },
           "target_hidden" : {
@@ -15336,6 +15906,30 @@
         "required" : [ "description", "name", "slug" ],
         "title" : "CategoryPayload"
       },
+      "CoachingRewardStatus" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "available" : {
+            "type" : "boolean",
+            "title" : "Available"
+          }
+        },
+        "required" : [ "available" ],
+        "title" : "CoachingRewardStatus"
+      },
+      "CoachingRewardGrant" : {
+        "type" : "object",
+        "additionalProperties" : false,
+        "properties" : {
+          "granted" : {
+            "type" : "boolean",
+            "title" : "Granted"
+          }
+        },
+        "required" : [ "granted" ],
+        "title" : "CoachingRewardGrant"
+      },
       "ChallengeList" : {
         "type" : "object",
         "additionalProperties" : false,
@@ -15558,7 +16152,7 @@
           "pay_text" : {
             "anyOf" : [ {
               "type" : "string",
-              "description" : "출연료 문구 원문 그대로"
+              "description" : "출연료 문구 원문 그대로. 글자도 숫자도 없으면 null"
             }, {
               "type" : "null"
             } ],
@@ -15648,7 +16242,7 @@
           },
           "frequency" : {
             "type" : "string",
-            "enum" : [ "daily", "once" ],
+            "enum" : [ "daily", "once", "every" ],
             "title" : "Frequency"
           },
           "audience" : {
@@ -15907,22 +16501,11 @@
           "cocreate" : {
             "$ref" : "#/components/schemas/AppConfigCocreate"
           },
-          "home_tips" : {
-            "type" : "object",
-            "additionalProperties" : {
-              "type" : "array",
-              "items" : {
-                "type" : "string"
-              }
-            },
-            "description" : "언어(ko·en)별 홈 「오늘의 연기 팁」",
-            "title" : "Home Tips"
-          },
           "challenge" : {
             "$ref" : "#/components/schemas/AppConfigChallenge"
           }
         },
-        "required" : [ "challenge", "cocreate", "home_tips", "rating", "reading" ],
+        "required" : [ "challenge", "cocreate", "rating", "reading" ],
         "title" : "AppConfig"
       },
       "AppConfigChallenge" : {

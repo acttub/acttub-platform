@@ -65,4 +65,14 @@ class TextValidatorTest {
                 Arguments.of("실제 가족 상처를 떠올려 보세요", "개인 상처 소환"),
                 Arguments.of("그건 성격 때문이에요", "정신상태 단정"));
     }
+
+    /** 숫자만 긴 글도 바로 살피고, 숫자가 이어진 끝의 시각은 그대로 찾는다. */
+    @Test
+    void aLongRunOfDigitsIsScannedQuickly() {
+        String digits = "1".repeat(200_000);
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> {
+            assertThat(TextValidator.hasTimecode(digits)).isFalse();
+            assertThat(TextValidator.hasTimecode(digits + "초에")).isTrue();
+        });
+    }
 }

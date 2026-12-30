@@ -24,14 +24,14 @@ class LoudnessTest {
     @Test
     void normalizedAudioMeasuresMinusSixteenLufs() {
         for (double amplitude : new double[] {0.03, 0.3}) {
-            byte[] louder = Loudness.normalize(sine(440, amplitude, 2.0), RATE);
+            byte[] louder = normalized(sine(440, amplitude, 2.0));
             assertThat(Loudness.integrated(louder, RATE)).as("A=%s", amplitude).isCloseTo(Loudness.TARGET_LUFS, within(0.1));
         }
     }
 
     @Test
     void aSignalShorterThanOneBlockIsStillMeasured() {
-        byte[] louder = Loudness.normalize(sine(997, 0.05, 0.25), RATE);
+        byte[] louder = normalized(sine(997, 0.05, 0.25));
         assertThat(Loudness.integrated(louder, RATE)).isCloseTo(Loudness.TARGET_LUFS, within(0.1));
     }
 
@@ -41,7 +41,7 @@ class LoudnessTest {
         byte[] pcm = sine(997, 0.01, 2.0);
         ByteBuffer samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 1000; i < 1010; i++) samples.putShort(i * 2, (short) 16_000);
-        byte[] louder = Loudness.normalize(pcm, RATE);
+        byte[] louder = normalized(pcm);
         double peakDbfs = 20 * Math.log10(peak(louder) / 32768.0);
         assertThat(peakDbfs).isLessThanOrEqualTo(Loudness.PEAK_CEILING_DBFS + 0.01).isGreaterThan(Loudness.PEAK_CEILING_DBFS - 0.1);
         assertThat(Loudness.integrated(louder, RATE)).isLessThan(Loudness.TARGET_LUFS);
@@ -50,8 +50,25 @@ class LoudnessTest {
     @Test
     void silenceIsLeftAlone() {
         byte[] silence = new byte[RATE * 2];
-        assertThat(Loudness.normalize(silence, RATE)).isEqualTo(silence);
-        assertThat(Loudness.normalize(new byte[0], RATE)).isEmpty();
+        assertThat(normalized(silence)).isEqualTo(silence);
+        assertThat(normalized(new byte[0])).isEmpty();
+    }
+
+    @Test
+    void bytesBeforeTheSoundAreNotTouched() {
+        byte[] sound = sine(440, 0.03, 1.0);
+        byte[] audio = new byte[6 + sound.length];
+        java.util.Arrays.fill(audio, 0, 6, (byte) 9);
+        System.arraycopy(sound, 0, audio, 6, sound.length);
+        Loudness.normalize(audio, 6, RATE);
+        assertThat(java.util.Arrays.copyOf(audio, 6)).containsOnly(9);
+        assertThat(java.util.Arrays.copyOfRange(audio, 6, audio.length)).isEqualTo(normalized(sound));
+    }
+
+    private static byte[] normalized(byte[] pcm) {
+        byte[] audio = pcm.clone();
+        Loudness.normalize(audio, 0, RATE);
+        return audio;
     }
 
     private static byte[] sine(double hz, double amplitude, double seconds) {

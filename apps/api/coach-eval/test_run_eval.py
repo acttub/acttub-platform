@@ -93,10 +93,6 @@ class Rules(unittest.TestCase):
         self.assertIn("질문이 1개", problems)
         self.assertIn("들어가야 할 말", problems)
 
-    def test_wrap_done_repeat_is_caught(self):
-        bad = "<생각>x</생각>\n한 박자 기다린 건 좋아요. 다음엔 한 박자 더 기다려 보세요."
-        self.assertIn("쓰면 안 되는 말", "|".join(self.check("wrap-done-no-repeat", bad)))
-
     def test_empty_reply(self):
         self.assertIn("비었다", "|".join(self.check("reask-misread", "<생각>x</생각>")))
 
@@ -222,10 +218,10 @@ class BeforeAfter(unittest.TestCase):
         changed = {s["id"] for s in run_eval.changed_scenarios(DOC["scenarios"], self.before)}
         self.assertEqual(changed, {s["id"] for s in DOC["scenarios"] if s["kind"] == "turn"})
 
-    def test_full_change_is_within_36_calls(self):
+    def test_full_change_calls_every_scene_before_and_after_with_a_judge(self):
         self.edit("practice-loop")
         self.edit("practice-loop-turn")
-        self.assertEqual(self.run_with(GOOD_TURN, GOOD_TURN)["calls"], 36)
+        self.assertEqual(self.run_with(GOOD_TURN, GOOD_TURN)["calls"], 32)
 
     def test_passed_before_and_broken_after_is_newly_worse_and_comes_first(self):
         self.edit("practice-loop-turn")
@@ -304,7 +300,7 @@ class BeforeAfter(unittest.TestCase):
         self.edit("practice-loop-turn")
         gen = fake_generate(reply)
         _, _, raw = self.main(env={"GEMINI_COACH_API_KEY": "k"}, generate=gen)
-        self.assertEqual((raw["calls"], raw["left_out"]), (36, []))
+        self.assertEqual((raw["calls"], raw["left_out"]), (32, []))
         self.assertEqual({model for model, _ in gen.seen}, {run_eval.DEFAULT_MODEL})
 
         gen = fake_generate(reply)
@@ -313,7 +309,7 @@ class BeforeAfter(unittest.TestCase):
             "COACH_EVAL_CASES": "show-gap, reask-misread"})
         self.assertEqual([e["id"] for e in raw["scenarios"]], ["show-gap"])
         self.assertEqual({model for model, js in gen.seen if js}, {"j"})
-        self.assertEqual(len(raw["left_out"]), 8)
+        self.assertEqual(len(raw["left_out"]), 7)
         self.assertIn("부르지 않은 장면", text)
 
 

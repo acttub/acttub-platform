@@ -28,6 +28,9 @@ class EntryShareFrameStoreIT {
     @Autowired
     EntryRepository entries;
 
+    @Autowired
+    PostgresSharedVideos sharedVideos;
+
     private final Instant now = Instant.parse("2026-11-25T03:00:00Z");
     private UUID owner;
     private UUID entry;
@@ -45,15 +48,16 @@ class EntryShareFrameStoreIT {
     void appendsEachKeyOnce() {
         String before = rowWithoutKeys();
 
-        assertThat(entries.attachShareFrame(source(), "frames/a.mp4", now)).isEmpty();
+        assertThat(entries.attachShareFrame(source(), "frames/a.mp4", hold("frames/a.mp4"), now)).isEmpty();
         assertThat(keys()).isEqualTo("frames/a.mp4");
 
-        assertThat(entries.attachShareFrame(source(), "frames/a.mp4", now.plusSeconds(1))).as("같은 키").isEmpty();
+        assertThat(entries.attachShareFrame(source(), "frames/a.mp4", hold("frames/a.mp4"), now.plusSeconds(1))).as("같은 키").isEmpty();
         assertThat(keys()).isEqualTo("frames/a.mp4");
 
-        assertThat(entries.attachShareFrame(source(), "frames/a.jpg", now.plusSeconds(2))).isEmpty();
+        assertThat(entries.attachShareFrame(source(), "frames/a.jpg", hold("frames/a.jpg"), now.plusSeconds(2))).isEmpty();
         assertThat(keys()).isEqualTo("frames/a.mp4,frames/a.jpg");
         assertThat(rowWithoutKeys()).as("다른 칸").isEqualTo(before);
+        assertThat(sharedVideos.videoKeys()).as("촬영 정보를 지울 것은 영상뿐이다").containsExactly("frames/a.mp4");
     }
 
     @Test
@@ -62,33 +66,41 @@ class EntryShareFrameStoreIT {
         ShareFrameSource made = source();
         db.jdbc.update("UPDATE challenge_entries SET face_mosaic=true,mosaic_status='ready',mosaic_key='mosaic/1.mp4' WHERE id=?", entry);
 
-        assertThat(entries.attachShareFrame(made, "frames/a.mp4", now)).as("모자이크본으로 바뀜").hasSize(1);
+        assertThat(entries.attachShareFrame(made, "frames/a.mp4", hold("frames/a.mp4"), now)).as("모자이크본으로 바뀜").hasSize(1);
         assertThat(keys()).isEmpty();
 
         ShareFrameSource mosaic = new ShareFrameSource(entry, owner, made.objectKey(), "mosaic/1.mp4", true, true, "대사", null, "배우",
                 now, List.of());
-        assertThat(entries.attachShareFrame(mosaic, "frames/b.mp4", now)).as("지금 고르기와 같음").isEmpty();
+        assertThat(entries.attachShareFrame(mosaic, "frames/b.mp4", hold("frames/b.mp4"), now)).as("지금 고르기와 같음").isEmpty();
         assertThat(keys()).isEqualTo("frames/b.mp4");
 
         entries.delete(owner, entry, now.plusSeconds(1));
-        assertThat(entries.attachShareFrame(mosaic, "frames/c.mp4", now.plusSeconds(2))).as("지운 뒤").hasSize(1);
+        assertThat(entries.attachShareFrame(mosaic, "frames/c.mp4", hold("frames/c.mp4"), now.plusSeconds(2))).as("지운 뒤").hasSize(1);
         assertThat(keys()).isEmpty();
     }
 
     @Test
-    @DisplayName("문장: 사람 행 잠금, 참여작·영상 잠금, 키 적기 한 문장씩이다. 적지 않을 때는 잠금 둘 뒤에 정리 장부에 넣는다")
+    @DisplayName("문장: 미리 적은 장부 행 거두기, 사람 행 잠금, 참여작·영상 잠금, 키 적기 한 문장씩이다. 적지 않을 때는 잠금 둘 뒤에 정리 장부에 넣는다")
     void statements() {
         ShareFrameSource made = source();
+        UUID first = hold("frames/a.mp4");
+        UUID again = hold("frames/a.mp4");
+        UUID dropped = hold("frames/b.mp4");
 
-        assertThat(db.statementsOf(() -> entries.attachShareFrame(made, "frames/a.mp4", now))).as("적기")
-                .containsExactly("select users for update", "select challenge_entries for update", "update challenge_entries");
-        assertThat(db.statementsOf(() -> entries.attachShareFrame(made, "frames/a.mp4", now))).as("같은 키")
-                .containsExactly("select users for update", "select challenge_entries for update", "update challenge_entries");
+        assertThat(db.statementsOf(() -> entries.attachShareFrame(made, "frames/a.mp4", first, now))).as("적기")
+                .containsExactly("delete account_cleanup_operations", "select users for update", "select challenge_entries for update", "update challenge_entries");
+        assertThat(db.statementsOf(() -> entries.attachShareFrame(made, "frames/a.mp4", again, now))).as("같은 키")
+                .containsExactly("delete account_cleanup_operations", "select users for update", "select challenge_entries for update", "update challenge_entries");
 
         db.jdbc.update("UPDATE challenge_entries SET face_mosaic=true,mosaic_status='ready',mosaic_key='mosaic/1.mp4' WHERE id=?", entry);
-        List<String> late = db.statementsOf(() -> entries.attachShareFrame(made, "frames/b.mp4", now));
-        assertThat(late.subList(0, 2)).as("적지 않음").containsExactly("select users for update", "select challenge_entries for update");
+        List<String> late = db.statementsOf(() -> entries.attachShareFrame(made, "frames/b.mp4", dropped, now));
+        assertThat(late.subList(0, 3)).as("적지 않음").containsExactly("delete account_cleanup_operations", "select users for update", "select challenge_entries for update");
         assertThat(late).doesNotContain("update challenge_entries");
+    }
+
+    /** 올리기 전에 정리 장부에 적어 둔 행. 붙이면 거둔다. */
+    private UUID hold(String key) {
+        return entries.holdRendered(owner, key, now);
     }
 
     private ShareFrameSource source() {

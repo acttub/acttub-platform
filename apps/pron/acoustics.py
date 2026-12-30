@@ -45,6 +45,8 @@ def measure(path, text):
     max_pause_ms: 말 사이 가장 긴 쉼(300ms 이상만). end_semitones: 마지막 25% 의 높이 - 앞 75% 의 높이(반음).
     end_loud_db: 마지막 25% 의 크기 - 앞 75% 의 크기."""
     wav, _ = pronscore.voiced(pronscore.load(path))
+    if len(wav) / SR > pronscore.MAX_SECONDS:
+        raise pronscore.TooLong(f"{len(wav) / SR:.1f}s > {pronscore.MAX_SECONDS:.0f}s")
     frames = _frames(wav)
     if len(frames) < 10:
         return None

@@ -1,18 +1,12 @@
 package com.acttub.actingapi.reading.reading.adapter.pron;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
+import java.util.function.Function;
 
 import com.acttub.actingapi.reading.reading.app.PronunciationScorer;
 import com.acttub.actingapi.reading.reading.app.PronunciationScorer.ServerTime;
@@ -25,42 +19,47 @@ import tools.jackson.databind.ObjectMapper;
 import com.acttub.actingapi.platform.json.LenientJson;
 import tools.jackson.core.JacksonException;
 
-/** 채점 서비스(apps/pron) {@code POST /score} 를 multipart 로 부른다. 같은 compose 네트워크 안의 내부 주소다. */
+/** 채점 서비스(apps/pron) {@code POST /score} 로 줄을 채점하고 {@code GET /health} 로 모델 이름을 묻는다. */
 public class HttpPronunciationScorer implements PronunciationScorer {
     private static final Duration TIMEOUT = Duration.ofSeconds(90);
+    private static final Duration HEALTH_TIMEOUT = Duration.ofSeconds(10);
 
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-    private final URI endpoint;
+    private final PronClient client;
     private final ObjectMapper mapper;
 
     public HttpPronunciationScorer(String baseUrl, ObjectMapper mapper) {
-        this.endpoint = URI.create(withoutTrailingSlash(baseUrl) + "/score");
+        this.client = new PronClient(baseUrl);
         this.mapper = mapper;
     }
 
     @Override
     public Scored score(Path audio, String contentType, String scriptText) {
-        String boundary = "pron-" + UUID.randomUUID();
+        return call(() -> client.post("/score", audio, contentType, scriptText, TIMEOUT), HttpPronunciationScorer::parse);
+    }
+
+    @Override
+    public String modelVersion() {
+        return call(() -> client.get("/health", HEALTH_TIMEOUT), root -> LenientJson.asText(root.path("model_version"), null));
+    }
+
+    private interface Request {
+        HttpResponse<String> send() throws IOException, InterruptedException;
+    }
+
+    private <T> T call(Request request, Function<JsonNode, T> read) {
         try {
-            ByteArrayOutputStream body = new ByteArrayOutputStream();
-            String ext = "audio/wav".equals(contentType) ? "wav" : "m4a";
-            write(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"line." + ext
-                    + "\"\r\nContent-Type: " + (contentType == null ? "audio/mp4" : contentType) + "\r\n\r\n");
-            body.write(Files.readAllBytes(audio));
-            write(body, "\r\n--" + boundary + "\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n" + scriptText
-                    + "\r\n--" + boundary + "--\r\n");
-            HttpResponse<String> response = client.send(HttpRequest.newBuilder(endpoint)
-                    .timeout(TIMEOUT)
-                    .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()))
-                    .build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() == 422 && response.body().contains("audio_too_long")) {
+            HttpResponse<String> response = request.send();
+            int status = response.statusCode();
+            if (status == 422 && response.body().contains("audio_too_long")) {
                 throw new TooLong("pronunciation scorer returned 422 audio_too_long");
             }
-            if (response.statusCode() != 200) {
-                throw new IllegalStateException("pronunciation scorer returned " + response.statusCode());
+            if (status == 400 || status == 413 || status == 422) {
+                throw new Rejected("pronunciation scorer returned " + status);
             }
-            return parse(mapper.readTree(response.body()));
+            if (status != 200) {
+                throw new IllegalStateException("pronunciation scorer returned " + status);
+            }
+            return read.apply(mapper.readTree(response.body()));
         } catch (IOException | JacksonException failure) {
             throw new IllegalStateException("pronunciation scorer failed", failure);
         } catch (InterruptedException interrupted) {
@@ -98,17 +97,5 @@ public class HttpPronunciationScorer implements PronunciationScorer {
 
     private static Integer intOrNull(JsonNode node) {
         return node == null || node.isNull() ? null : LenientJson.asInt(node);
-    }
-
-    private static void write(ByteArrayOutputStream out, String s) {
-        out.writeBytes(s.getBytes(StandardCharsets.UTF_8));
-    }
-
-    static String withoutTrailingSlash(String url) {
-        int end = url.length();
-        while (end > 0 && url.charAt(end - 1) == '/') {
-            end -= 1;
-        }
-        return url.substring(0, end);
     }
 }

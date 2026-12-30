@@ -133,7 +133,7 @@ class ConversationController {
             @PathVariable("conversation_id") UUID conversationId, HttpServletRequest request) {
         UUID userId = auth.gatedUser(request).id();
         var view = conversations.conversation(userId, conversationId);
-        return ConversationResponse.of(view, conversations.replyLimit(userId, view.experienceVersion()));
+        return ConversationResponse.of(view, conversations.replyLimit(userId));
     }
 
 }

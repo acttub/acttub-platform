@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.reading.reading.domain.ScriptText;
+import com.acttub.actingapi.reading.reading.domain.script.ScriptText;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
@@ -171,6 +171,58 @@ class ReadingSchemaMigrationTest {
                         completed + " completed - 2026-09-01");
         assertThatThrownBy(() -> jdbc.update(session, UUID.randomUUID(), script, USER, nina, first, third, "stopped", third))
                 .as("멈춤은 더 받지 않는다").isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("reading.session: V150 은 대사가 아닌 줄을 가리키는 회차의 시작·끝·위치만 구간 안의 대사로 옮긴다. 구간에 대사가 없는 회차와 성한 회차는 그대로다")
+    void v150MovesBrokenRangesToDialogueLines() throws Exception {
+        String url = PostgresContainerSupport.createDatabase("reading_v150");
+        Flyway.configure().dataSource(dataSource(url)).locations("classpath:db/migration").target("149?").load().migrate();
+        var jdbc = new JdbcTemplate(dataSource(url));
+        jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", USER);
+        UUID script = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO scripts(id,user_id,title,raw_text,source,request_id,request_fingerprint)
+                VALUES (?,?,'대본','원문','paste',?,?)
+                """, script, USER, UUID.randomUUID(), "a".repeat(64));
+        UUID nina = UUID.randomUUID();
+        jdbc.update("INSERT INTO script_characters(id,script_id,name,sort_order) VALUES (?,?,'니나',0)", nina, script);
+        List<UUID> lines = new ArrayList<>();
+        for (String kind : List.of("direction", "dialogue", "scene", "dialogue", "direction")) {
+            lines.add(UUID.randomUUID());
+            jdbc.update("INSERT INTO script_lines(id,script_id,ordinal,kind,character_id,text) VALUES (?,?,?,?,?,'글')",
+                    lines.getLast(), script, lines.size(), kind, kind.equals("dialogue") ? nina : null);
+        }
+        // {시작, 끝, 위치} → 옮긴 뒤의 {시작, 끝, 위치}. 줄 번호는 1부터, 0은 위치 없음.
+        List<int[][]> sessions = List.of(
+                new int[][] {{1, 5, 1}, {2, 4, 2}},
+                new int[][] {{2, 4, 3}, {2, 4, 4}},
+                new int[][] {{2, 5, 5}, {2, 4, 4}},
+                new int[][] {{1, 4, 0}, {2, 4, 0}},
+                new int[][] {{3, 3, 3}, {3, 3, 3}},
+                new int[][] {{2, 4, 2}, {2, 4, 2}});
+        List<UUID> ids = new ArrayList<>();
+        for (int[][] session : sessions) {
+            ids.add(UUID.randomUUID());
+            int[] before = session[0];
+            jdbc.update("""
+                    INSERT INTO reading_sessions(id,script_id,user_id,request_id,my_character_ids,mode,start_line_id,end_line_id,
+                                                 advance,record,status,current_line_id,updated_at)
+                    VALUES (?,?,?,gen_random_uuid(),ARRAY[?]::uuid[],'read',?,?,'silence',true,?,?,'2026-09-01T00:00:00Z')
+                    """, ids.getLast(), script, USER, nina, lines.get(before[0] - 1), lines.get(before[1] - 1),
+                    before[2] == 0 ? "completed" : "in_progress", before[2] == 0 ? null : lines.get(before[2] - 1));
+        }
+
+        Flyway.configure().dataSource(dataSource(url)).locations("classpath:db/migration").target("150").load().migrate();
+
+        for (int i = 0; i < sessions.size(); i++) {
+            assertThat(jdbc.queryForObject("""
+                    SELECT ARRAY[s.ordinal, e.ordinal, coalesce(c.ordinal, 0)]::text || ' ' || to_char(rs.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')
+                    FROM reading_sessions rs JOIN script_lines s ON s.id=rs.start_line_id JOIN script_lines e ON e.id=rs.end_line_id
+                    LEFT JOIN script_lines c ON c.id=rs.current_line_id WHERE rs.id=?
+                    """, String.class, ids.get(i)))
+                    .as("회차 %d", i).isEqualTo(java.util.Arrays.toString(sessions.get(i)[1]).replace(" ", "").replace('[', '{').replace(']', '}') + " 2026-09-01");
+        }
     }
 
     @Test

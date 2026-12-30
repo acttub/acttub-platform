@@ -34,7 +34,7 @@ public class SlackSupportInquiryNotifier implements SupportInquiryNotifier {
     static String message(Notice n) {
         String label = LABELS.getOrDefault(n.category(), n.category());
         boolean report = "report".equals(n.category());
-        String from = (n.member() ? "회원" : "비회원") + (n.client() == null || n.client().isBlank() ? " · 웹" : " · 앱 " + n.client());
+        String from = (n.member() ? "회원" : "비회원") + (n.client() == null || n.client().isBlank() ? " · 웹" : " · 앱 " + SupportSlackChannel.plain(n.client()));
         return (report ? "*[신고] 24시간 안에 처리*" : "*[" + label + "]*") + " 새 문의가 들어왔어요\n"
                 + from + "\n" + SupportSlackChannel.quote(n.body(), BODY_PREVIEW_CHARS) + "\n문의 id `" + n.id() + "`";
     }

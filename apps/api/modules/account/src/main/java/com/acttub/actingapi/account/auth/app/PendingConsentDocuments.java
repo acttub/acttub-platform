@@ -26,6 +26,9 @@ public interface PendingConsentDocuments {
     /** 종류마다 현재 판 하나씩, 종류 순. 가입 화면이 이것을 그린다. */
     List<PendingConsent> currentDocuments();
 
+    /** 그 종류의 현재 판 이름. 그 종류의 문서가 없으면 {@code null}. 새로 나온 판은 30초까지 늦게 보인다. */
+    String currentVersionOf(String type);
+
     /**
      * 가입 제출의 결정을 확인해 저장할 모양으로 돌려준다.
      *

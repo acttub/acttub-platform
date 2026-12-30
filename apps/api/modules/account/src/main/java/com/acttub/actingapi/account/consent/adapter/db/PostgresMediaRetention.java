@@ -29,7 +29,7 @@ class PostgresMediaRetention implements MediaRetention {
                         select 1
                         from (select d.id as id
                               from ConsentDocumentEntity d
-                              where d.type = :retention
+                              where d.type = :retention and d.locale = 'ko'
                               order by d.publishedAt desc, d.id desc
                               limit 1) currentDocument
                         join lateral (select c.action as action

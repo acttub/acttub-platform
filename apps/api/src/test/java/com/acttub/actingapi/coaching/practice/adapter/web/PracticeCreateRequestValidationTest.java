@@ -17,7 +17,7 @@ class PracticeCreateRequestValidationTest {
     }
 
     private int violations(UUID videoId, String purpose, UUID readingSessionId) {
-        return validator.validate(new PracticeDtos.CreateRequest(UUID.randomUUID(), videoId, null, null, null, purpose, null,
+        return validator.validate(new PracticeDtos.CreateRequest(UUID.randomUUID(), videoId, null, null, null, purpose, null, null,
                 readingSessionId)).size();
     }
 

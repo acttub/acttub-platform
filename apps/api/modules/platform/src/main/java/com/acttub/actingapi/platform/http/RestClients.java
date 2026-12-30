@@ -1,5 +1,9 @@
 package com.acttub.actingapi.platform.http;
 
+import java.net.http.HttpClient;
+import java.time.Duration;
+
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
@@ -14,6 +18,24 @@ import tools.jackson.databind.json.JsonMapper;
 public final class RestClients {
 
     private RestClients() {
+    }
+
+    /**
+     * 연결과 답을 기다리는 시한을 둔 클라이언트. 바깥 서버가 답하지 않을 때 요청 스레드가 묶이지 않게 한다.
+     * OpenAI 호출({@code RestClientOpenAiTransport})만 HTTP/2 를 그대로 쓰려고 따로 만든다. 시한은 거기에도 있다.
+     *
+     * <p>HTTP/1.1 로 고정한다. JDK 의 기본값은 HTTP/2 라 {@code http://} 주소에 업그레이드 헤더(h2c)를 붙이는데, 그것을 받으면 응답
+     * 없이 연결을 닫는 서버가 있다(홈서버 Langfuse, 2026-09-13). 다른 주소로 넘기는 답은 따라가지 않는다 — 인증 헤더를 실은 요청이 우리가
+     * 정하지 않은 곳으로 가지 않게 한다.
+     */
+    public static RestClient.Builder builder(Duration connect, Duration read) {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(connect)
+                .build());
+        factory.setReadTimeout(read);
+        return builder().requestFactory(factory);
     }
 
     public static RestClient.Builder builder() {

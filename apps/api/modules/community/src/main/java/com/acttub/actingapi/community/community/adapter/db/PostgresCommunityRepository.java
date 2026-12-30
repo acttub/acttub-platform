@@ -12,15 +12,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.account.auth.app.AccountFacts;
 import com.acttub.actingapi.community.challenge.app.CommunityActivityNotifier;
 import com.acttub.actingapi.community.challenge.app.PublicChallengeLines;
 import com.acttub.actingapi.community.community.app.ChallengeNotFound;
 import com.acttub.actingapi.community.community.app.CommunityContentNotFound;
 import com.acttub.actingapi.community.community.app.CommunityImageCleanup;
+import com.acttub.actingapi.community.community.app.CommunityImageKeys;
 import com.acttub.actingapi.community.community.app.CommunityRepository;
 import com.acttub.actingapi.community.community.app.DuplicateReport;
+import com.acttub.actingapi.community.community.app.DuplicateRequest;
 import com.acttub.actingapi.community.community.app.InvalidCursor;
 import com.acttub.actingapi.community.community.app.InvalidImage;
 import com.acttub.actingapi.community.community.app.NotAuthor;
@@ -67,8 +71,9 @@ class PostgresCommunityRepository implements CommunityRepository {
     /** 남에게는 보이는 글만, 본인에게는 가려진 자기 글까지. {@code :viewerId} 가 늘 있다(회원 전용). */
     private static final String SHOWN_POST =
             "(p.status = 'visible' OR (p.status = 'hidden' AND p.author_id = CAST(:viewerId AS uuid)))";
-    private static final String POST_COLUMNS = """
-            p.id AS id,
+    /** 보는 사람({@code :viewerId})에게 줄 글 한 줄. 목록과 상세가 함께 쓴다. */
+    private static final String POST_FOR_VIEWER = """
+            SELECT p.id AS id,
             p.author_id AS author_id,
             p.anonymous AS anonymous,
             category.slug AS category_slug,
@@ -84,7 +89,15 @@ class PostgresCommunityRepository implements CommunityRepository {
             p.created_at AS created_at,
             p.updated_at AS updated_at,
             p.status AS status,
-            p.challenge_id AS challenge_id
+            p.challenge_id AS challenge_id,
+            EXISTS (
+                SELECT 1 FROM community_post_likes viewer_like
+                WHERE viewer_like.post_id = p.id AND viewer_like.user_id = :viewerId
+            ) AS liked_by_me
+            FROM community_posts p
+            JOIN community_categories category ON category.id = p.category_id
+            JOIN users author ON author.id = p.author_id
+            LEFT JOIN user_profiles author_profile ON author_profile.user_id = p.author_id
             """;
     private static final String COMMENT_COLUMNS = """
             comment.id AS id,
@@ -115,6 +128,7 @@ class PostgresCommunityRepository implements CommunityRepository {
     private final Clock clock;
     private final PublicChallengeLines challengeLines;
     private final CommunityActivityNotifier notifier;
+    private final AccountFacts accounts;
 
     PostgresCommunityRepository(
             CommunityCategoryJpaRepository categories,
@@ -130,7 +144,9 @@ class PostgresCommunityRepository implements CommunityRepository {
             CommunityImageCleanup imageCleanup,
             Clock clock,
             PublicChallengeLines challengeLines,
-            CommunityActivityNotifier notifier) {
+            CommunityActivityNotifier notifier,
+            AccountFacts accounts) {
+        this.accounts = accounts;
         this.challengeLines = challengeLines;
         this.notifier = notifier;
         this.categories = categories;
@@ -203,25 +219,11 @@ class PostgresCommunityRepository implements CommunityRepository {
             parameters.put("cursorId", decoded.id());
         }
 
-        String viewerColumns = viewerId == null
-                ? "FALSE AS liked_by_me"
-                : """
-                  EXISTS (
-                      SELECT 1 FROM community_post_likes viewer_like
-                      WHERE viewer_like.post_id = p.id AND viewer_like.user_id = :viewerId
-                  ) AS liked_by_me
-                  """;
-        List<CommunityPost> rows = list(tupleQuery("""
-                SELECT %s,
-                       %s
-                FROM community_posts p
-                JOIN community_categories category ON category.id = p.category_id
-                JOIN users author ON author.id = p.author_id
-                LEFT JOIN user_profiles author_profile ON author_profile.user_id = p.author_id
+        List<CommunityPost> rows = list(tupleQuery(POST_FOR_VIEWER + """
                 WHERE %s
                 ORDER BY p.created_at DESC, p.id DESC
                 LIMIT :fetchLimit
-                """.formatted(POST_COLUMNS, viewerColumns, where), parameters)).stream()
+                """.formatted(where), parameters)).stream()
                 .map(row -> post(row, viewerId))
                 .toList();
 
@@ -239,34 +241,46 @@ class PostgresCommunityRepository implements CommunityRepository {
     }
 
     @Override
-    public CommunityPost createPost(
-            UUID authorId,
-            String categorySlug,
-            String title,
-            String body,
-            boolean anonymous,
-            List<UUID> imageIds,
-            UUID challengeId) {
+    public CommunityPost createPost(UUID authorId, NewPost post, WriteRequest request) {
         return required(transaction.execute(status -> {
-            UUID categoryId = categories.findBySlugAndActiveTrue(categorySlug)
+            UUID categoryId = categories.findBySlugAndActiveTrue(post.categorySlug())
                     .map(category -> category.getId())
                     .orElseThrow(CommunityContentNotFound::new);
-            if (challengeId != null && !publicChallengeExists(challengeId)) {
+            if (post.challengeId() != null && !publicChallengeExists(post.challengeId())) {
                 throw new ChallengeNotFound();
             }
             UUID id = UUID.randomUUID();
-            posts.saveAndFlush(new CommunityPostEntity(
+            insertOnce(request, () -> posts.saveAndFlush(new CommunityPostEntity(
                     id,
                     categoryId,
                     authorId,
-                    title,
-                    body,
-                    anonymous,
-                    challengeId,
-                    ContentStatus.VISIBLE));
-            attachImages(id, authorId, imageIds);
+                    post.title(),
+                    post.body(),
+                    post.anonymous(),
+                    post.challengeId(),
+                    ContentStatus.VISIBLE,
+                    request == null ? null : request.id(),
+                    request == null ? null : request.fingerprint())));
+            attachImages(id, authorId, post.imageIds());
             return justInserted(id, authorId);
         }));
+    }
+
+    @Override
+    public Optional<EarlierWrite> earlierPost(UUID authorId, UUID requestId) {
+        return posts.findEarlier(authorId, requestId);
+    }
+
+    /**
+     * 요청 id 가 있는 쓰기의 유일 색인 위반을 옮긴다. 미리 보고 막지 못한 겹친 재전송이 여기서 걸리고, 이 쓰기는 통째로
+     * 되돌아간다. 요청 id 가 없으면 그 색인에 걸릴 수 없으므로 그대로 던진다.
+     */
+    private static void insertOnce(WriteRequest request, Runnable insert) {
+        try {
+            insert.run();
+        } catch (DataIntegrityViolationException exception) {
+            throw request == null ? exception : new DuplicateRequest(exception);
+        }
     }
 
     /**
@@ -342,35 +356,37 @@ class PostgresCommunityRepository implements CommunityRepository {
      */
     private List<UUID> replaceImages(UUID postId, UUID authorId, List<UUID> imageIds) {
         lockAttachable(postId, authorId, imageIds);
-        List<String> removedKeys = remove(imageIds.isEmpty()
+        List<CommunityPostImageEntity> removed = remove(imageIds.isEmpty()
                 ? images.lockAttachedTo(postId)
                 : images.lockAttachedToExcept(postId, imageIds));
         images.detachAll(postId);
         order(postId, imageIds);
-        if (removedKeys.isEmpty()) {
-            return List.of();
-        }
-        Instant now = clock.instant();
-        return List.of(imageCleanup.schedule(authorId, removedKeys, now, now));
+        return discard(authorId, removed);
     }
 
     /** 지운 글의 사진 행을 지우고 객체 삭제를 장부에 올린다. 글 행은 남는다(삭제 표시). */
     private List<UUID> detachAll(UUID postId, UUID authorId) {
-        List<String> keys = remove(images.lockAttachedTo(postId));
-        if (keys.isEmpty()) {
-            return List.of();
-        }
-        Instant now = clock.instant();
-        return List.of(imageCleanup.schedule(authorId, keys, now, now));
+        return discard(authorId, remove(images.lockAttachedTo(postId)));
     }
 
-    /** 잠가 읽은 사진 행을 그 id 로 지우고 객체 키를 돌려준다. */
-    private List<String> remove(List<CommunityPostImageEntity> locked) {
-        if (locked.isEmpty()) {
+    /** 잠가 읽은 사진 행을 그 id 로 지운다. */
+    private List<CommunityPostImageEntity> remove(List<CommunityPostImageEntity> locked) {
+        if (!locked.isEmpty()) {
+            images.deleteByIds(locked.stream().map(CommunityPostImageEntity::getId).toList());
+        }
+        return locked;
+    }
+
+    /** 지운 행의 객체 삭제를 장부에 올린다. */
+    private List<UUID> discard(UUID authorId, List<CommunityPostImageEntity> removed) {
+        if (removed.isEmpty()) {
             return List.of();
         }
-        images.deleteByIds(locked.stream().map(CommunityPostImageEntity::getId).toList());
-        return locked.stream().map(CommunityPostImageEntity::getObjectKey).toList();
+        return imageCleanup.scheduleTwice(
+                authorId,
+                removed.stream().flatMap(row -> CommunityImageKeys.stored(row.getObjectKey()).stream()).toList(),
+                clock.instant(),
+                removed.stream().map(CommunityPostImageEntity::getExpiresAt).max(Instant::compareTo).orElseThrow());
     }
 
     /** 붙일 사진 행을 잠그고 붙일 수 있는지 본다. 이 글에 이미 붙은 것은 된다(고치기에서 남기는 사진). */
@@ -522,7 +538,8 @@ class PostgresCommunityRepository implements CommunityRepository {
             UUID authorId,
             String body,
             boolean anonymous,
-            UUID parentCommentId) {
+            UUID parentCommentId,
+            WriteRequest request) {
         return required(transaction.execute(status -> {
             CommunityPost parent = loadPost(postId, authorId, false);
             ReplyPlace place = resolveReplyPlace(postId, parentCommentId, authorId);
@@ -531,14 +548,16 @@ class PostgresCommunityRepository implements CommunityRepository {
                 aliases.ensureAlias(postId, authorId);
             }
             UUID id = UUID.randomUUID();
-            comments.saveAndFlush(new CommunityCommentEntity(
+            insertOnce(request, () -> comments.saveAndFlush(new CommunityCommentEntity(
                     id,
                     postId,
                     authorId,
                     body,
                     anonymous,
                     rootCommentId,
-                    ContentStatus.VISIBLE));
+                    ContentStatus.VISIBLE,
+                    request == null ? null : request.id(),
+                    request == null ? null : request.fingerprint())));
             posts.incrementCommentCount(postId);
             // 알림(SOMA-1304): 글에 단 댓글은 글쓴이에게, 특정 댓글에 단 답글은 그 댓글의 작성자에게. 같은 트랜잭션에서 남긴다.
             if (place == null) {
@@ -549,6 +568,21 @@ class PostgresCommunityRepository implements CommunityRepository {
             CommunityComment created = loadComment(id, authorId);
             return created.named(parent, aliasMap(postId).get(created.authorId()));
         }));
+    }
+
+    @Override
+    public Optional<EarlierWrite> earlierComment(UUID authorId, UUID requestId) {
+        return comments.findEarlier(authorId, requestId);
+    }
+
+    @Override
+    public CommunityComment getComment(UUID commentId, UUID viewerId) {
+        CommunityComment comment = loadComment(commentId, viewerId);
+        if (comment == null || comment.placeholder()) {
+            throw new CommunityContentNotFound();
+        }
+        return comment.named(loadVisiblePost(comment.postId(), viewerId),
+                aliasMap(comment.postId()).get(comment.authorId()));
     }
 
     /** 답글이 붙을 상위 댓글. 답글에 답하면 그 답글의 상위 댓글로 올린다(한 단계). 일반 댓글이면 {@code null}. */
@@ -622,19 +656,37 @@ class PostgresCommunityRepository implements CommunityRepository {
 
     /**
      * 서로 다른 {@value #AUTO_HIDE_REPORTERS}명의 처리 전 신고가 모이면 대상을 가린다. 챌린지 자체 신고와 같은 수다
-     * (challenge.report). 가린 글·댓글은 작성자 본인에게만 {@code status: hidden} 으로 보이고, 되살리는 것은 운영이
+     * (challenge.report). 탈퇴한 사람의 신고는 세지 않는다. 가린 글·댓글은 작성자 본인에게만 {@code status: hidden} 으로 보이고, 되살리는 것은 운영이
      * 한다. 대상 행을 잠그고 세므로 동시에 들어온 세 번째 신고가 서로를 못 보고 지나가지 않는다.
      */
     private void hideWhenReportedEnough(ReportTargetType target, UUID targetId) {
         if (target == ReportTargetType.POST) {
             posts.lock(targetId);
-            posts.hideWhenReported(targetId, AUTO_HIDE_REPORTERS, ContentStatus.HIDDEN, ContentStatus.VISIBLE,
-                    target, ReportStatus.PENDING);
+            if (reportedEnough(target, targetId)) posts.hide(targetId, ContentStatus.HIDDEN, ContentStatus.VISIBLE);
         } else {
             comments.lock(targetId);
-            comments.hideWhenReported(targetId, AUTO_HIDE_REPORTERS, ContentStatus.HIDDEN, ContentStatus.VISIBLE,
-                    target, ReportStatus.PENDING);
+            if (reportedEnough(target, targetId)) comments.hide(targetId, ContentStatus.HIDDEN, ContentStatus.VISIBLE);
         }
+    }
+
+    private boolean reportedEnough(ReportTargetType target, UUID targetId) {
+        return reports.findReporters(target, targetId, ReportStatus.PENDING).stream()
+                .filter(accounts::active).limit(AUTO_HIDE_REPORTERS).count() == AUTO_HIDE_REPORTERS;
+    }
+
+    @Override
+    public boolean writtenOpenlyBy(UUID postId, UUID personId) {
+        return !entityManager.createQuery("""
+                        select post.id from CommunityPostEntity post
+                        where post.id = :postId
+                          and (post.authorId = :personId and post.anonymous = false
+                               or exists (select 1 from CommunityCommentEntity comment
+                                          where comment.postId = post.id and comment.authorId = :personId
+                                            and comment.anonymous = false and comment.status = :visible))
+                        """, UUID.class)
+                .setParameter("postId", postId).setParameter("personId", personId)
+                .setParameter("visible", ContentStatus.VISIBLE)
+                .getResultList().isEmpty();
     }
 
     @Override
@@ -683,25 +735,11 @@ class PostgresCommunityRepository implements CommunityRepository {
         Map<String, Object> parameters = new HashMap<>(visibility.parameters());
         parameters.put("postId", postId);
         parameters.put("viewerId", viewerId);
-        String viewerColumn = viewerId == null
-                ? "FALSE AS liked_by_me"
-                : """
-                  EXISTS (
-                      SELECT 1 FROM community_post_likes viewer_like
-                      WHERE viewer_like.post_id = p.id AND viewer_like.user_id = :viewerId
-                  ) AS liked_by_me
-                  """;
-        List<CommunityPost> rows = list(tupleQuery("""
-                SELECT %s,
-                       %s
-                FROM community_posts p
-                JOIN community_categories category ON category.id = p.category_id
-                JOIN users author ON author.id = p.author_id
-                LEFT JOIN user_profiles author_profile ON author_profile.user_id = p.author_id
+        List<CommunityPost> rows = list(tupleQuery(POST_FOR_VIEWER + """
                 WHERE p.id = :postId
                   AND %s
                   AND %s
-                """.formatted(POST_COLUMNS, viewerColumn, ownHidden ? SHOWN_POST : "p.status = 'visible'",
+                """.formatted(ownHidden ? SHOWN_POST : "p.status = 'visible'",
                         visibility.sql()), parameters)).stream()
                 .map(row -> post(row, viewerId))
                 .toList();

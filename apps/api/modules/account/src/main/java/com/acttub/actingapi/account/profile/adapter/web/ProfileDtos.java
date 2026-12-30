@@ -133,6 +133,13 @@ final class ProfileDtos {
             @Schema(nullable = true, maxLength = 80) String bio) {
     }
 
+    /** 만 14세 미만 안내를 확인한 가입 중 계정의 파기 요청. 생년월일은 나이를 다시 세는 데만 쓰고 저장하지 않는다. */
+    @Schema(name = "UnderageClosureRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    record UnderageClosureRequest(
+            @NotNull @JsonProperty("birth_date") @Schema(format = "date", example = "2014-03-14")
+            String birthDate) {
+    }
+
     /**
      * 가입 계정의 유입 광고(SOMA-588). 앱이 Airbridge SDK 의 설치 귀속 결과를 옮겨 싣는다. 광고 식별자는 받지 않는다.
      */
@@ -170,26 +177,6 @@ final class ProfileDtos {
                 "friend", "academy_school", "community", "other"}) String source,
             @Schema(nullable = true, allowableValues = {"ad", "official_post", "other_post", "unknown"}) String detail,
             @JsonProperty("other_text") @Schema(nullable = true, maxLength = 30) String otherText) {
-    }
-
-    /**
-     * 웹이 개인정보 수집·이용 동의 뒤 보관한 안전한 UTM. source/platform은 요청에서 받지 않고 서버가 고정한다.
-     */
-    @Schema(name = "WebAttributionRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-    record WebAttributionRequest(
-            @NotNull @Schema(
-                    minLength = 1,
-                    maxLength = 64,
-                    pattern = "^[A-Za-z0-9][A-Za-z0-9._-]*$")
-            String channel,
-            @Schema(nullable = true, maxLength = 64, pattern = "^[A-Za-z0-9][A-Za-z0-9._-]*$")
-            String medium,
-            @Schema(nullable = true, maxLength = 64, pattern = "^[A-Za-z0-9][A-Za-z0-9._-]*$")
-            String campaign,
-            @Schema(nullable = true, maxLength = 64, pattern = "^[A-Za-z0-9][A-Za-z0-9._-]*$")
-            String content,
-            @Schema(nullable = true, maxLength = 64, pattern = "^[A-Za-z0-9][A-Za-z0-9._-]*$")
-            String term) {
     }
 
     @Schema(name = "PhotoUploadRequest", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)

@@ -4,24 +4,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.acttub.actingapi.reading.reading.domain.ReadingVoiceMaterial.Clip;
-import com.acttub.actingapi.integration.storage.ObjectStorage;
-import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
 import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * 채점 서비스 {@code POST /measure} 로 나가는 multipart 본문을 바이트 그대로 고정한다. 경계 문자열만 매번 새로 만들므로,
@@ -56,55 +56,14 @@ class HttpRecordingSoundsWireBytesTest {
         server.stop(0);
     }
 
-    private static ObjectStorage storage() {
-        return new ObjectStorage() {
-            @Override
-            public String presignUpload(String objectKey, String mimeType, long sizeBytes, int expiresInSeconds) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public String presignPlayback(String objectKey, int expiresInSeconds) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public StoredObjectMetadata head(String objectKey) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public StoredObjectMetadata downloadToPath(String objectKey, Path destination) {
-                try {
-                    Files.write(destination, AUDIO);
-                } catch (IOException failure) {
-                    throw new UncheckedIOException(failure);
-                }
-                return null;
-            }
-
-            @Override
-            public void upload(String objectKey, String mimeType, Path source) {
-                throw new UnsupportedOperationException();
-            }
-
-            @Override
-            public void delete(String objectKey) {
-                throw new UnsupportedOperationException();
-            }
-        };
-    }
-
     private HttpRecordingSounds sounds() {
-        ObjectStorage storage = storage();
-        return new HttpRecordingSounds("http://127.0.0.1:" + server.getAddress().getPort(), () -> storage,
-                new ObjectMapper());
+        return new HttpRecordingSounds("http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper());
     }
 
     private String boundary(int index) {
         String contentType = contentTypes.get(index);
         assertThat(contentType).matches(
-                "multipart/form-data; boundary=measure-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+                "multipart/form-data; boundary=pron-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
         return contentType.substring("multipart/form-data; boundary=".length());
     }
 
@@ -118,10 +77,12 @@ class HttpRecordingSoundsWireBytesTest {
 
     @Test
     @DisplayName("줄 녹음마다 소리 파트, 글 파트 순서로 보내고 형식을 모르면 audio/mp4, 글이 없으면 빈 글을 싣는다")
-    void clipBodies() {
-        sounds().measure(List.of(
-                new Clip(1, "녹음 1", UUID.fromString("00000000-0000-0000-0000-000000000001"), "clips/1", "audio/wav", TRICKY),
-                new Clip(2, "녹음 2", UUID.fromString("00000000-0000-0000-0000-000000000002"), "clips/2", null, null)));
+    void clipBodies(@TempDir Path dir) throws IOException {
+        Path audio = Files.write(dir.resolve("clip"), AUDIO);
+        Map<Clip, Path> files = new LinkedHashMap<>();
+        files.put(new Clip(1, "녹음 1", UUID.fromString("00000000-0000-0000-0000-000000000001"), "clips/1", "audio/wav", TRICKY), audio);
+        files.put(new Clip(2, "녹음 2", UUID.fromString("00000000-0000-0000-0000-000000000002"), "clips/2", null, null), audio);
+        sounds().measure(files);
 
         assertThat(bodies).hasSize(2);
         String first = boundary(0);

@@ -9,7 +9,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.acttub.actingapi.integration.llm.StructuredJson;
-import com.acttub.actingapi.integration.llm.TextGenerator;
 import com.acttub.actingapi.integration.observation.DirectVideoModel;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
@@ -23,7 +22,6 @@ import org.junit.jupiter.api.Test;
 
 /** 연습 루프의 첫 응답: 모델이 여러 줄을 써도 배우에게는 질문 한 줄만 간다. */
 class DirectVideoCoachFirstReplyTest {
-    final TextGenerator oldGenerator = mock(TextGenerator.class);
     final DirectVideoModel model = mock(DirectVideoModel.class);
     final CoachVideoSource videos = mock(CoachVideoSource.class);
     final ObjectStorage storage = mock(ObjectStorage.class);
@@ -41,14 +39,14 @@ class DirectVideoCoachFirstReplyTest {
             Files.writeString(path, "original video bytes");
             return new StoredObjectMetadata(20, "video/mp4", "\"etag\"");
         });
-        when(model.upload(any(), eq("video/mp4"))).thenReturn(file);
+        when(model.upload(any(), eq("video/mp4"), any(), any())).thenReturn(file);
         when(model.ready(file)).thenReturn(true);
         when(model.model()).thenReturn("gemini-3-flash-preview");
     }
 
-    CoachEngine engine() {
+    DirectVideoCoach engine() {
         var coach = TestDirectVideoCoach.of(model, videos, storage, failures, telemetry).build();
-        return new CoachEngine(oldGenerator, failures, telemetry, java.util.Optional.of(coach));
+        return coach;
     }
 
     CoachSessionSnapshot first() {
@@ -59,7 +57,7 @@ class DirectVideoCoachFirstReplyTest {
 
     @Test void aFirstResponseOfManyLinesKeepsOnlyTheQuestion() {
         when(model.reply(eq(file), anyList(), anyString())).thenReturn(DESIGN + "<코치>\n" + LINES + "\n</코치>");
-        var result = engine().start(first(), UUID.randomUUID());
+        var result = engine().turn(first(), null, UUID.randomUUID(), null);
         assertThat(result.reply().message()).isEqualTo("이 장면에서 인물은 상대한테서 결국 뭘 얻어 내고 싶었어요?");
     }
 }

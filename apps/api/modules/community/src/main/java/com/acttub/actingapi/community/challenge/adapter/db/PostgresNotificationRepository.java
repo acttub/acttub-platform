@@ -36,7 +36,7 @@ class PostgresNotificationRepository implements NotificationRepository {
                    WHERE l.id=CASE WHEN n.kind='entry_liked' THEN CAST(substring(n.event_key FROM 6) AS uuid) END))
              OR (n.kind='entry_commented' AND EXISTS(SELECT 1 FROM entry_comments c
                    WHERE c.id=n.comment_id AND c.deleted_at IS NULL AND c.status='visible'))
-             OR n.kind IN ('challenge_ended','entry_ai_report_ready')
+             OR n.kind='challenge_ended'
              OR (n.kind IN ('post_commented','comment_replied') AND EXISTS(SELECT 1 FROM community_comments cc
                    JOIN community_posts cp ON cp.id=cc.post_id
                    WHERE cc.id=n.community_comment_id AND cc.status='visible' AND cp.status='visible')))
@@ -46,7 +46,7 @@ class PostgresNotificationRepository implements NotificationRepository {
             """;
     /**
      * 게시판 알림의 대상을 지금 열 수 있는가 — 댓글·글이 보이고, 글이 글쓴이와의 차단으로 가려지지 않았다. 사람 차단은 게시판의
-     * {@code CommunityVisibilitySpecification} 과 같게 본다: 익명 글은 차단 시각 뒤에 올라온 것만 가린다.
+     * {@code CommunityVisibilitySpecification} 과 같게 본다: 익명 글은 차단과 무관하게 열린다.
      */
     private static final String COMMUNITY_TARGET = """
             EXISTS(SELECT 1 FROM community_comments tc JOIN community_posts tp ON tp.id=tc.post_id
@@ -54,17 +54,15 @@ class PostgresNotificationRepository implements NotificationRepository {
                      AND NOT EXISTS(SELECT 1 FROM user_blocks tb
                             WHERE ((tb.blocker_id=n.user_id AND tb.blocked_id=tp.author_id)
                                 OR (tb.blocker_id=tp.author_id AND tb.blocked_id=n.user_id))
-                              AND (NOT tp.anonymous OR tp.created_at>tb.created_at)))
+                              AND NOT tp.anonymous))
             """;
-    /** 대상을 지금 열 수 있는가. 반응 알림은 공개 조건의 참여작, 종료는 보이는 챌린지, AI 완료는 본인의 남은 참여작. */
+    /** 대상을 지금 열 수 있는가. 반응 알림은 공개 조건의 참여작, 종료는 보이는 챌린지. */
     private static final String AVAILABLE = """
             CASE n.kind
               WHEN 'challenge_ended' THEN EXISTS(SELECT 1 FROM challenges c
                    WHERE c.id=n.challenge_id AND c.moderation='visible' AND c.deleted_at IS NULL)
               WHEN 'post_commented' THEN %s
               WHEN 'comment_replied' THEN %s
-              WHEN 'entry_ai_report_ready' THEN EXISTS(SELECT 1 FROM challenge_entries e
-                   WHERE e.id=n.entry_id AND e.user_id=n.user_id AND e.status<>'deleted')
               ELSE EXISTS(SELECT 1 %s WHERE e.id=n.entry_id AND %s)
             END
             """.formatted(COMMUNITY_TARGET, COMMUNITY_TARGET, ChallengeVisibility.ENTRY_FROM, ChallengeVisibility.PUBLIC_ENTRY);
@@ -76,16 +74,15 @@ class PostgresNotificationRepository implements NotificationRepository {
     private final EntityManager em;
     private final NotificationJpaRepository notifications;
     private final NotificationPushJpaRepository pushes;
-    private final EntryCommentJpaRepository comments;
     private final PushTokenRepository pushTokens;
 
     /** 팀 계정 메일(소문자, 쉼표로 이음) — ops 와 같은 ADMIN_OPS_EXCLUDE_EMAILS. 조회 요약에서 팀을 뺀다(SOMA-958). */
     private final String teamEmails;
 
     PostgresNotificationRepository(EntityManager em, NotificationJpaRepository notifications, NotificationPushJpaRepository pushes,
-                                   EntryCommentJpaRepository comments, PushTokenRepository pushTokens,
+                                   PushTokenRepository pushTokens,
                                    @Value("${ADMIN_OPS_EXCLUDE_EMAILS:}") String teamEmails) {
-        this.em = em; this.notifications = notifications; this.pushes = pushes; this.comments = comments;
+        this.em = em; this.notifications = notifications; this.pushes = pushes;
         this.pushTokens = pushTokens;
         this.teamEmails = java.util.Arrays.stream(teamEmails.split(",")).map(String::trim).map(String::toLowerCase)
                 .filter(email -> !email.isEmpty()).collect(java.util.stream.Collectors.joining(","));
@@ -105,45 +102,58 @@ class PostgresNotificationRepository implements NotificationRepository {
                 throw ApiValidationException.valueError(List.of("query", "cursor"), "Value error, invalid cursor", cursor);
             }
         }
+        // 한 쪽을 먼저 고르고, 그 묶음에만 열 수 있는지·이름·댓글 앞부분을 한 번에 붙인다.
         var query = em.createNativeQuery("""
-                SELECT * FROM (
-                  SELECT n.group_key,max(n.kind) AS kind,max(n.created_at) AS latest_at,
-                         count(DISTINCT n.actor_user_id) AS actor_count,count(*) AS event_count,
-                         count(*) FILTER (WHERE n.read_at IS NULL) AS unread,
-                         (array_agg(n.challenge_id ORDER BY n.created_at DESC,n.id DESC))[1] AS challenge_id,
-                         (array_agg(n.entry_id ORDER BY n.created_at DESC,n.id DESC))[1] AS entry_id,
-                         (array_agg(n.comment_id ORDER BY n.created_at DESC,n.id DESC))[1] AS comment_id,
-                         (array_agg(n.post_id ORDER BY n.created_at DESC,n.id DESC))[1] AS post_id,
-                         (array_agg(n.community_comment_id ORDER BY n.created_at DESC,n.id DESC))[1] AS community_comment_id,
-                         (array_agg(n.actor_user_id ORDER BY n.created_at DESC,n.id DESC))[1] AS actor_id,
-                         bool_or(%s) AS available,
-                         bool_or(%s) AS hidden
-                  FROM notifications n
+                WITH valid AS MATERIALIZED (
+                  SELECT n.* FROM notifications n
                   WHERE n.user_id=:user AND n.expires_at>:now AND %s %s
-                  GROUP BY n.group_key
-                ) g
-                """.formatted(AVAILABLE, OWN_HIDDEN, VALID,
-                community ? "" : "AND n.kind NOT IN ('post_commented','comment_replied')") + (at == null ? "" : " WHERE (g.latest_at,g.group_key)<(:at,:after) ")
-                + " ORDER BY g.latest_at DESC,g.group_key DESC", Tuple.class)
+                ), page AS MATERIALIZED (
+                  SELECT * FROM (
+                    SELECT n.group_key,max(n.kind) AS kind,max(n.created_at) AS latest_at,
+                           count(DISTINCT n.actor_user_id) AS actor_count,count(*) AS event_count,
+                           count(*) FILTER (WHERE n.read_at IS NULL) AS unread,
+                           (array_agg(n.challenge_id ORDER BY n.created_at DESC,n.id DESC))[1] AS challenge_id,
+                           (array_agg(n.entry_id ORDER BY n.created_at DESC,n.id DESC))[1] AS entry_id,
+                           (array_agg(n.comment_id ORDER BY n.created_at DESC,n.id DESC))[1] AS comment_id,
+                           (array_agg(n.post_id ORDER BY n.created_at DESC,n.id DESC))[1] AS post_id,
+                           (array_agg(n.community_comment_id ORDER BY n.created_at DESC,n.id DESC))[1] AS community_comment_id,
+                           (array_agg(n.actor_user_id ORDER BY n.created_at DESC,n.id DESC))[1] AS actor_id
+                    FROM valid n GROUP BY n.group_key
+                  ) g %s
+                  ORDER BY g.latest_at DESC,g.group_key DESC LIMIT :size
+                ), judged AS (
+                  SELECT n.group_key,bool_or(%s) AS available,bool_or(%s) AS hidden
+                  FROM valid n WHERE n.group_key IN (SELECT p.group_key FROM page p) GROUP BY n.group_key
+                )
+                SELECT p.*,j.available,j.hidden,
+                       CASE WHEN u.status='active' THEN coalesce(up.name,'배우') END AS actor_name,
+                       CASE WHEN p.community_comment_id IS NULL THEN left(ec.body,40) ELSE left(cc.body,60) END AS excerpt
+                FROM page p
+                JOIN judged j ON j.group_key=p.group_key
+                LEFT JOIN users u ON u.id=p.actor_id
+                LEFT JOIN user_profiles up ON up.user_id=u.id
+                LEFT JOIN entry_comments ec ON ec.id=p.comment_id AND ec.deleted_at IS NULL AND ec.status='visible'
+                LEFT JOIN community_comments cc ON cc.id=p.community_comment_id AND cc.status='visible'
+                ORDER BY p.latest_at DESC,p.group_key DESC
+                """.formatted(VALID, community ? "" : "AND n.kind NOT IN ('post_commented','comment_replied')",
+                at == null ? "" : "WHERE (g.latest_at,g.group_key)<(:at,:after)", AVAILABLE, OWN_HIDDEN), Tuple.class)
                 .setParameter("user", user).setParameter("now", now.atOffset(ZoneOffset.UTC))
-                .setMaxResults(NotificationRules.PAGE + 1);
+                .setParameter("size", NotificationRules.PAGE + 1);
         if (at != null) query.setParameter("at", at.atOffset(ZoneOffset.UTC)).setParameter("after", after);
         var rows = NativeTuples.list(query);
         boolean more = rows.size() > NotificationRules.PAGE;
         var groups = new ArrayList<Group>();
         for (Tuple row : rows.subList(0, Math.min(rows.size(), NotificationRules.PAGE))) {
-            UUID actor = row.get("actor_id", UUID.class);
-            UUID comment = row.get("comment_id", UUID.class);
-            UUID communityComment = row.get("community_comment_id", UUID.class);
             boolean available = Boolean.TRUE.equals(row.get("available", Boolean.class));
+            String actorName = row.get("actor_name", String.class);
             groups.add(new Group(row.get("group_key", String.class), row.get("kind", String.class),
                     ((Number) row.get("actor_count")).longValue(), ((Number) row.get("event_count")).longValue(),
-                    actor == null ? null : name(actor), row.get("challenge_id", UUID.class), row.get("entry_id", UUID.class), comment,
-                    communityComment != null ? (available ? communityExcerpt(communityComment) : null)
-                            : comment == null || !available ? null : excerpt(comment), row.get("latest_at", Instant.class),
+                    row.get("actor_id") == null ? null : actorName == null ? WITHDRAWN : actorName,
+                    row.get("challenge_id", UUID.class), row.get("entry_id", UUID.class), row.get("comment_id", UUID.class),
+                    available ? row.get("excerpt", String.class) : null, row.get("latest_at", Instant.class),
                     ((Number) row.get("unread")).longValue() == 0, available,
                     !available && Boolean.TRUE.equals(row.get("hidden", Boolean.class)),
-                    row.get("post_id", UUID.class), communityComment));
+                    row.get("post_id", UUID.class), row.get("community_comment_id", UUID.class)));
         }
         String next = more ? Base64.getUrlEncoder().withoutPadding().encodeToString(("N|" + user + "|" + groups.getLast().latestAt()
                 + "|" + groups.getLast().groupKey()).getBytes(StandardCharsets.UTF_8)) : null;
@@ -181,6 +191,7 @@ class PostgresNotificationRepository implements NotificationRepository {
             var rows = NativeTuples.list(em.createNativeQuery("""
                     SELECT n.id,n.kind,n.challenge_id,n.entry_id,n.post_id,n.community_comment_id,n.actor_user_id,(%s) AND (%s) AS deliverable FROM notifications n
                     WHERE n.user_id=:user AND n.group_key=:group AND n.push_status='pending' AND n.push_after<=:now
+                    ORDER BY n.created_at,n.id
                     FOR UPDATE OF n SKIP LOCKED
                     """.formatted(VALID, AVAILABLE), Tuple.class).setParameter("user", user).setParameter("group", key)
                     .setParameter("now", now.atOffset(ZoneOffset.UTC)));
@@ -293,17 +304,5 @@ class PostgresNotificationRepository implements NotificationRepository {
                 """, Tuple.class).setParameter("id", actor));
         if (rows.isEmpty() || !"active".equals(rows.getFirst().get("status", String.class))) return WITHDRAWN;
         return rows.getFirst().get("name", String.class);
-    }
-
-    /** 게시판 댓글의 앞부분. 보이는 댓글만이고, 이 안에서는 작성자를 말하지 않는다. */
-    private String communityExcerpt(UUID comment) {
-        var rows = NativeTuples.list(em.createNativeQuery("""
-                SELECT left(c.body,60) AS excerpt FROM community_comments c WHERE c.id=:id AND c.status='visible'
-                """, Tuple.class).setParameter("id", comment));
-        return rows.isEmpty() ? null : rows.getFirst().get("excerpt", String.class);
-    }
-
-    private String excerpt(UUID comment) {
-        return comments.visibleExcerpt(comment).orElse(null);
     }
 }

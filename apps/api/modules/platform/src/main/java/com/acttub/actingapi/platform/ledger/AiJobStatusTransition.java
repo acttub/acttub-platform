@@ -12,7 +12,7 @@ public enum AiJobStatusTransition {
     CLAIMED("pending", "running"),
     /** 완료. lease 가 그대로일 때만 통한다. */
     SUCCEEDED("running", "succeeded"),
-    /** 일시 실패로 놓았다. 시도 수는 되돌리지 않는다. */
+    /** 일시 실패나 서버 종료로 놓았거나, 같은 사람의 연습이 지워져 기억 갱신을 다시 읽게 했다. 시도 수는 되돌리지 않는다. */
     RELEASED("running", "pending"),
     /** 실행 중에 끝났다: 즉시 실패, 시도를 다 쓴 채 lease 가 지남, 취소·연습 삭제·탈퇴. */
     FAILED_WHILE_RUNNING("running", "failed"),

@@ -3,11 +3,13 @@ package com.acttub.actingapi.notification.push;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
+import com.acttub.actingapi.support.RateLimitWindow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -90,6 +92,7 @@ class PushOpenIT {
     @Test
     @DisplayName("push.open: 한 회원이 분당 60번을 넘기면 429")
     void limitsPerUser() throws Exception {
+        RateLimitWindow.awaitRoom(Duration.ofSeconds(20));
         UUID user = member(true);
         for (int i = 0; i < 60; i++) {
             assertThat(open(user, "{\"kind\":\"x\"}").getStatus()).isEqualTo(204);

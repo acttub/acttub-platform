@@ -5,11 +5,8 @@ import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
-import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.AirbridgeDeviceRequest;
 import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.Direction;
-import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.DiscoveryAnswerRequest;
 import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.MeResponse;
 import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.NotificationSettingsPatch;
 import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.NotificationSettingsResponse;
@@ -17,17 +14,13 @@ import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.PhotoUploadR
 import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.PhotoUploadResponse;
 import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.ProfilePayload;
 import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.ProfileRequest;
-import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.SignupAttributionRequest;
-import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.WebAttributionRequest;
+import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.UnderageClosureRequest;
 import com.acttub.actingapi.account.profile.adapter.web.ProfileDtos.WithdrawnResponse;
 import com.acttub.actingapi.account.profile.app.ProfileService;
 import com.acttub.actingapi.account.profile.domain.Account;
-import com.acttub.actingapi.account.profile.domain.AirbridgeDevice;
-import com.acttub.actingapi.account.profile.domain.DiscoveryAnswer;
 import com.acttub.actingapi.account.profile.domain.NotificationSettings;
 import com.acttub.actingapi.account.profile.domain.Profile;
 import com.acttub.actingapi.account.profile.domain.ProfileName;
-import com.acttub.actingapi.account.profile.domain.SignupAttribution;
 import com.acttub.actingapi.account.profile.domain.SignupClient;
 import com.acttub.actingapi.platform.security.Access;
 import com.acttub.actingapi.platform.security.AccessLevel;
@@ -55,7 +48,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 내 계정. 조회와 탈퇴는 게이트 밖이고, 프로필 저장은 동의 게이트만, 사진은 보호 기능이다 —
+ * 내 계정. 조회와 탈퇴, 만 14세 미만 계정의 파기는 게이트 밖이고, 프로필 저장은 동의 게이트만, 사진은 보호 기능이다 —
  * 어느 핸들러가 어느 게이트를 지나는지는 접근 등급 표시({@code @Access})가
  * 정하고, 여기서는 같은 단계의 주체를 받는다(같은 요청에서는 다시 묻지 않는다).
  */
@@ -63,8 +56,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/v2/me")
 @Access(AccessLevel.PROTECTED)
 class ProfileController {
-    private static final Pattern WEB_ATTRIBUTION_VALUE = Pattern.compile(SignupAttribution.WEB_VALUE_PATTERN);
-
     private final ProfileService profiles;
     private final AccessGate auth;
 
@@ -136,12 +127,13 @@ class ProfileController {
     }
 
     @Operation(
-            summary = "Record Signup Attribution",
+            summary = "Close Underage Account",
             description = """
-                    이 기기에서 새로 가입한 계정의 유입 광고(Airbridge 설치 귀속 결과)를 적는다. 계정마다 처음 온
-                    값만 남고, 다시 보내도 바꾸지 않은 채 204 다 — 재시도에 안전하다. 보호 기능이라 동의와 프로필이
-                    끝난 회원만 부를 수 있다. 게스트는 403 member_only.""",
-            operationId = "record_signup_attribution_v2_me_signup_attribution_put",
+                    가입 중에 만 14세 미만 생년월일을 고른 사람이 안내를 확인하면 부른다. 계정과 이메일, 신원, 동의
+                    기록을 바로 파기하고 204다. 생년월일은 저장하지 않는다. 만 14세 이상이면 422 not_under_14,
+                    프로필을 이미 채운 회원이면 422 under_14이고 둘 다 계정은 그대로다. 파기가 끝난 뒤 같은
+                    토큰으로 다시 부르면 401이다.""",
+            operationId = "close_underage_account_v2_me_under_14_post",
             tags = "v2-me",
             security = @SecurityRequirement(name = "HTTPBearer"))
     @ApiResponses({
@@ -151,97 +143,12 @@ class ProfileController {
                 description = "Validation Error",
                 content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
     })
-    @PutMapping("/signup-attribution")
-    ResponseEntity<Void> recordSignupAttribution(
-            @Valid @RequestBody SignupAttributionRequest body, HttpServletRequest request) {
-        var user = auth.gatedUser(request);
-        profiles.recordSignupAttribution(user.id(), signupAttribution(body), SignupAttribution.RECORDED_VIA_APP);
-        return ResponseEntity.noContent().build();
-    }
-
-    @Operation(
-            summary = "Record Airbridge Device",
-            description = """
-                    앱이 SDK 콜백으로 유입 광고를 못 보낼 때를 대비해, 서버가 Airbridge 에서 설치 귀속을 다시 가져오도록 Airbridge
-                    기기 ID(안드로이드 GAID, iOS IDFA/IDFV)를 한 번 넘긴다. 서버는 귀속을 적거나 24시간이 지나면 이 ID 를
-                    지운다. 이미 유입 기록이 있거나 서버 기능이 꺼져 있으면 아무것도 하지 않고 204 다 — 재시도에 안전하다.
-                    device_uuid 가 36자 UUID 가 아니거나 모두 0 이면(광고 추적 제한) 422. 동의와 프로필이 끝난 회원만 부를 수
-                    있다. 게스트는 403 member_only.""",
-            operationId = "record_airbridge_device_v2_me_airbridge_device_put",
-            tags = "v2-me",
-            security = @SecurityRequirement(name = "HTTPBearer"))
-    @ApiResponses({
-        @ApiResponse(responseCode = "204", description = "Successful Response"),
-        @ApiResponse(
-                responseCode = "422",
-                description = "Validation Error",
-                content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
-    })
-    @PutMapping("/airbridge-device")
-    ResponseEntity<Void> recordAirbridgeDevice(
-            @Valid @RequestBody AirbridgeDeviceRequest body, HttpServletRequest request) {
-        var user = auth.gatedUser(request);
-        if (!SignupAttribution.AIRBRIDGE_PLATFORMS.contains(body.platform())) {
-            throw ApiValidationException.valueError(
-                    List.of("body", "platform"), "platform must be one of: ios, android", body.platform());
-        }
-        // 값은 기기 ID 라 오류 입력에 되돌려 싣지 않는다.
-        if (!AirbridgeDevice.isUsable(body.deviceUuid())) {
-            throw ApiValidationException.valueError(
-                    List.of("body", "device_uuid"), "device_uuid must be a non-zero 36-character UUID", null);
-        }
-        profiles.recordAirbridgeDevice(user.id(), body.platform(), body.deviceUuid());
-        return ResponseEntity.noContent().build();
-    }
-
-    @Operation(
-            summary = "Record Discovery Answer",
-            description = """
-                    가입 직후 배우가 답한 "액터브를 처음 어디서 알게 됐어요?"를 적는다(SOMA-649). source 가 null 이면
-                    건너뛴 것이다. detail 은 source=instagram 일 때만, other_text 는 source=other 일 때만(30자 이하)
-                    받는다. 계정마다 처음 온 값만 남고, 다시 보내도 바꾸지 않은 채 204 다. 동의와 프로필이 끝난 회원만
-                    부를 수 있다. 게스트는 403 member_only. 이 값은 자기 응답이며 광고 플랫폼 귀속과 별개다.""",
-            operationId = "record_discovery_answer_v2_me_discovery_put",
-            tags = "v2-me",
-            security = @SecurityRequirement(name = "HTTPBearer"))
-    @ApiResponses({
-        @ApiResponse(responseCode = "204", description = "Successful Response"),
-        @ApiResponse(
-                responseCode = "422",
-                description = "Validation Error",
-                content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
-    })
-    @PutMapping("/discovery")
-    ResponseEntity<Void> recordDiscoveryAnswer(
-            @RequestBody DiscoveryAnswerRequest body, HttpServletRequest request) {
-        var user = auth.gatedUser(request);
-        profiles.recordDiscoveryAnswer(user.id(), discoveryAnswer(body));
-        return ResponseEntity.noContent().build();
-    }
-
-    @Operation(
-            summary = "Record Web Attribution",
-            description = """
-                    웹 주소에서 받은 안전한 UTM을 현재 계정의 최초 유입 출처로 적는다. 인증과 현재 개인정보
-                    수집·이용 동의만 필요해 게스트도 프로필 없이 부를 수 있다. source=web_utm,
-                    platform=web은 서버가 고정한다. 같은 계정에 다시 보내면 처음 값을 유지한 채 204다.
-                    이 값은 클라이언트 자기 보고 유입이며 광고 플랫폼 귀속과 별개다.""",
-            operationId = "record_web_attribution_v2_me_web_attribution_put",
-            tags = "v2-me",
-            security = @SecurityRequirement(name = "HTTPBearer"))
-    @ApiResponses({
-        @ApiResponse(responseCode = "204", description = "Successful Response"),
-        @ApiResponse(
-                responseCode = "422",
-                description = "Validation Error",
-                content = @Content(schema = @Schema(ref = "#/components/schemas/HTTPValidationError")))
-    })
-    @PutMapping("/web-attribution")
-    @Access(AccessLevel.PRIVACY_ONLY)
-    ResponseEntity<Void> recordWebAttribution(
-            @Valid @RequestBody WebAttributionRequest body, HttpServletRequest request) {
-        var user = auth.privacyConsentedUser(request);
-        profiles.recordSignupAttribution(user.id(), webAttribution(body), SignupAttribution.RECORDED_VIA_WEB);
+    @PostMapping("/under-14")
+    @Access(AccessLevel.OUTSIDE_GATE)
+    ResponseEntity<Void> closeUnderage(
+            @Valid @RequestBody UnderageClosureRequest body, HttpServletRequest request) {
+        var user = auth.rateLimitedUser(request);
+        profiles.closeUnderage(user.id(), validBirthDate(body.birthDate()));
         return ResponseEntity.noContent().build();
     }
 
@@ -458,128 +365,5 @@ class ProfileController {
                         profile.goal(),
                         view.photoUrl(),
                         profile.bio()));
-    }
-
-    private static SignupAttribution signupAttribution(SignupAttributionRequest body) {
-        if (!SignupAttribution.AIRBRIDGE_SOURCE.equals(body.source())) {
-            throw ApiValidationException.valueError(
-                    List.of("body", "source"), "source must be one of: airbridge", body.source());
-        }
-        if (!SignupAttribution.AIRBRIDGE_PLATFORMS.contains(body.platform())) {
-            throw ApiValidationException.valueError(
-                    List.of("body", "platform"), "platform must be one of: ios, android", body.platform());
-        }
-        String channel = attributionValue("channel", body.channel());
-        if (channel == null) {
-            throw ApiValidationException.valueError(
-                    List.of("body", "channel"), "channel must be a non-empty string", body.channel());
-        }
-        return new SignupAttribution(
-                body.source(),
-                body.platform(),
-                channel,
-                null,
-                attributionValue("campaign", body.campaign()),
-                attributionValue("ad_group", body.adGroup()),
-                attributionValue("ad_creative", body.adCreative()),
-                attributionValue("content", body.content()),
-                attributionValue("term", body.term()),
-                attributionValue("sub_publisher", body.subPublisher()));
-    }
-
-    private static DiscoveryAnswer discoveryAnswer(DiscoveryAnswerRequest body) {
-        String source = body.source();
-        if (source != null && !DiscoveryAnswer.SOURCES.contains(source)) {
-            throw ApiValidationException.valueError(
-                    List.of("body", "source"),
-                    "source must be one of: " + String.join(", ", DiscoveryAnswer.SOURCES),
-                    source);
-        }
-        String detail = body.detail();
-        if (detail != null) {
-            if (!DiscoveryAnswer.INSTAGRAM.equals(source)) {
-                throw ApiValidationException.valueError(
-                        List.of("body", "detail"), "detail is only allowed when source is instagram", detail);
-            }
-            if (!DiscoveryAnswer.INSTAGRAM_DETAILS.contains(detail)) {
-                throw ApiValidationException.valueError(
-                        List.of("body", "detail"),
-                        "detail must be one of: " + String.join(", ", DiscoveryAnswer.INSTAGRAM_DETAILS),
-                        detail);
-            }
-        }
-        String otherText = body.otherText() == null ? null : body.otherText().strip();
-        if (otherText != null && otherText.isEmpty()) {
-            otherText = null;
-        }
-        if (otherText != null) {
-            if (!DiscoveryAnswer.OTHER.equals(source)) {
-                throw ApiValidationException.valueError(
-                        List.of("body", "other_text"), "other_text is only allowed when source is other", body.otherText());
-            }
-            if (otherText.codePointCount(0, otherText.length()) > DiscoveryAnswer.OTHER_TEXT_MAX_LENGTH) {
-                throw ApiValidationException.valueError(
-                        List.of("body", "other_text"),
-                        "other_text must be at most " + DiscoveryAnswer.OTHER_TEXT_MAX_LENGTH + " characters",
-                        body.otherText());
-            }
-        }
-        return new DiscoveryAnswer(source, detail, otherText);
-    }
-
-    private static SignupAttribution webAttribution(WebAttributionRequest body) {
-        String channel = webAttributionValue("channel", body.channel());
-        if (channel == null) {
-            throw ApiValidationException.valueError(
-                    List.of("body", "channel"), "channel must be a non-empty safe campaign value", body.channel());
-        }
-        return new SignupAttribution(
-                SignupAttribution.WEB_SOURCE,
-                SignupAttribution.WEB_PLATFORM,
-                channel,
-                webAttributionValue("medium", body.medium()),
-                webAttributionValue("campaign", body.campaign()),
-                null,
-                null,
-                webAttributionValue("content", body.content()),
-                webAttributionValue("term", body.term()),
-                null);
-    }
-
-    /** 앞뒤 공백을 걷고, 빈 선택 값은 {@code null}. URL·개인식별값을 담기 어려운 store-links 정책만 받는다. */
-    private static String webAttributionValue(String field, String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String value = raw.strip();
-        if (value.isEmpty()) {
-            return null;
-        }
-        if (value.length() > SignupAttribution.WEB_MAX_LENGTH || !WEB_ATTRIBUTION_VALUE.matcher(value).matches()) {
-            throw ApiValidationException.valueError(
-                    List.of("body", field),
-                    field + " must be 1-" + SignupAttribution.WEB_MAX_LENGTH
-                            + " ASCII letters, digits, dots, underscores, or hyphens",
-                    raw);
-        }
-        return value;
-    }
-
-    /** 앞뒤 공백을 걷고, 비었으면 {@code null}. {@link SignupAttribution#MAX_LENGTH} 를 넘으면 422 다. */
-    private static String attributionValue(String field, String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String value = raw.strip();
-        if (value.isEmpty()) {
-            return null;
-        }
-        if (value.codePointCount(0, value.length()) > SignupAttribution.MAX_LENGTH) {
-            throw ApiValidationException.valueError(
-                    List.of("body", field),
-                    field + " must be at most " + SignupAttribution.MAX_LENGTH + " characters",
-                    raw);
-        }
-        return value;
     }
 }

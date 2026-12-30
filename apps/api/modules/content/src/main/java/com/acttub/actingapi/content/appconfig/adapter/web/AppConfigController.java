@@ -1,7 +1,6 @@
 package com.acttub.actingapi.content.appconfig.adapter.web;
 
 import java.util.List;
-import java.util.Map;
 
 import com.acttub.actingapi.content.appconfig.app.AppConfig;
 import com.acttub.actingapi.platform.security.Access;
@@ -33,8 +32,7 @@ class AppConfigController {
     @Operation(
             summary = "Get App Config",
             description = """
-                    앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 홈 오늘의 팁,
-                    챌린지 영상 길이·기간. 서버 설정 APP_CONFIG_FILE 로 바꾸고 api 를 다시 띄우면 바뀐다. 앱은 못 받으면
+                    앱 출시 없이 바꾸는 운영 값 — 평가 요청 빈도, 리딩 자동 넘김·독백 판정 기준, 대본 같이 만들기 칩, 챌린지 영상 길이·기간. 서버 설정 APP_CONFIG_FILE 로 바꾸고 api 를 다시 띄우면 바뀐다. 앱은 못 받으면
                     마지막으로 받은 값(없으면 앱에 든 값)을 쓴다.""",
             operationId = "get_app_config_v2_app_config_get",
             tags = "v2-app")
@@ -53,8 +51,6 @@ class AppConfigController {
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) RatingResponse rating,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ReadingResponse reading,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) CocreateResponse cocreate,
-            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "언어(ko·en)별 홈 「오늘의 연기 팁」")
-            Map<String, List<String>> homeTips,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ChallengeResponse challenge) {
 
         static AppConfigResponse of(AppConfig c, boolean korean) {
@@ -68,7 +64,6 @@ class AppConfigController {
                             x.speechEndGraceMs(), x.advanceCoverage(), x.monologuePass(), x.monologueMissedBelow(),
                             x.monologueNextAt(), x.monologueTouchMin(), x.stableAdvanceMs()),
                     new CocreateResponse(cc.emotions(), cc.situations()),
-                    c.homeTips(),
                     new ChallengeResponse(ch.entryMinSeconds(), ch.entryMaxSeconds(), ch.durationsDays()));
         }
     }

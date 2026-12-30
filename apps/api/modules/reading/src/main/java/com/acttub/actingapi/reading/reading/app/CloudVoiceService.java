@@ -1,11 +1,12 @@
 package com.acttub.actingapi.reading.reading.app;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +33,13 @@ public final class CloudVoiceService {
     public static final int EXPIRES_IN_SECONDS = 600;
     /** 한 요청의 한도. 화면의 한 줄(한 배역의 연속 대사)이 길 수 있어 엔진이 나눠 만든다(SOMA-792). */
     public static final int MAX_CHARS = 5_000;
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    /**
+     * 서버가 한꺼번에 만드는 글자 수. 만든 소리는 저장할 때까지 메모리에 있고 크기가 글 길이에 비례하므로 글자 수로 센다. 한 사람은 가장 긴
+     * 줄 하나({@link #MAX_CHARS})만큼까지다.
+     */
+    static final int SERVER_CHARS = 20_000;
+    /** 짧은 줄도 이만큼은 센다. */
+    static final int LINE_MIN_CHARS = 250;
     private static final String CACHE_FORMAT = "wav2";
     /** 요청 하나는 받은 때부터 이 시간 안에 끝낸다(SOMA-1266). 앱 요청 제한(30초)보다 짧다. 엔진은 이 마감을 넘길 호출을 하지 않는다. */
     static final Duration REQUEST_DEADLINE = Duration.ofSeconds(25);
@@ -67,6 +74,7 @@ public final class CloudVoiceService {
      * 띄우면 잊는다(그 뒤 첫 요청만 한도를 다시 본다). 월 한도는 이와 상관없이 지킨다.
      */
     private final Map<UUID, LocalDate> voicedSessions = new ConcurrentHashMap<>();
+    private final AccountSlots slots = new AccountSlots(SERVER_CHARS, MAX_CHARS);
     /** 줄을 붙들고 기다리는 동안 쉬는 방법(SOMA-1000·1266). 시험에서만 바꾼다. */
     private Pause pause = Thread::sleep;
 
@@ -83,7 +91,7 @@ public final class CloudVoiceService {
     }
 
     /**
-     * @param upcoming 회차에서 방금 요청한 줄 뒤의 상대 대사를 찾는다 — 그 줄들을 미리 만들어 둔다(SOMA-949)
+     * @param upcoming 회차의 대사 줄과 지금 줄을 읽는다 — 요청한 줄 뒤의 상대 대사를 미리 만들어 둔다(SOMA-949)
      * @param background 미리 만들기를 돌릴 곳. {@code null} 이면 가상 스레드
      * @param telemetry 엔진을 부른 줄마다 글자 수로 계량 기록을 남길 곳(SOMA-1331)
      */
@@ -92,7 +100,7 @@ public final class CloudVoiceService {
             UpcomingVoiceLines upcoming, Executor background, LlmTelemetry telemetry) {
         this.repository = repository; this.storage = storage; this.engine = engine;
         this.settings = settings; this.clock = clock; this.plan = plan == null ? VoicePlan.NONE : plan;
-        this.upcoming = upcoming == null ? UpcomingVoiceLines.NONE : upcoming;
+        this.upcoming = upcoming;
         this.background = background == null ? Executors.newVirtualThreadPerTaskExecutor() : background;
         this.telemetry = telemetry;
     }
@@ -111,50 +119,75 @@ public final class CloudVoiceService {
             int lines = replayableLines(userId, sessionId);
             if (lines > 0) {
                 return new Status(true, null, repository.consent(userId), Math.max(settings.dailyLineCap(), lines), 0,
-                        REPLAY, false);
+                        REPLAY, false, engine.model());
             }
         }
         return new Status(access.available(), inFreePeriod() ? settings.freeUntil() : null, repository.consent(userId),
                 pro ? settings.proMonthlyLineCap() : settings.dailyLineCap(),
                 pro ? repository.monthlyUsage(userId, YearMonth.from(today)) : repository.dailyUsage(userId, today),
-                access.reason(), access == Access.PRO_ONLY);
+                access.reason(), access == Access.PRO_ONLY, engine.model());
     }
 
-    public Result synthesize(UUID userId, String rawText, String preset, UUID sessionId) {
+    /** 글과 목소리 자리로 요청한 줄. {@code sessionId} 가 있으면 회차에서 글이 같은 줄을 찾아 자리를 안다. */
+    public Result synthesize(UUID userId, String text, String preset, UUID sessionId) {
         Instant deadline = clock.instant().plus(REQUEST_DEADLINE);
-        String text = rawText == null ? "" : rawText.trim();
-        String voice = engine.voice(preset);
+        return synthesize(userId, new SessionLines.Line(text == null ? "" : text.trim(), preset), new Reading(userId, sessionId, null),
+                deadline);
+    }
+
+    /**
+     * 회차의 줄로 요청한 줄. 글과 목소리 자리는 서버의 대본에서 읽는다. 회차 구간에 없는 줄이나 조각은 400 이다.
+     *
+     * @param part 여러 말로 나눠 읽는 줄의 조각 번호(0부터). 보통 줄은 0
+     */
+    public Result synthesizeLine(UUID userId, UUID sessionId, UUID lineId, int part) {
+        Instant deadline = clock.instant().plus(REQUEST_DEADLINE);
+        Reading reading = new Reading(userId, sessionId, lineId);
+        SessionLines.Line line = reading.line(part);
+        if (line == null) throw invalid();
+        return synthesize(userId, line, reading, deadline);
+    }
+
+    private Result synthesize(UUID userId, SessionLines.Line line, Reading reading, Instant deadline) {
+        String text = line.text();
+        String voice = engine.voice(line.preset());
         if (text.isEmpty() || text.length() > MAX_CHARS || voice == null) throw invalid();
+        UUID sessionId = reading.sessionId;
         boolean pro = plan.pro(userId);
         Access access = access(userId, null, sessionId, pro);
         // 첫 리딩이 아닌 무료 회차는 이미 만든 줄만 준다(SOMA-1056). 새로 만들지도, 미리 만들지도 않는다.
         boolean replayOnly = access == Access.PRO_ONLY && sessionId != null;
-        if (!access.available() && !replayOnly) throw unavailable(null);
+        if (!access.available() && !replayOnly) throw unavailable();
         if (!"granted".equals(repository.consent(userId))) throw new ApiException(403, "cloud_voice_consent_required");
         String hash = hash(engine.model(), voice, text);
         CacheEntry cached = repository.findCache(hash);
         if (replayOnly) {
-            if (cached == null) throw unavailable(null);
-            return saved(cached);
+            if (cached == null) throw unavailable();
+            return result(cached, true);
         }
-        Result result = cached != null ? saved(cached) : makeOrHold(userId, sessionId, hash, text, voice, preset, pro, deadline);
+        Result result = cached != null ? result(cached, true) : makeOrHold(userId, line, reading, hash, voice, pro, deadline);
         markVoiced(sessionId);
-        prepareNext(userId, sessionId, text, preset);
+        prepareNext(userId, line, reading);
         return result;
     }
 
     /**
-     * 한도를 넘었으면 오류 코드를, 아니면 {@code null} 을 돌려준다. Pro는 계정별 월 한도(SOMA-949), 일반 계정은 하루 한도다.
-     * 하루 한도는 오늘 이미 고품질 목소리로 읽기 시작한 회차는 넘지 않은 것으로 본다.
+     * 한도를 넘었으면 429 다. Pro는 계정별 월 한도(SOMA-949), 일반 계정은 하루 한도다. 하루 한도는 오늘 이미 고품질 목소리로 읽기 시작한
+     * 회차의 줄이면 넘지 않은 것으로 본다. 그 회차에 없는 글은 회차를 적어 보내도 센다.
+     *
+     * @param making 이 사람이 지금 함께 만들고 있는 다른 줄 수. 아직 사용량에 없다
      */
-    private String overCap(UUID userId, UUID sessionId, boolean pro) {
+    private void requireWithinCap(UUID userId, SessionLines.Line line, Reading reading, boolean pro, int making) {
         LocalDate today = LocalDate.now(clock.withZone(SEOUL));
         if (pro) {
-            return repository.monthlyUsage(userId, YearMonth.from(today)) >= settings.proMonthlyLineCap()
-                    ? "cloud_voice_monthly_limit" : null;
+            if (repository.monthlyUsage(userId, YearMonth.from(today)) + making >= settings.proMonthlyLineCap()) {
+                throw new ApiException(429, "cloud_voice_monthly_limit");
+            }
+            return;
         }
-        if (sessionId != null && today.equals(voicedSessions.get(sessionId))) return null;
-        return repository.dailyUsage(userId, today) >= settings.dailyLineCap() ? "cloud_voice_daily_limit" : null;
+        if (repository.dailyUsage(userId, today) + making < settings.dailyLineCap()) return;
+        boolean started = reading.sessionId != null && today.equals(voicedSessions.get(reading.sessionId));
+        if (!started || !reading.has(line)) throw new ApiException(429, "cloud_voice_daily_limit");
     }
 
     private void markVoiced(UUID sessionId) {
@@ -163,17 +196,111 @@ public final class CloudVoiceService {
         if (voicedSessions.put(sessionId, today) == null) voicedSessions.values().removeIf(day -> !day.equals(today));
     }
 
+    /** 요청 하나가 보는 회차. 대사 줄은 처음 필요할 때 한 번만 읽고, 그 뒤로는 지금 줄만 다시 읽는다. */
+    private final class Reading {
+        private final UUID userId;
+        private final UUID sessionId;
+        /** 줄로 요청했으면 그 줄. 글로 요청했으면 {@code null}. */
+        private final UUID lineId;
+        private boolean loaded;
+        private SessionLines lines;
+        /** 방금 {@link #lines} 와 함께 읽어 아직 쓰지 않은 지금 줄이 있다. */
+        private boolean fresh;
+
+        Reading(UUID userId, UUID sessionId, UUID lineId) {
+            this.userId = userId;
+            this.sessionId = sessionId;
+            this.lineId = lineId;
+        }
+
+        /** 회차를 모르면 {@code null}. */
+        private SessionLines lines() {
+            if (!loaded && sessionId != null) {
+                lines = upcoming.load(userId, sessionId);
+                fresh = lines != null;
+            }
+            loaded = true;
+            return lines;
+        }
+
+        SessionLines.Line line(int part) {
+            return lines() == null ? null : lines.line(lineId, part);
+        }
+
+        private int at(SessionLines.Line line) {
+            return lineId != null ? lines.indexOf(lineId) : lines.indexOf(line);
+        }
+
+        /** 이 회차에서 읽는 줄인지. 회차를 모르거나 읽지 못하면 아니다. */
+        boolean has(SessionLines.Line line) {
+            try {
+                return lines() != null && lines.reads(line);
+            } catch (RuntimeException error) {
+                return false;
+            }
+        }
+
+        /** 요청한 줄이 지금 줄보다 상대 대사 몇 줄 앞인지. 회차·줄을 모르거나 위치를 읽지 못하면 {@code null} — 막지 않는다. */
+        Integer ahead(SessionLines.Line line) {
+            try {
+                if (lines() == null) return null;
+                UUID current = fresh ? lines.currentLineId() : upcoming.currentLine(userId, sessionId);
+                fresh = false;
+                return lines.ahead(at(line), current);
+            } catch (RuntimeException error) {
+                return null;
+            }
+        }
+
+        /** 요청한 줄 뒤로 미리 만들 상대 대사. 지금 줄에서 {@link #MAX_AHEAD_LINES}줄 안쪽만이다(SOMA-1000). */
+        List<SessionLines.Line> next(SessionLines.Line line) {
+            if (lines() == null) return List.of();
+            List<SessionLines.Line> next = lines.after(at(line), LOOKAHEAD_LINES);
+            if (next.isEmpty()) return next;
+            Integer ahead = ahead(line);
+            return ahead == null ? next : next.subList(0, Math.max(0, Math.min(next.size(), MAX_AHEAD_LINES - ahead)));
+        }
+    }
+
     /** 만든 음성과, 이 요청이 직접 만들었는지(아니면 다른 요청이 만든 것을 받았는지). */
     private record Made(CacheEntry entry, boolean mine) {}
 
     /**
-     * 이 줄을 만든다. 같은 줄을 누가 이미 만들고 있으면 새로 만들지 않고 그 결과를 기다린다. 엔진이 문장을 거절하면 400, 미리 만들
-     * 줄을 지금 무료로 만들 수 없으면 {@link VoiceEngine.NotYet} 이다 — 둘 다 세지 않고, 이 줄을 기다리던 요청에도 같은 결과가 간다.
+     * 자리({@link AccountSlots})를 얻고 한도를 본 뒤 이 줄을 만든다. 같은 줄을 누가 이미 만들고 있으면 새로 만들지 않고 그 결과를 기다린다.
+     * 자리가 없으면 지금 들을 줄은 기다리고, 미리 만들 줄은 {@link VoiceEngine.NotYet} 이다.
      */
-    private Made make(UUID userId, String hash, String text, String voice, boolean pro, Purpose purpose, Instant deadline) {
+    private Made make(UUID userId, String hash, SessionLines.Line line, String voice, Reading reading, boolean pro, Purpose purpose,
+            Instant deadline) {
+        String text = line.text();
+        int weight = Math.max(text.length(), LINE_MIN_CHARS);
+        int lines = slots.enter(userId, weight, Duration.ZERO);
+        boolean waited = lines == 0;
+        if (waited) {
+            if (purpose == Purpose.AHEAD) throw new VoiceEngine.NotYet(null);
+            lines = slots.enter(userId, weight, Duration.between(clock.instant(), deadline.minus(PAID_RESERVE)));
+            if (lines == 0) throw notMade(new IllegalStateException("no voice slot opened in time"));
+        }
         CompletableFuture<CacheEntry> mine = new CompletableFuture<>();
-        CompletableFuture<CacheEntry> other = making.putIfAbsent(hash, mine);
-        if (other != null) return new Made(await(other, deadline), false);
+        CompletableFuture<CacheEntry> other;
+        try {
+            // 기다리는 동안 다른 요청이 이 줄을 만들었을 수 있다.
+            CacheEntry ready = waited ? repository.findCache(hash) : null;
+            if (ready != null) return new Made(ready, false);
+            requireWithinCap(userId, line, reading, pro, lines - 1);
+            other = making.putIfAbsent(hash, mine);
+            if (other == null) return new Made(make(userId, hash, text, voice, pro, purpose, deadline, mine), true);
+        } finally {
+            slots.leave(userId, weight);
+        }
+        return new Made(await(other, deadline), false);
+    }
+
+    /**
+     * 엔진이 문장을 거절하면 400, 미리 만들 줄을 지금 무료로 만들 수 없으면 {@link VoiceEngine.NotYet} 이다. 돈을 쓰지 않았으면 둘 다
+     * 세지 않고, 이 줄을 기다리던 요청에도 같은 결과가 간다.
+     */
+    private CacheEntry make(UUID userId, String hash, String text, String voice, boolean pro, Purpose purpose, Instant deadline,
+            CompletableFuture<CacheEntry> mine) {
         CacheEntry entry = new CacheEntry(hash, "reading-voice/" + hash + ".wav");
         try {
             boolean recorded;
@@ -198,7 +325,7 @@ public final class CloudVoiceService {
                 throw invalid();
             } catch (RuntimeException error) {
                 fail(hash, mine, error);
-                throw unavailable(error);
+                throw notMade(error);
             }
             if (!recorded) {
                 ApiException limit = new ApiException(429, "cloud_voice_monthly_limit");
@@ -207,7 +334,7 @@ public final class CloudVoiceService {
             }
             making.remove(hash, mine);
             mine.complete(entry);
-            return new Made(entry, true);
+            return entry;
         } finally {
             making.remove(hash, mine);
         }
@@ -216,7 +343,8 @@ public final class CloudVoiceService {
     /**
      * 엔진을 부르고 줄 하나를 계량 기록으로 남긴다(SOMA-1331). usage 는 보낸 글의 글자 수·UTF-8 바이트다. 처리방침이 이 기능의 원문
      * 기록을 적지 않아 글은 싣지 않는다. 무료 단계만 쓴 줄은 비용 0 으로 적어 Langfuse 단가가 붙지 않게 한다. 무료 단계가 지금 못
-     * 만든 미리 만들기({@link VoiceEngine.NotYet})는 다시 오므로 남기지 않는다. 그 밖의 실패는 종류만 남기고 다시 던진다.
+     * 만든 미리 만들기({@link VoiceEngine.NotYet})는 다시 오므로 남기지 않는다. 그 밖의 실패는 종류만 남기고 다시 던진다. 끝내지 못했어도
+     * 유료로 만든 조각이 있으면({@link VoiceEngine.Spent}) 사용량에 한 줄로 적는다.
      */
     private Voiced synthesize(UUID userId, String text, String voice, Purpose purpose, Instant until) {
         Instant started = clock.instant();
@@ -227,9 +355,13 @@ public final class CloudVoiceService {
                     Duration.ofNanos(System.nanoTime() - start), null, Map.of("stage", voiced.stage()), null,
                     voiced.paid() ? null : 0.0));
             return voiced;
-        } catch (VoiceEngine.NotYet notYet) {
-            throw notYet;
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException thrown) {
+            RuntimeException failure = thrown;
+            if (thrown instanceof VoiceEngine.Spent spent) {
+                failure = spent.failure();
+                repository.recordSpent(userId, LocalDate.now(clock.withZone(SEOUL)));
+            }
+            if (failure instanceof VoiceEngine.NotYet) throw failure;
             telemetry.record(new LlmCall(LlmStep.VOICE, null, userId, engine.model(), "", "", LlmTokens.unknown(), started,
                     Duration.ofNanos(System.nanoTime() - start), failure.getClass().getSimpleName(), Map.of()));
             throw failure;
@@ -254,13 +386,13 @@ public final class CloudVoiceService {
                 case ApiException limit -> throw limit;
                 case VoiceEngine.NotYet notYet -> throw notYet;
                 case VoiceEngine.Rejected rejected -> throw invalid();
-                default -> throw unavailable(error.getCause());
+                default -> throw notMade(error.getCause());
             }
         } catch (TimeoutException error) {
-            throw unavailable(error);
+            throw notMade(error);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            throw unavailable(error);
+            throw notMade(error);
         }
     }
 
@@ -286,28 +418,25 @@ public final class CloudVoiceService {
      * 얻지 못하면 유료 단계까지 쓴다 — 409 를 받은 줄은 앱이 기기 목소리로 만들어 두고 다시 묻지 않아 그 줄만 목소리가 바뀐다.
      * 그 사이 다른 요청이 만들었으면 그것을 준다. 회차·줄을 모르거나 위치를 읽지 못하면 지금 들을 줄이다.
      */
-    private Result makeOrHold(UUID userId, UUID sessionId, String hash, String text, String voice, String preset, boolean pro,
+    private Result makeOrHold(UUID userId, SessionLines.Line line, Reading reading, String hash, String voice, boolean pro,
             Instant deadline) {
         long held = 0;
         while (true) {
             CompletableFuture<CacheEntry> other = making.get(hash);
             if (other != null) {
                 try {
-                    return result(await(other, deadline).objectKey(), true);
+                    return result(await(other, deadline), true);
                 } catch (VoiceEngine.NotYet notYet) {
                     // 그쪽은 미리 만들기라 아직 못 만들었다 — 기다리지 않고 내 목적으로 본다.
                 }
             }
             try {
-                Integer ahead = ahead(userId, sessionId, text, preset);
+                Integer ahead = reading.ahead(line);
                 if (ahead == null || ahead <= MAX_AHEAD_LINES) {
-                    String over = overCap(userId, sessionId, pro);
-                    if ("cloud_voice_monthly_limit".equals(over)) throw new ApiException(429, "cloud_voice_monthly_limit");
-                    if (over != null) throw new ApiException(429, "cloud_voice_daily_limit");
                     boolean paidNow = ahead == null || ahead <= NOW_AHEAD_LINES || !clock.instant().plus(PAID_RESERVE).isBefore(deadline);
                     Purpose purpose = paidNow ? Purpose.NOW : Purpose.AHEAD;
-                    Made made = make(userId, hash, text, voice, pro, purpose, deadline);
-                    return result(made.entry().objectKey(), !made.mine());
+                    Made made = make(userId, hash, line, voice, reading, pro, purpose, deadline);
+                    return result(made.entry(), !made.mine());
                 }
             } catch (VoiceEngine.NotYet notYet) {
                 // 열린 무료 단계가 없다 — 무료 단계가 열리거나 읽는 위치가 다가올 때까지 붙든다.
@@ -320,21 +449,11 @@ public final class CloudVoiceService {
                 pause.sleep(HOLD_POLL_MILLIS);
             } catch (InterruptedException error) {
                 Thread.currentThread().interrupt();
-                throw unavailable(error);
+                throw notMade(error);
             }
             held += HOLD_POLL_MILLIS;
             CacheEntry cached = repository.findCache(hash);
-            if (cached != null) return saved(cached);
-        }
-    }
-
-    /** 요청한 줄이 회차의 지금 줄보다 상대 대사 몇 줄 앞인지. 회차·줄을 모르거나 위치를 읽지 못하면 {@code null} — 막지 않는다. */
-    private Integer ahead(UUID userId, UUID sessionId, String text, String preset) {
-        if (sessionId == null || upcoming == UpcomingVoiceLines.NONE) return null;
-        try {
-            return upcoming.ahead(userId, sessionId, text, preset);
-        } catch (RuntimeException error) {
-            return null;
+            if (cached != null) return result(cached, true);
         }
     }
 
@@ -344,19 +463,15 @@ public final class CloudVoiceService {
      * 응답을 늦추지 않고, 실패해도 아무 영향이 없다(그 줄은 앱이 요청할 때 평소처럼 만든다). 사용 조건·하루 한도는 앱 요청과 같다.
      * 미리 만들 줄이라 무료 단계만 쓰고 기다리지 않는다 — 열린 무료 단계가 없으면 그 줄은 앱이 요청할 때 다시 본다(SOMA-1266).
      */
-    private void prepareNext(UUID userId, UUID sessionId, String text, String preset) {
-        if (sessionId == null || upcoming == UpcomingVoiceLines.NONE) return;
+    private void prepareNext(UUID userId, SessionLines.Line requested, Reading reading) {
+        UUID sessionId = reading.sessionId;
+        if (sessionId == null) return;
         try {
             background.execute(() -> {
                 try {
-                    List<UpcomingVoiceLines.Line> next = upcoming.after(userId, sessionId, text, preset, LOOKAHEAD_LINES);
-                    // 지금 읽는 줄에서 MAX_AHEAD_LINES줄 안쪽만 미리 만든다(SOMA-1000). 다음 줄들은 요청한 줄 바로 뒤로 이어진다.
-                    if (!next.isEmpty()) {
-                        Integer ahead = upcoming.ahead(userId, sessionId, text, preset);
-                        if (ahead != null) next = next.subList(0, Math.max(0, Math.min(next.size(), MAX_AHEAD_LINES - ahead)));
-                    }
+                    List<SessionLines.Line> next = reading.next(requested);
                     if (next.isEmpty() || !access(userId, null, sessionId, plan.pro(userId)).available()) return;
-                    for (UpcomingVoiceLines.Line line : next) background.execute(() -> prepare(userId, sessionId, line));
+                    for (SessionLines.Line line : next) background.execute(() -> prepare(userId, reading, line));
                 } catch (RuntimeException ignored) {
                     // 미리 만들기는 덤이다 — 앱 요청이 평소처럼 만든다.
                 }
@@ -366,33 +481,33 @@ public final class CloudVoiceService {
         }
     }
 
-    private void prepare(UUID userId, UUID sessionId, UpcomingVoiceLines.Line line) {
+    private void prepare(UUID userId, Reading reading, SessionLines.Line line) {
         try {
-            String text = line.text() == null ? "" : line.text().trim();
+            String text = line.text();
             String voice = engine.voice(line.preset());
-            if (text.isEmpty() || text.length() > MAX_CHARS || voice == null) return;
+            if (text.length() > MAX_CHARS) return;
             String hash = hash(engine.model(), voice, text);
             if (making.containsKey(hash) || repository.findCache(hash) != null) return;
             boolean pro = plan.pro(userId);
-            if (overCap(userId, sessionId, pro) != null) return;
-            make(userId, hash, text, voice, pro, Purpose.AHEAD, clock.instant().plus(REQUEST_DEADLINE));
+            make(userId, hash, line, voice, reading, pro, Purpose.AHEAD, clock.instant().plus(REQUEST_DEADLINE));
         } catch (RuntimeException ignored) {
-            // 실패하거나 지금 무료로 만들 수 없는 줄은 앱이 요청할 때 다시 만든다.
+            // 한도를 넘었거나 실패하거나 지금 무료로 만들 수 없는 줄은 앱이 요청할 때 다시 만든다.
         }
     }
 
     /**
      * 무료 기간({@code READING_VOICE_FREE_UNTIL}) 안에는 누구나, 그 뒤에는 Pro 만 쓴다(2026-11-01부터 Pro 혜택).
-     * 무료 배우도 (배우, 대본)마다 가장 먼저 시작한 리딩 회차 하나는 쓴다(SOMA-917) — 서버가 회차 표로 가리고 앱 값은 믿지 않는다.
+     * 무료 배우도 계정에서 가장 먼저 시작한 리딩 회차 하나는 쓴다(SOMA-917) — 서버가 회차와 목소리 사용량으로 가리고 앱 값은 믿지 않는다.
      * Pro는 계정별 월 한도를 따로 적용하고, 일반 계정만 기존 서비스 전체 월 한도를 지킨다.
      */
     private Access access(UUID userId, UUID scriptId, UUID sessionId, boolean pro) {
         if (!engine.configured() || !storage.configured()) return Access.NONE;
         if (pro) return inFreePeriod() ? Access.FREE_PERIOD : Access.PRO;
-        if (repository.monthlyUsage(YearMonth.from(LocalDate.now(clock.withZone(SEOUL)))) >= settings.monthlyLineCap()) return Access.NONE;
+        LocalDate today = LocalDate.now(clock.withZone(SEOUL));
+        if (repository.monthlyUsage(YearMonth.from(today)) >= settings.monthlyLineCap()) return Access.NONE;
         if (inFreePeriod()) return Access.FREE_PERIOD;
         boolean first = sessionId != null ? repository.firstReadingSession(userId, sessionId)
-                : scriptId != null && repository.firstReadingScript(userId, scriptId);
+                : scriptId != null && repository.firstReadingScript(userId, scriptId, today);
         return first ? Access.FIRST_READING : Access.PRO_ONLY;
     }
 
@@ -402,14 +517,11 @@ public final class CloudVoiceService {
     /** 회차 상대 대사가 지금 목소리로 전부 저장돼 있으면 그 줄 수, 아니면 0. */
     private int replayableLines(UUID userId, UUID sessionId) {
         try {
-            List<UpcomingVoiceLines.Line> lines = upcoming.all(userId, sessionId);
+            SessionLines session = upcoming.load(userId, sessionId);
+            List<SessionLines.Line> lines = session == null ? null : session.partners();
             if (lines == null || lines.isEmpty()) return 0;
             List<String> hashes = new ArrayList<>(lines.size());
-            for (UpcomingVoiceLines.Line line : lines) {
-                String voice = engine.voice(line.preset());
-                if (voice == null) return 0;
-                hashes.add(hash(engine.model(), voice, line.text().trim()));
-            }
+            for (SessionLines.Line line : lines) hashes.add(hash(engine.model(), engine.voice(line.preset()), line.text()));
             return repository.allCached(hashes) ? lines.size() : 0;
         } catch (RuntimeException error) {
             return 0;
@@ -428,16 +540,12 @@ public final class CloudVoiceService {
         return settings.freeUntil() != null && !clock.instant().isAfter(settings.freeUntil().toInstant());
     }
 
-    private Result result(String objectKey, boolean cached) {
-        return new Result(storage.playbackUrl(objectKey, EXPIRES_IN_SECONDS), cached, EXPIRES_IN_SECONDS);
-    }
-
-    /** 저장본의 재생 주소. 주소를 만들지 못하면 503 이다. */
-    private Result saved(CacheEntry cached) {
+    /** 저장한 음성의 재생 주소. 주소를 만들지 못하면 이 줄만 못 준다. */
+    private Result result(CacheEntry entry, boolean cached) {
         try {
-            return result(cached.objectKey(), true);
+            return new Result(storage.playbackUrl(entry.objectKey(), EXPIRES_IN_SECONDS), cached, EXPIRES_IN_SECONDS);
         } catch (RuntimeException error) {
-            throw unavailable(error);
+            throw notMade(error);
         }
     }
 
@@ -445,9 +553,14 @@ public final class CloudVoiceService {
         return new ApiException(400, "invalid_voice_request");
     }
 
-    private static ApiException unavailable(Throwable cause) {
-        return ApiException.external(503, "cloud_voice_unavailable",
-                cause == null ? new IllegalStateException("cloud voice is unavailable") : cause);
+    /** 이 회차는 고품질 목소리를 쓸 수 없다. 앱은 회차가 끝날 때까지 다시 묻지 않는다. */
+    private static ApiException unavailable() {
+        return ApiException.external(503, "cloud_voice_unavailable", new IllegalStateException("cloud voice is unavailable"));
+    }
+
+    /** 이 줄을 이번에는 만들지 못했다. 앱은 이 줄만 기기에서 읽고 다음 줄은 다시 묻는다. */
+    private static ApiException notMade(Throwable cause) {
+        return ApiException.external(503, "cloud_voice_temporarily_unavailable", cause);
     }
 
     /**
@@ -458,9 +571,13 @@ public final class CloudVoiceService {
         return Hashing.sha256Hex(model + "\n" + voice + "\n" + text + "\n" + CACHE_FORMAT);
     }
 
-    /** dailyLimit/dailyUsed는 구버전 호환 필드다. Pro에게는 한국 달력 월의 한도·사용량을 담는다. */
+    /**
+     * dailyLimit/dailyUsed는 구버전 호환 필드다. Pro에게는 한국 달력 월의 한도·사용량을 담는다.
+     *
+     * @param model 서버가 지금 쓰는 엔진의 모델 이름. 저장본 열쇠에 쓰는 이름과 같다({@link VoiceEngine#model()})
+     */
     public record Status(boolean available, java.time.OffsetDateTime freeUntil, String consent, int dailyLimit, int dailyUsed,
-            String reason, boolean proOnly) {
+            String reason, boolean proOnly, String model) {
 
         /**
          * 이 사람이 상대 대사를 들을 엔진 (reading.cast 「목소리 목록」). 쓸 수 있고 동의했고 남은 한도가 있으면 고품질, 아니면

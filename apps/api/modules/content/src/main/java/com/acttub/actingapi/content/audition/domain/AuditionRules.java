@@ -1,7 +1,7 @@
 package com.acttub.actingapi.content.audition.domain;
 
+
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -17,9 +17,6 @@ import java.util.stream.Stream;
  * 목록은 V36 의 CHECK 와 같은 선이다(AuditionSchemaMigrationTest).
  */
 public final class AuditionRules {
-
-    /** 접수 기간·게시일·"오늘" 은 모두 한국 날짜다. */
-    public static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     /** 출처 코드 → 화면에 쓰는 이름. 등급과 근거는 ADR-034. */
     public static final Map<String, String> SOURCES;
@@ -53,6 +50,9 @@ public final class AuditionRules {
     /** 상태 문구 속 마감 표시. 상태 칸은 짧은 원문 문구라 어디에 있든 표시로 본다. */
     private static final Pattern CLOSED_STATUS = Pattern.compile("마감|완료|종료");
 
+    /** 상태 글에 든 날짜. 날짜로 읽지 못한 마감 칸의 글("12/31 마감")은 마감일 안내라 닫힘 표시로 보지 않는다. */
+    private static final Pattern DATE_IN_STATUS = Pattern.compile("\\d\\s*[./월-]\\s*\\d|\\d\\s*일");
+
     /**
      * 제목 속 마감 표시. 제목에는 "10/20 마감" 같은 마감일 안내가 흔해서 괄호로 묶은 표시만 본다 —
      * {@code (완료)}·{@code [마감]}·{@code (모집마감)}·{@code 【접수 종료】}.
@@ -61,11 +61,13 @@ public final class AuditionRules {
             Pattern.compile("[(\\[【〈]\\s*(?:모집|접수|채용|오디션)?\\s*(?:마감|완료|종료)\\s*[)\\]】〉]");
 
     /**
-     * 이메일·휴대폰 번호 모양. 번호는 앞뒤가 숫자가 아니어야 한다 — 기사 주소 속 긴 숫자열에 걸리지 않게.
+     * 이메일·휴대폰 번호 모양. 번호는 앞뒤가 숫자가 아니어야 한다 — 기사 주소 속 긴 숫자열에 걸리지 않게. 숫자 묶음
+     * 사이에는 빈칸·점·괄호·줄표가 셋까지 올 수 있고, 앞의 0 대신 나라 번호 82 도 본다.
      * {@code \w} 는 파이썬 수집기와 같이 유니코드 글자까지 본다.
      */
     private static final Pattern PERSONAL_CONTACT = Pattern.compile(
-            "[\\w.+-]+@[\\w-]+\\.[\\w.]+|(?<!\\d)01[016789][-\\s.]?\\d{3,4}[-\\s.]?\\d{4}(?!\\d)",
+            "[\\w.+-]+@[\\w-]+\\.[\\w.]+"
+                    + "|(?<!\\d)(?:0|82[\\s.()\\p{Pd}]{0,3}(?:0[.)\\s]{0,2})?)1[016789][\\s.()\\p{Pd}]{0,3}\\d{3,4}[\\s.()\\p{Pd}]{0,3}\\d{4}(?!\\d)",
             Pattern.UNICODE_CHARACTER_CLASS);
 
     /** 마감일 오름차순(없는 것은 뒤), 게시일 내림차순, 마지막으로 id. */
@@ -74,7 +76,15 @@ public final class AuditionRules {
             .thenComparing(AuditionPosting::postedOn, Comparator.nullsLast(Comparator.reverseOrder()))
             .thenComparing(AuditionPosting::id);
 
+    /** 마감 칸에 날짜 대신 적는 말. 마감일이 없는 공고이지 못 읽은 것이 아니다. */
+    private static final Pattern NO_DEADLINE = Pattern.compile("상시|수시|채용\\s*시|충원\\s*시|선착순|미정|없음|추후|협의");
+
     private AuditionRules() {
+    }
+
+    /** 날짜로 읽지 못한 마감 칸에 마감일로 보이는 글이 있는가. 빈칸·부호와 「상시」 같은 말은 아니다. */
+    public static boolean looksLikeDeadline(String text) {
+        return AuditionPosting.hasContent(text) && !NO_DEADLINE.matcher(text).find();
     }
 
     public static String sourceName(String source) {
@@ -93,7 +103,8 @@ public final class AuditionRules {
     }
 
     public static boolean hasClosedMarker(AuditionPosting posting) {
-        return (posting.statusText() != null && CLOSED_STATUS.matcher(posting.statusText()).find())
+        String status = posting.statusText();
+        return (status != null && CLOSED_STATUS.matcher(status).find() && !DATE_IN_STATUS.matcher(status).find())
                 || (posting.title() != null && CLOSED_TITLE.matcher(posting.title()).find());
     }
 
@@ -112,11 +123,22 @@ public final class AuditionRules {
         return today.minusDays(KEEP_WITHOUT_END_DAYS);
     }
 
+    /** 한 칸이 이보다 길면 공고 목록의 칸이 아니다. */
+    private static final int MAX_TEXT = 300;
+
+    /** 저장하는 글자 칸 가운데 {@link #MAX_TEXT} 자를 넘는 것이 있는가. */
+    public static boolean hasOverlongText(AuditionPosting posting) {
+        return texts(posting).anyMatch(text -> text.length() > MAX_TEXT);
+    }
+
     /** 저장하는 글자 칸 어디에든 이메일·휴대폰 번호 모양이 있으면 그 공고는 버린다. */
     public static boolean containsPersonalContact(AuditionPosting posting) {
+        return texts(posting).anyMatch(text -> PERSONAL_CONTACT.matcher(text).find());
+    }
+
+    private static Stream<String> texts(AuditionPosting posting) {
         return Stream.of(posting.title(), posting.payText(), posting.statusText(), posting.sourceUrl())
-                .filter(Objects::nonNull)
-                .anyMatch(text -> PERSONAL_CONTACT.matcher(text).find());
+                .filter(Objects::nonNull);
     }
 
     /** 쉼표 목록에서 아는 출처 코드만 적힌 순서대로 한 번씩. */

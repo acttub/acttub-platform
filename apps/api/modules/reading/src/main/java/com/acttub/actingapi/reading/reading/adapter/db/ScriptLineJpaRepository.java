@@ -67,6 +67,21 @@ interface ScriptLineJpaRepository extends Repository<ScriptLineEntity, UUID> {
     @Query("select count(*) from ScriptLineEntity l where l.scriptId = :scriptId and l.id <> :lineId")
     long countOthers(UUID scriptId, UUID lineId);
 
+    /** 대본의 줄 수와 본문 총량, 그 가운데 {@code lineId} 줄의 본문 길이. 길이는 코드 포인트로 센다. */
+    interface Size {
+        long getLines();
+
+        long getChars();
+
+        long getOwn();
+    }
+
+    @Query("""
+            select count(*) as lines, sum(length(l.text)) as chars, sum(case when l.id = :lineId then length(l.text) else 0 end) as own
+            from ScriptLineEntity l where l.scriptId = :scriptId
+            """)
+    Size size(UUID scriptId, UUID lineId);
+
     /** 줄의 id 와 순번. */
     interface Numbered {
         UUID getId();
@@ -74,14 +89,18 @@ interface ScriptLineJpaRepository extends Repository<ScriptLineEntity, UUID> {
         int getOrdinal();
     }
 
-    /** 그 줄을 뺀, 순번 구간 안의 대사 줄. */
+    /** 그 순번의 바로 뒤 대사와 바로 앞 대사, 뒤의 것부터. 없는 쪽은 빠진다. */
     @Query("""
             select l.id as id, l.ordinal as ordinal from ScriptLineEntity l
-            where l.scriptId = :scriptId and l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.DIALOGUE
-              and l.id <> :lineId and l.ordinal between :from and :to
-            order by l.ordinal
+            where l.scriptId = :scriptId
+              and l.ordinal in (
+                  (select min(a.ordinal) from ScriptLineEntity a where a.scriptId = :scriptId and a.ordinal > :ordinal
+                      and a.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.DIALOGUE),
+                  (select max(b.ordinal) from ScriptLineEntity b where b.scriptId = :scriptId and b.ordinal < :ordinal
+                      and b.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.DIALOGUE))
+            order by l.ordinal desc
             """)
-    List<Numbered> dialoguesBetween(UUID scriptId, UUID lineId, int from, int to);
+    List<Numbered> dialoguesBeside(UUID scriptId, int ordinal);
 
     /** 글이 {@code null} 이거나 지금 글과 같으면 말과 읽을 글을 그대로 두고, 바뀌면 비운다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
@@ -104,17 +123,10 @@ interface ScriptLineJpaRepository extends Repository<ScriptLineEntity, UUID> {
             """)
     int retext(UUID lineId, String text);
 
-    /**
-     * 순번 유일 제약은 줄마다 바로 검사돼 +1 을 한 번에 못 한다 — {@code ordinal} 뒤의 줄을 음수로 비켜 둔다.
-     * {@link #shiftBack} 이 되돌린다.
-     */
+    /** {@code ordinal} 뒤의 줄을 한 칸씩 민다. 순번 유일 제약은 문장이 끝날 때 검사한다(V154). */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update ScriptLineEntity l set l.ordinal = -(l.ordinal + 1) where l.scriptId = :scriptId and l.ordinal > :ordinal")
-    int shiftAway(UUID scriptId, int ordinal);
-
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update ScriptLineEntity l set l.ordinal = -l.ordinal where l.scriptId = :scriptId and l.ordinal < 0")
-    int shiftBack(UUID scriptId);
+    @Query("update ScriptLineEntity l set l.ordinal = l.ordinal + 1 where l.scriptId = :scriptId and l.ordinal > :ordinal")
+    int shift(UUID scriptId, int ordinal);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
@@ -142,8 +154,8 @@ interface ScriptLineJpaRepository extends Repository<ScriptLineEntity, UUID> {
             """)
     List<Content> content(UUID scriptId);
 
-    /** 줄의 종류, 장면 머리의 글, 구간 안 대사 줄의 소리 낼 글. */
-    record Reading(UUID id, ScriptLineKind kind, String heading, String spoken) {
+    /** 줄의 종류와 배역, 장면 머리의 글, 구간 안 대사 줄의 소리 낼 글. */
+    record Reading(UUID id, ScriptLineKind kind, UUID characterId, String heading, String spoken) {
     }
 
     /**
@@ -152,7 +164,7 @@ interface ScriptLineJpaRepository extends Repository<ScriptLineEntity, UUID> {
      * 생성자를 찾는다({@code cast(… as varchar)} 로 나간다).
      */
     @Query("""
-            select new com.acttub.actingapi.reading.reading.adapter.db.ScriptLineJpaRepository$Reading(l.id, l.kind,
+            select new com.acttub.actingapi.reading.reading.adapter.db.ScriptLineJpaRepository$Reading(l.id, l.kind, l.characterId,
                    case when l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.SCENE then l.text end,
                    case when l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.DIALOGUE
                          and l.ordinal between (select s.ordinal from ScriptLineEntity s where s.id = :startLineId)
@@ -163,6 +175,43 @@ interface ScriptLineJpaRepository extends Repository<ScriptLineEntity, UUID> {
             order by l.ordinal
             """)
     List<Reading> reading(UUID scriptId, UUID startLineId, UUID endLineId);
+
+    /** 대사 줄 하나의 소리 낼 글({@link Reading#spoken} 과 같은 글). */
+    record Spoken(UUID id, String text) {
+    }
+
+    /** 진행 저장이 반영될 회차(진행 중이고 순번이 저장된 것보다 큼)면 그 대본의 대사 전부. 아니면 빈 목록이다. */
+    @Query("""
+            select new com.acttub.actingapi.reading.reading.adapter.db.ScriptLineJpaRepository$Spoken(l.id,
+                   coalesce(cast(regexp_replace(l.speech, '⟦[a-z][a-z]⟧', ' ', 'g') as String), l.text))
+            from ReadingSessionEntity rs join ScriptLineEntity l on l.scriptId = rs.scriptId
+            where rs.id = :sessionId and rs.userId = :userId and rs.progressSeq < :progressSeq
+              and rs.status = com.acttub.actingapi.platform.schema.ReadingSessionStatus.IN_PROGRESS
+              and l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.DIALOGUE
+            """)
+    List<Spoken> spokenOf(UUID sessionId, UUID userId, long progressSeq);
+
+    /** 대사 줄의 배역과 글, 상대역 목소리가 읽을 글(줄 글과 같으면 {@code null}). */
+    interface Dialogue {
+        UUID getId();
+
+        UUID getCharacterId();
+
+        String getText();
+
+        String getSpeech();
+    }
+
+    /** 시작 줄과 끝 줄 사이의 대사 줄, 순번대로. */
+    @Query("""
+            select l.id as id, l.characterId as characterId, l.text as text, l.speech as speech
+            from ScriptLineEntity l
+            where l.scriptId = :scriptId and l.kind = com.acttub.actingapi.platform.schema.ScriptLineKind.DIALOGUE
+              and l.ordinal between (select s.ordinal from ScriptLineEntity s where s.id = :startLineId)
+                                and (select e.ordinal from ScriptLineEntity e where e.id = :endLineId)
+            order by l.ordinal
+            """)
+    List<Dialogue> dialogues(UUID scriptId, UUID startLineId, UUID endLineId);
 
     /** 구간은 시작 줄과 끝 줄의 순번 사이다. 대본을 고쳐 끝 줄이 사라졌으면 대본 끝까지로 본다. */
     @Query("""

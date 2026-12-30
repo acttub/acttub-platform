@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.acttub.actingapi.account.auth.app.AccountFacts;
+import com.acttub.actingapi.account.auth.app.AccountRowLock;
 import com.acttub.actingapi.account.auth.app.MemoryEpoch;
 import com.acttub.actingapi.coaching.coach.app.PracticeLoopRound;
 import com.acttub.actingapi.coaching.memory.app.ActorMemory;
@@ -79,12 +80,15 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
 
     private final VideoTranscripts videoTranscripts;
     private final AccountFacts accounts;
+    private final AccountRowLock accountRows;
     private final PracticeOwners practiceOwners;
 
     PostgresActorMemoryStore(ActorMemoryJpaRepository memories, EntityManager entityManager,
             PlatformTransactionManager transactionManager, AiJobLedger jobs, MemoryEpoch epochs,
-            VideoTranscripts videoTranscripts, AccountFacts accounts, PracticeOwners practiceOwners) {
+            VideoTranscripts videoTranscripts, AccountFacts accounts, AccountRowLock accountRows,
+            PracticeOwners practiceOwners) {
         this.accounts = accounts;
+        this.accountRows = accountRows;
         this.practiceOwners = practiceOwners;
         this.videoTranscripts = videoTranscripts;
         this.epochs = epochs;
@@ -186,16 +190,18 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
     /**
      * 지운 것이 없어도 세대를 올린다 — "삭제 직후 늦게 끝난 갱신"뿐 아니라 "삭제 전에 예약만 된 갱신"도
      * 반영되지 않아야 하고, 그 둘을 가르는 것은 지운 행 수가 아니라 세대다.
+     *
+     * <p>세대를 먼저 올린다. 그 문장이 계정 행을 잡으므로 저장하던 갱신이 끝난 뒤에 지우고, 그 갱신이 쓴 것까지 지운다.
      */
     @Override
     public void delete(UUID userId, String field) {
         transaction.executeWithoutResult(tx -> {
+            bumpEpoch(userId);
             if (field == null) {
                 memories.deleteAll(userId);
             } else {
                 memories.deleteField(userId, field);
             }
-            bumpEpoch(userId);
         });
     }
 
@@ -224,13 +230,32 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
 
     // --- 갱신 작업 -----------------------------------------------------------
 
+    /**
+     * 회차 {@code p} 의 이야기를 이미 담은 기억 작업. 이런 작업이 없을 때만 새로 건다. 아직 대기 중인 작업은 집을 때 최신 대화를 읽으므로
+     * 담은 것으로 보고, 노트가 남은 뒤(대화가 닫힌 뒤)에 건 작업은 대화를 다시 열어도 담은 것으로 본다. 쉬는 사이에 건 작업은 그 뒤로
+     * 배우가 두 번 이상 더 답했으면 담지 못한 것이다.
+     */
+    private static final String COVERED = """
+            EXISTS (SELECT 1 FROM ai_jobs j WHERE j.kind='memory_update' AND j.target_id=p.id
+                      AND (j.status='pending'
+                           OR EXISTS (SELECT 1 FROM coach_notes n JOIN coach_conversations c ON c.id=n.conversation_id
+                                      WHERE c.practice_id=p.id AND n.created_at<=j.created_at)
+                           OR (SELECT count(*) FROM coach_messages m JOIN coach_conversations c ON c.id=m.conversation_id
+                               WHERE c.practice_id=p.id AND m.role='actor' AND m.created_at>j.created_at)<2))
+            """;
+
     @Override
     public boolean schedule(UUID userId, UUID practiceId, Instant now) {
         return Boolean.TRUE.equals(transaction.execute(tx -> {
+            // 연습 삭제와 줄을 세운다 — 지운 연습의 작업이 배우에게 남지 않게 한다.
+            if (!accountRows.lockActive(userId)) {
+                return false;
+            }
             // 끝난 대화마다 예약한다(SOMA-795) — 노트가 남은 회차(record_only 제외)와, 열린 채 남았어도 배우가 두 번 이상 답한
             // 회차다. 예전의 1·3·6·9번째 규칙은 자주 연습하는 배우의 기억을 낡게 했다.
-            boolean finished = !NativeTuples.list(entityManager.createNativeQuery("""
-                    SELECT p.id
+            var finished = NativeTuples.list(entityManager.createNativeQuery("""
+                    SELECT (SELECT count(*) FROM coach_messages m JOIN coach_conversations c ON c.id=m.conversation_id
+                            WHERE c.practice_id=p.id AND m.role='actor') AS answers
                     FROM practices p
                     WHERE p.id=:practiceId AND p.user_id=:userId
                       AND (EXISTS (SELECT 1 FROM coach_notes n
@@ -240,13 +265,16 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
                                       WHERE c.practice_id=p.id
                                         AND (SELECT count(*) FROM coach_messages m
                                              WHERE m.conversation_id=c.id AND m.role='actor')>=2))
-                    """, Tuple.class)
+                      AND NOT\s
+                    """ + COVERED, Tuple.class)
                     .setParameter("userId", userId)
-                    .setParameter("practiceId", practiceId)).isEmpty();
-            if (!finished) {
+                    .setParameter("practiceId", practiceId));
+            if (finished.isEmpty()) {
                 return false;
             }
-            UUID requestId = uuid5(MEMORY_UPDATE_NAMESPACE, practiceId.toString());
+            // 배우 답 수를 섞어, 겹쳐 온 예약은 같은 번호로 하나만 남고 대화가 더 이어진 뒤의 예약은 새 번호가 된다.
+            UUID requestId = uuid5(MEMORY_UPDATE_NAMESPACE,
+                    practiceId + ":" + ((Number) finished.getFirst().get("answers")).longValue());
             return jobs.enqueueForActiveAccount(
                     userId, AiJobKind.MEMORY_UPDATE.dbValue(), practiceId, requestId, Hashing.sha256Hex("memory_update:" + practiceId), now);
         }));
@@ -389,18 +417,19 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
 
     @Override
     public List<Idle> idle(Instant now) {
-        // 배우가 두 번 이상 답하고 30분 넘게 말이 없는 열린 대화. 하루가 넘은 것은 보지 않는다 — 배포 때 옛 회차를
-        // 한꺼번에 다시 읽지 않게 한다.
+        // 30분 넘게 말이 없는데 그 이야기를 담은 기억 작업이 없는 회차. 열린 채 두고 떠난 대화와, 닫은 직후 서버가 멈춰 예약을 놓친 대화다.
+        // 기억할 것이 있는 조건은 schedule 과 같다. 하루가 넘은 것은 보지 않는다 — 배포 때 옛 회차를 한꺼번에 다시 읽지 않게 한다.
         return NativeTuples.list(entityManager.createNativeQuery("""
                 SELECT p.user_id,p.id AS practice_id
                 FROM coach_conversations c
                 JOIN practices p ON p.id=c.practice_id
                 JOIN users u ON u.id=p.user_id AND u.status='active'
-                WHERE c.status='open'
-                  AND (SELECT count(*) FROM coach_messages m WHERE m.conversation_id=c.id AND m.role='actor')>=2
+                WHERE ((SELECT count(*) FROM coach_messages m WHERE m.conversation_id=c.id AND m.role='actor')>=2
+                       OR EXISTS (SELECT 1 FROM coach_notes n WHERE n.conversation_id=c.id AND n.kind<>'record_only'))
                   AND (SELECT max(m.created_at) FROM coach_messages m WHERE m.conversation_id=c.id)
                       BETWEEN :from AND :until
-                  AND NOT EXISTS (SELECT 1 FROM ai_jobs j WHERE j.kind='memory_update' AND j.target_id=p.id)
+                  AND NOT\s
+                """ + COVERED + """
                 ORDER BY p.created_at,p.id
                 LIMIT 50
                 """, Tuple.class)
@@ -504,9 +533,12 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
         return out;
     }
 
-    @Override
-    public List<String> complete(Claimed claimed, UUID leaseToken, Map<String, String> updates, Instant now) {
-        return transaction.execute(tx -> {
+    /**
+     * 작업의 지금 주인을 잠가 읽는다. 이관은 계정 행을 먼저 잡고 작업의 주인을 바꾸므로, 그 뒤에서 기다렸다면 옛 주인(닫힌
+     * 게스트)을 잡은 것이다 — 주인이 그대로일 때까지 다시 읽는다.
+     */
+    private Tuple lockOwner(UUID jobId) {
+        while (true) {
             List<Tuple> rows = NativeTuples.list(entityManager.createNativeQuery("""
                     SELECT j.user_id,u.status,u.memory_epoch
                     FROM ai_jobs j
@@ -514,11 +546,23 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
                     WHERE j.id=:jobId
                     FOR UPDATE OF u
                     """, Tuple.class)
-                    .setParameter("jobId", claimed.jobId()));
+                    .setParameter("jobId", jobId));
             if (rows.isEmpty()) {
-                throw new IllegalStateException("ai job not found: " + claimed.jobId());
+                throw new IllegalStateException("ai job not found: " + jobId);
             }
-            Tuple row = rows.getFirst();
+            Tuple locked = rows.getFirst();
+            Tuple current = NativeTuples.list(entityManager.createNativeQuery(
+                    "SELECT user_id FROM ai_jobs WHERE id=:jobId", Tuple.class).setParameter("jobId", jobId)).getFirst();
+            if (locked.get("user_id", UUID.class).equals(current.get("user_id", UUID.class))) {
+                return locked;
+            }
+        }
+    }
+
+    @Override
+    public List<String> complete(Claimed claimed, UUID leaseToken, Map<String, String> updates, Instant now) {
+        return transaction.execute(tx -> {
+            Tuple row = lockOwner(claimed.jobId());
             // 모델을 기다리는 사이에 이관이 주인을 회원으로 바꿨을 수 있다 — 지금의 주인에게 쓴다.
             UUID owner = row.get("user_id", UUID.class);
             if (!"active".equals(row.get("status", String.class))) {
@@ -531,6 +575,10 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
                 jobs.fail(claimed.jobId(), leaseToken, "memory_epoch_stale", now);
                 return List.of();
             }
+            // 연습 삭제가 대기로 돌렸거나 이미 닫힌 작업이면 쓰지 않는다.
+            if (!jobs.succeed(claimed.jobId(), leaseToken, now)) {
+                return List.of();
+            }
             List<String> written = new ArrayList<>();
             // 여러 연습이 같은 배우를 갱신해도 기억 행의 잠금을 같은 순서로 얻는다.
             for (String field : AgentMemoryWrites.FIELDS) {
@@ -539,7 +587,6 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
                     written.add(field);
                 }
             }
-            jobs.succeed(claimed.jobId(), leaseToken, now);
             // 원장 응답은 저장 순서가 아니라 모델 응답의 필드 순서를 보존한다.
             return updates.keySet().stream().filter(written::contains).toList();
         });
@@ -552,21 +599,24 @@ public class PostgresActorMemoryStore implements ActorMemoryStore, ActorMemoryUp
 
     @Override
     public int closeAbandoned(Instant now) {
-        return jobs.failExpired("memory_update", now).size();
+        return jobs.failExhausted("memory_update", now).size();
     }
 
-    /** 배우가 손댄 칸은 건너뛴다 — {@code WHERE} 가 0행을 내고 그것이 "쓰지 않았다"다. */
+    /**
+     * 배우가 손댄 칸은 건너뛴다 — {@code WHERE} 가 0행을 내고 그것이 "쓰지 않았다"다. 연습이 이 사람의 것이 아니어도(지웠다)
+     * 0행이다. 부르는 쪽이 계정 행을 잡고 있어 연습 삭제와 겹치지 않는다.
+     */
     private boolean writeAsAgent(UUID userId, String field, String value, UUID practiceId, Instant now) {
         // 장면 단위 칸은 그 회차의 장면(root_id)에 쓴다(SOMA-795). 배우가 그 장면의 행을 고쳤으면 0행이고 그것이 "쓰지 않았다"다.
         return !NativeTuples.list(entityManager.createNativeQuery("""
                 INSERT INTO actor_memories(id,user_id,field,value,written_by,source_practice_id,
                                            scene_root_id,created_at,updated_at)
-                SELECT :id,:userId,:field,:value,'agent',:practiceId,
-                       CASE WHEN CAST(:scoped AS boolean)
-                            THEN (SELECT p.root_id FROM practices p WHERE p.id=:practiceId) END,
-                       :now,:now
+                SELECT :id,p.user_id,:field,:value,'agent',p.id,
+                       CASE WHEN CAST(:scoped AS boolean) THEN p.root_id END,:now,:now
+                FROM practices p
+                WHERE p.id=:practiceId AND p.user_id=:userId
                 -- 배우가 장면 없이 쓴 장면 칸은 배우가 그 칸 전체를 맡은 것이다(예전의 칸 단위 보호 그대로).
-                WHERE NOT (CAST(:scoped AS boolean)
+                  AND NOT (CAST(:scoped AS boolean)
                            AND EXISTS (SELECT 1 FROM actor_memories a
                                        WHERE a.user_id=:userId AND a.field=:field AND a.scene_root_id IS NULL
                                          AND a.written_by='actor'))

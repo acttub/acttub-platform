@@ -8,7 +8,6 @@ import java.util.UUID;
 
 import com.acttub.actingapi.coaching.coach.app.ActorProfile;
 import com.acttub.actingapi.coaching.coach.app.CoachProfile;
-import com.acttub.actingapi.coaching.report.app.ReportProfile;
 import com.acttub.actingapi.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,7 +21,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * account.profile: 코치와 노트가 프로필을 읽는 포트 둘의 구현을 실제 Postgres 로 본다.
  *
  * <p>내주는 것은 <b>완성된</b> 프로필뿐이고, 값은 표시말이며, 나이는 한국 시간의 오늘로 센 만 나이다.
- * 그 밖의 경우(프로필 없음·미완성·게스트)는 {@code null} 이다 — 그때 코치와 노트의 모델 입력은 프로필이
+ * 그 밖의 경우(프로필 없음·미완성·게스트)는 {@code null} 이다 — 그때 코치의 모델 입력은 프로필이
  * 없던 때와 글자 하나 다르지 않다.
  */
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
@@ -31,9 +30,6 @@ class ActorProfileReaderIT {
 
     @Autowired
     CoachProfile coach;
-
-    @Autowired
-    ReportProfile report;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -53,13 +49,11 @@ class ActorProfileReaderIT {
     }
 
     @Test
-    @DisplayName("account.profile: 완성된 프로필은 표시말과 만 나이로 나가고 생년월일은 나가지 않는다 — 코치와 노트가 같은 것을 받는다")
+    @DisplayName("account.profile: 완성된 프로필은 표시말과 만 나이로 나가고 생년월일은 나가지 않는다")
     void completeProfileIsHandedOverAsLabelsAndAge() {
         profile("female", "2001-03-14", "y1_to_3", "professional", "media", "stage");
 
         assertThat(coach.completeFor(user)).isEqualTo(new ActorProfile(
-                "김배우", "여성", 25, List.of("매체(TV·영화)", "무대(연극·뮤지컬)"), "1–3년", "전문 배우"));
-        assertThat(report.completeFor(user)).isEqualTo(new ReportProfile.ActorProfile(
                 "김배우", "여성", 25, List.of("매체(TV·영화)", "무대(연극·뮤지컬)"), "1–3년", "전문 배우"));
         assertThat(coach.completeFor(user).toString()).doesNotContain("2001");
     }
@@ -86,20 +80,17 @@ class ActorProfileReaderIT {
         clock.set(Instant.parse("2026-10-02T15:30:00Z"));
 
         assertThat(coach.completeFor(user).age()).as("한국 시간 10월 3일").isEqualTo(26);
-        assertThat(report.completeFor(user).age()).isEqualTo(26);
     }
 
     @Test
     @DisplayName("account.profile: 프로필이 없거나 하나라도 비어 있으면 아무것도 내주지 않는다")
     void nothingIsHandedOverUnlessAllSixItemsAreThere() {
         assertThat(coach.completeFor(user)).as("프로필 행이 없다").isNull();
-        assertThat(report.completeFor(user)).isNull();
         assertThat(coach.completeFor(UUID.randomUUID())).as("없는 사용자").isNull();
 
         // 0.1.0 이전 회원 — 옛 닉네임만 이름 칸에 있다.
         jdbc.update("INSERT INTO user_profiles(user_id,name) VALUES (?,'옛 닉네임')", user);
         assertThat(coach.completeFor(user)).isNull();
-        assertThat(report.completeFor(user)).isNull();
 
         // 다섯 칸을 채워도 방향이 없으면 미완성이다.
         jdbc.update("""
@@ -111,7 +102,6 @@ class ActorProfileReaderIT {
 
         jdbc.update("INSERT INTO user_profile_directions(user_id,direction) VALUES (?,'media')", user);
         assertThat(coach.completeFor(user)).isNotNull();
-        assertThat(report.completeFor(user)).isNotNull();
     }
 
     @Test
@@ -123,7 +113,6 @@ class ActorProfileReaderIT {
                 """, UUID.randomUUID(), user);
 
         assertThat(coach.completeFor(user)).isNull();
-        assertThat(report.completeFor(user)).isNull();
     }
 
     private void profile(String gender, String birthDate, String experience, String goal, String... directions) {

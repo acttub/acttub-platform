@@ -22,7 +22,7 @@ public class CommunityPostImageEntity extends AppGeneratedUuidEntity {
     @Column(name = "uploader_id", nullable = false, updatable = false)
     UUID uploaderId;
 
-    @Column(name = "object_key", nullable = false, updatable = false)
+    @Column(name = "object_key", nullable = false)
     String objectKey;
 
     @Column(name = "mime_type", nullable = false, updatable = false)

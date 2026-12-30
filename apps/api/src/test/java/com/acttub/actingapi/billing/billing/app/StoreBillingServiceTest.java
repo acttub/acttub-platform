@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.acttub.actingapi.billing.billing.app.BillingRepository.Subscription;
 import com.acttub.actingapi.billing.billing.app.StoreBillingService.NotificationResult;
 import com.acttub.actingapi.billing.billing.app.StoreGateways.RevenueCatGateway;
 import com.acttub.actingapi.billing.billing.app.StoreGateways.StoreException;
@@ -33,7 +34,7 @@ class StoreBillingServiceTest {
     final UUID user = UUID.randomUUID();
     final FakeRevenueCat revenueCat = new FakeRevenueCat();
     final BillingSettings settings = new BillingSettings(false, true, true, "", "", "", "");
-    final SubscriptionService subscriptions = new SubscriptionService(settings, repository, new FakeGateway(), new BillingKeyCipher() {
+    final WebBilling subscriptions = new WebBilling(settings, repository, new FakeGateway(), new BillingKeyCipher() {
         @Override
         public String seal(String billingKey) {
             return billingKey;
@@ -44,13 +45,15 @@ class StoreBillingServiceTest {
             return sealed;
         }
     }, clock, BillingMailer.NONE, RefundNotifier.NONE);
-    final StoreBillingService service = new StoreBillingService(settings, repository, subscriptions, revenueCat, clock, false);
+    final StoreBillingService service = new StoreBillingService(settings, repository, subscriptions.status, revenueCat, clock, false);
 
     /** 사람별 RevenueCat entitlement. 없으면 비어 있다. */
     static class FakeRevenueCat implements RevenueCatGateway {
         final Map<String, StoreSubscription> customers = new HashMap<>();
         StoreException failure;
         int calls;
+        /** 다음 조회 한 번이 답을 읽은 뒤, 돌려주기 전에 할 일. 그 사이에 끝난 다른 요청을 흉내 낸다. */
+        Runnable afterRead = () -> { };
 
         @Override
         public boolean configured() {
@@ -63,7 +66,11 @@ class StoreBillingServiceTest {
             if (failure != null) {
                 throw failure;
             }
-            return Optional.ofNullable(customers.get(appUserId));
+            Optional<StoreSubscription> read = Optional.ofNullable(customers.get(appUserId));
+            Runnable then = afterRead;
+            afterRead = () -> { };
+            then.run();
+            return read;
         }
     }
 
@@ -93,7 +100,7 @@ class StoreBillingServiceTest {
     @DisplayName("App Store 구독이 있으면 동기화가 apple 출처로 기록하고 Pro 를 켠다")
     void syncAppleTurnsProOn() {
         owns(user, active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
-        SubscriptionService.View view = service.sync(user, false);
+        ProStatus.View view = service.sync(user, false);
         assertThat(view.pro()).isTrue();
         assertThat(view.provider()).isEqualTo("apple");
         assertThat(view.status()).isEqualTo("active");
@@ -106,7 +113,7 @@ class StoreBillingServiceTest {
     @DisplayName("Play 연 구독은 google 출처·연 금액(32,500원)으로 기록된다")
     void syncGoogleYearly() {
         owns(user, active("play_store", "acttub_pro_yearly", T0.plus(Duration.ofDays(365))));
-        SubscriptionService.View view = service.sync(user, false);
+        ProStatus.View view = service.sync(user, false);
         assertThat(view.provider()).isEqualTo("google");
         assertThat(view.amount()).isEqualTo(32500L);
         assertThat(view.pro()).isTrue();
@@ -116,8 +123,8 @@ class StoreBillingServiceTest {
     @DisplayName("같은 동기화를 여러 번 해도 줄은 하나이고 결과가 같다(멱등)")
     void syncIsIdempotent() {
         owns(user, active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
-        SubscriptionService.View first = service.sync(user, false);
-        SubscriptionService.View second = service.sync(user, false);
+        ProStatus.View first = service.sync(user, false);
+        ProStatus.View second = service.sync(user, false);
         assertThat(repository.subscriptions).hasSize(1);
         assertThat(second).isEqualTo(first);
     }
@@ -125,7 +132,7 @@ class StoreBillingServiceTest {
     @Test
     @DisplayName("RevenueCat 에 entitlement 가 없으면 아무 줄도 만들지 않고 Pro 가 아니다")
     void syncWithoutEntitlement() {
-        SubscriptionService.View view = service.sync(user, false);
+        ProStatus.View view = service.sync(user, false);
         assertThat(view.pro()).isFalse();
         assertThat(repository.subscriptions).isEmpty();
     }
@@ -155,13 +162,13 @@ class StoreBillingServiceTest {
     void syncErrors() {
         assertThatThrownBy(() -> service.sync(user, true)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.status()).isEqualTo(403));
-        StoreBillingService closed = new StoreBillingService(new BillingSettings(false, false, false, "", "", "", ""), repository, subscriptions, revenueCat, clock, false);
+        StoreBillingService closed = new StoreBillingService(new BillingSettings(false, false, false, "", "", "", ""), repository, subscriptions.status, revenueCat, clock, false);
         assertThatThrownBy(() -> closed.sync(user, false)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.status()).isEqualTo(404));
         revenueCat.failure = new StoreException(StoreException.Kind.UPSTREAM, "x");
         assertThatThrownBy(() -> service.sync(user, false)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.status()).isEqualTo(502));
-        StoreBillingService off = new StoreBillingService(settings, repository, subscriptions, StoreGateways.revenueCatDisabled(), clock, false);
+        StoreBillingService off = new StoreBillingService(settings, repository, subscriptions.status, StoreGateways.revenueCatDisabled(), clock, false);
         assertThatThrownBy(() -> off.sync(user, false)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.status()).isEqualTo(503));
         assertThat(repository.subscriptions).isEmpty();
@@ -179,11 +186,44 @@ class StoreBillingServiceTest {
     }
 
     @Test
+    @DisplayName("토스 자동결제가 실패해 있는 줄은 유효한 스토어 구독이 넘겨받아, 토스 스케줄러가 더 집지 않는다")
+    void storeTakesOverAPastDueTossLine() throws Exception {
+        UUID id = repository.storeSubscription(user, "toss", Status.PAST_DUE, T0.minus(Duration.ofDays(1)));
+        Subscription failed = repository.subscriptions.get(id);
+        repository.subscriptions.put(id, new Subscription(id, user, Status.PAST_DUE, "ck", "key", "신한", "1111", failed.amount(),
+                failed.periodStart(), failed.periodEnd(), null, 1, T0.minusSeconds(1), "toss", failed.plan()));
+        assertThat(repository.claimDue(T0, Duration.ofMinutes(5))).contains(id);
+        repository.release(id);
+        owns(user, active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
+
+        ProStatus.View view = service.sync(user, false);
+
+        assertThat(view.provider()).isEqualTo("apple");
+        assertThat(view.status()).isEqualTo("active");
+        assertThat(view.pro()).isTrue();
+        assertThat(repository.subscriptions.get(id).sealedBillingKey()).isNull();
+        assertThat(repository.claimDue(T0, Duration.ofMinutes(5))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("끝난 옛 스토어 구매는 자동결제가 실패해 있는 토스 줄을 덮지 않는다")
+    void expiredStorePurchaseLeavesThePastDueTossLine() throws Exception {
+        UUID id = repository.storeSubscription(user, "toss", Status.PAST_DUE, T0.minus(Duration.ofDays(1)));
+        owns(user, active("app_store", "acttub_pro_monthly", T0.minus(Duration.ofDays(3))));
+
+        assertThat(service.sync(user, false).status()).isEqualTo("past_due");
+        assertThat(service.handleRevenueCatEvent(event("EXPIRATION", user))).isEqualTo(NotificationResult.IGNORED);
+
+        assertThat(repository.subscriptions.get(id).provider()).isEqualTo("toss");
+        assertThat(repository.storeWrites).isZero();
+    }
+
+    @Test
     @DisplayName("만료된 토스 줄이 있으면 스토어 구독으로 바뀐다")
     void expiredTossBecomesStore() {
         repository.storeSubscription(user, "toss", Status.EXPIRED, T0.minus(Duration.ofDays(3)));
         owns(user, active("play_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))));
-        SubscriptionService.View view = service.sync(user, false);
+        ProStatus.View view = service.sync(user, false);
         assertThat(view.provider()).isEqualTo("google");
         assertThat(view.pro()).isTrue();
         assertThat(repository.subscriptions).hasSize(1);
@@ -227,7 +267,7 @@ class StoreBillingServiceTest {
         owns(user, sandbox(active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30)))));
         assertThat(service.sync(user, false).pro()).isFalse();
         assertThat(repository.subscriptions).isEmpty();
-        StoreBillingService dev = new StoreBillingService(settings, repository, subscriptions, revenueCat, clock, true);
+        StoreBillingService dev = new StoreBillingService(settings, repository, subscriptions.status, revenueCat, clock, true);
         assertThat(dev.sync(user, false).pro()).isTrue();
         // 운영 설정으로 다시 읽으면 샌드박스 줄은 끝낸다.
         assertThat(service.sync(user, false).pro()).isFalse();
@@ -242,7 +282,7 @@ class StoreBillingServiceTest {
         clock.set(T0.plus(Duration.ofDays(31)));
         owns(user, with(active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30))), null, null,
                 T0.plus(Duration.ofDays(30)), null));
-        SubscriptionService.View view = service.sync(user, false);
+        ProStatus.View view = service.sync(user, false);
         assertThat(view.status()).isEqualTo("past_due");
         assertThat(view.pro()).isFalse();
         owns(user, active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(61))));
@@ -287,6 +327,45 @@ class StoreBillingServiceTest {
     }
 
     @Test
+    @DisplayName("동기화와 웹훅이 겹치면 더 늦게 읽은 상태가 남는다")
+    void laterReadWins() {
+        StoreSubscription bought = active("app_store", "acttub_pro_monthly", T0.plus(Duration.ofDays(30)));
+        owns(user, bought);
+        service.sync(user, false);
+
+        // 환불: 먼저 읽은 동기화가 돌아오기 전에 웹훅이 끝난 상태를 쓴다.
+        clock.set(T0.plus(Duration.ofMinutes(1)));
+        revenueCat.afterRead = () -> {
+            clock.set(T0.plus(Duration.ofMinutes(2)));
+            owns(user, with(bought, null, null, null, T0.plus(Duration.ofMinutes(2))));
+            assertThat(notified("CANCELLATION")).isEqualTo(NotificationResult.APPLIED);
+        };
+        assertThat(service.sync(user, false).pro()).isFalse();
+        assertThat(repository.find(user).orElseThrow().status()).isEqualTo(Status.EXPIRED);
+
+        // 다시 구매: 구매 전에 읽은 「없음」이 늦게 와도 새 구독을 끝내지 않는다.
+        clock.set(T0.plus(Duration.ofMinutes(3)));
+        owns(user, bought);
+        service.sync(user, false);
+        clock.set(T0.plus(Duration.ofMinutes(4)));
+        revenueCat.customers.remove(user.toString());
+        revenueCat.afterRead = () -> {
+            clock.set(T0.plus(Duration.ofMinutes(5)));
+            owns(user, bought);
+            assertThat(notified("INITIAL_PURCHASE")).isEqualTo(NotificationResult.APPLIED);
+        };
+        assertThat(service.sync(user, false).pro()).isTrue();
+    }
+
+    private NotificationResult notified(String type) {
+        try {
+            return service.handleRevenueCatEvent(event(type, user));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
     @DisplayName("다른 계정으로 옮겨지면(TRANSFER) 양쪽을 다시 읽어 옛 계정은 expired, 새 계정은 active")
     void transferMovesBothSides() throws Exception {
         UUID from = UUID.randomUUID();
@@ -315,9 +394,9 @@ class StoreBillingServiceTest {
         assertThat(service.handleRevenueCatEvent(anonymous)).isEqualTo(NotificationResult.IGNORED);
         assertThat(revenueCat.calls).isZero();
 
-        StoreBillingService closed = new StoreBillingService(new BillingSettings(false, false, false, "", "", "", ""), repository, subscriptions, revenueCat, clock, false);
+        StoreBillingService closed = new StoreBillingService(new BillingSettings(false, false, false, "", "", "", ""), repository, subscriptions.status, revenueCat, clock, false);
         assertThat(closed.handleRevenueCatEvent(event("RENEWAL", user))).isEqualTo(NotificationResult.IGNORED);
-        StoreBillingService off = new StoreBillingService(settings, repository, subscriptions, StoreGateways.revenueCatDisabled(), clock, false);
+        StoreBillingService off = new StoreBillingService(settings, repository, subscriptions.status, StoreGateways.revenueCatDisabled(), clock, false);
         assertThat(off.handleRevenueCatEvent(event("RENEWAL", user))).isEqualTo(NotificationResult.IGNORED);
 
         assertThatThrownBy(() -> service.handleRevenueCatEvent(JSON.readTree("{\"nope\":1}")))

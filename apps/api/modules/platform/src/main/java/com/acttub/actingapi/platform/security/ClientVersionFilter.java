@@ -1,7 +1,7 @@
 package com.acttub.actingapi.platform.security;
 
+import com.acttub.actingapi.platform.text.DottedVersion;
 import java.io.IOException;
-import java.math.BigInteger;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -138,26 +138,8 @@ public class ClientVersionFilter extends OncePerRequestFilter {
                 || below(actual, ios ? raised.ios() : raised.android());
     }
 
-    /** {@code client} 판이 {@code minimum} 보다 낮은가. 둘 중 하나라도 판이 아니면 false. */
+    /** {@code client} 판이 {@code minimum} 보다 낮은가. 둘 중 하나라도 판이 아니면 막지 않는다. */
     private static boolean below(String client, String minimum) {
-        BigInteger[] actual = version(client);
-        BigInteger[] required = version(minimum == null ? "" : minimum.strip());
-        if (actual == null || required == null) return false;
-        for (int i = 0; i < Math.max(actual.length, required.length); i++) {
-            BigInteger a = i < actual.length ? actual[i] : BigInteger.ZERO;
-            BigInteger b = i < required.length ? required[i] : BigInteger.ZERO;
-            int compared = a.compareTo(b);
-            if (compared != 0) return compared < 0;
-        }
-        return false;
-    }
-
-    /** 점으로 이은 숫자(1.1.2)만 판으로 읽는다. 아니면 null. */
-    private static BigInteger[] version(String value) {
-        if (value.isEmpty() || value.length() > 64 || !value.matches("[0-9]++(?:\\.[0-9]++)*+")) return null;
-        String[] parts = value.split("\\.");
-        BigInteger[] parsed = new BigInteger[parts.length];
-        for (int i = 0; i < parts.length; i++) parsed[i] = new BigInteger(parts[i]);
-        return parsed;
+        return DottedVersion.compare(client, minimum == null ? "" : minimum.strip()).orElse(0) < 0;
     }
 }

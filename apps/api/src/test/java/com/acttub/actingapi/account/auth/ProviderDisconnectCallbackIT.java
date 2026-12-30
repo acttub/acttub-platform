@@ -2,6 +2,9 @@ package com.acttub.actingapi.account.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -11,6 +14,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 
 import javax.crypto.Cipher;
@@ -153,6 +157,60 @@ class ProviderDisconnectCallbackIT {
     }
 
     // ---- helpers ----
+
+    @Test
+    @DisplayName("account.login: 알림의 본문은 16KB 까지다 — 넘으면 서명이 맞아도 풀지 않고 413 이고 신원 행이 그대로다")
+    void disconnectNoticesAreReadOnlyUpToTheirOwnLimit() throws Exception {
+        String encrypted = naverEncrypt("naver-unique-id-1");
+        String padding = "&padding=" + "a".repeat(16 * 1024);
+
+        HttpResponse<String> naver = form("/v2/auth/providers/naver/disconnect", null,
+                "clientId=" + NAVER_ID + "&encryptUniqueId=" + encrypted + "&timestamp=1693877406"
+                        + "&signature=" + naverSign(NAVER_SECRET, encrypted, "1693877406") + padding);
+        HttpResponse<String> kakao = form("/v2/auth/providers/kakao/disconnect", "KakaoAK kakao-admin-key",
+                "app_id=1234&user_id=987654321&referrer_type=UNLINK_FROM_APPS" + padding);
+
+        for (HttpResponse<String> response : List.of(naver, kakao)) {
+            assertThat(response.statusCode()).isEqualTo(413);
+            assertThat(response.body()).isEqualTo("{\"detail\":\"upload_too_large\"}");
+        }
+        assertThat(providers()).containsExactly("google", "kakao", "naver");
+    }
+
+    @Test
+    @DisplayName("로그인 없이 받는 알림도 본문 상한을 지난다 — 4MB 를 넘으면 길이를 적었든 나눠 보냈든 읽지 않고 413 이고 신원 행이 그대로다")
+    void disconnectNoticesOverTheBodyLimitAreRefused() throws Exception {
+        byte[] tooLarge = "a".repeat(4 * 1024 * 1024 + 1).getBytes(StandardCharsets.UTF_8);
+        byte[] chunk = (Integer.toHexString(tooLarge.length) + "\r\n" + new String(tooLarge, StandardCharsets.UTF_8))
+                .getBytes(StandardCharsets.UTF_8);
+        for (String provider : List.of("naver", "kakao")) {
+            // 길이를 적은 요청은 본문을 한 바이트도 보내지 않는다. 답이 오면 서버가 읽지 않고 거절한 것이다.
+            assertRefused(provider, "Content-Length: " + tooLarge.length, new byte[0]);
+            assertRefused(provider, "Transfer-Encoding: chunked", chunk);
+        }
+        assertThat(providers()).containsExactly("google", "kakao", "naver");
+    }
+
+    /** 서버가 읽는 데까지만 보낸다. 끝까지 보내면 서버가 먼저 연결을 닫아 답을 못 받을 수 있다. */
+    private void assertRefused(String provider, String lengthHeader, byte[] body) throws Exception {
+        try (Socket socket = new Socket("localhost", port)) {
+            socket.setSoTimeout(30_000);
+            OutputStream out = socket.getOutputStream();
+            out.write(("POST /v2/auth/providers/" + provider + "/disconnect HTTP/1.1\r\nHost: localhost\r\n"
+                    + "Content-Type: application/x-www-form-urlencoded\r\n" + lengthHeader + "\r\n\r\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            out.write(body);
+            out.flush();
+
+            StringBuilder answer = new StringBuilder();
+            InputStream in = socket.getInputStream();
+            for (int c = in.read(); c >= 0; c = c == '}' ? -1 : in.read()) {
+                answer.append((char) c);
+            }
+
+            assertThat(answer).as(provider).startsWith("HTTP/1.1 413").endsWith("{\"detail\":\"upload_too_large\"}");
+        }
+    }
 
     private HttpResponse<String> form(String path, String authorization, String body) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))

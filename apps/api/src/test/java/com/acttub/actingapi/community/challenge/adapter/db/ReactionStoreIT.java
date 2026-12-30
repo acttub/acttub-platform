@@ -59,7 +59,7 @@ class ReactionStoreIT {
     // ---- 좋아요·저장 ----
 
     @Test
-    @DisplayName("like: 좋아요 행 하나와 그 행이 원인인 알림 사건 하나. 이미 눌러 둔 재전송은 행도 사건도 만들지 않고, 취소 뒤 다시 누르면 새 행과 새 사건이다")
+    @DisplayName("like: 좋아요 행 하나와 그 행이 원인인 알림 사건 하나. 이미 눌러 둔 재전송은 행도 사건도 만들지 않고, 취소 뒤 다시 눌러도 같은 사건이라 알림은 하나다")
     void likeIsOneRowAndOneEvent() {
         Instant precise = now.plusNanos(123_456_789);
 
@@ -83,9 +83,9 @@ class ReactionStoreIT {
         reactions.like(other, entry, true, now.plusSeconds(4));
         assertThat(reactions.like(viewer, entry, true, now.plusSeconds(5))).isEqualTo(new Liked(2, true));
         UUID second = db.jdbc.queryForObject("SELECT id FROM entry_likes WHERE user_id=?", UUID.class, viewer);
-        assertThat(second).isNotEqualTo(first);
+        assertThat(second).isEqualTo(first);
         assertThat(db.jdbc.queryForList("SELECT event_key FROM notifications WHERE actor_user_id=? ORDER BY created_at",
-                String.class, viewer)).containsExactly("like:" + first, "like:" + second);
+                String.class, viewer)).containsExactly("like:" + first);
 
         assertRefused(() -> reactions.like(author, entry, true, now), 422, "self_like");
         assertRefused(() -> reactions.save(author, entry, true, now), 422, "self_save");

@@ -237,9 +237,11 @@ videos: 8행 → 8행
   user_id=남: 3 → 3
 == 문장 ==
   select user_identities, users
+BEGIN
   select consent_documents
-  select user_consents, consent_documents
-  select user_identities, user_profile_directions, users, user_profiles
+  select consent_documents, user_consents
+  select user_profiles, user_profile_directions
+COMMIT
 BEGIN
   select users for update
   update user_profiles returning

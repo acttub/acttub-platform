@@ -245,13 +245,68 @@
       ]
     },
     {
+      "id": 20,
+      "title": "가장 오래 기다린 AI 작업",
+      "type": "timeseries",
+      "description": "집을 때가 된 분석·기억 갱신·챌린지 리포트·대본 나누기 가운데 가장 오래 기다린 시간. 0 이면 밀린 것이 없다.",
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 24,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "수집 전·중단",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${local_uid}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(max(acttub_ai_jobs_oldest_wait_seconds{environment=~\"$environment\"})) and on() ((max(up{job=\"api\",environment=~\"$environment\"}) == 1) and on() (time()-max(timestamp(up{job=\"api\",environment=~\"$environment\"})) < 90))",
+          "legendFormat": "대기",
+          "range": true,
+          "instant": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${local_uid}"
+          }
+        }
+      ]
+    },
+    {
       "id": 91,
       "type": "row",
       "title": "시간 분포 (p95·진행 중 요청)",
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 11,
+        "y": 18,
         "w": 24,
         "h": 1
       },
@@ -385,7 +440,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 19,
         "w": 24,
         "h": 1
       },

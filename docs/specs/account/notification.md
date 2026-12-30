@@ -17,14 +17,13 @@
 |---|---|---|---|
 | `GET /v2/me/notification-settings` | 헤더 `Authorization`(게이트 통과 회원) | `NotificationSettings` 200 | 게스트 `member_only` 403 |
 | `PATCH /v2/me/notification-settings` | 헤더 `Authorization`(게이트 통과 회원), `NotificationSettingsPatch`: 바꿀 토글만 | `NotificationSettings` 200(토글 셋 전체: `analysis_done`·`challenge`·`evening_reminder`) | 게스트 `member_only` 403, 빈 본문·모르는 키·불리언 아닌 값 422 배열 |
-| `POST /v2/push-tokens` | 헤더 `Authorization`(게이트 통과 회원), `RegisterPushTokenRequest`: `token`·`platform` | 204. 알림 토글 셋이 다 꺼졌거나 다른 기기의 탈퇴와 겹치면 저장하지 않고 204 | 게스트 `member_only` 403, 422 배열 |
+| `POST /v2/push-tokens` | 헤더 `Authorization`(게이트 통과 회원), `RegisterPushTokenRequest`: `token`(Expo 푸시 토큰의 꼴 `ExponentPushToken[…]`·`ExpoPushToken[…]`, 512자까지)·`platform` | 204. 알림 토글 셋이 다 꺼졌거나 다른 기기의 탈퇴와 겹치면 저장하지 않고 204 | 게스트 `member_only` 403, 422 배열 |
 | `DELETE /v2/push-tokens` | `UnregisterPushTokenRequest`: `token`. 로그인 없이 받는다(공통 규칙) | 204 | 422 배열, IP 한도 429 |
 | `POST /v2/push-opens` | 헤더 `Authorization`(로그인한 회원, 동의·프로필 게이트 밖), `RecordPushOpenRequest`: `kind`(1~40자)·`reminder_kind`(40자 이하)·`template_id`(60자 이하)·`platform`(ios/android), 뒤의 셋은 없어도 된다 | 204. push_opens 에 한 줄 | 게스트 `member_only` 403, 422 배열, 한 회원당 분당 60회 초과 429 |
 | `PushService#onAnalysisComplete` (분석 워커가 분석을 끝낼 때) | 분석 세션 | 분석 완료 토글이 켜진 회원의 토큰 전부에 Expo 푸시 | 실패는 밖으로 내보내지 않고 보고한다. `DeviceNotRegistered` 토큰은 지운다 |
-| `PushService#onScriptSplit` (대본 나누기 워커가 대본을 저장한 뒤, SOMA-960) | 회원·대본 | 분석 완료 토글이 켜진 회원의 토큰 전부에 Expo 푸시(data `kind=script_split_complete`, `script_id`) | 분석 완료와 같다 |
-| `PushService#onInviteRewarded` (친구 초대 보상이 지급된 뒤, SOMA-865) | 회원·역할(초대한 사람/받은 사람) | 분석 완료 토글이 켜진 회원의 토큰 전부에 Expo 푸시(data `kind=invite_reward`) | 분석 완료와 같다. 행동은 [account.invite](invite.md) |
+| `PushService#onInviteRewarded` (친구 초대 보상이 지급된 뒤, SOMA-865) | 회원·역할(초대한 사람/받은 사람) | 분석 완료 토글이 켜진 회원의 토큰 전부에 Expo 푸시(data `kind=invite_reward`) | 분석 완료와 같다. 연습을 끝낸 요청이 끝난 뒤 뒤에서 보내고, 밀린 것이 200건을 넘으면 보내지 않고 보고한다. 행동은 [account.invite](invite.md) |
 | 챌린지 알림 발송 | 챌린지 사건 | 챌린지 토글이 켜진 회원에게 푸시 | 정본은 challenge.notification |
-| `PushService#onDirectMessage` (1:1 메시지 보내기 뒤, SOMA-1039) | 받는 사람·대화 | 토큰 전부에 Expo 푸시(data `kind=direct_message`, `conversation_id`). 메시지만 끄는 토글은 없다 | 분석 완료와 같다. 정본은 [community.messages](../community/messages.md) |
+| `PushService#onDirectMessage` (1:1 메시지 보내기 뒤, SOMA-1039) | 받는 사람·대화 | 토큰 전부에 Expo 푸시(data `kind=direct_message`, `conversation_id`). 메시지만 끄는 토글은 없다 | 초대 보상과 같이 뒤에서 보낸다. 정본은 [community.messages](../community/messages.md) |
 | `PracticeReminderScheduler` (10분마다, `PRACTICE_REMINDER_ENABLED=true`일 때만) | 연습 알림 대상 회원(「개인화 연습 알림」) | 대상 회원의 토큰에 Expo 푸시. 한국 날짜마다 연습 권유와 연속 기록 중 하나만(하루 최대 하나, SOMA-987) | 실패는 보고한다(회원 한 명의 실패가 나머지를 막지 않는다). `DeviceNotRegistered` 토큰은 지운다 |
 | `PushReceiptScheduler` (15분마다, `PUSH_RECEIPT_CHECK_ENABLED`가 꺼져 있지 않으면, SOMA-1238) | 보낸 지 15분 지난 ticket(한 번에 1000개) | Expo 영수증을 읽어 "등록되지 않은 기기"의 토큰 행을 지운다 | 그 밖의 영수증 오류는 토큰을 두고 종류만 보고한다. 조회가 실패하면 다음 회차에 다시 읽는다 |
 
@@ -36,13 +35,16 @@
 ## 규칙·제약
 - 푸시 토큰은 폰이 알림 권한을 허용하면 등록한다. 한 사람에 폰 여러 대, 1:N이다. 등록은 보호 기능이라
   동의와 프로필이 끝난 뒤에만 받는다. 동의 전에는 기기 정보를 받지 않기 위해서다. 앱은 게이트를 통과한
-  뒤와 앱을 열 때 등록한다.
+  뒤와 앱을 열 때 등록한다. 한 회원의 토큰은 가장 최근에 등록한 20개만 두고 나머지는 지운다.
 - 토큰 삭제는 로그인 없이 받는다. 푸시 토큰을 갖고 있다는 것이 본인 확인이다. 로그아웃하면 기기에
   액세스 토큰이 없어 다음 실행 때의 재시도가 인증을 통과할 수 없기 때문이다. 토큰은 추측할 수 없는
   값이고 남이 지워도 피해는 알림을 못 받는 것뿐이다. 삭제 요청은 IP별로 분당 60회까지다.
 - 푸시를 눌러 앱을 연 것은 서버에 한 줄 남긴다(push_opens: 회원, `kind`, 연습 알림이면 `reminder_kind`·`template_id`, 플랫폼, 앱 버전, 연 시각). `kind` 는 푸시 data 의 kind 그대로(evening_reminder·analysis_complete·entry_liked 등)이고 모르면 `unknown` 이다. 보낸 기록(practice_reminder_sends 의 template_id·kind, notifications.kind)과 이어 푸시로 돌아온 사람을 재려는 측정이다. 동의가 남은 회원이 눌러도 남기고, 앱이 꺼져 있다가 푸시로 열린 경우와 로그인보다 먼저 눌린 경우도 로그인 뒤에 보낸다. 앱은 기다리지 않고 실패는 한 번만 다시 보낸다. 탈퇴하면 이 기록도 지운다. 기존 `reminder_open` 분석 이벤트는 그대로다.
 - 토글 셋의 기본값은 모두 켜짐이다. 알림 권한을 허용한 사람은 설정을 건드리지 않아도 바로 받는다.
-- 토큰을 지우는 때: 로그아웃, 탈퇴, 게스트 옮기기([account.guest](guest.md#상태)), 알림 토글 셋을 다 끔, 발송 결과가 "등록되지 않은 기기"일 때.
+- 여러 회원의 알림을 한 요청에 100건까지 묶어 보낸다. Expo가 요청 내용이 틀렸다고 묶음을 통째로 거절하면 반씩 나눠 다시 보내, 토큰 하나 때문에
+  다른 회원의 알림이 버려지지 않게 한다. 혼자서도 거절된 토큰은 지우지 않고 보고한다.
+- 토큰을 지우는 때: 로그아웃, 탈퇴, 게스트 옮기기([account.guest](guest.md#상태)), 알림 토글 셋을 다 끔, 탈취로 보고 세션을 전부 끊음([account.login](login.md#상태)), 발송 결과가
+  "등록되지 않은 기기"일 때.
   잘못된 토큰이 쌓이지 않게 한다. 토글 하나만 꺼져 있으면 토큰은 두고 서버가 보내기 전에 프로필의
   토글을 읽어 거른다. 셋 중 하나를 다시 켜면 앱이 이 폰의 토큰을 다시 등록한다. 토글은 회원 단위라
   셋을 다 끄면 서버가 그 회원의 토큰을 전부 지운다. 다른 기기는 다음에 앱을 열 때 다시 등록한다.
@@ -52,7 +54,8 @@
   영수증 오류(메시지가 너무 큼, 한도 초과, 자격 오류 등)는 토큰을 두고 오류 종류만 보고한다. 토큰 행이 지워지면 그 토큰의
   ticket도 함께 지워진다.
 - 분석 완료 푸시는 분석이 끝나는 순간 그 사람의 토큰 전부에 한 번 보낸다. 토큰이 없으면 조용히
-  건너뛴다. 서버는 Expo에만 맡기고 애플·구글에 직접 보내지 않는다.
+  건너뛴다. 서버는 Expo에만 맡기고 애플·구글에 직접 보내지 않는다. 회차를 만든 지 1초 안에 끝난 분석(올리기 끝에서 이미
+  준비된 영상)은 보내지 않는다. 앱이 처음 두세 번의 조회에서 대화로 들어가므로, 늦게 온 알림이 보고 있는 대화 위에 뜬다.
 - 챌린지 알림이 어떤 사건에 언제 가고 어떻게 묶이는지, 알림함 화면과 notifications 테이블은
   [challenge.notification](../challenge/notification.md#규칙제약)이 정한다. 이 절은 토글과 토큰만 맡는다.
 - **개인화 연습 알림**(SOMA-720)이 연습 리마인드다. 서버 설정 `PRACTICE_REMINDER_ENABLED`(기본 false)가 true이면 10분마다 돌고,
@@ -99,11 +102,11 @@
     작품 제목·대사·이벤트·홍보는 넣지 않는다.
   - **푸시 data**: `kind`는 `evening_reminder`로 둔다(지금 앱이 이 값일 때 누르면 홈으로 보내므로 앱 빌드 없이 동작 유지), 실제 종류는 `reminder_kind`(resume·pending_video·unread_script·homework·reading·general·first_practice·first_nudge·streak), `skipped_days`, `template_id`, resume이면 `conversation_id`와
     `practice_id`(새 앱은 해당 회차 코치 화면을 열고, 기존 앱은 홈), homework이면 `practice_id`, pending_video이면 `video_id`, unread_script이면 `script_id`. 앱 판 0.1.x의 탭 처리는 `evening_reminder`만 홈으로 보내므로 새 종류를 눌러도 앱이 열릴 뿐 특정 화면으로 가지 않는다.
-    1.1.0부터 앱은 알림이 말한 화면을 바로 연다(SOMA-862): resume은 그 코치 대화, homework는 그 묶음의 다음 테이크 준비 화면, pending_video는 그 영상을 얹은 새 연습 준비 화면, unread_script는 그 대본의 리딩 준비 화면, first_practice·first_nudge는 예시 대본 고르기(첫 예시가 골라져 있다). 대상 id가 없거나, 대상이 지워졌거나(영상 파일 파기 포함) 못 찾으면 홈이다. reading·general·streak은 홈이다.
-    누르면 앱이 `reminder_open`(reminder_kind·template_id·target)을 남기고, 대상을 찾아 여는 세 종류는 `reminder_target`(reminder_kind·result=opened|home)을 한 번 더 남긴다.
-  - 보낼 자리는 보내기 전에 `practice_reminder_sends`에 먼저 넣어 선점하고(`ON CONFLICT DO NOTHING`), 선점한 쪽만 보낸다. 탈퇴와 게스트 파기는 이 기록을 지운다.
-- 리마인드 토글을 끄면 서버 발송 대상에서 제외한다. 업데이트한 앱은 옛 판이 예약한 로컬 알람을 모두
-  취소하고 새 로컬 알람을 만들지 않는다.
+    1.1.0부터 앱은 알림이 말한 화면을 바로 연다(SOMA-862): resume은 그 코치 대화, homework는 그 묶음의 다음 테이크 준비 화면, pending_video는 그 영상을 얹은 새 연습 준비 화면, unread_script는 그 대본의 리딩 준비 화면, first_practice·first_nudge는 예시 대본 고르기(첫 예시가 골라져 있다). 대상 id가 없거나, 대상이 지워졌거나(영상 파일 파기 포함) 못 찾으면(404) 홈이다. 연결이 끊긴 것 같은 다른 오류면 홈으로 보내지 않고 「다시 시도」와 「홈으로」를 보인다. reading·general·streak은 홈이다.
+    누르면 앱이 `reminder_open`(reminder_kind·template_id·target)을 남기고, 대상을 찾아 여는 세 종류는 `reminder_target`(reminder_kind·result=opened|home|failed)을 한 번 더 남긴다. failed는 대상을 못 불러온 것이고 다시 시도해 열리면 opened가 또 남는다.
+  - 보낼 자리는 보내기 전에 `practice_reminder_sends`에 먼저 넣어 선점하고(`ON CONFLICT DO NOTHING`), 선점한 쪽만 보낸다. 탈퇴와 게스트 파기는 이 기록을 지운다. 1년 지난 기록도 지우되, 이어 하기를 권한 기록은 한 대화에 한 번만 권하려고 남긴다.
+- 리마인드 토글을 끄면 서버 발송 대상에서 제외한다. 업데이트한 앱은 옛 앱이 예약한 저녁 리마인드
+  로컬 알람을 취소하고 새로 만들지 않는다. 회원이 「지금은 못 찍어요」로 부탁한 내일 알림 하나는 로컬 알람이고, 앱을 다시 열어도 그대로 둔다.
 - OS 알림 권한이 꺼져 있으면 토글을 켜도 알림이 오지 않는다. 화면은 권한 설정으로 안내한다.
 - 광고성 알림은 0.1.0 범위 밖이다. 보내려면 광고성 정보 수신 동의(앱 푸시, `marketing_push`)를 받은 회원에게만,
   밤 9시~아침 8시를 피해 보낸다(account.consent 「데이터」).
@@ -114,8 +117,8 @@
 - 발송에 실패해도 분석 완료 처리는 그대로 끝난다. 알림은 부가 기능이다.
 - 로그아웃 때 토큰 삭제가 실패해도 로그아웃은 계속한다. 그동안 그 폰에 옛 계정의 알림이 올 수 있고,
   앱은 다음 실행 때 삭제를 다시 시도한다. 다음 사람이 이 폰으로 로그인하면 그 사람의 토큰으로 바뀐다.
-  새 로그인으로 등록에 성공하면 앱은 밀린 삭제를 버린다. 순서가 뒤집혀 새 회원의 등록을 지우지 않기
-  위해서다.
+  앱은 새 로그인의 등록보다 밀린 삭제를 먼저 보내고, 등록에 성공하면 그때까지 보내지 못한 삭제는 버린다. 순서가 뒤집혀
+  새 회원의 등록을 지우지 않기 위해서다.
 - 탈퇴: 서버는 토글을 끄고 토큰을 지운다([account.withdraw](withdraw.md#규칙제약)). 앱은 옛 판이 남긴 로컬 알람도 취소한다.
 - 앱 알림함·알림 설정 목록을 불러오지 못하면 화면 안 오류 상자에 「다시 시도」를 두고, 누르면 같은 목록을 다시 묻는다.
 - 다른 기기의 탈퇴와 겹친 토글 저장은 [공통 규칙](../common.md#탈퇴와-겹친-쓰기)을 따른다. 푸시 토큰 등록은 그
@@ -123,7 +126,8 @@
 
 ## 검증 방법
 - 폰 두 대에 로그인하고 분석이 끝나면: 둘 다 알림이 온다.
-- 분석 완료 토글을 끄면: 분석이 끝나도, 대본 나누기가 끝나도 알림이 없다. 켜면 다시 온다. 챌린지 알림·저녁 리마인드 토글까지
+- 회차를 만들자마자 분석이 끝나면: 알림이 오지 않고 앱은 바로 대화를 연다.
+- 분석 완료 토글을 끄면: 분석이 끝나도 알림이 없다. 켜면 다시 온다. 챌린지 알림·저녁 리마인드 토글까지
   끄면 서버에 이 폰의 토큰이 없다.
 - 챌린지 알림 토글을 끄면: 내 참여작에 좋아요가 와도 알림이 없고 분석 완료는 온다.
 - 알림 토글 셋을 끈 뒤 하나를 켜면: push_tokens 행이 다시 생기고 알림이 온다.
@@ -143,7 +147,7 @@
 - 영상을 올리고 코칭을 시작하지 않은 회원(최근 7일): `pending_video`가 가고 data에 `video_id`가 있다. 같은 종류는 7일 안에 2번까지이고 그 뒤에는 다음 순서의 종류가 간다.
 - 대본을 넣고 리딩을 시작하지 않은 회원(앱 예시 대본 제외): `unread_script`가 가고 data에 `script_id`가 있다. 잠금 화면에는 작품명·대사가 없다.
 - 어제 연 코칭을 마무리하지 않은 회원: `resume` 알림에 코치 질문의 앞부분이 들어가고 대본 대사·제목·인물 이름은 없다. 숨긴 묶음의 노트와 대체 문구 노트는 숙제가 되지 않는다.
-- 리마인드 토글을 끄면: 서버 푸시가 없고 예약된 로컬 알람도 0개다.
+- 리마인드 토글을 끄면: 서버 푸시가 없고 옛 앱이 예약한 저녁 리마인드도 0개다.
 - 로그아웃 뒤 다른 계정으로 로그인하고 첫 계정의 분석이 끝나면: 이 폰에 알림이 오지 않는다.
 - Expo가 "등록되지 않은 기기"로 답하면: 그 토큰 행이 지워진다.
 - 발송 ticket은 ok였는데 15분 뒤 영수증이 "등록되지 않은 기기"이면: 다음 확인 회차에 그 토큰 행이 지워진다. 그사이 같은 토큰이

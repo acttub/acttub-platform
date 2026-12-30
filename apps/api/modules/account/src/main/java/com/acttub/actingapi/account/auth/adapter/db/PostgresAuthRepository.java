@@ -1,18 +1,21 @@
 package com.acttub.actingapi.account.auth.adapter.db;
 
+import static com.acttub.actingapi.platform.time.SeoulTime.SEOUL;
+
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.AcceptedConsent;
 import com.acttub.actingapi.account.auth.app.AccountDeactivation;
 import com.acttub.actingapi.account.auth.app.AuthRepository;
 import com.acttub.actingapi.account.auth.app.GuestAccounts;
 import com.acttub.actingapi.account.auth.app.IdentityAlreadyLinkedError;
+import com.acttub.actingapi.account.auth.app.NewAccount;
+import com.acttub.actingapi.account.auth.app.PushTokenRevocation;
 import com.acttub.actingapi.account.auth.app.SignupConsents;
+import com.acttub.actingapi.account.auth.app.SignupUtmRecorder;
 import com.acttub.actingapi.account.auth.domain.RefreshToken;
 import com.acttub.actingapi.account.auth.schema.RefreshTokenEntity;
 import com.acttub.actingapi.account.auth.schema.UserEntity;
@@ -22,6 +25,7 @@ import com.acttub.actingapi.platform.schema.IdentityProvider;
 import com.acttub.actingapi.platform.schema.UserStatus;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.security.AuthenticatedUsers;
+import com.acttub.actingapi.platform.web.ApiException;
 import jakarta.persistence.EntityManager;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
@@ -48,7 +52,9 @@ public class PostgresAuthRepository implements AuthRepository, AuthenticatedUser
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
     private final SignupConsents signupConsents;
+    private final SignupUtmRecorder signupUtms;
     private final AccountDeactivation deactivation;
+    private final PushTokenRevocation pushTokens;
 
     public PostgresAuthRepository(
             UserJpaRepository users,
@@ -57,9 +63,13 @@ public class PostgresAuthRepository implements AuthRepository, AuthenticatedUser
             EntityManager entityManager,
             PlatformTransactionManager transactionManager,
             SignupConsents signupConsents,
-            AccountDeactivation deactivation) {
+            SignupUtmRecorder signupUtms,
+            AccountDeactivation deactivation,
+            PushTokenRevocation pushTokens) {
         this.deactivation = deactivation;
+        this.pushTokens = pushTokens;
         this.signupConsents = signupConsents;
+        this.signupUtms = signupUtms;
         this.users = users;
         this.identities = identities;
         this.refreshTokens = refreshTokens;
@@ -138,25 +148,22 @@ public class PostgresAuthRepository implements AuthRepository, AuthenticatedUser
     }
 
     @Override
-    public AuthenticatedUser createAccount(
-            String provider,
-            String uid,
-            String email,
-            String providerTokenEncrypted,
-            List<AcceptedConsent> consents,
-            boolean ageConfirmed,
-            Instant now) {
+    public AuthenticatedUser createAccount(NewAccount account, Instant now) {
         return transaction.execute(status -> {
             UserEntity user = users.save(new UserEntity(
-                    UUID.randomUUID(), email, UserStatus.ACTIVE, ageConfirmed ? now : null));
+                    UUID.randomUUID(), account.email(), UserStatus.ACTIVE, account.ageConfirmed() ? now : null));
             identities.saveAndFlush(new UserIdentityEntity(
                     UUID.randomUUID(),
                     user.getId(),
-                    provider(provider),
-                    uid,
-                    providerTokenEncrypted));
+                    provider(account.provider()),
+                    account.providerUid(),
+                    account.providerTokenEncrypted()));
             // 동의 기록은 `consent` 의 테이블이라 그 주인이 넣는다. 계정과 한 트랜잭션이다.
-            signupConsents.record(user.getId(), consents, now);
+            signupConsents.record(user.getId(), account.consents(), now);
+            if (account.utm() != null) {
+                // 유입 출처는 `profile` 의 테이블이라 그 주인이 넣는다.
+                signupUtms.record(user.getId(), account.utm());
+            }
             return authenticated(user);
         });
     }
@@ -180,6 +187,10 @@ public class PostgresAuthRepository implements AuthRepository, AuthenticatedUser
     public void linkIdentity(UUID user, String provider, String uid, String providerTokenEncrypted) {
         IdentityProvider identityProvider = provider(provider);
         transaction.executeWithoutResult(status -> {
+            // 탈퇴와 같은 행을 먼저 잡는다. 탈퇴가 먼저 끝났으면 파기한 계정에 신원을 다시 붙이지 않는다.
+            if (deactivation.lock(user) != AccountDeactivation.State.ACTIVE) {
+                throw new ApiException(403, "account_deactivated");
+            }
             // 토큰 칸은 제공자마다 따로다. 이미 있는 신원이면 0 이고, 그 주인을 읽어 판정한다.
             int inserted = identities.link(UUID.randomUUID(), user, identityProvider, uid,
                     identityProvider == IdentityProvider.APPLE ? providerTokenEncrypted : null,
@@ -251,7 +262,7 @@ public class PostgresAuthRepository implements AuthRepository, AuthenticatedUser
     }
 
     /**
-     * 판정과 교체가 한 트랜잭션·한 잠금 안에서 난다. 무엇이 재사용이고 무엇이 만료인지는
+     * 판정과 교체가 한 트랜잭션·한 잠금 안에서 난다. 무엇이 바뀐 토큰이고 무엇이 버린 토큰인지는
      * {@link RefreshToken} 이 정하고, 여기서는 {@code FOR UPDATE} 로 잡은 채 그것을 묻는다.
      */
     @Override
@@ -270,11 +281,15 @@ public class PostgresAuthRepository implements AuthRepository, AuthenticatedUser
                 return new Rotation(null, false);
             }
             RefreshToken old = refresh(oldEntity);
-            if (old.reused()) {
-                refreshTokens.revokeAllActiveByUserId(old.userId(), now);
-                return new Rotation(null, true);
-            }
-            if (old.revoked() || old.expiredAt(now)) {
+            RefreshTokenEntity lost = null;
+            if (old.discarded()) {
+                return reused(old, now);
+            } else if (old.replaced()) {
+                lost = refreshTokens.findByIdForUpdate(old.replacedById()).orElse(null);
+                if (lost == null || !refresh(lost).untouched(now)) {
+                    return reused(old, now);
+                }
+            } else if (old.revoked() || old.expiredAt(now)) {
                 if (!old.revoked()) {
                     oldEntity.revoke(now);
                 }
@@ -289,37 +304,96 @@ public class PostgresAuthRepository implements AuthRepository, AuthenticatedUser
                     device != null ? device : old.deviceInfo(),
                     now,
                     expires));
+            if (lost != null) {
+                lost.discard(replacement, now);
+            }
             oldEntity.replaceWith(replacement, now);
             recordActiveDay(old.userId(), now);
             return new Rotation(replacement, false);
         });
     }
 
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    /**
+     * 두 곳이 같은 세션을 쥐고 있다. 누가 주인인지 알 수 없어 그 계정의 살아 있는 토큰을 전부 끊고 푸시 토큰도 지운다.
+     * 그 세션이 이미 끝났으면 거절만 한다. 남은 것은 그 뒤에 새로 한 로그인이거나 다른 기기의 세션이다.
+     */
+    private Rotation reused(RefreshToken token, Instant now) {
+        if (!sessionAlive(token, now)) {
+            return new Rotation(null, false);
+        }
+        revokeEverySession(token.userId(), now);
+        return new Rotation(null, true);
+    }
+
+    /**
+     * 겹친 갱신이 아직 커밋하지 않았으면 끊는 문장은 그 토큰 행에서 기다렸다가, 그 갱신이 넣은 새 토큰은 보지 못하고 끝난다. 그래서 살아
+     * 있는 것이 없을 때까지 다시 끊는다.
+     */
+    private void revokeEverySession(UUID user, Instant now) {
+        do {
+            refreshTokens.revokeAllActiveByUserId(user, now);
+        } while (refreshTokens.existsByUserIdAndRevokedAtIsNull(user));
+        pushTokens.revokeAllOf(user);
+    }
+
+    /**
+     * 이 토큰에서 이어진 마지막 토큰이 살아 있는가. 너무 멀어 마지막을 찾지 못하면 살아 있다고 본다 — 훔친 쪽이 갱신을 거듭해 주인의
+     * 토큰을 따돌리지 못하게. 잠그지 않고 읽는다 — 회원의 토큰을 모두 끊기 전에 살아 있는 행을 쥐면, 같은 회원의 다른 세션에서 함께
+     * 끊는 쪽과 서로 기다린다.
+     */
+    private boolean sessionAlive(RefreshToken token, Instant now) {
+        return refreshTokens.findLastOfSession(token.id())
+                .flatMap(refreshTokens::findById)
+                .map(last -> refresh(last).untouched(now))
+                .orElse(true);
+    }
 
     /**
      * 토큰을 받거나 갱신한 날(KST)을 접속일로 남긴다(V41, ops 리텐션의 원장). 하루 한 줄이라 두 번째부터는
      * 아무것도 하지 않는다. 탈퇴한 계정에는 쓰지 않는다 — 탈퇴는 토큰을 폐기한 **뒤에** 이 행을 지우므로
-     * ({@code PostgresProfileRepository#withdraw}) 같은 토큰을 잡은 갱신과 순서가 정해진다.
+     * ({@code PostgresAccountClosure#withdraw}) 같은 토큰을 잡은 갱신과 순서가 정해진다.
      * {@code users} 행은 잠그지 않는다: 갱신은 토큰 행을 먼저 잡고 탈퇴는 {@code users} 행을 먼저 잡으므로
      * 여기서 {@code users} 를 잠그면 둘이 서로를 기다릴 수 있다.
      */
     private void recordActiveDay(UUID user, Instant at) {
-        users.recordActiveDay(user, LocalDate.ofInstant(at, KST));
+        users.recordActiveDay(user, LocalDate.ofInstant(at, SEOUL));
     }
 
     @Override
     public boolean revoke(String hash, Instant now) {
         validateHash(hash);
-        return Boolean.TRUE.equals(transaction.execute(
-                status -> refreshTokens.revokeActiveByTokenHash(hash, now) > 0));
+        return Boolean.TRUE.equals(transaction.execute(status ->
+                refreshTokens.revokeActiveByTokenHash(hash, now) > 0 || revokeSuccessor(hash, now)));
+    }
+
+    /**
+     * 이미 새 토큰에 자리를 넘긴 토큰이면 그 세션의 마지막 토큰을 폐기한다. 모두 같은 기기의 세션이다. 마지막을 찾고 잠그는 사이에
+     * 겹친 갱신이 끝났으면 잠근 행에 다음 토큰이 적혀 있으므로 거기서 다시 찾는다. 너무 멀어 찾지 못하면 그 회원의 토큰을 모두 끊는다.
+     */
+    private boolean revokeSuccessor(String hash, Instant now) {
+        RefreshTokenEntity token = refreshTokens.findByTokenHash(hash).orElse(null);
+        if (token == null) {
+            return false;
+        }
+        do {
+            UUID user = token.getUserId();
+            token = refreshTokens.findLastOfSession(token.getId()).flatMap(refreshTokens::findByIdForUpdate).orElse(null);
+            if (token == null) {
+                revokeEverySession(user, now);
+                return true;
+            }
+        } while (token.getReplacedById() != null);
+        if (token.getRevokedAt() != null) {
+            return false;
+        }
+        token.revoke(now);
+        return true;
     }
 
     private static AuthenticatedUser authenticated(UserEntity entity) {
         return new AuthenticatedUser(
                 entity.getId(), entity.getEmail(), entity.getStatus());
     }
-
 
     private static AuthenticatedUser authenticated(
             UserJpaRepository.AuthenticatedUserProjection projection) {
@@ -334,6 +408,7 @@ public class PostgresAuthRepository implements AuthRepository, AuthenticatedUser
                 entity.getReplacedById(),
                 entity.getExpiresAt(),
                 entity.getRevokedAt(),
+                entity.getDiscardedAt(),
                 entity.getDeviceInfo());
     }
 

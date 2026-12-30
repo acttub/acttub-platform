@@ -24,6 +24,9 @@ API의 요청·응답·오류·상태 전이를 바꿀 때 아래 순서를 따�
    UPDATE_OPENAPI_SNAPSHOT=1 ./gradlew test --tests '*OpenApiSnapshotIT*'
    ```
 
+   운영 경로(`/v2/admin`)를 바꿨으면 `--tests '*AdminEndpointIT.adminPathsMatchTheInternalDocument'`로 내부 문서
+   `spec/openapi-internal.json`도 다시 만든다.
+
 3. 루트에서 `pnpm --filter web generate:v2-schema`로 웹 타입을, `apps/mobile`에서 `npm run generate:v2-schema`로
    앱 타입을 생성한 뒤 웹 소비자를 수정한다. 두 `v2-schema.d.ts`는 생성 명령으로만 갱신한다. 앱은 손으로 쓴 타입이 남아 있어
    요청·응답 타입과 모든 호출부를 직접 검색해 호환성을 확인한다.
@@ -74,6 +77,10 @@ HQL 한 문장이 같은 SQL 을 내면 HQL 로 쓰고, 내지 못하면 custom 
 - `save()` 는 upsert 가 아니고, 조회 후 쓰기는 **경합의 승자 판정을 깬다.** `ON CONFLICT DO UPDATE`·`DO NOTHING` 은 판정을
   그대로 옮긴다.
 - native 의 반환 행은 **별칭 `Tuple`** 로 읽고 `Object[]` 순서 매핑은 쓰지 않는다.
+- **잠그는 순서는 `users` 행이 먼저다.** `user_id` 외래 키가 있는 행을 넣는 트랜잭션은 첫 문장으로 그 사람의 `users` 행을
+  `AccountRowLock` 으로 잡는다 — 외래 키 확인이 그 행을 기다리므로 다른 행을 먼저 잡으면 탈퇴·연습 삭제·이관과 교착한다. 그다음은
+  영상 → 회차(묶음의 첫 행) → 작업이고, 두 사람의 행은 id 순서로 잡는다. 겹침 테스트는 `PracticeRepositoryIT`·`RecordingRepositoryIT`·
+  `AnalysisStoreIT` 다.
 
 ### 5-3. 엔티티 매핑 함정
 
@@ -97,8 +104,8 @@ HQL 한 문장이 같은 SQL 을 내면 HQL 로 쓰고, 내지 못하면 custom 
 배포 중에는 직전 판 API 가 새 마이그레이션 위에서 잠깐 함께 돌므로, 마이그레이션이 지킬 호환 규칙은
 [DB와 배포 안전성](../../docs/BRANCHING-STRATEGY.md#db와-배포-안전성)을 따른다.
 
-애플리케이션의 `baseline-on-migrate`는 비활성으로 유지한다. 기존 DB의 최초 baseline은
-명시적인 배포 작업이며, 신규·재해복구 DB는 V1부터 마이그레이션을 적용한다.
+애플리케이션의 `baseline-on-migrate`는 비활성으로 유지한다. 기존 DB의 baseline 기록은 두 환경 모두 끝났고, 남아 있는 백업(30일)도
+모두 그 기록을 가진다. 그래서 기록만 하고 끝내는 기동은 두지 않는다. 신규·재해복구 DB는 V1부터 마이그레이션을 적용한다.
 
 **표 잠금을 기다리는 시간은 기본으로 묶여 있다.** `db/migration/beforeEachMigrate.sql`(Flyway SQL 콜백)이
 마이그레이션마다 **그 트랜잭션 안에서** `SET LOCAL lock_timeout` 을 먼저 실행한다(값은 그 파일). 잠금을 못 얻은
@@ -215,9 +222,13 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
 - **회원 게이트**는 핸들러의 접근 등급 표시(`platform/security/Access`, 등급은 `AccessLevel`)와 `AccessGate` 다.
   `ConsentGateInterceptor` 가 표시를 읽어 그 단계를 세우고, 경로를 적는 표는 없다. 컨트롤러에 붙인 표시가 그 핸들러 전부의
   등급이고 메서드의 표시가 이긴다. 표시는 핸들러가 받는다고 적은 메서드에만 적용하고, Spring 이 GET 핸들러에 맡기는 `HEAD` 와
-  핸들러 없는 `OPTIONS` 는 `/v2` 아래에서 보호 기능으로 닫는다. 표시가 없는 핸들러는 `HandlerAccessLevelTest` 가 실패시킨다. common.md 의 표와 표시는
+  핸들러 없는 `OPTIONS` 는 `/v2` 아래에서 보호 기능으로 닫는다. 운영자 핸들러는 메서드와 상관없이 운영 토큰을 본다. 표시가 없는 핸들러는 `HandlerAccessLevelTest` 가 실패시킨다. common.md 의 표와 표시는
   같이 바꾼다. 핸들러마다의 판정(동의 게이트, 토큰 검증, 버전 헤더)은 `src/test/resources/handler-access-table.txt` 에 있고
   `HandlerAccessTableTest` 가 코드와 대조한다. 회원과 웹 게스트(§6-9)는 같은 `AccessGate#gatedUser` 가 주체를 보고 가른다.
+- **운영 경로**(`/v2/admin/**`)는 등급이 `AccessLevel.OPERATOR` 다. `OperatorGate` 가 컨트롤러보다 먼저 토큰을 보므로 틀린 요청은
+  본문과 질의 값을 해석하기 전에 끝난다. 컨트롤러는 토큰을 보지 않는다.
+- **게이트의 조회**: 누가 물어도 답이 같은 문서 목록만 잠깐 기억하고(`RecentConsentDocuments`), 계정 상태와 회원의 결정은 기억하지
+  않는다. 요청 하나가 읽는 문장과 DB 연결의 수는 `MemberGateReadsIT` 가 고정한다.
 
 ### 6-6. 로그인과 가입 제출
 
@@ -227,6 +238,7 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
   **같은 트랜잭션**에서 `ON CONFLICT DO NOTHING` 으로 남긴다. 탈퇴한 계정은 고르지 않지만 `users` 행을 잠그지 않는다 —
   갱신은 토큰 행을, 탈퇴는 `users` 행을 먼저 잡으므로 여기서 `users` 를 잠그면 서로 기다린다. 대신 탈퇴가 토큰을
   폐기한 **뒤에** 접속일을 지운다(§6-8): 같은 토큰을 잡은 갱신이 먼저 커밋되면 그 줄까지 지워진다.
+- 웹이 가입 제출에 `utm` 을 실으면 유입 출처(§6-23)도 계정을 만드는 **같은 트랜잭션**에서 남긴다(`auth/app/SignupUtmRecorder`).
 
 ### 6-7. 제공자와 연결 끊기 알림
 
@@ -241,7 +253,7 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
 
 > 제품 규칙의 정본: [account.withdraw](../../docs/specs/account/withdraw.md)(응답, 파기·가명처리·남기는 것, 보관 동의, 제공자 해제, 신원 해시의 쓰임), [common.md](../../docs/specs/common.md) 「탈퇴·삭제」
 
-- **한 트랜잭션**(`PostgresProfileRepository#withdraw` 가 연다)에서 파기와 상태 전환을 한다. 순서는
+- **한 트랜잭션**(`PostgresAccountClosure#withdraw` 가 연다)에서 파기와 상태 전환을 한다. 순서는
   `AccountErasureSequence` 한 곳에 있고, 테이블은 주인 기능이 `AccountErasure` 를 구현해 고치며 구현은 트랜잭션을 열지
   않는다(ADR-040, `AccountErasureStructureTest`). 문장 순서와 테이블마다의 결과는 `AccountLifecycleFreezeIT` 의 기준 파일이,
   구현 하나가 실패하면 전부 되돌아가는 것은 `AccountErasureRollbackIT` 가 본다.
@@ -250,10 +262,11 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
   못한다 — 이 확인이 없으면 파기한 값이 다시 차고 지운 행이 되살아난다(응답은
   [common.md 「탈퇴와 겹친 쓰기」](../../docs/specs/common.md#탈퇴와-겹친-쓰기)).
 - **바깥 호출은 트랜잭션 밖이다**(`operation/AccountCleanup`). 탈퇴 트랜잭션은 해제에 쓸 값을 **파기 전에**
-  `account_cleanup_operations` 로 옮겨 두고 커밋 뒤에 시도한다. 끝난 행은 값과 함께 지운다.
+  `account_cleanup_operations` 로 옮겨 두고 커밋 뒤에 `CleanupBackground` 가 요청 스레드 밖에서 시도한다. 끝난 행은 값과 함께 지운다.
 - **객체 키를 DB 에서 덮거나 그 행을 지우는 자리는 전부 같은 트랜잭션에서 장부에 남긴다**(`PostgresObjectCleanupLedger`). 키를
   먼저 잃으면 저장소가 실패했을 때 그 객체를 아는 곳이 없다. 올리기 주소가 아직 살아 있는 객체는 **그 시한 뒤에** 지운다 — 먼저
-  지우면 그 뒤에 올라온 객체가 다시 남는다.
+  지우면 그 뒤에 올라온 객체가 다시 남는다. 프로필·포트폴리오·게시판 사진은 **지금 한 번, 시한 뒤에 한 번 더** 지운다
+  (`PortfolioPhotoCleanup#scheduleTwice`) — 주소는 올리기를 마친 뒤에도 시한까지 쓸 수 있다.
 - 장부의 값은 실패 보고에 싣지 않는다.
 
 ### 6-9. 웹 게스트와 이관
@@ -263,20 +276,16 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
 - 게스트 여부는 `AuthenticatedUser#guest` 가 요청마다 한 질의로 본다(신원이 전부 `guest`). `users` 에 컬럼을
   늘리지 않는다.
 - **게스트의 분석 하루 한도는 세는 일과 작업을 만드는 일이 한 트랜잭션이다**(`PostgresPracticeRepository#overQuota`, §6-15).
-  그 게스트의 `users` 행을 잡은 채 센다. 잠금 순서는 올린 영상·연습 행 → `users` 다(이관과 같은 방향).
+  그 게스트의 `users` 행을 잡은 채 센다. 잠그는 순서는 §5-2 다.
 - **이관 코드 발급은 코드 행만 잠근다** — `users` 행을 잡으면 옮기기와 순서가 엇갈려 교착한다.
 - **한 트랜잭션**(`account/transfer/app/GuestTransferService`): 코드 행을 `FOR UPDATE` 로 잡고, 게스트 자료의 `user_id` 를
   회원으로 바꾸고, 게스트를 닫는다. 진행 중 작업은 상태와 lease 를 건드리지 않아 돌던 워커가 그대로 끝낸다.
-  - **순서는 올린 영상 → 연습 → 작업 장부 → 기억 → 리딩 → 이탈 설문 → 노트 평가다.** 앞의 셋은 새 연습을 만드는 쪽과 같은 방향이라(올린
-    영상 행을 먼저 잡는다) 겹쳐 만들어진 연습과 작업을 놓치지 않는다. 기억을 작업 장부 **뒤**에 보는 것은 기억
-    갱신 워커 때문이다 — 워커는 완료 트랜잭션에서 작업 행을 잡고 **그 행의 지금 주인**에게 기억을 쓴다
-    (모델을 기다리기 전에 읽어 둔 자료의 주인을 믿지 않는다).
-    이관이 작업 행을 잡은 뒤에 기억을 보면 저장 중이던 갱신이 끝난 뒤의 기억을 보고, 그 뒤의 갱신은 회원에게
-    간다. 기억을 먼저 보면 닫힌 게스트에게 기억이 다시 생긴다.
-  - 리딩은 기억 뒤다(`transfer/app/ReadingOwnership`, §6-14). 옮기기 전에 **게스트의 `users` 행을 `FOR UPDATE` 로
-    잡는다** — 리딩의 쓰기가 같은 행을 잡고 활성인지 보므로, 옮기는 사이에 커밋된 대본이 닫힌 게스트에게 남지
-    않는다. 게스트와 회원의 `request_id` 가 겹치면 게스트 쪽 값을 NULL 로 비우고 옮긴다.
-  - 🔥 각 도메인의 주인 바꾸기 포트(`transfer/app/VideoOwnership`·`PracticeOwnership`·`MemoryOwnership`·`ExitSurveyOwnership`·`NoteRatingOwnership`·
+  - **두 사람의 `users` 행을 먼저 잡고**(§5-2) 올린 영상 → 연습 → 작업 장부 → 기억 → 리딩 → 이탈 설문 → 노트 평가 → 배우 일지 순으로
+    옮긴다. 새 연습·녹음·영상을 만드는 쪽도 그 행부터 잡으므로 겹쳐 만들어진 것을 놓치지 않는다. 분석과 기억 갱신의 완료는 `users`
+    행을 잡은 뒤 **작업의 지금 주인**을 다시 본다 — 모델을 기다리기 전에 읽어 둔 주인을 믿지 않고, 이관이 먼저 끝났으면 회원에게 쓴다.
+  - 리딩은 기억 뒤다(`transfer/app/ReadingOwnership`, §6-14). 리딩의 쓰기도 `users` 행을 잡고 활성인지 보므로, 옮기는 사이에
+    커밋된 대본이 닫힌 게스트에게 남지 않는다. 게스트와 회원의 `request_id` 가 겹치면 게스트 쪽 값을 NULL 로 비우고 옮긴다.
+  - 🔥 각 도메인의 주인 바꾸기 포트(`transfer/app/VideoOwnership`·`PracticeOwnership`·`MemoryOwnership`·`ExitSurveyOwnership`·`NoteRatingOwnership`·`JournalOwnership`·
     `platform/ledger/OperationOwnership`·`auth/app/GuestAccounts`·`transfer/app/ReadingOwnership`)는 **자기 `TransactionTemplate` 을 쓰지
     않는다.** 몇몇 저장소의 템플릿은 `REQUIRES_NEW` 라(§5-4) 거기에 얹으면 이관과 따로 커밋돼, 도중에 실패해도
     그 행만 회원에게 넘어간 채로 남는다 — 실제로 그렇게 새는 것을 `GuestTransferIT` 가 잡았다.
@@ -367,10 +376,8 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   NULL 허용, CHECK `ck_script_characters_gender`)로 정한다 — 그 성별의 자리 1→5 에서 고정값과 앞서 준 값을 건너뛰고, 성별을
   모르면 적은 쪽 성별의 자리나 건너뛰는 순환이다(규칙은 reading.cast). `age_band`(CHECK `ck_script_characters_age_band`)는
   저장·응답만 하고 배정에 쓰지 않는다. 앱이 같은 규칙을 그대로 따라 한다.
-  성별·나이대는 나누기 작업만 쓴다: `ScriptSplitWorker` 가 배역 목록 답(`SplitResponse.rosterTraits`)이나 한 조각 대본의 답 끝
-  「배역」 블록(`SplitResponse.traits`)을 읽고 `SplitDraft` 가 이름을 맞춰 `ScriptDraft.characterTraits` 로 넘기면
-  (긴 대본은 그 뒤 성별을 모르는 배역만 `LateCastTraits` 대목으로 한 번 더 물어 빈 칸만 채운다, SOMA-937)
-  `PostgresScriptRepository#create` 가 저장한다. 다른 경로의 대본은 NULL 이고 PATCH 로 고치는 칸은 없다.
+  성별·나이대는 `CastTraitsWorker` 만 쓴다: 나눠 저장한 대본에서 배역의 대목(`LateCastTraits`)으로 모델에 물어(SOMA-937)
+  `PostgresScriptImportRepository#fillTraits` 가 빈 칸만 채운다. 다른 경로의 대본은 NULL 이고 PATCH 로 고치는 칸은 없다.
 
 **줄 단위 녹음 (SOMA-546 RA3)**
 
@@ -399,10 +406,10 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 - 코드의 자리: 이관은 `account/transfer/app/ReadingOwnership.reassign`(구현 `PostgresReadingOwnership`, §6-9), 대본 삭제는 `PostgresScriptRepository#delete`,
   탈퇴·미이관 게스트 30일 파기는 `PostgresReadingAccountErasure` 하나(§6-8), 3년 파기는 영상과 같은
   `purgeRetained`(`users.retention_purged_at`)다.
-- **쓰기가 잠그는 행**: 대본 등록·수정은 `users` 행, 회차 시작·암기 갱신은 대본 행, 진행 저장·녹음 저장은 회차 행,
-  탈퇴는 `users` 와 그 사람의 대본·회차 행을 잡는다. 이관·탈퇴·삭제가 리딩 행을 잠근 뒤 진행하므로 둘이 겹쳐도
+- **쓰기가 잠그는 행**: 진행 저장을 뺀 모든 쓰기는 `users` 행을 먼저 잡고 활성인지 본다(§5-2). 그다음 회차 시작·암기 갱신은 대본
+  행, 녹음 저장은 회차 행을 잡는다. 진행 저장은 새 행을 넣지 않아 회차 행만 잡는다. 탈퇴는 `users` 와 그 사람의 대본·회차 행을 잡는다. 이관·탈퇴·삭제가 리딩 행을 잠근 뒤 진행하므로 둘이 겹쳐도
   순서가 정해진다.
-- **게스트의 마지막 활동**은 `PostgresProfileRepository#idleGuests` 가 리딩의 쓰기 다섯까지 센다.
+- **게스트의 마지막 활동**은 `PostgresAccountHousekeeping#find`(`IdleGuests`) 가 리딩의 쓰기 다섯까지 센다.
 - 보관 행은 회차·줄 연결이 없어 회차를 조인하는 모든 읽기(`PostgresSessionRepository#recordings`·대본의
   `recording_count`·녹음 삭제의 소유 확인)에서 자연히 빠진다 — 일반 API 에 보이지 않는 것은 별도 필터가 아니라
   구조가 그렇다.
@@ -410,37 +417,30 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 
 **나누기 작업 (SOMA-593 C1)** — 제품 규칙의 정본: [reading.script](../../docs/specs/reading/script.md#규칙제약) 「나누기 작업」
 
-- 나누는 방법은 `SCRIPT_SPLIT_MODE`(`ScriptSplitMode`: `llm`·`hybrid`·`rules`)가 고르고, 모드마다의 경로는 reading.script 가 정본이다. 아래의
-  lease·모델 호출은 모델을 부르는 경로의 것이다.
-- 코드의 자리: 접수·상태는 `reading/app/ScriptImportService`(원문 한도 → 예시 판별 → 동의(예시가 아닐 때만) → 지문), 저장소 `adapter/db/
-  PostgresScriptImportRepository`(V33 `script_imports`), 워커 `app/ScriptSplitWorker`, 스케줄러 `adapter/sched/ScriptSplitScheduler`,
-  순수 규칙은 `domain/`(`NumberedLine` 줄 번호·조각, `SplitResponse` 답 검사, `CharacterNames` 이름 바로잡기, `SplitDraft` 조립,
-  `SampleScript` 예시, `ScriptText` 같은 글, `ScriptSplitRules` 숫자). 지시문은 `app/ScriptSplitPrompt`.
-- **접수는 `users` 행을 `FOR UPDATE` 로 잡은 한 트랜잭션**에서 재전송 → 같은 글의 대본 → 같은 글의 진행 중 요청 → 대본 수 →
-  하루 한도 순으로 보고 행을 만든다. LLM 길만 `ai_jobs`(kind `script_split`, `target_id` = `script_imports.id`) 행을 함께 만들고,
-  **하루 한도는 그 장부의 오늘(Asia/Seoul) 행 수**다 — 예시·중복은 행이 없어 저절로 세지 않는다. 예시 대본은 같은 트랜잭션에서
-  `ScriptRepository.create` 로 대본까지 만든다.
-- **같은 글의 나누기 결과 재사용(다른 사람 것 포함)**: 같은 사용자 중복·진행 중 확인과 대본 수 한도를 지난 뒤, `allow_duplicate` 가 아니면
-  `scripts.raw_hash` 가 같은 대본 중 ① `script_imports.script_id` 로 이어진 서버 나누기 결과(source `file`·`paste`·`typed`) ② `updated_at = created_at`
-  (제목·배역·줄 편집이 모두 `updated_at` 을 올리므로 편집 흔적 없는 것) ③ 생성이 `SCRIPT_SPLIT_REUSE_MAX_AGE_DAYS`(기본 30일) 이내인 가장 최근 것의
-  배역·줄(성별·나이대·묶음 배역·말·소리 낼 글)만 읽어 `ScriptRepository.create` 로 요청자 소유 새 대본을 만든다 — 제목·원문·source 는 요청자 것이고
-  메모·회차·녹음·배역 목소리는 복사하지 않는다. 예시 대본처럼 `ai_jobs` 행 없이 `script_imports`(script_id 채움)만 만들어 하루 한도에 세지 않고 응답은 202,
-  곧 `succeeded` 다. 로그 `script split reused: reused=true`. 끄기: `SCRIPT_SPLIT_REUSE_ENABLED=false`(기본 켬).
+- 코드의 자리: 접수·나누기·결과는 `reading/app/script/ScriptImportService`(원문 한도 → 예시 판별 → 동의(예시가 아닐 때만) → 지문 → 나누기 → 저장), 저장소 `adapter/db/
+  PostgresScriptImportRepository`(V33 `script_imports`), 성별을 묻는 워커 `app/CastTraitsWorker`, 스케줄러 `adapter/sched/CastTraitsScheduler`,
+  순수 규칙은 `domain/`(`ScriptSplit` 이 순서를 세운다: `RuleSplit` 줄 판정, `SplitRows` 화자 다듬기, `CharacterNames` 이름 바로잡기, `SplitDraft` 조립,
+  `Monologue` 독백, `RuleLanguage` 줄의 말, `SampleScript` 예시, `ScriptText` 같은 글, `ScriptSplitRules` 숫자). 성별을 묻는 지시문은 `app/CastTraitsPrompt`.
+- **나누기는 접수 요청 안에서, 트랜잭션 밖에서** 한다. 서버 동시 2·한 사람 1의 자리(`AccountSlots`)를 20초 기다리고, 계산이라 가상 스레드의 캐리어를
+  붙잡지 않게 같은 수의 일반 스레드에서 돈다. 자리를 못 얻으면 429 `script_upload_busy`.
+  나누기는 `SPLIT_MAX`(10초)를 넘으면 인터럽트로 멈추고 `failed` 로 끝낸다. 정규식은 인터럽트를 보지 않으므로 나누기 코드는 `Pattern.matcher`
+  대신 `StoppableText.matcher` 를 쓴다.
+- 나누기 앞뒤에 **`users` 행을 `FOR UPDATE` 로 잡은 짧은 트랜잭션** 둘이 있다. `start` 는 재전송 → 같은 글의 대본 → 대본 수 → 하루 한도 → 저장한 다른 대본이
+  이미 쓴 요청 번호 순으로 보고 요청 행을 `failure='failed'` 로 만든다. 그래서 끊기거나 서버가 꺼진 나누기도 하루 한도에 든다. `finish` 는 같은 글의 대본과 대본 수를 다시 본 다음
+  `ScriptRepository.create` 로 대본을 만들고 요청 행에 결과를 적는다. 예시가 아니면 `ai_jobs`(kind `script_split`,
+  `target_id` = `script_imports.id`) 행을 함께 만든다. **하루 한도는 `script_imports` 의 오늘(Asia/Seoul) 행 가운데 `job_id` 나 `failure` 가 있는 것의 수**다 —
+  예시는 둘 다 없고 중복은 행이 없어 세지 않는다. 나누지 못한 글은 대본 없이 `failure` 만 적은 행이다.
 - 같은 글의 해시 `scripts.raw_hash`·`script_imports.raw_hash` 는 Java `ScriptText.hash` 가 정본이다. V33 이 기존 행을 같은 식의
   SQL 로 한 번 채웠고 `ReadingSchemaMigrationTest` 가 두 식의 일치를 실제 Postgres 로 대조한다. 공백류는 로케일에 기대지 않게
   목록으로 적었다.
-- 워커의 lease 는 30분(최악 경로 = 호출 3시도×93초가 배역 목록·조각 두 묶음(16개씩)·재요청 2판으로 다섯 번 ≈ 24분), 선점·완료·
-  실패는 `AiJobLedger`(§5-7)다. **lease 가 지난 `running` 도 다시 집는다**(`claimNext(…, reclaimExpired=true)`, 다른 `ai_jobs` 종류도 같다, §6-15) —
-  집은 워커가 죽어도 작업이 영원히 running 으로 남지 않게. 완료가 요청의 request_id 로 멱등이라 두 번 돌아도 대본은 하나다.
-  시도 셋(`MAX_ATTEMPTS`)을 다 쓴 채 lease 가 지난 작업은 스케줄러의 `sweep`(`ScriptSplitWorker.sweep` → `AiJobLedger.failExpired`)이
-  `failed(max_attempts)` 로 닫고 `script_imports.failure=failed` 를 쓴다. 호출 하나는 연결 실패·429·5xx·미완료 답에 두 번 더
-  보내고(1초·2초 뒤) 그래도 안 되면 `failure=failed` + `ledger.fail`(재큐 없음). 모델 호출은 `TextGenerator` 에
-  `GenerationOptions(model=gpt-6-luna, effort=low, maxOutputTokens=128000, timeout=90초)` 로 넘긴다 — 옵션 호출의 기본 20초와 코치
-  기본 모델은 그대로다. 조각은 작업당 16개(`ScriptSplitRules.PARALLEL_CALLS`)까지 동시에 보낸다.
-- 완료는 `ScriptRepository.create(userId, 요청의 request_id, 요청의 지문, draft, 한도)` 라 같은 작업이 다시 돌아도 같은 대본이고,
-  `OVER_LIMIT` 이면 `failure=script_limit`, `FINGERPRINT_MISMATCH`(같은 request_id 의 다른 대본이 이미 있음)면 `failure=failed`,
-  계정이 닫혔으면 `cancelled` 다. 끝난 요청(성공·실패·sweep)은 `raw_text=''` 로 비운다. `script_id` 에 FK 를 두지 않아 대본 삭제가
-  이 표를 모른다.
+- 성별을 묻는 워커의 lease 는 10분(최악 경로 = 3시도×93초 ≈ 4.7분), 선점·완료·실패는 `AiJobLedger`(§5-7)다. **lease 가 지난 `running` 도 다시
+  집는다**(`claimNext(…, reclaimExpired=true)`, 다른 `ai_jobs` 종류도 같다, §6-15). 빈 칸만 채우므로 두 번 돌아도 결과가 바뀌지 않는다.
+  시도 셋(`MAX_ATTEMPTS`)을 다 써서 다시 집히지 않을 작업은 스케줄러의 `sweep`(`CastTraitsWorker.sweep` → `AiJobLedger.failExhausted`)이
+  `failed(max_attempts)` 로 닫는다. 호출 하나는 연결 실패·429·5xx·미완료 답에 두 번 더 보내고(1초·2초 뒤) 그래도 안 되면 작업만 `failed` 로 닫고
+  성별을 모름으로 둔다. 모델 호출은 `TextGenerator` 에 `GenerationOptions(model=gpt-6-luna, effort=low, maxOutputTokens=16000, timeout=90초)` 로
+  넘긴다 — 옵션 호출의 기본 20초와 코치 기본 모델은 그대로다. 지운 대본과 닫힌 계정은 모델에 보내지 않고 `cancelled` 로 닫는다.
+- 요청 행은 원문을 들지 않고(`raw_text=''`), `script_id` 에 FK 를 두지 않아 대본 삭제가 이 표를 모른다. `progress_percent` 칸(V83)은 이제 쓰지 않는다.
+  접수만 하던 서버가 남긴 요청(대본도 `failure` 도 없는 행)은 워커와 `sweep` 이 `failure=failed` 로 닫는다.
 - 요청 플래그 `allow_duplicate`·`skip_script_check` 는 지문에 든다. 플래그의 뜻과 요청 모양(제목 길이, 보이는 글자가 없는 `raw_text`)은
   reading.script 가 정본이다.
 - 동의 판정은 consent 의 `ReadingConsents`(구현 `PostgresReadingConsents`)가 답한다 — 개인정보 수집·이용 동의 v9 이상에 동의했으면
@@ -450,43 +450,43 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   `ConsentDocument.askedAtEntry` 가 `script_split` 을 제외해 진입 게이트에 나오지 않는다. 게스트는 선택 문서를 결정할 수 없어
   (`ConsentService`, 403 `member_only`) 개인정보 v9 이상에 동의하지 않은 게스트의 나누기는 403 `script_split_consent_required` 다.
 - 탈퇴는 `PostgresReadingAccountErasure` 이 `script_imports` 를 행째 지우고 진행 중 작업은 §6-15 의 `ai_jobs` 취소가 닫는다.
-  `LlmStep.SCRIPT_SPLIT`·`SCRIPT_SPACING`·`SCRIPT_LANGUAGE`(SOMA-751)·`SCRIPT_CAST`(SOMA-937)·`SCRIPT_REVIEW`·`SCRIPT_SAME_SPEAKER`(SOMA-1019) 기록의 묶는 열쇠(`practiceSessionId` 자리)는 작업 id 다.
+  `LlmStep.SCRIPT_CAST`(SOMA-937) 기록의 묶는 열쇠(`practiceSessionId` 자리)는 작업 id 다.
 - 검증은 `ReadingImportIT`(HTTP·Postgres·장부, 모델만 가짜)와 `reading/domain/*Test`(순수 규칙), `ReadingSchemaMigrationTest`(V33) 다.
-  실제 모델은 `ScriptSplitLiveTest`(`ACTTUB_SPLIT_LIVE_TEST=1` + `OPENAI_API_KEY` 가 있을 때만, 가짜 묶음 `src/test/resources/script-split/`)가
-  본다 — 모델이 판마다 다르게 읽는 자리가 있어 묶음마다 90% 를 하한으로 둔다.
+  정답을 단 대본으로 채점하는 `ScriptSplitRuleGoldTest` 는 `ACTTUB_SPLIT_GOLD` 가 있을 때만 돈다.
 
 **원본 파일 (SOMA-593 C2)** — 제품 규칙의 정본: [reading.script](../../docs/specs/reading/script.md#규칙제약) 「원본 파일」
 
-- 코드의 자리: `reading/app/ScriptUploadService`(올릴 자리·읽기·정리), 저장소 `adapter/db/PostgresScriptUploadRepository`(V34
+- 코드의 자리: `reading/app/script/ScriptUploadService`(올릴 자리·읽기·정리), 저장소 `adapter/db/PostgresScriptUploadRepository`(V34
   `script_uploads`), 스토리지 `adapter/storage/ObjectStorageScriptFiles`, 정리 스케줄러 `adapter/sched/ScriptUploadSweepScheduler`(매시
   15분, Asia/Seoul), 숫자와 객체 키는 `domain/ScriptFileRules`. 글자 뽑기는 `integration/document/DocumentText`(pdfbox·hwplib, 버전은 `build.gradle.kts`,
-  둘 다 Apache-2.0)이고 docx·hwpx 는 zip 안 XML 을 StAX 로 직접 읽는다(DTD·외부 엔티티 끔, 풀린 XML 200MB 상한).
+  둘 다 Apache-2.0)이고 docx·hwpx 는 zip 안 XML 을 StAX 로 직접 읽는다(DTD·외부 엔티티 끔).
+- txt 가 아닌 파일은 서버가 아니라 `integration/document/DocumentProcess` 가 띄운 자식 자바가 읽는다. 자식은 힙과 힙 밖 메모리에 상한이 있고
+  결과를 작업 폴더의 파일로 넘긴다. 메모리가 바닥나면 자식만 꺼져 `Unreadable("too_large")` 다. 실행 jar 안의 라이브러리는 켜질 때
+  임시 폴더에 풀어 자식의 클래스 경로로 준다. 그 길은 `deploy/home/smoke.sh` 가 구운 이미지에서 본다.
 - 읽기는 트랜잭션 밖에서 객체를 임시 파일로 받아(§5-4) 뽑고 `raw_text` 를 한 문장으로 쓴다. 이미 읽은 행은 다시 받지 않는다.
   크기는 올릴 자리의 서명에 묶여 있고 읽기가 `head` 크기와 다시 견준다. PDF 는 내용 순서로 읽고 내용 캐시를 임시 파일에 둔다.
 - 나누기 접수는 `upload_id` 면 저장된 글을 `raw_text` 로 써서 같은 순서를 탄다. 대본에 연결된 원본은 행의 글을 비웠으므로
   `PostgresScriptUploadRepository#find` 가 연결된 대본의 `scripts.raw_text` 를 돌려준다(그 글로 만든 대본이라 해시가 같다) — 그래서
   재전송·같은 글 판정이 글 길과 같다. `allow_duplicate` 이고 연결한 요청(`script_imports.upload_id`·`script_id` 가 같은 행의
   `request_id`)의 재전송이 아니면 422 `script_upload_used` 다. `script_imports.upload_id`(V34)를 함께 적고, 대본을
-  만드는 두 자리(예시 대본의 접수, 워커의 완료)가 같은 트랜잭션에서 `script_uploads.script_id` 를 채우고 뽑은 글(`raw_text`)을 비운다(`linkUpload`).
+  저장하는 트랜잭션(`save`)이 `script_uploads.script_id` 를 채우고 뽑은 글(`raw_text`)을 비운다(`ScriptUploadJpaRepository#linkToScript`).
 - 삭제: 대본 삭제(`PostgresScriptRepository#delete`)와 탈퇴(`PostgresReadingAccountErasure`)가 행을 지우며 객체 키를 같은
-  트랜잭션에서 장부 종류 `object_delete` 로 올리고 `next_attempt_at` 은 지운 행의 `expires_at` 최댓값이다(`reading/app/ScriptFileCleanup`,
+  트랜잭션에서 장부 종류 `object_delete` 로 올리고 `next_attempt_at` 은 지운 행의 `expires_at` 최댓값이다(`reading/app/script/ScriptFileCleanup`,
   영상과 같은 이유 — 서명 주소가 살아 있는 동안 지우면 다시 올린 객체가 장부 밖에 남는다). 미연결 정리는 `kept_until` 이 빈 행은 `created_at`
   하루 전 것을, 찬 행은 `kept_until` 이 지났거나 판과 상관없이 가장 최근 `script_split` 결정이 granted 가 아닌 것
   (`PostgresScriptImportRepository#latestSplitDecision`)을 `FOR UPDATE SKIP LOCKED` 로 500개씩
-  지우되 pending·running 나누기 작업이 쓰는 행은 남긴다. 스위치는 `SCRIPT_UPLOAD_SWEEP_ENABLED`(기본 켬, 테스트가 끈다).
-- 실패 원본(V39): 읽기의 `Unreadable` 과 원본 탓인 나누기 실패(워커가 `keepFile` 로 가른다 — `KEPT_SPLIT_FAILURES` 와 모델 호출
-  실패, 지문 불일치·한도는 빠진다)가 `recordFailure` 로 `failure` 를 적고, 같은
+  지운다. 스위치는 `SCRIPT_UPLOAD_SWEEP_ENABLED`(기본 켬, 테스트가 끈다).
+- 실패 원본(V39): 읽기의 `Unreadable` 과 원본 탓인 나누기 실패(`KEPT_SPLIT_FAILURES`, 한도는 빠진다)가 `recordFailure` 로 `failure` 를 적고, 같은
   문장에서 현재 판 결정이 granted 면 `kept_until` 을 채운다(`ck_script_uploads_kept_failure`: 시한은 이유가 있어야 한다). 나누기 실패는
-  `PostgresScriptImportRepository#fail` 의 트랜잭션 안이다. 현재 문서 결정의 SQL 식은 `PostgresScriptImportRepository#splitDecision` 이고
+  `PostgresScriptImportRepository#save` 의 트랜잭션 안이다. 현재 문서 결정의 SQL 식은 `PostgresScriptImportRepository#splitDecision` 이고
   나누기 접수 게이트(`consent`)는 같은 규칙을 consent 의 `ReadingConsents` 에 묻는다. `saveText` 는 두 칸을 비운다.
 - 읽기는 프로세스 전체 세마포어 하나(10초 기다림, 못 얻으면 429 `script_upload_busy`)를 잡고 같은 수의 일반 스레드 풀에서 받기·뽑기를
-  하며(뽑기가 가상 스레드의 캐리어를 붙잡지 않게, SOMA-1405) 45초를 넘으면 끊고(interrupt, 뽑기는 읽을 때마다 끊김을 본다) 422
-  `script_file_unreadable` 이다. 자리는 일이 실제로 끝날 때 돌려준다 — 끊어도 멈추지 않는 뽑기는 서버를 다시 띄울 때까지 읽기를 막으므로,
-  새 라이브러리를 부르는 뽑기는 끊김을 보게 감싼다(hwplib 은 `StoppableHwpReader`, PDFBox 는 그리기 명령마다). 받기의 소켓 읽기는 일반
+  하며(뽑기가 가상 스레드의 캐리어를 붙잡지 않게, SOMA-1405) 45초를 넘으면 끊고(interrupt, 자식 자바와 그 아래의 tesseract 를 끈다) 422
+  `script_file_unreadable` 이다. 자리는 자식이 꺼지고 일이 실제로 끝날 때 돌려준다. 받기의 소켓 읽기는 일반
   스레드에서 끊기지 않아 가상 스레드에 두고 풀 스레드가 기다린다.
-- 뽑기의 자원 상한: 표 칸까지 센 글자 수가 한도의 두 배를 넘으면 멈추고, zip 안 XML 은 풀린 200MB, hwp 는 hwplib 에 넘기기 전에
-  압축 흐름을 상한 스트림으로 풀어 합 100MB 를 넘으면 읽지 않는다(hwplib 은 상한 없이 풀어 힙에 올린다). 게스트는 동의가 없어 행이 없으므로 이관은 이 표를 옮기지 않는다.
-- 검증은 `ReadingUploadIT`(HTTP·Postgres·장부, 스토리지와 모델만 가짜)와 `DocumentTextTest`(형식별 표본) 다.
+- 뽑기의 자원 상한: 표 칸까지 센 글자 수가 한도의 두 배를 넘으면 멈추고, 형식마다 푸는 양에 상한이 있다(숫자는 스펙
+  「원본 파일」). hwp 는 hwplib 에 넘기기 전에 압축 흐름을 상한 스트림으로 풀어 센다(hwplib 은 상한 없이 풀어 힙에 올린다). 게스트는 동의가 없어 행이 없으므로 이관은 이 표를 옮기지 않는다.
+- 검증은 `ReadingUploadIT`(HTTP·Postgres·장부, 스토리지와 모델만 가짜)와 `DocumentTextTest`(형식별 표본), `DocumentProcessTest`(자식이 끝나는 갈래)다.
 
 **고품질 목소리 (SOMA-500)** — 제품 규칙의 정본: [reading.cloud-voice](../../docs/specs/reading/cloud-voice.md)(두 경로의 입력·출력·오류, 한도, 동의)
 
@@ -499,7 +499,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   모델·목소리·키·단계는 엔진이 갖고, 캐시·사용량·붙들기는 `CloudVoiceService` 가 갖는다.
 - V24 의 `reading_voice_cache(hash PK, model, voice, byte_size, created_at)` 와 V114 의 `stage`(만든 단계, 비어 있어도 된다)는
   사용자와 연결하지 않는다.
-  `reading_voice_usage(user_id, day, lines, PK(user_id, day))` 는 탈퇴 때 바로 지운다(`PostgresReadingAccountErasure`).
+  `reading_voice_usage(user_id, day, lines, retranscriptions, PK(user_id, day))` 는 탈퇴 때 바로 지운다(`PostgresReadingAccountErasure`).
 
 **상대역 목소리 목록과 샘플 (SOMA-1265)** — 제품 규칙의 정본: [reading.cast](../../docs/specs/reading/cast.md)(「목소리 목록」, 자동 규칙)
 
@@ -532,6 +532,12 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 - **보관함**(`/v2/videos/**`, `library/video`)
   - 예약 장부(`upload_intents`)가 요청 id·지문·객체 키·시한·확정 `video_id` 를 들고 있어 마무리 재전송이 같은 영상을
     돌려준다.
+  - **영상 행은 올리기 주소가 나간 적 없는 키만 쓴다**(`VideoRules#objectKey`). 마무리는 ① 새 키의 삭제를 자리의 수명 뒤로 장부에
+    올려 커밋하고 ② 방금 본 etag 를 조건으로 `CopyObject` 하고(촬영 정보가 든 파일은 그
+    자리만 지운 조각을 섞어 조각 올리기로 복사하고, 다 옮긴 뒤 etag 를 다시 본다 — `UploadedVideo`) ③ 확정 트랜잭션에서 그 삭제를 거두며 행을 만든다. 어디서 끊겨도
+    복사본은 행이 쓰거나 장부가 지운다. 새 키는 시도마다 달라 겹친 마무리가 확정된 파일을 덮지 못한다. 거두지 못하면(장부가 이미
+    집었다) 확정하지 않는다. 올린 자리(`VideoRules#slotKey`)는 확정·거절과 함께 `expires_at` 뒤의 삭제로 올리고, 주소를 다시
+    주어도 `expires_at` 을 넘지 않는다.
   - **총량 검사와 확정은 `users` 행을 `FOR UPDATE` 로 잡은 한 트랜잭션**이다 — 한도 직전에 겹쳐 온 확정 둘 가운데
     하나만 통과한다. **바깥 호출(저장소)은 그 트랜잭션 밖이다**(§5-4): 주소를 받고 올라온 객체를 확인하는 일은
     서비스가 한다.
@@ -542,7 +548,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
     지웠다. 스위치는 포스터와 같이 `ANALYSIS_WORKER_ENABLED` 와
     `UPLOAD_INTENT_SWEEP_ENABLED`(테스트는 후자를 전역으로 끈다)다.
   - 목록의 커서는 저장 시각과 id 다.
-  - 삭제는 참조 확인과 삭제를 **영상 행을 잠근 채** 한다(회차 시작과 겹쳐도 하나만 성공한다). 지운 영상과 포스터
+  - 삭제는 참조 확인과 삭제를 **`users` 행과 영상 행을 잠근 채** 한다(회차 시작과 겹쳐도 하나만 성공한다). 지운 영상과 포스터
     객체는 장부로 간다. 파일만 파기해도 `poster_key` 는 `object_key` 처럼 행에 남지만 객체는 없다.
   - 파일만 파기도 **영상 행을 잡은 뒤** 공개 참여작(`challenge_entries.visibility='public'`)을 본다. 참여와 공개 전환이 같은
     영상 행을 `FOR UPDATE` 로 잡고 파기 여부를 보므로(§6-17) 둘 중 먼저 잡은 쪽만 성공한다. 잠그기 전에 보면 그 사이 공개된
@@ -553,7 +559,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
     - **한 번은 집기 · 받기 · 뽑기 · 올리기 · 붙이기다.** 집기는 `FOR UPDATE SKIP LOCKED` 로 한 행을 잡아
       `poster_attempts` 를 올리고 커밋한다 — 도중에 죽은 시도도 센다(`VideoRules.POSTER_MAX_ATTEMPTS`). 받기·ffmpeg·올리기는
       트랜잭션 밖이다(§5-4). 추출은 `integration/media/PosterFrameExtractor`(분석과 같은 `FfmpegLock`)이고, 키는 영상 옆
-      `videos/{사용자}/{요청}.poster.jpg`(`VideoRules.posterKey`)라 다시 만들어도 같은 키에 덮어쓴다. 실패는
+      `videos/{영상}.poster.jpg`(`VideoRules.posterKey`)라 다시 만들어도 같은 키에 덮어쓴다. 실패는
       `VideoPosterWorker.generate` 가 보고한다.
     - **붙이기는 주인의 `users` 행 → 영상 행 순서로 잡는다**(탈퇴·3년 파기와 같은 순서). 붙이지 못하면 올린 포스터의
       삭제를 같은 트랜잭션에서 장부에 올린다.
@@ -563,7 +569,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   - **챌린지 얼굴 모자이크**(`challenge_entries.face_mosaic`·`mosaic_status`·`mosaic_key`·`mosaic_attempts`, V54, SOMA-809):
     `challenge/app/EntryMosaicWorker` 가 포스터와 같은 모양(집기 · 받기 · 만들기 · 올리기 · 붙이기)으로 돈다. 만들기는
     `integration/media/FaceMosaicRenderer`(ffmpeg 로 30fps 프레임을 풀어 YuNet(`YuNetFaceDetector`, openpnp OpenCV)으로 얼굴을 찾고
-    넓힌 상자를 픽셀 모자이크한 뒤 다시 압축)이다. 붙이기는 `users` → 참여작 → 영상(`FOR SHARE`) 순서로 잡고, 붙이지 못하면 사본을
+    얼굴을 두른 타원을 흐린 뒤 다시 압축. 찾지 못한 동안은 앞뒤로 찾은 자리를 이어 가린다)이다. 붙이기는 `users` → 참여작 → 영상(`FOR SHARE`) 순서로 잡고, 붙이지 못하면 사본을
     장부에 올린다. 공개 조건(`ChallengeVisibility.PUBLIC_ENTRY`)과 종료 집계는 `NOT face_mosaic OR mosaic_status='ready'` 를 더하고,
     다른 사람의 재생 주소는 `EntryCards` 가 모자이크본으로 바꾼다. 스위치는 `ANALYSIS_WORKER_ENABLED` 와
     `CHALLENGE_MOSAIC_ENABLED`(테스트는 후자를 전역으로 끈다).
@@ -571,10 +577,10 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
     뒤다). 예약을 두고 가면 옛 게스트의 대기 업로드가 마무리될 자리를 잃는다.
 - **회차**(`/v2/practices/**`, `coaching/practice` 의 0.1.0 코드)
   - 시작은 **회차 하나와 분석 작업 하나를 한 트랜잭션**에서 만든다.
-  - **잠그는 순서가 규칙을 세운다**: 시작은 **영상 행**(보관함의 삭제·파기와 같은 행)을 잡고, 이어하기·재시도는
-    **묶음의 첫 행**을 잡으며, 게스트의 하루 한도는 **사용자 행**을 잡고 센다(`PostgresPracticeRepository#overQuota`,
-    `ai_jobs` 의 `analyze` 를 센다).
-  - 경험 판은 `PracticeRules.threeLayers` 가 정한다.
+  - **잠그는 순서가 규칙을 세운다**(§5-2): 회차를 만드는 넷은 첫 문장으로 **사용자 행**을 잡고 하루 한도도 그 안에서 센다
+    (`PostgresPracticeRepository#overQuota`, 게스트는 `ai_jobs` 의 `analyze` 를 센다). 그다음 이어하기·재시도는 **묶음의 첫 행**을,
+    영상을 쓰는 것은 **영상 행**을 잡는다.
+  - 경험 판은 늘 `three_layers_v1` 로 적는다(`PracticeService.newPractice`).
   - 차수는 묶음 잠금과 `uq_practices_root_ordinal` 로 발급한다.
   - 취소는 작업의 **lease 를 지워** 늦은 완료와 재큐를 막는다.
   - **시작 때의 묶음 제목**(`PracticeCreateRequest.title`, SOMA-671)은 첫 행의 `practices.title` 에 회차와 같은 INSERT 로
@@ -594,10 +600,12 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
     서비스가 응답 직전에 채우므로 목록도 회차마다 쿼리를 더하지 않는다(서명은 바깥 호출이 아니다). 스토리지가 없는 기동은 null.
 - **`ai_jobs` 장부**(`platform/ledger/AiJobLedger`, `operation/PostgresAiJobLedger`): 상태와 lease 의 뜻은
   [공통 규칙 「공통 상태」](../../docs/specs/common.md#공통-상태)가 정본이다. 종류는 `platform/schema/AiJobKind`.
-  선점(`claimNext`)은 `pending` 과 lease 가 지난 `running` 을 `FOR UPDATE SKIP LOCKED` 로 집는다 — 네 종류의 워커가 모두
-  `reclaimExpired=true` 로 부른다(SOMA-1105). 집은 워커가 죽어도 작업이 running 으로 남지 않는다. 시도 수는 선점마다 오르고
-  `release` 는 `attempt_count` 를 되돌리지 않는다. 3회 뒤 `sweepMaxAttempts` 가 닫고, 시도를 다 쓴 채 lease 가 지난 `running` 은
-  각 기능의 정리가 `failExpired` 로 닫는다. `failure_reason` 에는 CHECK 가 없다(분류가 열린 목록이다).
+  선점(`claimNext`)은 `pending` 과 lease 가 지난 `running` 을 `FOR UPDATE SKIP LOCKED` 로 집는다 — 세 종류(`analyze`·`memory_update`·`script_split`)의 워커가 모두
+  `reclaimExpired=true` 로 부른다(SOMA-1105). 차례는 최근 한 시간에 같은 종류를 적게 맡긴 사람이 먼저이고 그 안에서는 먼저 온
+  순서다. 되돌아온 작업은 `release` 한 때에 온 것으로 본다. 집은 워커가 죽어도 작업이 running 으로 남지 않는다. 시도 수는 선점마다 오르고
+  `release` 는 `attempt_count` 를 되돌리지 않는다. 시도를 다 쓴 `pending` 과 lease 가 지난 `running` 은 각 기능의 정리가
+  `failExhausted` 로 닫고, 돌려받은 id 로 딸린 행을 같은 트랜잭션에서 닫는다. 완료·실패·놓기는 문장이 lease 토큰까지 함께 보므로
+  그 사이 다른 워커가 집은 작업을 닫지 않는다. `failure_reason` 에는 CHECK 가 없다(분류가 열린 목록이다).
   이 표에 쓰는 것은 이 장부뿐이다. 다른 기능은 작업을 넣을 때 `enqueue`(기억 갱신은 활성 계정에만 넣고 기억 세대를 적는
   `enqueueForActiveAccount`), 대상을 지우거나 취소할 때 `cancel` 을 부른다. 셋 다 부르는 쪽의 트랜잭션에 참여해, 작업과 그 대상이
   함께 생기거나 함께 없다(`AiJobLedgerIT`). 탈퇴와 연습 삭제의 닫기는 §6-8·§6-15 의 자리가 한다.
@@ -610,11 +618,11 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   - 기록의 불변은 `ON CONFLICT DO NOTHING` 이 지킨다. 받아쓰기의 영상당 하나는 `uq_video_transcripts_video` 다.
   - 예약 장부에 **검증값이 없는 영상은 견주지 않는다** — 없는 것을 불일치로 보면 그 회차가 재큐만 되풀이하다 실패한다.
 - **코치 대화**(`/v2/coach/**`, `coaching/coach` 의 0.1.0 코드)
-  - 코치의 행동 규칙은 `CoachEngine`·`CoachPrompt` 가 그대로 갖고 있고(제품 규칙은 [practice.coach](../../docs/specs/practice/coach.md), 구현은 §7·§8), 새 저장소는 엔진이 쓰는
+  - 코치의 행동 규칙은 `DirectVideoCoach` 가 갖고 있고(제품 규칙은 [practice.coach](../../docs/specs/practice/coach.md), 구현은 §7·§8), 저장소는 코치가 쓰는
     `CoachSessionSnapshot` 을 `practices`·`analyses`·`videos`·`coach_*` 에서 만들어 건넨다.
   - 답장의 **바깥 호출(LLM)은 트랜잭션 밖**이고 저장할 때 대화 행을 잠가 `state_revision` 을 다시 본다(§5-4).
-- **연습 노트**(`coach_notes`) — 생성기가 낸 **원문 전체**를 `legacy_report` 에 함께 둔다. 컬럼 이름은 옛 것이지만
-  신형도 여기에 둔다. 옛 공개 필드를 읽던 화면이 그대로 쓰는 호환 응답의 재료다.
+- **연습 노트**(`coach_notes`) — 대화를 닫는 트랜잭션에서 함께 쓴다. `legacy_report` 는 예전 생성기가 낸 원문이고 새 노트는 쓰지
+  않는다(`null`). 옛 노트의 공개 필드를 읽던 화면이 쓰는 호환 응답의 재료다.
 - **노트 평가**(`note_ratings`, V22, SOMA-558)
   - 한 행은 `uq_note_ratings_note_user` 가 지킨다(행동은 [practice.note](../../docs/specs/practice/note.md)). **멱등은 행의 `request_id` 가 한다** — 행이
     덮어쓰이므로 지문 칸을 따로 두지 않고 저장된 값과 견준다.
@@ -623,10 +631,12 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   - **이관**은 `NoteRatingOwnership`(설문 다음), **탈퇴**는 `PostgresCoachAccountErasure`(자리 `NOTE_RATINGS`)다.
 - **배우 기억**(`actor_memories`) — 갱신 예약은 `coach/app/ConversationClosedListener` → `memory` 이고 요청 id 를
   회차에서 만든다. 워커는 분석과 같은 추출기·같은 재시도 규칙이며 저장은 한 트랜잭션에서 지금의 주인에게 하고 계정
-  상태와 세대(`ai_jobs.memory_epoch`)를 다시 본다.
-- **이탈 설문**(`practice_feedback`) — 선점은 `UPDATE users … WHERE exit_survey_asked_at IS NULL` 한 문장이다(계정 행의 칸이라 `auth` 의 `ExitSurveyAsk` 가 고친다. 나이 확인은 `AgeConfirmation`, 기억 세대는 `MemoryEpoch`. 구현 `PostgresAccountRowMarks`). 시트
-  구현이 아직 없다. 자리 지킴이(`adapter/sheet/LoggingExitSurveySheet`)는 **보낸 척하지 않고 실패로 남긴다** — 성공을
-  돌려주면 그 설문이 재전송 대상에서 빠져 시트가 붙는 날 영영 복제되지 않는다.
+  상태와 세대(`ai_jobs.memory_epoch`), 연습이 아직 그 사람의 것인지를 다시 본다. 예약·저장·삭제는 모두 `users` 행을 먼저 잡아
+  연습 삭제와 줄을 선다. 작업을 닫지 못했으면(연습 삭제가 대기로 돌렸으면) 기억을 쓰지 않는다.
+- **계정 행에 얹힌 칸** — 나이 확인(`AgeConfirmation`)과 배우 기억의 세대(`MemoryEpoch`)는 `auth` 의 포트로 고친다(구현
+  `PostgresAccountRowMarks`).
+- **이탈 설문**(`practice_feedback`) — 새로 받지 않는다. 물어본 표식(`users.exit_survey_asked_at`)과 시트로 보내던 칸(`sheet_seq`·
+  `sheet_synced_at`)은 쓰는 코드가 없는 채로 표에 남아 있다.
 - **운영 조회**(`GET /v2/admin/ops-core` 의 `activity_rows`·`signup_rows`·`features.challenges`·`upload_only_rows`,
   `GET /v2/admin/advisor-sessions`) — 응답 칸과 뜻, 팀 처리, 싣지 않는 값은 [app.admin-ops](../../docs/specs/app/admin-ops.md)가
   정본이다. 운영 피드백(`GET /v2/admin/feedback`)은 [practice.feedback](../../docs/specs/practice/feedback.md)이다. 조건부 빈과 토큰은 §6-21.
@@ -638,12 +648,12 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
     판정하지 않는다.
   - 운영 피드백 조회의 연락처·원본 user id·이메일은 projection 과 DTO 에 없다. 팀 판정은 `ADMIN_OPS_EXCLUDE_EMAILS` 와
     `exclude_actors`(ops-core 와 같은 검증)다.
-  - 자문단 대화의 자문위원 판정은 코치 성격 배정과 같은 `coaching/direct-video/personas/advisors.txt`(이메일 SHA-256, 소문자·앞뒤
-    공백 제거)를 DB 에서 같은 방식으로 해싱해 대조한다.
+  - 자문단 대화의 자문위원 판정은 코치 성격 배정과 같은 자문위원 목록(`AdvisorFiles`, 이메일 SHA-256, 소문자·앞뒤
+    공백 제거)을 DB 에서 같은 방식으로 해싱해 대조한다.
   - 실 DB 검증은 `AdminEndpointIT` 다.
 - **연습 자료의 이관·삭제·탈퇴** — 제품 규칙은 specs/practice 의 처리표다.
   - **이관**은 `user_id` 가 있는 행을 한 트랜잭션에서 옮긴다: 예약 장부 → `videos` → `practices`
-    → `external_operations`·`ai_jobs` → 배우 기억 → 리딩 → 설문 → 노트 평가 순이다(§6-9의 잠금 순서에 이어진다). 분석·대화·노트·
+    → `external_operations`·`ai_jobs` → 배우 기억 → 리딩 → 설문 → 노트 평가 → 배우 일지 순이다(§6-9의 잠금 순서에 이어진다). 분석·대화·노트·
     받아쓰기는 그 행에 매달려 따라간다.
   - **대화 중 탈퇴**: 코치 응답의 저장은 대화 행과 함께 `users.status` 를 본다(분석의 완료가 같은 자리에서 같은 확인을 한다).
 - **데이터 전환** — 옛 표의 자료를 0.1.0 표로 옮기는 일은 끝났다. 운영은 2026-11-27 에 옛 연습을 모두 같은 id·같은 주인으로
@@ -744,35 +754,25 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   없는 빈 화면·화면 녹화·무관한 내용만 `review` 로 올린다(판정 지시문은 `EntryModerationPrompt`). 이 판정 기준은 아직
   challenge.report 에 없다.
 
-### 6-19. 챌린지 AI 리포트 (0.1.0)
-
-> 제품 규칙의 정본: [challenge.ai-report](../../docs/specs/challenge/ai-report.md)(요청·조회, 한도, 표본 선정, 입력은 영상과 대사, 출력 모양·금지 어휘, 3회 실행, 저장 직전 재확인, 파기)
-
-- 요청은 참여작 행을 잠가 같은 참여작의 동시 요청과 삭제를 줄 세운다.
-- 워커(`ANALYSIS_WORKER_ENABLED` 스위치를 공유)는 `AiJobLedger`로 작업을 집는다. 모델 포트(`ChallengeReportModel`)는
-  영상과 챌린지 대사만 받는다 — 코치 대화·장면 입력·배우 기억을 실을 자리가 없다. Gemini 구현은 저장소에서 받은
-  영상들을 라벨(내 영상·S1…)과 함께 한 번에 보인다.
-- 금지 어휘 목록과 실행 상한은 `ChallengeReportRules` 한 곳이다. 문장별 표본 id는 `entry_ai_reports.result`에만 있다.
-
 ### 6-20. 챌린지 알림함·푸시와 탈퇴 연결 (0.1.0)
 
 > 제품 규칙의 정본: [challenge.notification](../../docs/specs/challenge/notification.md)(사건 넷, 묶음·`group_key`, 발송 시각·재확인, 알림함·읽음·`target_available`, 90일 정리), [challenge/](../../docs/specs/challenge/README.md)의 삭제·탈퇴 표와 [account.withdraw](../../docs/specs/account/withdraw.md)(탈퇴 연결)
 
-- event_key는 `like:<좋아요 id>`·`comment:<댓글 id>`·`ai_report:<작업 id>`·`ended:<챌린지 id>`다(`PostgresReactionRepository`·`PostgresAiReportRepository`·`ChallengeSettlement`).
+- event_key는 `like:<좋아요 id>`·`comment:<댓글 id>`·`ended:<챌린지 id>`다(`PostgresReactionRepository`·`ChallengeSettlement`).
   사건은 원인 행동과 같은 트랜잭션에서 `NotificationEvents` 가 `notifications`에 남기고 `(user_id, event_key)`로 재전송을 한 행으로 막는다.
   참조의 부모 관계(`comment_id`의 참여작, `entry_id`의 챌린지)는 FK로 묶는다.
 - 발송(`CHALLENGE_NOTIFICATION_PUSH_ENABLED`)은 커밋 뒤 따로 돈다. 때가 된 묶음을 잠그고 `notification_pushes`의
   `(group_key, stage first·summary)`를 한 번만 선점해 첫 푸시와 요약 푸시를 하나씩 보낸다.
 - 탈퇴는 계정을 비활성으로 바꾸기 전에 이 사람의 참여작이 있는 챌린지의 밀린 마감 집계를 먼저 한다
-  (`auth/app/PendingSettlement`, 구현 `PostgresChallengeWithdrawal`). 진행 중 리포트 생성은 탈퇴의 `ai_jobs` 정리(`failed`/`account_deactivated`, §6-8)가 닫는다.
+  (`auth/app/PendingSettlement`, 구현 `PostgresChallengeWithdrawal`).
 
 ### 6-21. 운영용 챌린지 영상 목록·재생
 
 > 제품 규칙의 정본: [app.admin-ops](../../docs/specs/app/admin-ops.md)(챌린지 영상 목록·재생, 업로드만 한 영상의 재생)
 
 - 운영 경로는 조건부 관리자 빈(`AdminService.ENABLED_WHEN`)이라 `ADMIN_OPS_TOKEN` 이 있을 때만 서고, 커밋된 기본
-  `spec/openapi.json` 에 없다. `AdminEndpointIT` 의 조건부 경로 목록과 응답 스키마 검사가 지킨다. §6-15 의 운영 조회와 §6-22·§6-25·§6-27 도 같다.
-- 토큰(`AdminController#requireToken`, 상수 시간 비교)을 질의 값 검증보다 먼저 본다.
+  `spec/openapi.json` 에 없다. `AdminEndpointIT` 가 `spec/openapi-internal.json` 과 대조해 지킨다. §6-15 의 운영 조회와 §6-22·§6-25·§6-27 도 같다.
+- 토큰은 접근 등급 `AccessLevel.OPERATOR` 가 질의 값 검증보다 먼저 본다(§6-5).
 - 재생 주소는 `AdminPlayback#requiredUrl` 이 600초로 서명한다. 서명 실패는 원인을 보존한 503 이다.
 - 업로드만 한 영상의 재생은 ops-core `upload_only_rows`(§6-15)와 같은 판정을 쓴다.
 
@@ -791,14 +791,12 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   부른다(게스트 403 `member_only`). 본문은 `source`(`airbridge`)·`platform`(`ios`·`android`)·`channel`(비어 있지
   않음)이 필수이고 `campaign`·`ad_group`·`ad_creative`·`content`·`term`·`sub_publisher` 는 선택이다. 값마다 앞뒤
   공백을 걷고 비면 NULL, 200자를 넘으면 422 다. 모르는 키(광고 식별자 등)는 전역 정책대로 422 다(§6-3).
-- 웹의 `PUT /v2/me/web-attribution` 도 **204** 다. 인증된 회원·게스트 모두 부를 수 있지만 서버가 현재 판
-  개인정보 수집·이용 동의(`privacy`)를 실제 DB에서 확인한다. 프로필과 다른 동의는 요구하지 않는다. 본문은
-  `channel`(`utm_source`, 필수)·`medium`·`campaign`·`content`·`term`이고 source=`web_utm`, platform=`web`은
-  서버가 고정한다. 값은 앞뒤 공백을 걷고 선택 값이 비면 NULL이다. 각 값은 1~64자의 ASCII 영문·숫자로 시작하고
-  이후 영문·숫자·점·밑줄·하이픈만 허용한다(`^[A-Za-z0-9][A-Za-z0-9._-]*$`). URL·이메일·자유 입력과 모르는 키는
-  422다. 웹 UTM은 클라이언트 자기 보고 유입이며 광고 플랫폼 귀속과 같은 뜻이 아니다.
+- 웹은 가입 제출의 `utm`(§6-6)으로 출처를 싣는다. source=`web_utm`, platform=`web`, recorded_via=`web` 은 서버가 고정하고
+  `utm.source` 가 `channel` 이 된다. 값은 앞뒤 공백을 걷고 1~64자의 ASCII 영문·숫자로 시작해 영문·숫자·점·밑줄·하이픈만 든 것만
+  쓴다. 어긋나도 422 가 아니라 그 칸을 비운다(`SignupAttribution#ofWebUtm`) — 출처 때문에 가입이 막히지 않는다. 웹 UTM은
+  클라이언트 자기 보고 유입이며 광고 플랫폼 귀속과 같은 뜻이 아니다.
 - 앱의 `PUT /v2/me/discovery`(SOMA-649)의 행동은 [account.profile](../../docs/specs/account/profile.md)이 정본이다. 값 목록은
-  `profile/domain/DiscoveryAnswer`에 있고 조합 검사(422)는 `ProfileController`가 한다. 같은 값 목록을 OpenAPI
+  `profile/domain/DiscoveryAnswer`에 있고 조합 검사(422)는 `SignupAttributionController`가 한다. 같은 값 목록을 OpenAPI
   (`ProfileDtos`)와 V38 CHECK도 적고, V38은 조합도 막는다. 값을 바꾸면 이 넷을 함께 고친다. ops-core `signup_rows` 에는 `discovery_answered`·`discovery_source`·
   `discovery_detail` 만 싣고 `other_text` 는 싣지 않는다.
 - **처음 온 값만 남는다**(`ON CONFLICT DO NOTHING`). 어느 경로든 다시 보내면 바꾸지 않은 채 204 다 — 재시도에
@@ -808,12 +806,12 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 - 게스트 이관 때 웹 유입 행을 회원에게 옮기지 않고 닫힐 게스트의 행을 지운다. 서버는 그 회원이 게스트 뒤에 새로
   가입한 계정인지 확실히 증명할 신호가 없으므로, 기존 회원의 과거 가입 출처를 웹 재방문 UTM으로 추정 연결하지
   않는다. 회원에게 이미 있던 Airbridge 등 기존 출처는 그대로다.
-- 쓰기는 회원 자료 쓰기와 같이 `users` 행을 잡고 활성인지 본다(`PostgresProfileRepository#lockActive`) — 탈퇴가
+- 쓰기는 회원 자료 쓰기와 같이 `users` 행을 잡고 활성인지 본다(`PostgresSignupAttributions`) — 탈퇴가
   먼저면 쓰지 않고 403 `account_deactivated` 다. 탈퇴는 이 행을 지운다(§6-8). 만 14세 미만 계정 닫기는 계정
   행을 지우고 외래 키(CASCADE)가 함께 지운다.
 - 탈퇴와 게스트 이관은 해당 행을 즉시 지운다. 매일 도는 `AccountHousekeeping`은 기록 시각이 한국 시간 달력 기준
-  14개월보다 오래된 `web_utm` 행만 지운다. Airbridge 행의 보존 규칙은 바꾸지 않는다. 만료 뒤 기존 계정에 새 UTM을
-  다시 붙이지 않는 경계는 웹의 신규 guest userId와 세션 결합이며, 서버가 생성 시각으로 신규 여부를 추정하지 않는다.
+  14개월보다 오래된 `web_utm` 행만 지운다. Airbridge 행의 보존 규칙은 바꾸지 않는다. 웹의 출처는 가입할 때만
+  적으므로 만료된 뒤 기존 계정에 새 UTM이 다시 붙지 않는다.
 - 읽는 곳은 ops 사용자 화면이다. 광고 관리자는 가입을 수로만 센다.
 
 ### 6-24. 앱 공지 포스터 (SOMA-599)
@@ -832,8 +830,8 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 - 이미지 서명 실패는 External Failure 로 보고한다(`ObjectStoragePosterImages`). 소리는 번들 자산(`asset:`)만 내고 객체 키면 null 이다.
 - 운영 경로 `GET·POST /v2/admin/posters`, `PATCH /v2/admin/posters/{id}`, `POST /v2/admin/poster-images` 는 다른
   `/v2/admin` 과 같이 `ADMIN_OPS_TOKEN` Bearer 를 상수 시간 비교로 보고(401 `Unauthorized`), 토큰이 없는 기동에는
-  경로째 없다(`AdminService.ENABLED_WHEN`) — 그래서 `spec/openapi.json` 에 실리지 않고 `AdminEndpointIT` 의 조건부
-  목록이 센다. 응답은 `Cache-Control: private, no-store` 다. 지우기 경로는 없다(끄기 = `active=false`).
+  경로째 없다(`AdminService.ENABLED_WHEN`) — 그래서 `spec/openapi.json` 에 실리지 않고 내부 문서
+  `spec/openapi-internal.json` 에 실린다. 응답은 `Cache-Control: private, no-store` 다. 지우기 경로는 없다(끄기 = `active=false`).
 - 만들기 본문은 닫혀 있다(§6-3). PATCH 는 보낸 칸만 바꾸므로 본문을 JSON 객체로 받아 지금 값 위에 얹고, 모르는
   칸은 `extra_forbidden`, 형태가 틀린 칸은 그 칸을 가리키는 `value_error` 422 다. `bump_revision: true` 면
   revision 을 하나 올린다. 둘 다 `updated_at` 을 그 시각으로 둔다.
@@ -888,7 +886,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 ### 6-28. 리딩 녹음으로 코칭 받기 (SOMA-791)
 
 - 스위치가 켜져야(`ReadingVoiceConfiguration.ENABLED`: `ACTTUB_READING_VOICE_COACHING_ENABLED=true` 이거나, 값이 비어 있고
-  `SITE_URL` 이 dev 주소) 카드 확인 경로(`GET /v2/reading/sessions/{id}/voice-coaching`, `@Hidden`)와 리딩 녹음 재료 빈이 생긴다.
+  `SITE_URL` 이 dev 주소) 카드 확인 경로(`GET /v2/reading/sessions/{id}/voice-coaching`)와 리딩 녹음 재료 빈이 생긴다.
   값을 주지 않으면 dev 에서만 켜지고 운영은 꺼진다. 시작은 연습 시작(`POST /v2/practices`)의 `reading_session_id` 다 — 스위치가 꺼졌으면
   404 `session_not_found`. 행동 계약은 [reading.voice-coaching](../../docs/specs/reading/voice-coaching.md)가 정본이고
   `ReadingVoiceCoachingIT`(스위치 켬)가 지킨다.
@@ -908,30 +906,31 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 
 ### 6-30. 배우 일지 (SOMA-720)
 
-- 행동 계약은 [practice.journal](../../docs/specs/practice/journal.md)이 정본이고 `JournalServiceTest`·`ActorJournalTest`가 지킨다.
+- 행동 계약은 [practice.journal](../../docs/specs/practice/journal.md)이 정본이고 `JournalServiceTest`·`JournalIT`가 지킨다.
   늘 켜진 경로(`/v2/practices/{practice_id}/journal`)라 OpenAPI 스냅샷과 웹 생성 타입에 든다.
-- 표 `actor_journals`(V59)는 `ActorJournalEntity` 가 매핑하고 쓰기는 `ActorJournalJpaRepository` 의 HQL 이다(제목·목적·배역을 함께 읽는 조회만 native). 회차마다 한 행(`uq_actor_journals_practice`) — 만드는 중(pending)
-  행을 먼저 넣어 겹친 생성이 모델을 두 번 부르지 않게 한다. 생성 결과는 `draft_status='pending' AND edited_at IS NULL` 조건으로만 쓴다.
+- 표 `actor_journals`(V59)는 `ActorJournalEntity` 가 매핑하고 쓰기는 `ActorJournalJpaRepository` 의 HQL 이다(제목·목적·배역을 함께 읽는 조회만 native). 회차마다 한 행(`uq_actor_journals_practice`)이라
+  겹친 만들기는 `ON CONFLICT DO NOTHING` 이 가른다.
   배우 답(`answers`)과 자동 칸(`draft`)은 따로 둔 JSON 글이다. 사람·회차에 ON DELETE CASCADE, 대화에 ON DELETE SET NULL. 탈퇴의 연습 파기가 행을 지운다.
-- 모델 호출은 트랜잭션 밖이다(§5-4). 모델은 연습 노트와 같은 `OpenAiTextGenerators.report()`(노트용 키)이고 기록 단계는 `report`
-  (`report_type=actor_journal`)다. 프롬프트는 `coaching/journal-create.txt` 다.
 - 코칭 숙제 알림(`PostgresPracticeReminderRepository.latestHomework`)은 그 회차 일지의 「다음에 해 볼 것」이 있으면 노트 제안보다 먼저 쓴다.
 
 ### 6-31. ACTTUB Pro 정기결제 (SOMA-818)
 
 - 행동 계약은 [billing.subscription](../../docs/specs/billing/subscription.md)이 정본이고 `SubscriptionServiceTest`(상태 전이·멱등·해지
-  후 기간 유지·재시도)가 지킨다. 플래그(`BILLING_APP_ENABLED`, 기본 false) 뒤의 기능이라 OpenAPI 에 싣지 않는다(`@Hidden`).
+  후 기간 유지·재시도)가 지킨다. 플래그(`BILLING_APP_ENABLED`, 기본 false) 뒤의 기능이다.
+- 카드 등록 창과 토스 콜백은 `CheckoutService`, 승인·재확인·장부·해지는 `SubscriptionService`, Pro 판정·무료 한도·화면에 보일 상태는
+  `ProStatus`(읽기만)다. 승인과 장부를 고치는 일은 `SubscriptionService` 한 곳에만 둔다.
 - 표 넷(V64)은 Schema Entity 로 매핑하고 대부분 JPQL·HQL 로 읽고 쓴다(CHECK 없음 — 값은 `BillingRules` 와 저장소 문장이
   지킨다). 상태 쓰기는 모두 조건부 UPDATE 한 문장이라 사용자의 해지와 스케줄러의 결제가 겹쳐도 서로 덮지 않는다
   (`BillingRepositoryIT`). 결제 실패의 반영(`markPastDue`·`expire`)은 읽어 둔 상태·기간 끝·재시도 횟수를 WHERE 에 그대로 건다.
-  결과 모름 재확인과 카드 바꾸기의 즉시 재시도는 `claim` 으로 스케줄러와 같은 점유를 잡는다(SOMA-1283, `Soma1283PaidPeriodIT`). `billing_payments.order_id` UNIQUE 가 멱등의 바닥이다(INSERT … ON CONFLICT DO NOTHING 뒤 승인).
+  결과 모름 재확인과 카드 바꾸기의 즉시 재시도는 `claim` 으로 스케줄러와 같은 점유를 잡는다(SOMA-1283, `Soma1283PaidPeriodIT`). 재확인은
+  늘 주문 조회부터 한다 — 승인 주소에 빌링키가 들어가 카드가 바뀐 뒤의 승인은 토스가 같은 요청으로 보지 않는다. `billing_payments.order_id` UNIQUE 가 멱등의 바닥이다(INSERT … ON CONFLICT DO NOTHING 뒤 승인).
   갱신·확인·환불 알림을 할 행을 `SKIP LOCKED` 로 집는 점유 셋과 스토어 구독 upsert 는 native SQL 이다(§5-9 목록).
 - 승인된 결제의 효과(SOMA-1284, `PaidPaymentSettleIT`): V116 이 `billing_payments.effect`(text, NULL 허용, CHECK 없음)를 더한다. 승인된 결제는
   `finishFirstPayment`·`finishRenewal` 이 한 트랜잭션에서 done 을 적고 구독을 열거나 기간을 넘긴다. 구독이 바뀌었으면 `served`, 0행이면
   `pending` 이고 트랜잭션 밖에서 환불 대상으로 알린 뒤 `refund` 로 바꾼다(pending 인 done 만 바꾸는 조건부 UPDATE). 스케줄러는 10분 넘게
   pending 인 결제를 `SKIP LOCKED` 로 집어 다시 알린다. 더하기만 하는 변경이라 옛 서버가 적은 결제는 NULL 이고 집히지 않는다.
 - 토스 호출은 트랜잭션 밖이다(§5-4). 빌링키는 `AccountSecrets` 암호문이고 로그·예외·응답에 싣지 않는다.
-- 무료 한도는 `practice.app.CoachingPlan`·`reading.app.ScriptPlan` Port 를 결제 adapter(`BillingPlanLimits`)가 구현한다. 오류
+- 무료 한도는 `practice.app.CoachingPlan`·`reading.app.script.ScriptPlan` Port 를 결제 adapter(`BillingPlanLimits`)가 구현한다. 오류
   `429 free_daily_coaching_limit`·`403 free_script_limit`·`429 free_sample_script_daily_limit`(대본 만들기, ScriptPlan 재사용) 은
   한도 플래그가 꺼져 있으면 나가지 않는다.
 - 브라우저 경로 `/v2/billing/web/**` 는 ClientVersionFilter·AccessTokenFilter·ConsentGateInterceptor(GET) 밖이다.
@@ -948,10 +947,10 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   결제가 없을 때만 plan·amount 를 적고 첫 결제를 넣는다(SOMA-1281, 같은 사람의 첫 결제를 줄 세운다). 잠금 순서는 카드 저장·탈퇴와 같은
   `users` → 구독이다. 결제 INSERT 의 외래 키 확인이 `users` 행을 `FOR KEY SHARE` 로 잡으므로 구독 줄을 먼저 잡으면 그 둘과 교착한다.
   승인된 첫 결제의 done 과 active 전환은 `finishFirstPayment` 한 트랜잭션이다. `POST /v2/billing/checkout` 의 `plan`·`GET /v2/billing/me`
-  의 `plan` 은 더하기만 하는 필드이고(`@Hidden`, OpenAPI 변화 없음), 새 오류 `422 invalid_plan`·`422 plan_unavailable` 은 `WebYearlyPlanTest` 가 지킨다.
+  의 `plan` 은 더하기만 하는 필드이고, 새 오류 `422 invalid_plan`·`422 plan_unavailable` 은 `WebYearlyPlanTest` 가 지킨다.
   서버 스위치 `BILLING_WEB_YEARLY_ENABLED`(기본 false).
 - 보상형 광고 1회 더(SOMA-1067): 행동은 [app.ads 「보상형 광고」](../../docs/specs/app/ads.md#보상형-광고-soma-1067)가 정본이다. 스위치
-  `COACHING_REWARDED_AD_ENABLED`(기본 false) 뒤라 `@Hidden` 이다. V106 `coaching_rewards` 는 `CoachingRewardEntity` 가 매핑한다. 세기·확인·탈퇴 파기는 HQL 이고
+  `COACHING_REWARDED_AD_ENABLED`(기본 false) 뒤다. V106 `coaching_rewards` 는 `CoachingRewardEntity` 가 매핑한다. 세기·확인·탈퇴 파기는 HQL 이고
   넣기만 `ON CONFLICT DO NOTHING` 이라 native 다. `transaction_id` PK 와 `(user_id, request_id)` UNIQUE 가 멱등의 바닥이다. 지급은 회차 시작의
   한도 세기와 같은 계정 행을 `AccountRowLock#lockActive` 로 잡고 하루 상한을 센다(`PostgresCoachingRewardRepository`). 활성이 아닌 계정에는 주지 않는다. 한도는 `practice.app.CoachingBonus` 로 무료 한도에 더하고, 꺼져 있으면 0 이라 DB 를 읽지 않는다.
   AdMob 콜백 `GET /v2/coaching-rewards/ssv` 는 ClientVersionFilter·AccessTokenFilter·ConsentGateInterceptor 밖이고
@@ -973,35 +972,30 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 
 ### 7-1. 코칭 응답과 종료 (2026-09-10)
 
-> 제품 규칙의 정본: [practice.coach](../../docs/specs/practice/coach.md)(「규칙·제약」의 도움 버튼과 기존 갈래·이전 경로의 응답 규칙: `그 외`의 기본 코치, 재생성 사유, 숨은 심리를 만들지 않음), [practice.note](../../docs/specs/practice/note.md)(「규칙·제약」의 기존 갈래: `completion_level=unavailable`, 내용이 확보된 답변)
+> 제품 규칙의 정본: [practice.coach](../../docs/specs/practice/coach.md)(「규칙·제약」), [practice.note](../../docs/specs/practice/note.md)(「규칙·제약」)
 
 - 요청·응답 DTO와 저장 스키마는 유지한다.
-- `CoachPrompt:buildChat`은 1층 관찰 팩 전체(장면 요약·전체 흐름·소리 측정값·대사 인용·불확실성)와 현재 세션의 대화 원문 전체를 전달한다. `CoachPrompt:select`의 공통 정책이 갈래별 질문 순서보다 우선한다.
-- 막힘을 건너뛴 `그 외`의 프롬프트는 `coach-video-first-prompt.txt`다. 명시적인 분석·표현 선택의 프롬프트와 대화가 끝날 때 만드는 handoff·분석/표현 리포트 계약은 유지한다. 이전 분석 세션의 handoff를 표현 세션 입력으로 넘기는 경로는 없다(`NoteWriter`가 `ReportEngine:generateReport`의 `analysisHandoff`에 `null`을 넘긴다).
-- 재생성 사유는 `CoachResponsePolicy:failures`, 생성 실패 handoff의 차단은 `ReportEngine:buildReportInput`(두 갈래 모두) 한 곳이다.
 - 코칭은 `TextValidator:validateCoachTurn`으로 근거 설명용 어휘를 허용한다. 기억 추출은 기존 `validateTurn`을 유지한다. 두 검증 모두 글자 수는 보지 않는다.
 
 ### 7-2. 코치 대화와 노트가 읽는 배우 프로필 (2026-09-19)
 
 > 제품 규칙의 정본: [account.profile](../../docs/specs/account/profile.md)(「규칙·제약」의 코치에 넘기는 프로필: 싣는 조건, 부재 시 동일성, 만 나이, 턴마다 다시 읽기, 기억 사본에서 성별·나이 빼기, 저장하지 않음, 노트 재생성 없음)
 
-§7-1 의 계약은 그대로다 — 요청·응답 DTO, 저장 스키마, handoff·report 계약을 바꾸지 않는다.
+§7-1 의 계약은 그대로다 — 요청·응답 DTO, 저장 스키마, 저장된 노트의 공개 모양을 바꾸지 않는다.
 
-- **부재 시 동일성은 고정값이 지킨다**(규칙은 account.profile). 시스템 프롬프트 본문을 조건 없이 바꾸지 않는다. 기존
-  고정값(`frozen/coach-chat-prompt*.txt`·`coach-regeneration-prompt.txt`·`report-input-*.txt`)이 이것을 지킨다.
-- **이음매**는 읽는 쪽의 포트 둘이다: `coach/app/CoachProfile`, `report/app/ReportProfile`. 구현은
-  `coach/adapter/CoachProfileReader`·`report/adapter/ReportProfileReader` 이고 계정의 `ProfileService#labeledProfileOf` 를 읽는다 — 간선은 `coaching → account` 한 방향이다. 교환 타입은
+- **부재 시 동일성은 고정값이 지킨다**(규칙은 account.profile). 시스템 프롬프트 본문을 조건 없이 바꾸지 않는다. 고정값
+  (`frozen/coach-turn/`)이 이것을 지킨다.
+- **이음매**는 읽는 쪽의 포트 `coach/app/CoachProfile` 이다. 구현은
+  `coach/adapter/CoachProfileReader` 이고 계정의 `ProfileService#labeledProfileOf` 를 읽는다 — 간선은 `coaching → account` 한 방향이다. 교환 타입은
   소비자의 것이고 값은 표시말이다. 프로필이 없거나 여섯 항목 가운데 하나라도 비어 있으면 포트가 `null` 을 준다.
-- **코치**: 옛(legacy) 문자열 경로와 직접 영상 코치 모두 `CoachPrompt:actorProfileBlock` 이 맨 앞의 독립 블록(`## 배우 프로필`)으로
+- **코치**: `CoachPrompt:actorProfileBlock` 이 맨 앞의 독립 블록(`## 배우 프로필`)으로
   싣는다. 기억 블록의 1,200자 상한과 분리돼 있다. `ConversationService` 가 턴마다 다시 읽는다.
 - **기억과 겹침**: 모델에 넘기는 기억 사본에서 `gender`·`age` 를 빼는 자리는 `CoachSessionSnapshot:priorForModel` 이다.
 - **텔레메트리에는 이름을 가려 보낸다.** 모델에 보내는 입력은 그대로 두고, 같은 입력을 바깥 수탁사(Langfuse)에
-  기록할 때만 이름 자리에 `[redacted]` 를 싣는다 — 문자열 경로는 프로필 블록의 이름 줄
-  (`CoachPrompt:withoutActorName`), 구조화 경로(라우팅 경로의 생성 호출 포함)와 노트는 최상위 `actor_profile.name`
-  (`platform/observability/ActorNameRedaction`). 무엇을 가리고 왜 가리는지는 account.profile 이 정한다. 프로필이 없는 호출의
-  기록은 글자 하나 바뀌지 않는다.
-- **노트**: `ReportEngine:generateReport` 가 받는 사람의 ID 로 프로필을 읽어 `buildReportInput` 의 **최상위**
-  `actor_profile` 로(handoff 밖), 구조화 노트의 생성 입력에도 나란히 싣는다.
+  기록할 때만 이름 자리에 `[redacted]` 를 싣는다. 코치가 이름을 부르므로 프로필 칸뿐 아니라 대화 이력과 모델의 답에서도
+  가린다(`ActorNameRedaction:mask` — 코치 답·말 종류 분류·줄 노트·기억 갱신의 기록). 무엇을 가리고 왜 가리는지는
+  account.profile 이 정한다. 프로필이 없는 호출의 기록은 글자 하나 바뀌지 않는다.
+- **노트**는 모델을 부르지 않아 프로필을 읽지 않는다.
 - 입력이 맞다는 것까지가 자동 검증이다. 모델이 그 입력으로 잘 말하는지는 실제 모델로 돌리는 coach eval 과 사람의
   의미 검토가 본다.
 
@@ -1025,27 +1019,19 @@ Docker API 버전 협상이 실패하면 소켓 접근이 가능해도 `/info`�
 
 ### 8-5. 영상만 올리는 새 코칭 계약 (SOMA-526)
 
-> 제품 규칙의 정본: [practice.start](../../docs/specs/practice/start.md)(경험 판), [practice.analyze](../../docs/specs/practice/analyze.md)(1층 기록·공개 요약, 직접 영상 코칭의 분석), [practice.coach](../../docs/specs/practice/coach.md)(「Gemini 직접 영상 코칭」, 「2층 대화 (SOMA-531)」의 첫 질문 개정), [practice.note](../../docs/specs/practice/note.md)(「3층 촬영 노트 (SOMA-531)」·공개 응답)
+> 제품 규칙의 정본: [practice.start](../../docs/specs/practice/start.md)(경험 판), [practice.analyze](../../docs/specs/practice/analyze.md)(1층 기록·공개 요약, 직접 영상 코칭의 분석), [practice.coach](../../docs/specs/practice/coach.md)(「Gemini 직접 영상 코칭」), [practice.note](../../docs/specs/practice/note.md)(노트 고르기·공개 응답)
 
-- **Gemini 직접 영상 코칭**: 공통 원칙은 `DirectVideoPrompts.common()`, Markdown 기호를 걷어 내는 자리는 `PlainCoachText` 다.
-- 층마다의 실행 파일(`apps/api/src/main/resources/`)과 모델에 함께 주는 JSON Schema(`coaching/three-layer-contracts.schema.json`의
-  정의)는 아래 표다. 스펙은 이 표를 가리킨다. 공개 JSON과 DB는 유지한다.
-
-  | 쓰임 | 프롬프트 | 스키마 |
-  |---|---|---|
-  | 3층 노트(`DialogueNote`) | `coaching/note-prompt.txt` | `layer3_note` |
-  | 기존 갈래 코치(`CoachPrompt`) | `coach/coach-v2-prompt.txt`·`coach-v3-prompt.txt`·`coach-response-policy.txt`, 막힘 `그 외`는 `coach-video-first-prompt.txt` + `coach-opening-policy.txt` | — |
-  | Gemini 직접 영상 코칭(`DirectVideoPrompts`) | `coaching/direct-video/*.txt`(`common`, 분류 `classifier`, 신호별 지침, 연습 루프 `practice-loop`) | 2→3 전달 `coach_handoff_v2`(`CoachTurns`) |
-- 2→3 전달은 `acttub.coach_handoff.v2` 다(닫히는 코치 답에서 `CoachTurns` 가 만든다). 노트는 v2 handoff에서만 조립한다.
-  1층 영상 기록(`layer1_chunk`)과 2층 구조화 코치(`layer2_*`)를 만들던 코드는 지웠다(SOMA-1126). 스키마 파일의 그 정의와
-  예전에 저장된 `video_record_v1` 분석은 읽기만 한다.
-- 새 계약의 검증은 모델 출력·참조 검증과 레코드 조회, 조립, 상태 전이의 단위 테스트에 더해 `CoachConversationIT`에서
-  대화 상태의 원자적 저장과 낡은 revision 충돌을 확인한다.
+- **Gemini 직접 영상 코칭**: Markdown 기호를 걷어 내는 자리는 `PlainCoachText` 다.
+- 코치 프롬프트(`DirectVideoPrompts`)의 실행 파일은 `apps/api/src/main/resources/coaching/direct-video/`의 글 파일이고 첫 응답은
+  `practice-loop.txt` 다. 스펙은 이 자리를 가리킨다. 공개 JSON과 DB는 유지한다.
+- 노트는 모델을 부르지 않는다. 닫는 답을 저장하는 `ConversationRepository.appendTurn`·`saveOpening` 이 `DirectVideoPracticeLoop.note` 가
+  고른 것을 같은 트랜잭션에서 쓴다. 예전에 저장된 `video_record_v1` 분석과 `acttub.practice_note.v1` 노트는 읽기만 한다.
+- 상태 전이와 노트 고르기의 단위 테스트에 더해 `ConversationRepositoryIT`·`CoachNoteRepositoryIT`에서 대화·노트의 원자적 저장과
+  낡은 revision 충돌을 확인한다.
 
 ### 8-6. 직접 영상 코칭의 코드 자리
 
-> 제품 규칙의 정본: [practice.coach](../../docs/specs/practice/coach.md)(「Gemini 직접 영상 코칭」: 연습 루프와 옛 대화의 분류·지침 경로)
+> 제품 규칙의 정본: [practice.coach](../../docs/specs/practice/coach.md)(「Gemini 직접 영상 코칭」)
 
-- 직접 영상: 영속 코칭은 `DirectVideoCoach` → 연습 루프 `DirectVideoPracticeLoop`다. 연습 루프 전에 시작한 옛 대화의 후속 답만
-  `DirectVideoCoach` → `DirectVideoRouting`이 지침을 고른다. 열리는 조건과
-  경로 선택은 practice.coach 「규칙·제약」의 경로 표와 「Gemini 직접 영상 코칭」에 있다.
+- `ConversationService` → `Coach`(구현은 `DirectVideoCoach`) → 연습 루프 `DirectVideoPracticeLoop`·목적별 코칭 `PurposeLoop`다. 규칙은
+  practice.coach 「Gemini 직접 영상 코칭」에 있다.

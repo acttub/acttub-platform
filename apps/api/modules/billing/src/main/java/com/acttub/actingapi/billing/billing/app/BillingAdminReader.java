@@ -38,16 +38,9 @@ public interface BillingAdminReader {
             Instant endsAt) {
     }
 
-    /** 활성 계정 수와 그중 팀 계정 수. */
-    record Headcount(int users, int team) {
-    }
-
     /** 구독 장부 전부(만료 포함), 최근 구독 순. */
     List<SubscriptionRow> subscriptions(List<String> teamEmails, List<String> teamActors);
 
     /** 카드 없이 준 Pro 기간(billing_pro_grants) 전부, 최근 끝나는 순. */
     List<GrantRow> grants(List<String> teamEmails, List<String> teamActors);
-
-    /** cutoff 전에 가입한 활성 계정 수 — 출시 주간 Pro 를 받는 사람 수. */
-    Headcount signedUpBefore(Instant cutoff, List<String> teamEmails, List<String> teamActors);
 }

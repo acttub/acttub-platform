@@ -5,7 +5,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
-import com.acttub.actingapi.reading.reading.app.ScriptUploadService;
+import com.acttub.actingapi.reading.reading.app.script.ScriptUploadService;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.Test;
 

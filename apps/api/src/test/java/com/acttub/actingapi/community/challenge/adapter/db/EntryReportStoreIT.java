@@ -191,6 +191,36 @@ class EntryReportStoreIT {
     }
 
     @Test
+    @DisplayName("신고 수로 숨길 때 탈퇴한 사람의 신고는 세지 않는다 — 통과한 참여작의 두 사람, 챌린지의 세 사람 모두 활성 계정이다")
+    void withdrawnReportersAreNotCounted() {
+        UUID passed = db.entry(challenge, author, now.minus(Duration.ofHours(2)));
+        db.jdbc.update("UPDATE challenge_entries SET moderation_status='passed' WHERE id=?", passed);
+        UUID target = db.memberChallenge(author, now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(6)));
+        for (String name : List.of("떠난 사람 1", "떠난 사람 2")) {
+            UUID gone = db.member(name);
+            if (name.endsWith("1")) report(gone, "entry", passed);
+            report(gone, "challenge", target);
+            db.jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", gone);
+        }
+
+        report(db.member("가"), "entry", passed);
+        report(db.member("가"), "challenge", target);
+        report(db.member("나"), "challenge", target);
+        assertThat(db.jdbc.queryForObject("SELECT status FROM challenge_entries WHERE id=?", String.class, passed)).isEqualTo("visible");
+        assertThat(db.jdbc.queryForObject("SELECT moderation FROM challenges WHERE id=?", String.class, target)).isEqualTo("visible");
+
+        report(db.member("다"), "entry", passed);
+        report(db.member("다"), "challenge", target);
+        assertThat(db.jdbc.queryForObject("SELECT status FROM challenge_entries WHERE id=?", String.class, passed))
+                .isEqualTo("hidden_by_report");
+        assertThat(db.jdbc.queryForObject("SELECT moderation FROM challenges WHERE id=?", String.class, target)).isEqualTo("review");
+    }
+
+    private void report(UUID person, String type, UUID target) {
+        reports.file(person, UUID.randomUUID(), "a".repeat(64), new NewReport(type, target, "spam", null), now);
+    }
+
+    @Test
     @DisplayName("같은 사람이 같은 대상(검사를 통과해 신고 하나로는 숨겨지지 않는 참여작)을 두 요청으로 함께 신고하면 신고 행은 하나이고 뒤의 것은 앞의 접수를 받는다")
     void theSameReporterFilingTwiceAtOnce() throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -290,12 +320,57 @@ class EntryReportStoreIT {
         assertRefused(() -> reports.resolve(first, "dismissed", "ops", null, now), 422, "report_already_reviewed");
         assertRefused(() -> reports.resolve(UUID.randomUUID(), "dismissed", "ops", null, now), 404, "report_not_found");
 
-        reports.resolve(second, "kept_hidden", "ops", null, now.plusSeconds(120));
-        assertThat(entryState()).as("숨김 유지").isEqualTo("hidden_by_report/flagged");
+        reports.resolve(second, "dismissed", "ops", null, now.plusSeconds(120));
+        assertThat(entryState()).as("하나가 남았다").isEqualTo("hidden_by_report/flagged");
         AdminReport released = reports.resolve(third, "dismissed", "ops", null, now.plusSeconds(180));
         assertThat(entryState()).as("남은 접수가 없으니 푼다").isEqualTo("visible/passed");
         assertThat(released.targetState()).isEqualTo("public");
         assertThat(released.openReports()).isZero();
+    }
+
+    @Test
+    @DisplayName("resolve: 숨김 유지는 그 대상의 남은 접수를 모두 같은 판정으로 닫는다 — 남은 것을 기각해 숨김이 풀리는 일이 없다")
+    void keepingHiddenClosesEveryOpenReportOfTheTarget() {
+        UUID first = file(reporter, new NewReport("entry", entry, "spam", null), now);
+        UUID second = received("entry", entry, db.member("둘째 신고자"));
+        UUID elsewhere = received("entry", commentedEntry, db.member("셋째 신고자"));
+
+        AdminReport kept = reports.resolve(first, "kept_hidden", "ops", "숨긴다", now.plusSeconds(60));
+
+        assertThat(kept.openReports()).isZero();
+        assertThat(db.jdbc.queryForMap("SELECT status,resolution,reviewed_by,resolution_note FROM entry_reports WHERE id=?", second))
+                .containsEntry("status", "reviewed").containsEntry("resolution", "kept_hidden").containsEntry("reviewed_by", "ops")
+                .containsEntry("resolution_note", "숨긴다");
+        assertThat(db.instant("SELECT reviewed_at FROM entry_reports WHERE id=?", second)).isEqualTo(now.plusSeconds(60));
+        assertRefused(() -> reports.resolve(second, "dismissed", "ops", null, now), 422, "report_already_reviewed");
+        assertThat(db.jdbc.queryForObject("SELECT status FROM challenge_entries WHERE id=?", String.class, entry)).isEqualTo("hidden_by_report");
+        assertThat(db.jdbc.queryForObject("SELECT status FROM entry_reports WHERE id=?", String.class, elsewhere))
+                .as("다른 대상의 신고는 그대로다").isEqualTo("received");
+    }
+
+    @Test
+    @DisplayName("resolve: 숨기기로 한 참여작은 그 뒤에 AI 검사가 올린 신고를 기각해도 숨긴 채다. 그 뒤 다시 보이게 되어 사람이 신고한 것이면 기각으로 풀린다")
+    void dismissingALaterAiReportDoesNotUndoTheDecisionToHide() {
+        reports.resolve(file(reporter, new NewReport("entry", entry, "spam", null), now), "kept_hidden", "ops", null, now.plusSeconds(60));
+
+        reports.resolve(aiReport(now.plusSeconds(70)), "dismissed", "ops", null, now.plusSeconds(80));
+        reports.resolve(aiReport(now.plusSeconds(90)), "dismissed", "ops", null, now.plusSeconds(100));
+        assertThat(db.jdbc.queryForObject("SELECT status FROM challenge_entries WHERE id=?", String.class, entry)).isEqualTo("hidden_by_report");
+
+        db.jdbc.update("UPDATE challenge_entries SET status='visible' WHERE id=?", entry);
+        UUID later = file(db.member("나중 신고자"), new NewReport("entry", entry, "spam", null), now.plusSeconds(120));
+        assertThat(db.jdbc.queryForObject("SELECT status FROM challenge_entries WHERE id=?", String.class, entry)).isEqualTo("hidden_by_report");
+        reports.resolve(later, "dismissed", "ops", null, now.plusSeconds(130));
+        assertThat(db.jdbc.queryForObject("SELECT status FROM challenge_entries WHERE id=?", String.class, entry)).isEqualTo("visible");
+    }
+
+    private UUID aiReport(Instant at) {
+        UUID id = UUID.randomUUID();
+        db.jdbc.update("""
+                INSERT INTO entry_reports(id,target_type,target_id,source,reason,target_version,request_id,request_fingerprint,created_at)
+                VALUES (?,'entry',?,'ai','other',4,?,?,?)
+                """, id, entry, UUID.randomUUID(), "0".repeat(64), at.atOffset(java.time.ZoneOffset.UTC));
+        return id;
     }
 
     @Test
@@ -324,7 +399,6 @@ class EntryReportStoreIT {
         reports.resolve(challengeReports.get(0), "dismissed", "ops", null, now);
         assertThat(moderation()).as("접수가 남았다").isEqualTo("review");
         reports.resolve(challengeReports.get(1), "kept_hidden", "ops", null, now);
-        reports.resolve(challengeReports.get(2), "kept_hidden", "ops", null, now);
         assertThat(moderation()).as("유지는 풀지 않는다").isEqualTo("review");
     }
 
@@ -464,7 +538,7 @@ class EntryReportStoreIT {
     // ---- 문장 ----
 
     @Test
-    @DisplayName("나가는 문장: 신고는 재전송 확인(둘) → 대상 잠금 → 재전송 확인(둘)·하루 수 → 넣기 → 숨김. 판정은 신고 찾기 → 대상 잠금 → 신고 잠금 → 적기 → 남은 접수 → 풀기 → 정산 → 읽기")
+    @DisplayName("나가는 문장: 신고는 재전송 확인(둘) → 대상 잠금 → 재전송 확인(둘)·하루 수 → 넣기 → 숨김. 판정은 신고 찾기 → 대상 잠금 → 신고 잠금 → 적기 → 남은 접수 → (참여작이면 앞선 숨김 유지) → 풀기 → 정산 → 읽기")
     void statements() {
         List<String> prior = List.of("select entry_reports", "select entry_reports");
         List<String> guarded = List.of("select entry_reports", "select entry_reports", "count entry_reports");
@@ -489,18 +563,18 @@ class EntryReportStoreIT {
         assertThat(db.statementsOf(() -> reports.file(reporter, UUID.randomUUID(), "a".repeat(64),
                 new NewReport("challenge", challenge, "spam", null), now))).containsExactlyElementsOf(concat(prior,
                 List.of("select users for update", "select challenges for update"), guarded,
-                List.of("insert entry_reports", "count entry_reports")));
+                List.of("insert entry_reports", "select entry_reports", "select users")));
 
         UUID entryReport = db.jdbc.queryForObject("SELECT id FROM entry_reports WHERE target_type='entry'", UUID.class);
         List<String> settle = List.of("select challenges for update");
         assertThat(db.statementsOf(() -> reports.resolve(entryReport, "dismissed", "ops", null, now))).containsExactlyElementsOf(concat(
                 List.of("select entry_reports", "select challenge_entries"), settle,
                 List.of("select challenge_entries for update", "select entry_reports for update", "update entry_reports",
-                        "count entry_reports", "update challenge_entries"), settle, List.of("select entry_reports")));
+                        "count entry_reports", "select entry_reports", "update challenge_entries"), settle, List.of("select entry_reports")));
         UUID commentReport = db.jdbc.queryForObject("SELECT id FROM entry_reports WHERE target_type='comment'", UUID.class);
         assertThat(db.statementsOf(() -> reports.resolve(commentReport, "kept_hidden", "ops", null, now))).containsExactly(
                 "select entry_reports", "select entry_comments for update", "select entry_reports for update", "update entry_reports",
-                "count entry_reports", "select entry_reports");
+                "select entry_reports");
         UUID challengeReport = db.jdbc.queryForObject("SELECT id FROM entry_reports WHERE target_type='challenge'", UUID.class);
         assertThat(db.statementsOf(() -> reports.resolve(challengeReport, "dismissed", "ops", null, now))).containsExactlyElementsOf(concat(
                 List.of("select entry_reports", "select challenges for update", "select entry_reports for update", "update entry_reports",

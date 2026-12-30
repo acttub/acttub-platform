@@ -58,9 +58,31 @@ class ContactInfoTest {
         "@멘션은 괜찮아요",
         "이메일 대신 쪽지 주세요",
         "id 카드 챙기세요",
+        "카톡 아이디어 정리했어요",
+        "대사 ①②③ 중에 골라 주세요",
+        "２０２６년 — 공연 일정",
     })
     void letsOrdinarySentencesThrough(String text) {
         assertThat(ContactInfo.contains(text)).as(text).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "０１０-１２３４-５６７８",
+        "010–1234—5678",
+        "010−1234−5678",
+        "010ㅡ1234ㅡ5678",
+        "010\u200B1234\u200B5678",
+        "010\u30001234\u30005678",
+        "010\u00A01234\u20035678",
+        "카\u200B톡 아이디",
+        "카톡 ａｂｃ１２３",
+        "인스타 ＠abc",
+        "ｉｎｓｔａｇｒａｍ．ｃｏｍ／abc",
+        "카톡 아이디abc",
+    })
+    void looksPastLookalikeAndInvisibleCharacters(String text) {
+        assertThat(ContactInfo.contains(text)).as(text).isTrue();
     }
 
     @org.junit.jupiter.api.Test

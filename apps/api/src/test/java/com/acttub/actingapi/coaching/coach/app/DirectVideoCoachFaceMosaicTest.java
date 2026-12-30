@@ -45,7 +45,7 @@ class DirectVideoCoachFaceMosaicTest {
             Files.writeString(path, "original video bytes");
             return new StoredObjectMetadata(20, "video/quicktime", "\"etag\"");
         });
-        when(model.upload(any(), anyString())).thenAnswer(call -> {
+        when(model.upload(any(), anyString(), any(), any())).thenAnswer(call -> {
             uploadedBytes.add(Files.readString(call.getArgument(0)) + " as " + call.getArgument(1));
             return file;
         });
@@ -84,7 +84,7 @@ class DirectVideoCoachFaceMosaicTest {
 
     @Test void theCoachUploadsOnlyTheMaskedCopyAndIsToldNotToJudgeTheFace() {
         source(true);
-        var result = coach().withFaceMosaic(masking()).turn(fresh(), null, UUID.randomUUID());
+        var result = coach().withFaceMosaic(masking()).turn(fresh(), null, UUID.randomUUID(), null);
 
         assertThat(result.reply().message()).isEqualTo(DirectVideoCoachTest.OPENING_SHOWN);
         assertThat(uploadedBytes).containsExactly("masked original video bytes as video/mp4");
@@ -96,8 +96,8 @@ class DirectVideoCoachFaceMosaicTest {
 
     @Test void withoutARendererTheOriginalIsNeverUploaded() {
         source(true);
-        assertThatThrownBy(() -> coach().turn(fresh(), null, UUID.randomUUID())).isInstanceOf(RuntimeException.class);
-        verify(model, never()).upload(any(), anyString());
+        assertThatThrownBy(() -> coach().turn(fresh(), null, UUID.randomUUID(), null)).isInstanceOf(RuntimeException.class);
+        verify(model, never()).upload(any(), anyString(), any(), any());
         verify(model, never()).reply(any(), anyList(), anyString());
     }
 
@@ -117,7 +117,7 @@ class DirectVideoCoachFaceMosaicTest {
         DirectVideoCoach coach = coach().withFaceMosaic(new PlatformThreadFaceMosaic(stuck));
         Thread request = Thread.ofVirtual().start(() -> {
             try {
-                coach.turn(fresh(), null, UUID.randomUUID());
+                coach.turn(fresh(), null, UUID.randomUUID(), null);
             } catch (RuntimeException failure) {
                 thrown.add(failure);
             }
@@ -128,7 +128,7 @@ class DirectVideoCoachFaceMosaicTest {
         assertThat(request.join(Duration.ofSeconds(5))).isTrue();
         assertThat(thrown).singleElement().isInstanceOf(CoachReplyUnavailable.class);
         assertThat(rendered).singleElement().satisfies(original -> assertThat(original).doesNotExist());
-        verify(model, never()).upload(any(), anyString());
+        verify(model, never()).upload(any(), anyString(), any(), any());
     }
 
     @Test void aVideoWithNoFaceIsUploadedAsTheOriginalInItsOwnFormat() {
@@ -137,7 +137,7 @@ class DirectVideoCoachFaceMosaicTest {
             @Override public boolean available() { return true; }
             @Override public Path render(Path source) throws Exception { throw new FaceMosaicRenderer.NoFaceFound(); }
         };
-        coach().withFaceMosaic(none).turn(fresh(), null, UUID.randomUUID());
+        coach().withFaceMosaic(none).turn(fresh(), null, UUID.randomUUID(), null);
 
         // 얼굴이 아예 없으면 가릴 것이 없으니 원본을 원본 형식 그대로 올린다(10/23 결정).
         assertThat(uploadedBytes).containsExactly("original video bytes as video/quicktime");
@@ -146,7 +146,7 @@ class DirectVideoCoachFaceMosaicTest {
 
     @Test void aPracticeWithoutFaceMosaicKeepsTheOriginalAndGetsNoFaceLine() {
         source(false);
-        coach().withFaceMosaic(masking()).turn(fresh(), null, UUID.randomUUID());
+        coach().withFaceMosaic(masking()).turn(fresh(), null, UUID.randomUUID(), null);
 
         assertThat(rendered).isEmpty();
         assertThat(uploadedBytes).containsExactly("original video bytes as video/quicktime");
