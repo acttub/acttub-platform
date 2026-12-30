@@ -15,9 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.account.profile.app.AccountCleanupLedger;
-import com.acttub.actingapi.community.community.app.CommunityImageService;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.account.profile.AccountCleanupLedger;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.MutableClock;

@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.acttub.actingapi.platform.resource.AppResources;
-import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
 import org.opencv.core.Size;
@@ -69,9 +68,7 @@ public final class YuNetFaceDetector implements FaceDetector {
         if (modelFile != null && Files.isRegularFile(modelFile)) {
             return modelFile;
         }
-        nu.pattern.OpenCV.loadLocally();
-        // 영상 하나를 한 스레드에서 돈다 — 컨테이너 CPU 한도 안에서 다른 일을 밀어내지 않는다.
-        Core.setNumThreads(1);
+        OpenCvRuntime.load();
         try {
             // 임시 디렉터리는 모두가 쓰는 곳이라 본인만 읽고 쓰는 파일로 만든다.
             Path file = Files.createTempFile("acttub-yunet-", ".onnx",

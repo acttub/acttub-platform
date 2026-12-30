@@ -1,0 +1,2 @@
+content.support.SupportInquiryService|404|support_inquiry_not_found | 1 | content.support.SupportInquiryIT
+content.support.SupportInquiryController|429|rate limit exceeded | 1 | content.support.SupportInquiryIT

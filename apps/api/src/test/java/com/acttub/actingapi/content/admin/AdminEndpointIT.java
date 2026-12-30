@@ -1615,7 +1615,7 @@ class AdminEndpointIT {
                     id,challenge_id,user_id,video_id,visibility,status,request_id,request_fingerprint,created_at
                 ) VALUES (?, ?, ?, ?, 'private', 'visible', ?, ?, ?)
                 """, deletedEntry, challenge, uploaderId, deletedChallengeVideo, UUID.randomUUID(), "h".repeat(64), NOW.minusMinutes(14));
-        // 앱 코드와 같은 소프트 삭제 모양(PostgresEntryRepository#delete): video_id 를 NULL 로 되돌린다.
+        // 앱 코드와 같은 소프트 삭제 모양(EntryRepository#delete): video_id 를 NULL 로 되돌린다.
         jdbc.update("UPDATE challenge_entries SET status='deleted',caption=NULL,video_id=NULL,deleted_at=? WHERE id=?",
                 NOW.minusMinutes(13), deletedEntry);
 

@@ -8,8 +8,7 @@ import java.util.UUID;
 
 import com.acttub.actingapi.coaching.coach.CoachStoreFixture.Race;
 import com.acttub.actingapi.coaching.coach.CoachStoreFixture.Sent;
-import com.acttub.actingapi.coaching.coach.app.JournalRepository;
-import com.acttub.actingapi.coaching.coach.app.JournalRepository.Row;
+import com.acttub.actingapi.coaching.coach.JournalRepository.Row;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

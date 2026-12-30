@@ -16,17 +16,9 @@ import org.springframework.stereotype.Component;
  * <p>배포한 서버인지는 웹의 공개 주소({@code SITE_URL}, compose 의 필수 값)로 안다. 로컬과 테스트에는 없다.
  */
 @Component
-class DeployedSettingsCheck implements ApplicationRunner {
+record DeployedSettingsCheck(Environment settings, FailureReporter failures) implements ApplicationRunner {
     /** 무작위 32바이트. {@code openssl rand -hex 32} 는 이보다 긴 64글자를 낸다. */
     private static final int SECRET_BYTES = 32;
-
-    private final Environment settings;
-    private final FailureReporter failures;
-
-    DeployedSettingsCheck(Environment settings, FailureReporter failures) {
-        this.settings = settings;
-        this.failures = failures;
-    }
 
     @Override
     public void run(ApplicationArguments arguments) {

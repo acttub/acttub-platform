@@ -11,9 +11,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.platform.json.LenientJson;
-import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateModel;
 import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -75,9 +74,9 @@ class ScriptCocreateIT {
     }
 
     @Autowired
-    com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository cocreations;
+    ScriptCocreations cocreations;
     @Autowired
-    com.acttub.actingapi.reading.reading.app.script.ScriptCocreateService cocreateService;
+    ScriptCocreateService cocreateService;
     @Autowired
     MockMvc mvc;
     @Autowired

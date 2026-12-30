@@ -26,8 +26,8 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.account.auth.app.AccountErasureStep;
-import com.acttub.actingapi.account.auth.app.ClosingAccount;
+import com.acttub.actingapi.account.auth.AccountErasureStep;
+import com.acttub.actingapi.account.auth.ClosingAccount;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
 import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
 import com.acttub.actingapi.platform.observability.DatabaseHealthIndicator;

@@ -14,10 +14,10 @@ import java.util.Deque;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdateWorker;
-import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdates;
-import com.acttub.actingapi.coaching.memory.app.MemoryExtractor;
-import com.acttub.actingapi.coaching.memory.app.MemoryUpdateMaterial;
+import com.acttub.actingapi.coaching.memory.ActorMemoryUpdateWorker;
+import com.acttub.actingapi.coaching.memory.ActorMemoryUpdates;
+import com.acttub.actingapi.coaching.memory.MemoryExtractor;
+import com.acttub.actingapi.coaching.memory.MemoryUpdateMaterial;
 import com.acttub.actingapi.integration.ai.AiGateway;
 import com.acttub.actingapi.platform.observability.LlmStep;
 import com.acttub.actingapi.platform.observability.LlmTokens;

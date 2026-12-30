@@ -127,7 +127,7 @@ Init ==
     /\ crashes = 0
 
 ----------------------------------------------------------------------------
-(* 저장소 문장. 조건은 SQL 의 WHERE 그대로다(adapter/db/PostgresBillingStatusTransitions). *)
+(* 저장소 문장. 조건은 SQL 의 WHERE 그대로다(billing/billing/PostgresBillingStatusTransitions). *)
 
 \* PostgresBillingStatusTransitions.advance: provider = toss and status in (active, canceled, past_due) and current_period_end = :start
 Advanced(start) == row.exists /\ row.prov = "toss" /\ row.status \in {"active", "canceled", "past_due"} /\ row.end = start
@@ -159,13 +159,13 @@ DropUnpaidKeyRow == IF row.exists /\ row.status = "expired" THEN [row EXCEPT !.k
 \* BillingPaymentJpaRepository.finish: status <> 'done'. 거절·결과 모름만 이 걸음으로 적는다(승인은 FinishPaid).
 Finish(o, st) == IF pay[o].st # "done" THEN [pay EXCEPT ![o].st = st] ELSE pay
 
-\* PostgresBillingRepository.finishPaid — 한 트랜잭션에서 done(effect pending)을 적고, 구독 기간이 됐으면(ok) effect 를 served 로 바꾼다.
+\* BillingRepository.finishPaid — 한 트랜잭션에서 done(effect pending)을 적고, 구독 기간이 됐으면(ok) effect 를 served 로 바꾼다.
 \* 이미 done 이면 0행이라 아무것도 하지 않는다(PaidEffect.ALREADY_DONE).
 FinishPaid(o, ok) ==
     IF pay[o].st = "done" THEN pay
     ELSE [pay EXCEPT ![o].st = "done", ![o].eff = IF ok THEN "served" ELSE "pending"]
 
-\* PostgresBillingRepository.saveStore 의 WHERE: provider <> toss or status = expired or
+\* BillingSubscriptionJpaRepository.saveStore 의 WHERE: provider <> toss or status = expired or
 \* (status = past_due and 새 상태 in (active, canceled)). 모델의 스토어 구독은 늘 active 로 시작한다.
 StoreCanTake == ~row.exists \/ row.prov = "store" \/ row.status \in {"expired", "past_due"}
 

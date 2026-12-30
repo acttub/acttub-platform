@@ -1,0 +1,1 @@
+billing/invite/InviteRepository.java 2 남김: 코드 붙이기(attachCode)는 넣은 줄과 이미 있던 내 코드를 한 문장으로 돌려받는 데이터를 바꾸는 CTE(INSERT … ON CONFLICT DO NOTHING RETURNING … UNION ALL)이고, 지급 시각 채우기(claimReward)는 채운 쪽만 초대한 사람을 돌려받는 UPDATE … RETURNING 이다. HQL 에 RETURNING 이 없어 나누면 문장이 하나씩 는다

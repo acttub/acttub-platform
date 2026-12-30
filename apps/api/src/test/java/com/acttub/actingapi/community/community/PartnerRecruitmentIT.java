@@ -19,9 +19,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
-import com.acttub.actingapi.account.auth.app.AccountErasureSequence;
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.community.community.app.PartnerRecruitmentService;
+import com.acttub.actingapi.account.auth.AccountErasureSequence;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.JsonNode;

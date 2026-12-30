@@ -17,15 +17,7 @@ import org.springframework.web.servlet.HandlerMapping;
  * 회원 게이트와 운영 토큰 검사를 인자 해석 전에 세운다 — 막힌 요청의 본문을 읽고 검증할 이유가 없다.
  */
 @Component
-public final class ConsentGateInterceptor implements HandlerInterceptor {
-
-    private final AccessGate auth;
-    private final OperatorGate operators;
-
-    ConsentGateInterceptor(AccessGate auth, OperatorGate operators) {
-        this.auth = auth;
-        this.operators = operators;
-    }
+public record ConsentGateInterceptor(AccessGate auth, OperatorGate operators) implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(

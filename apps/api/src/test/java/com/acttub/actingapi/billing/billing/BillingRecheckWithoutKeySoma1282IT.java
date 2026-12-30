@@ -2,9 +2,7 @@ package com.acttub.actingapi.billing.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.acttub.actingapi.billing.billing.app.CheckoutService.Result;
-import com.acttub.actingapi.billing.billing.app.RefundNotifier;
-import com.acttub.actingapi.billing.billing.domain.BillingRules;
+import com.acttub.actingapi.billing.billing.CheckoutService.Result;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;

@@ -13,9 +13,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.notification.push.app.PushTarget;
-import com.acttub.actingapi.notification.push.app.PushTokenRepository;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.RateLimitWindow;

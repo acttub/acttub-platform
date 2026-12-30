@@ -21,7 +21,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.integration.llm.GeneratedText;
 import com.acttub.actingapi.integration.llm.GenerationOptions;
 import com.acttub.actingapi.integration.llm.OpenAiStatusException;
@@ -30,9 +30,6 @@ import com.acttub.actingapi.integration.llm.TokenUsage;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
 import com.acttub.actingapi.platform.observability.FailureKind;
-import com.acttub.actingapi.reading.reading.app.script.CastTraitsWorker;
-import com.acttub.actingapi.reading.reading.app.script.ScriptImportRepository;
-import com.acttub.actingapi.reading.reading.domain.script.SampleScript;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -107,7 +104,7 @@ class ReadingImportIT {
     @Autowired CastTraitsWorker worker;
     @Autowired AiJobLedger ledger;
     @Autowired RecordingFailureReporter failures;
-    @Autowired ScriptImportRepository imports;
+    @Autowired ScriptImports imports;
 
     private final Map<String, UUID> documents = new LinkedHashMap<>();
     private UUID member;

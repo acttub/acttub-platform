@@ -45,7 +45,17 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>값(토큰·회원번호·객체 키)은 로그에도 보고에도 싣지 않는다. 남기는 것은 실패의 종류뿐이다.
  */
 @Service
-public class AccountCleanup {
+public record AccountCleanup(
+        AccountCleanupRepository operations,
+        /** 저장소 빈이 없는 기동 형태가 있다. 그때 객체 삭제는 실패로 남아 다시 시도된다. */
+        Optional<ObjectStorage> storage,
+        AppleTokenClient apple,
+        KakaoUserClient kakao,
+        NaverTokenClient naver,
+        RevenueCatCustomerClient revenueCat,
+        AccountSecrets secrets,
+        FailureReporter failureReporter,
+        Clock clock) {
     /** 집은 워커가 죽었을 때 다른 워커가 다시 집기까지의 시간. 바깥 호출의 시간 제한보다 넉넉하다. */
     static final Duration LEASE = Duration.ofMinutes(10);
 
@@ -57,38 +67,6 @@ public class AccountCleanup {
     /** 한 정리가 함께 지우는 객체 수. 다른 저장소 호출이 쓸 연결이 남는다. */
     static final int DELETES = 8;
     private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
-
-    private final AccountCleanupRepository operations;
-    /** 저장소 빈이 없는 기동 형태가 있다. 그때 객체 삭제는 실패로 남아 다시 시도된다. */
-    private final Optional<ObjectStorage> storage;
-    private final AppleTokenClient apple;
-    private final KakaoUserClient kakao;
-    private final NaverTokenClient naver;
-    private final RevenueCatCustomerClient revenueCat;
-    private final AccountSecrets secrets;
-    private final FailureReporter failureReporter;
-    private final Clock clock;
-
-    public AccountCleanup(
-            AccountCleanupRepository operations,
-            Optional<ObjectStorage> storage,
-            AppleTokenClient apple,
-            KakaoUserClient kakao,
-            NaverTokenClient naver,
-            RevenueCatCustomerClient revenueCat,
-            AccountSecrets secrets,
-            FailureReporter failureReporter,
-            Clock clock) {
-        this.operations = operations;
-        this.storage = storage;
-        this.apple = apple;
-        this.kakao = kakao;
-        this.naver = naver;
-        this.revenueCat = revenueCat;
-        this.secrets = secrets;
-        this.failureReporter = failureReporter;
-        this.clock = clock;
-    }
 
     /** 탈퇴가 방금 올린 정리를 바로 한 번 시도한다. 어떤 실패도 밖으로 나가지 않는다. */
     public void attempt(List<UUID> operationIds) {

@@ -15,9 +15,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import com.acttub.actingapi.platform.web.ApiException;
-import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository;
-import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository.Row;
-import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository.Started;
+import com.acttub.actingapi.reading.reading.ScriptCocreationJpaRepository.Row;
+import com.acttub.actingapi.reading.reading.ScriptCocreations.Started;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,7 +31,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 class ScriptCocreateRepositoryIT extends ReadingRepositoryFixture {
 
     @Autowired
-    ScriptCocreateRepository cocreations;
+    ScriptCocreations cocreations;
 
     private UUID owner;
 

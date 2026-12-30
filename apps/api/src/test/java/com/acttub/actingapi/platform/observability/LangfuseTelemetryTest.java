@@ -521,12 +521,17 @@ class LangfuseTelemetryTest {
         var builder = RestClients.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         var telemetry = new LangfuseTelemetry(MAPPER, enabledEnvironment()::get, Runnable::run, builder::build);
-        server.expect(requestTo(PROMPTS + "/coach.direct.correction%2Bunsure?label=default"))
+        String name = "coach.direct.correction+한 글/%2F:~*";
+        server.expect(request -> {
+            assertThat(request.getURI().getRawPath()).contains("%2B", "%20", "%2F%252F%3A");
+            assertThat(request.getURI().getPath()).isEqualTo(java.net.URI.create(PROMPTS).getPath() + "/" + name);
+            assertThat(request.getURI().getQuery()).isEqualTo("label=default");
+        })
                 .andRespond(withSuccess("{\"version\":2,\"prompt\":\"조립본\"}", MediaType.APPLICATION_JSON));
         server.expect(requestTo(TRACES)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
         telemetry.record(call(LlmStep.COACH_TURN, null)
-                .withPrompt(new LlmPrompt("coach.direct.correction+unsure", "조립본")));
+                .withPrompt(new LlmPrompt(name, "조립본")));
 
         server.verify();
     }

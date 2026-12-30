@@ -1,0 +1,2 @@
+# 배우 기억 네 칸(practice.memory). 바깥 호출이 없어 게이트와 저장 사이의 창이 좁다.
+coaching.memory.ActorMemoryService|403|account_deactivated | 1 | 제외: 게이트가 먼저 같은 403 을 낸다. 여기까지 오려면 게이트를 지난 뒤 다른 기기의 탈퇴가 커밋돼야 하고, 그 사이에는 바깥 호출도 없어 API 만으로는 만들 수 없다.

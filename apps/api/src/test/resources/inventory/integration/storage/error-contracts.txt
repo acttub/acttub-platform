@@ -1,0 +1,2 @@
+integration.storage.UploadedPhoto|503|photo_check_busy | 1 | integration.storage.UploadedPhotoTest
+integration.storage.UploadedVideo|503|video_check_busy | 1 | integration.storage.UploadedVideoTest

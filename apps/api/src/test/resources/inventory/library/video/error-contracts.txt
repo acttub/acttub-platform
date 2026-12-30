@@ -1,0 +1,11 @@
+# 영상 보관함(practice.record, practice.library). 사용처는 조회 응답에서 보고 오류 본문은 코드 하나다.
+library.video.VideoService|404|upload_intent_not_found | 2 | library.video.VideoLibraryIT
+library.video.VideoService|404|video_not_found | 1 | library.video.VideoLibraryIT
+library.video.VideoService|422|request_fingerprint_mismatch | 1 | library.video.VideoLibraryIT
+library.video.VideoService|422|upload_expired | 2 | library.video.VideoLibraryIT
+library.video.VideoService|422|video_in_use | 1 | library.video.VideoLibraryIT
+library.video.VideoService|409|video_in_public_entry | 1 | library.video.VideoLibraryIT
+library.video.VideoService|422|video_not_ready | 3 | library.video.VideoLibraryIT
+library.video.VideoService|422|video_quota | 2 | library.video.VideoLibraryIT
+library.video.VideoService|422|video_too_large | 1 | library.video.VideoLibraryIT
+library.video.VideoService|422|video_too_long | 1 | library.video.VideoLibraryIT

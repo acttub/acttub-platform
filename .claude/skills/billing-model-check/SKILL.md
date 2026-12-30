@@ -115,17 +115,17 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
 
 | 파일 | 메서드 |
 |---|---|
-| `app/CheckoutService.java` | startCheckout, complete, register, retryWithNewCard |
-| `app/SubscriptionService.java` | cancel, renew, refundedAtToss, serveRecorded, applyRenewal, charge, recheck, ask, recordDone, alertRefund |
-| `app/StoreBillingService.java` | apply(스토어 상태를 저장할지 가르는 조건) |
-| `app/RenewalWorker.java` | runOnce, process, reconcile, reconcileClaimed |
-| `adapter/sched/BillingRenewalScheduler.java` | runOnce 를 할 일이 없을 때까지 부르는 고리 |
-| `adapter/db/PostgresBillingRepository.java` | openCheckout, claimCheckout, finishCheckout, saveCard, saveStore, expireStore, openFirstPayment, finishFirstPayment, finishRenewal, finishPaid, advance, markPastDue, expire, dropUnpaidKey, cancel, claimDue, claim, release, insertPayment, findPayment, hasUnresolvedPayment, lastPayment, lastServedPayment, finishPayment, claimUnknownPayment, claimUnsettledPayment, markRefundAlerted |
-| `adapter/db/PostgresBillingStatusTransitions.java` | activate, advance, markPastDue, expire, cancel, expireForWithdrawal, claimCheckout, finishCheckout, closeOpenCheckoutsForWithdrawal |
-| `adapter/db/BillingSubscriptionJpaRepository.java`, `BillingPaymentJpaRepository.java`, `BillingCheckoutJpaRepository.java` | 위 메서드가 쓰는 SQL |
-| `adapter/db/PostgresBillingAccountErasure.java` | erase(탈퇴 트랜잭션의 결제 단계) |
-| `adapter/toss/TossBillingGateway.java` | approve 의 결과 분류(승인·거절·결과 모름), lookup(승인하지 않는 조회) |
-| `domain/BillingRules.java` | RETRY_DELAY, MAX_RETRIES, MAX_UNKNOWN_CHECKS, APPROVAL_RETRY_WINDOW, CHECKOUT_TTL, firstOrderId, renewalOrderId, pro |
+| `CheckoutService.java` | startCheckout, complete, register, retryWithNewCard |
+| `SubscriptionService.java` | cancel, renew, refundedAtToss, serveRecorded, applyRenewal, charge, recheck, ask, recordDone, alertRefund |
+| `StoreBillingService.java` | apply(스토어 상태를 저장할지 가르는 조건) |
+| `RenewalWorker.java` | runOnce, process, reconcile, reconcileClaimed |
+| `BillingRenewalScheduler.java` | runOnce 를 할 일이 없을 때까지 부르는 고리 |
+| `BillingRepository.java` | openCheckout, claimCheckout, finishCheckout, saveCard, saveStore, expireStore, openFirstPayment, finishFirstPayment, finishRenewal, finishPaid, advance, markPastDue, expire, dropUnpaidKey, cancel, claimDue, claim, release, insertPayment, findPayment, hasUnresolvedPayment, lastPayment, lastServedPayment, finishPayment, claimUnknownPayment, claimUnsettledPayment, markRefundAlerted |
+| `PostgresBillingStatusTransitions.java` | activate, advance, markPastDue, expire, cancel, expireForWithdrawal, claimCheckout, finishCheckout, closeOpenCheckoutsForWithdrawal |
+| `BillingSubscriptionJpaRepository.java`, `BillingPaymentJpaRepository.java`, `BillingCheckoutJpaRepository.java` | 위 메서드가 쓰는 SQL(스토어 구독 저장과 세 가지 점유 포함) |
+| `PostgresBillingAccountErasure.java` | erase(탈퇴 트랜잭션의 결제 단계) |
+| `TossBillingGateway.java` | approve 의 결과 분류(승인·거절·결과 모름), lookup(승인하지 않는 조회) |
+| `BillingRules.java` | RETRY_DELAY, MAX_RETRIES, MAX_UNKNOWN_CHECKS, APPROVAL_RETRY_WINDOW, CHECKOUT_TTL, firstOrderId, renewalOrderId, pro |
 
 `sync:` 는 모델이 아래 파일들을 그린다고 마지막으로 확인한 커밋이고, 줄마다 앞의 값은 그때 그 파일의 내용 해시(git blob 앞
 12자리)다. run.sh 는 커밋이 아니라 내용 해시를 견주므로 squash merge 로 `sync:` 커밋이 dev 에 없어도 알림이 맞다. 브랜치에서
@@ -133,20 +133,20 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
 
 <!-- coverage:start -->
 ```
-sync: d7953893e
-c06630d5b80d apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/CheckoutService.java
-01bfbba25157 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/SubscriptionService.java
-2fba370db872 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/RenewalWorker.java
-fad66e26a278 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/app/StoreBillingService.java
-49c7adb3ff7d apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/sched/BillingRenewalScheduler.java
-66096b56310e apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingRepository.java
-ba93500f259b apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingStatusTransitions.java
-104ef63841bf apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingSubscriptionJpaRepository.java
-b49def705ada apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingPaymentJpaRepository.java
-f93ef46c1ac1 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/BillingCheckoutJpaRepository.java
-11c50fd1037c apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/db/PostgresBillingAccountErasure.java
-4c9716b18693 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/adapter/toss/TossBillingGateway.java
-67cecce7dd0f apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/domain/BillingRules.java
+sync: 027a7ba00
+f8568f302d10 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/CheckoutService.java
+93e6eb0adfe3 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/SubscriptionService.java
+07277933af65 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/RenewalWorker.java
+6adf1a585318 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/StoreBillingService.java
+06a1f0aaad5a apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRenewalScheduler.java
+7d0018bb8ab7 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRepository.java
+22bcdc64b2fc apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/PostgresBillingStatusTransitions.java
+6b8ebf4d05ac apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingSubscriptionJpaRepository.java
+0cfd95113636 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingPaymentJpaRepository.java
+b884f117e34d apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingCheckoutJpaRepository.java
+df5de699e5f0 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/PostgresBillingAccountErasure.java
+e0ef82120531 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/TossBillingGateway.java
+f561befeb243 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRules.java
 33cd6bef38b3 docs/specs/billing/subscription.md
 ```
 <!-- coverage:end -->

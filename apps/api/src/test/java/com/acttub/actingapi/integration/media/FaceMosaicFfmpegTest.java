@@ -3,6 +3,7 @@ package com.acttub.actingapi.integration.media;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.mockStatic;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,6 +38,19 @@ class FaceMosaicFfmpegTest {
         assertThat(maxStep(frame, 230)).isLessThan(64);
         assertThat(maxStep(frame, 320)).isGreaterThan(100);
         Files.delete(out);
+    }
+
+    @Test void aNativeFailureDuringDrawingDiscardsThePartialCopy() throws Exception {
+        Path source = video("take");
+        var renderer = new FaceMosaicRenderer(() -> (bgr, width, height) -> List.of(new FaceDetector.Box(10, 10, 40, 40)));
+        try (var runtime = mockStatic(OpenCvRuntime.class)) {
+            runtime.when(OpenCvRuntime::load).thenCallRealMethod().thenThrow(new UnsatisfiedLinkError("unavailable"));
+            assertThatThrownBy(() -> renderer.render(source))
+                    .isInstanceOf(IllegalStateException.class).hasCauseInstanceOf(UnsatisfiedLinkError.class);
+        }
+        try (var files = Files.list(temporary)) {
+            assertThat(files).containsExactly(source);
+        }
     }
 
     @Test void aVideoWhoseSoundTrackIsEmptyKeepsItsLength() throws Exception {

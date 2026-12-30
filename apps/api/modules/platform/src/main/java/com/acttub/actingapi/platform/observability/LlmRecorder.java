@@ -11,13 +11,7 @@ import java.util.function.Supplier;
  * 모델을 한 번 부르고 그 호출을 {@link LlmTelemetry} 에 남긴다. 시간을 재고, 성공과 실패를 같은 모양으로 적고, 실패는 종류만 적은 뒤
  * 다시 던진다. 여러 호출을 한 건으로 묶는 기록(코치 턴)은 부르는 쪽이 직접 만든다.
  */
-public final class LlmRecorder {
-    private final LlmTelemetry telemetry;
-
-    public LlmRecorder(LlmTelemetry telemetry) {
-        this.telemetry = telemetry;
-    }
-
+public record LlmRecorder(LlmTelemetry telemetry) {
     /**
      * 부르기 전에 아는 것.
      *

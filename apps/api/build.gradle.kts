@@ -73,6 +73,7 @@ dependencies {
     }
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testImplementation("org.wiremock:wiremock-standalone:3.13.3") // Apache-2.0
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
     // 패키지 순환과 층 방향을 CI 에서 빨간불로 잡는다 (docs/ARCHITECTURE.md 「api 층 규칙」).
@@ -88,7 +89,33 @@ val firstHalf = listOf("account", "coaching", "community").map { "com/acttub/act
 // 저장소 문서만 바뀐 PR 은 그 문서를 읽는 시험만 돌린다(-PtestTag=docs, DocsTagTest).
 val testTag = providers.gradleProperty("testTag").orNull
 
+fun JavaForkOptions.configureTestDocker() {
+    // testcontainers 가 쓰는 docker-java 는 기본 Docker API 버전이 1.32 인데,
+    // 최신 Docker Engine 은 그 버전을 400 으로 거부한다("Could not find a valid Docker environment"
+    // 로 보인다). 최소로 올려 준다.
+    // 환경변수가 이미 있으면 그 값을 존중하되, 시스템 프로퍼티에는 항상 같은 값을 넣는다.
+    // docker-java 는 api.version 시스템 프로퍼티를 우선 보므로, 환경변수만 있으면
+    // 기본 1.32 로 접속하다 최신 Engine 에서 400 을 받는다.
+    val dockerApiVersion = System.getenv("DOCKER_API_VERSION") ?: "1.41"
+    environment("DOCKER_API_VERSION", dockerApiVersion)
+    systemProperty("api.version", dockerApiVersion)
+    // Docker Desktop(macOS)은 소켓을 ~/.docker/run/docker.sock 에 둔다.
+    val desktopSocket = File(System.getProperty("user.home"), ".docker/run/docker.sock")
+    if (System.getenv("DOCKER_HOST") == null && desktopSocket.exists()) {
+        environment("DOCKER_HOST", "unix://${desktopSocket.absolutePath}")
+        environment("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
+    }
+}
+
+tasks.register<JavaExec>("regenerateFingerprint") {
+    configureTestDocker()
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.acttub.actingapi.flyway.FlywaySupport"
+}
+
 tasks.withType<Test>().configureEach {
+    configureTestDocker()
     useJUnitPlatform { testTag?.let { includeTags(it) } }
     when (val half = providers.gradleProperty("testHalf").orNull) {
         null -> {}
@@ -128,21 +155,6 @@ tasks.withType<Test>().configureEach {
     // 기록을 지우지 않게 주소를 비운다(BackgroundSchedulesIT 가 지우기 작업을 매초 돌린다).
     environment("LANGFUSE_HOST", "")
 
-    // testcontainers 가 쓰는 docker-java 는 기본 Docker API 버전이 1.32 인데,
-    // 최신 Docker Engine 은 그 버전을 400 으로 거부한다("Could not find a valid Docker environment"
-    // 로 보인다). 최소로 올려 준다. 환경변수가 이미 있으면 그쪽을 존중한다.
-    // 환경변수가 이미 있으면 그 값을 존중하되, 시스템 프로퍼티에는 항상 같은 값을 넣는다.
-    // docker-java 는 api.version 시스템 프로퍼티를 우선 보므로, 환경변수만 있으면
-    // 기본 1.32 로 접속하다 최신 Engine 에서 400 을 받는다.
-    val dockerApiVersion = System.getenv("DOCKER_API_VERSION") ?: "1.41"
-    environment("DOCKER_API_VERSION", dockerApiVersion)
-    systemProperty("api.version", dockerApiVersion)
-    // Docker Desktop(macOS)은 소켓을 ~/.docker/run/docker.sock 에 둔다.
-    val desktopSocket = File(System.getProperty("user.home"), ".docker/run/docker.sock")
-    if (System.getenv("DOCKER_HOST") == null && desktopSocket.exists()) {
-        environment("DOCKER_HOST", "unix://${desktopSocket.absolutePath}")
-        environment("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
-    }
     testLogging {
         events("passed", "skipped", "failed")
         showStandardStreams = false
@@ -152,7 +164,7 @@ tasks.withType<Test>().configureEach {
 
 // `./gradlew test jacocoTestReport` → build/reports/jacoco/test/ (html, Sonar 가 읽는 xml).
 // 시험은 모두 이 프로젝트에 있으므로 모듈의 클래스도 이 보고서가 함께 센다.
-// schema(JPA 엔티티·JpaConverter)는 JPQL 이 이름으로만 참조해 0% 로 잡히는 선언이라 뺀다.
+// platform/schema와 operation/schema를 뺀다. 각 기능 패키지에 둔 엔티티는 보고서에 포함한다.
 tasks.named<JacocoReport>("jacocoTestReport") {
     reports {
         xml.required = true

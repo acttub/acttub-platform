@@ -14,8 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.CloudVoiceRepository;
-import com.acttub.actingapi.reading.reading.app.CloudVoiceRepository.CacheEntry;
+import com.acttub.actingapi.reading.reading.CloudVoices.CacheEntry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +30,7 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
     private static final LocalDate DAY = LocalDate.of(2026, 11, 25);
 
     @Autowired
-    CloudVoiceRepository voices;
+    CloudVoices voices;
 
     private UUID owner;
 

@@ -1,0 +1,9 @@
+# 친구 초대(SOMA-865).
+billing.invite.InviteService|404|invite_unavailable | 1 | billing.invite.InviteServiceTest
+billing.invite.InviteService|403|invite_member_required | 1 | billing.invite.InviteServiceTest
+billing.invite.InviteService|404|invite_code_not_found | 1 | billing.invite.InviteServiceTest
+billing.invite.InviteService|409|own_invite_code | 1 | billing.invite.InviteServiceTest
+billing.invite.InviteService|409|invite_already_redeemed | 1 | billing.invite.InviteServiceTest
+billing.invite.InviteService|409|invite_window_closed | 1 | billing.invite.InviteServiceTest
+billing.invite.InviteService|403|account_deactivated | 1 | billing.invite.InviteServiceTest
+billing.invite.InviteController|429|rate limit exceeded | 1 | 제외: 공용 FixedWindowRateLimiter 의 거절 — 리미터와 다른 컨트롤러의 같은 응답이 단언한다

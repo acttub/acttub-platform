@@ -9,13 +9,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.coaching.coach.CoachStoreFixture.Race;
 import com.acttub.actingapi.coaching.coach.CoachStoreFixture.Sent;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository.NewNote;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository.NoteView;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Saved;
+import com.acttub.actingapi.coaching.coach.ConversationRepository.NewNote;
+import com.acttub.actingapi.coaching.coach.ConversationRepository.NoteView;
+import com.acttub.actingapi.coaching.coach.ConversationRepository.Saved;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

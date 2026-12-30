@@ -15,10 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdateWorker;
-import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdates;
-import com.acttub.actingapi.coaching.memory.domain.ActorMemoryFields;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.integration.llm.GeneratedText;
 import com.acttub.actingapi.integration.llm.TextGenerator;
 import com.acttub.actingapi.integration.llm.TokenUsage;
@@ -42,7 +39,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
-import com.acttub.actingapi.coaching.coach.app.ScriptedCoach;
+import com.acttub.actingapi.coaching.coach.ScriptedCoach;
 
 /**
  * practice.memory 의 「검증 방법」 가운데 <b>서버</b> 항목을 HTTP 와 실제 Postgres 로 본다 —

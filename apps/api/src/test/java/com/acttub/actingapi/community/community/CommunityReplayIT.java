@@ -16,11 +16,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.community.community.app.CommunityRepository;
-import com.acttub.actingapi.community.community.app.CommunityRepository.NewPost;
-import com.acttub.actingapi.community.community.app.CommunityRepository.WriteRequest;
-import com.acttub.actingapi.community.community.app.DuplicateRequest;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.community.community.CommunityRepository.NewPost;
+import com.acttub.actingapi.community.community.CommunityRepository.WriteRequest;
 import com.acttub.actingapi.support.AccountFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

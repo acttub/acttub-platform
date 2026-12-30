@@ -1,0 +1,4 @@
+content.poster.PosterService|404|poster_not_found | 1 | content.poster.PosterEndpointIT
+content.poster.PosterService|413|upload_too_large | 1 | content.poster.PosterEndpointIT
+content.poster.PosterService|415|unsupported_media_type | 1 | content.poster.PosterEndpointIT
+content.poster.PosterService|422|duplicate_poster | 1 | content.poster.PosterEndpointIT

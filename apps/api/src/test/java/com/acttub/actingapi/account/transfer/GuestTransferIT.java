@@ -23,10 +23,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntSupplier;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.notification.push.app.PushTarget;
-import com.acttub.actingapi.notification.push.app.PushTokenRepository;
-import com.acttub.actingapi.account.transfer.app.TransferCodeRepository;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.notification.push.PushTarget;
+import com.acttub.actingapi.notification.push.PushTokenRepository;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.PostgresContainerSupport;
@@ -83,7 +82,7 @@ class GuestTransferIT {
     PushTokenRepository pushTokens;
 
     @Autowired
-    TransferCodeRepository codes;
+    PostgresTransferCodeRepository codes;
 
     private String address;
 

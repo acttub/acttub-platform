@@ -7,7 +7,7 @@ import java.lang.reflect.Method;
 import java.util.Arrays;
 
 import com.acttub.actingapi.support.ProductionClasses;
-import com.acttub.actingapi.account.auth.app.AuthRepository;
+import com.acttub.actingapi.account.auth.AuthFixtures;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,10 +21,10 @@ class TransferredGuestsOwnershipTest {
         JavaClasses production = ProductionClasses.get();
 
         classes().that().implement(TransferredGuests.class)
-                .should().resideInAPackage("com.acttub.actingapi.account.transfer.adapter..")
+                .should().resideInAPackage("com.acttub.actingapi.account.transfer")
                 .check(production);
         assertThat(methodNames(AuthenticatedUsers.class)).containsExactly("find");
-        assertThat(methodNames(AuthRepository.class)).doesNotContain("transferredGuest");
+        assertThat(methodNames(AuthFixtures.repositoryType())).doesNotContain("transferredGuest");
     }
 
     private static java.util.List<String> methodNames(Class<?> port) {

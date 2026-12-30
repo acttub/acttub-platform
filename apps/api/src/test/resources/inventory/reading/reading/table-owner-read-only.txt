@@ -1,0 +1,6 @@
+상한 5
+reading/reading/ReadingRecordingJpaRepository.java users
+reading/reading/ScriptImportJpaRepository.java ai_jobs
+reading/reading/ScriptImportJpaRepository.java users
+reading/reading/ScriptUploadJpaRepository.java consent_documents
+reading/reading/ScriptUploadJpaRepository.java user_consents

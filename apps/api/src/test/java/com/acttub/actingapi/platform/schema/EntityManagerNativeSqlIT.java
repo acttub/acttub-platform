@@ -10,8 +10,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.account.auth.schema.UserEntity;
-import com.acttub.actingapi.notification.push.schema.PushTokenEntity;
+import com.acttub.actingapi.account.auth.AuthFixtures;
+import com.acttub.actingapi.notification.push.PushFixtures;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Query;
@@ -68,13 +68,7 @@ class EntityManagerNativeSqlIT {
         assertThat(reboundId).isEqualTo(firstId);
         inTransaction(() -> {
             entityManager.clear();
-            PushTokenEntity loaded = entityManager.find(PushTokenEntity.class, firstId);
-            assertThat(loaded.getId()).isEqualTo(firstId);
-            assertThat(loaded.getUserId()).isEqualTo(secondUser);
-            assertThat(loaded.getToken()).isEqualTo(token);
-            assertThat(loaded.getPlatform()).isEqualTo("android");
-            assertThat(loaded.getCreatedAt()).isNotNull();
-            assertThat(loaded.getUpdatedAt()).isNotNull();
+            PushFixtures.assertRebound(entityManager, firstId, secondUser, token);
         });
     }
 
@@ -132,17 +126,17 @@ class EntityManagerNativeSqlIT {
         UUID userId = UUID.randomUUID();
 
         inTransaction(() -> {
-            UserEntity managed = new UserEntity(
+            var managed = AuthFixtures.user(
                     userId, "native-cache@example.test", UserStatus.ACTIVE);
             entityManager.persist(managed);
             entityManager.flush();
 
             updateEmail(userId, "native-changed@example.test");
-            assertThat(entityManager.find(UserEntity.class, userId).getEmail())
+            assertThat(AuthFixtures.email(entityManager, userId))
                     .isEqualTo("native-cache@example.test");
 
             entityManager.clear();
-            assertThat(entityManager.find(UserEntity.class, userId).getEmail())
+            assertThat(AuthFixtures.email(entityManager, userId))
                     .isEqualTo("native-changed@example.test");
         });
     }

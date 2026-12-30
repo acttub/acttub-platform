@@ -31,35 +31,42 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import com.acttub.actingapi.account.portfolio.domain.CreditRules;
-import com.acttub.actingapi.billing.billing.app.PgReviewResult;
-import com.acttub.actingapi.billing.billing.app.PgReviewService;
-import com.acttub.actingapi.billing.billing.app.PgReviewSessions;
-import com.acttub.actingapi.coaching.coach.app.ConversationService;
-import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
-import com.acttub.actingapi.coaching.practice.domain.PracticeRules;
-import com.acttub.actingapi.community.challenge.domain.ChallengeRules;
-import com.acttub.actingapi.community.community.app.CommunityImageService;
-import com.acttub.actingapi.content.ads.domain.AdRules;
-import com.acttub.actingapi.content.ads.domain.AdSize;
-import com.acttub.actingapi.content.ads.domain.AdSlot;
-import com.acttub.actingapi.content.audition.domain.AuditionRules;
-import com.acttub.actingapi.content.support.app.SupportInquiryRules;
-import com.acttub.actingapi.library.video.domain.VideoRules;
+import com.acttub.actingapi.account.portfolio.CreditRules;
+
+import com.acttub.actingapi.billing.billing.PgReviewResult;
+import com.acttub.actingapi.billing.billing.PgReviewService;
+import com.acttub.actingapi.billing.billing.PgReviewSessions;
+
+import com.acttub.actingapi.coaching.coach.ConversationService;
+import com.acttub.actingapi.coaching.coach.ReplyBudget;
+import com.acttub.actingapi.coaching.practice.PracticeRules;
+
+import com.acttub.actingapi.community.challenge.ChallengeRules;
+import com.acttub.actingapi.community.community.CommunityImageService;
+
+import com.acttub.actingapi.content.ads.AdRules;
+import com.acttub.actingapi.content.ads.AdSize;
+import com.acttub.actingapi.content.ads.AdSlot;
+import com.acttub.actingapi.content.audition.AuditionRules;
+import com.acttub.actingapi.content.support.SupportInquiryRules;
+
+import com.acttub.actingapi.library.video.VideoRules;
+
 import com.acttub.actingapi.platform.schema.AccountCleanupKind;
 import com.acttub.actingapi.platform.schema.PgEnum;
 import com.acttub.actingapi.platform.schema.PortfolioCreditKind;
 import com.acttub.actingapi.platform.security.AccessGate;
-import com.acttub.actingapi.reading.reading.app.RetranscribeWorker;
-import com.acttub.actingapi.reading.reading.app.script.ScriptPlan;
-import com.acttub.actingapi.reading.reading.domain.LineMatch;
-import com.acttub.actingapi.reading.reading.domain.ReadingVoiceMaterial;
-import com.acttub.actingapi.reading.reading.domain.RecordingRules;
-import com.acttub.actingapi.reading.reading.domain.SessionPlan;
-import com.acttub.actingapi.reading.reading.domain.script.CocreateRules;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptFileRules;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptRules;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptSplitRules;
+
+import com.acttub.actingapi.reading.reading.RetranscribeWorker;
+import com.acttub.actingapi.reading.reading.ScriptPlan;
+import com.acttub.actingapi.reading.reading.LineMatch;
+import com.acttub.actingapi.reading.reading.ReadingVoiceMaterial;
+import com.acttub.actingapi.reading.reading.RecordingRules;
+import com.acttub.actingapi.reading.reading.SessionPlan;
+import com.acttub.actingapi.reading.reading.CocreateRules;
+import com.acttub.actingapi.reading.reading.ScriptFileRules;
+import com.acttub.actingapi.reading.reading.ScriptRules;
+import com.acttub.actingapi.reading.reading.ScriptSplitRules;
 
 /**
  * 스펙이 글로 적은 한도 숫자·값 목록이 코드의 값과 같다. 값을 쓰는 것은 코드이고 스펙은 그 값을 사람이 읽는 말로 옮긴다.
@@ -143,8 +150,8 @@ class SpecValueTest {
 
     private static final String READING = "docs/specs/reading/";
     private static final String DOCUMENT = "integration.document.DocumentText";
-    private static final String S3_PRO = "reading.reading.app.S3ProVoiceEngine";
-    private static final String CLOUD_VOICE = "reading.reading.app.CloudVoiceService";
+    private static final String S3_PRO = "reading.reading.S3ProVoiceEngine";
+    private static final String CLOUD_VOICE = "reading.reading.CloudVoiceService";
 
     private static final String ACCOUNT = "docs/specs/account/";
 
@@ -164,9 +171,9 @@ class SpecValueTest {
         long videoMinutes = exact(VideoRules.DURATION_MAX_MS, 60_000);
         long videoMib = exact(VideoRules.FILE_MAX_BYTES, MIB);
         long intentMinutes = minutes(VideoRules.INTENT_TTL);
-        long boostGap = longConstant("community.challenge.adapter.db.UnseenEntryBoost", "GAP");
+        long boostGap = longConstant("community.challenge.UnseenEntryBoost", "GAP");
         long boostSlots = Long.parseLong(property("CHALLENGE_UNSEEN_BOOST_SLOTS"));
-        long privacyCoversReading = longConstant("account.consent.adapter.db.PostgresReadingConsents",
+        long privacyCoversReading = longConstant("account.consent.PostgresReadingConsents",
                 "PRIVACY_COVERS_READING_FROM");
         String community = "docs/specs/community/README.md";
         return List.of(
@@ -206,11 +213,11 @@ class SpecValueTest {
                 number(PRACTICE + "coach.md", "(\\d+)자 답: 200", actorText),
                 number(PRACTICE + "coach.md", "200\\. (\\d+)자: 422", actorText + 1),
                 number(PRACTICE + "coach.md", "영상이 (\\d+)초 미만이면\\(`DirectVideoPracticeLoop.MIN_ACTING_MS`",
-                        exact(longConstant("coaching.coach.app.DirectVideoPracticeLoop", "MIN_ACTING_MS"), 1000)),
+                        exact(longConstant("coaching.coach.DirectVideoPracticeLoop", "MIN_ACTING_MS"), 1000)),
 
                 // practice.record — 영상 형식·길이·크기·총량, 올릴 자리 시한, 정리 주기
                 list(PRACTICE + "record.md", "`content_type`\\(([^)]+)\\)",
-                        (Set<?>) constant("library.video.domain.VideoRules", "ALLOWED")),
+                        (Set<?>) constant("library.video.VideoRules", "ALLOWED")),
                 number(PRACTICE + "record.md", "형식은 MP4·MOV, 길이 (\\d+)분", videoMinutes),
                 number(PRACTICE + "record.md", "\\((\\d+)분까지 올릴 수 있어요\\)", videoMinutes),
                 number(PRACTICE + "record.md", "(\\d+)분을 넘음", videoMinutes),
@@ -331,15 +338,15 @@ class SpecValueTest {
                 number(READING + "cloud-voice.md", "요청 마감 (\\d+)초 전", duration(CLOUD_VOICE, "PAID_RESERVE").toSeconds()),
                 number(READING + "cloud-voice.md", "남은 시간이 (\\d+)초보다", duration(S3_PRO, "MIN_REMAINING").toSeconds()),
                 number(READING + "cloud-voice.md", "Fish 무료는 서버에서 동시에 (\\d+)개까지",
-                        longConstant("reading.reading.adapter.voice.FishVoiceStage", "MAX_IN_FLIGHT")),
+                        longConstant("reading.reading.FishVoiceStage", "MAX_IN_FLIGHT")),
                 number(READING + "cloud-voice.md", "상대 대사 0~(\\d+)줄 앞", longConstant(CLOUD_VOICE, "NOW_AHEAD_LINES")),
                 number(READING + "cloud-voice.md", "(\\d+)줄 넘게 앞선 줄", longConstant(CLOUD_VOICE, "MAX_AHEAD_LINES")),
                 number(READING + "cloud-voice.md", "(\\d+)초마다 다시 본다", exact(longConstant(CLOUD_VOICE, "HOLD_POLL_MILLIS"), 1000)),
                 number(READING + "cloud-voice.md", "(\\d+)초가 지나도 못 만들면", exact(longConstant(CLOUD_VOICE, "HOLD_MILLIS"), 1000)),
                 number(READING + "cloud-voice.md", "(\\d+)자를 넘는 줄은 Gemini와 같은 규칙",
-                        longConstant("reading.reading.app.VoiceChunks", "CHARS")),
-                number(READING + "cloud-voice.md", "크기를 (-\\d+) LUFS", longConstant("reading.reading.app.Loudness", "TARGET_LUFS")),
-                number(READING + "cloud-voice.md", "봉우리가 (-\\d+) dBFS", longConstant("reading.reading.app.Loudness", "PEAK_CEILING_DBFS")),
+                        longConstant("reading.reading.VoiceChunks", "CHARS")),
+                number(READING + "cloud-voice.md", "크기를 (-\\d+) LUFS", longConstant("reading.reading.Loudness", "TARGET_LUFS")),
+                number(READING + "cloud-voice.md", "봉우리가 (-\\d+) dBFS", longConstant("reading.reading.Loudness", "PEAK_CEILING_DBFS")),
                 number(READING + "cloud-voice.md", "\\| 402와 400이 아닌 그 밖의 4xx \\| 다음 단계 \\| (\\d+)분 \\|",
                         minutes(duration(S3_PRO, "CLIENT_ERROR_CLOSE"))),
                 number(READING + "cloud-voice.md", "마지막 단계는 성공 없이 (\\d+)번 이어질", longConstant(S3_PRO, "LAST_STAGE_FAILURES")),
@@ -364,7 +371,7 @@ class SpecValueTest {
 
                 // account.portfolio·withdraw·consent
                 list(ACCOUNT + "portfolio.md", "저장 값은 ([a-z·]+)다", dbValues(PortfolioCreditKind.values())),
-                number(ACCOUNT + "login.md", "현재 판 모든 문서, (\\d+)개까지", longConstant("account.auth.adapter.web.AuthDtos", "DECISIONS_MAX")),
+                number(ACCOUNT + "login.md", "현재 판 모든 문서, (\\d+)개까지", longConstant("account.auth.AuthDtos", "DECISIONS_MAX")),
                 number(ACCOUNT + "portfolio.md", "소개글은 ([\\d,]+)자", CreditRules.INTRO_MAX),
                 number(ACCOUNT + "portfolio.md", "각 1~(\\d+)자", CreditRules.TEXT_MAX),
                 number(ACCOUNT + "portfolio.md", "경력은 (\\d+)개까지", CreditRules.CREDIT_MAX),
@@ -372,31 +379,31 @@ class SpecValueTest {
                 number(ACCOUNT + "portfolio.md", "사진은 (\\d+)장까지", CreditRules.PHOTO_MAX),
                 number(ACCOUNT + "portfolio.md", "최대 (\\d+)장, 순서 있음", CreditRules.PHOTO_MAX),
                 number(ACCOUNT + "portfolio.md", "주소를 받고 (\\d+)분 안에",
-                        minutes((Duration) constant("account.portfolio.app.PortfolioService", "PHOTO_UPLOAD_TTL"))),
+                        minutes((Duration) constant("account.portfolio.PortfolioService", "PHOTO_UPLOAD_TTL"))),
                 list(ACCOUNT + "withdraw.md", "`ck_account_cleanup_operations_kind`의 ([a-z_· ]+)\\)",
                         dbValues(AccountCleanupKind.values())),
                 number(ACCOUNT + "consent.md", "개인정보 수집·이용 동의 v(\\d+)부터", privacyCoversReading),
                 number(ACCOUNT + "consent.md", "v(\\d+) 이상 동의자", privacyCoversReading),
                 number(ACCOUNT + "consent.md", "묻기 시작부터 3주\\((\\d+)일\\)",
-                        days((Duration) constant("account.consent.app.ConsentService", "GATE_AFTER_ASKING"))),
+                        days((Duration) constant("account.consent.ConsentService", "GATE_AFTER_ASKING"))),
 
                 number(ACCOUNT + "notification.md", "가장 최근에 등록한 (\\d+)개만 두고",
-                        longConstant("notification.push.adapter.db.PostgresPushTokenRepository", "MAX_TOKENS_PER_USER")),
+                        longConstant("notification.push.PostgresPushTokenRepository", "MAX_TOKENS_PER_USER")),
                 // account.notification 의 푸시 영수증 확인(SOMA-1238)
                 number(ACCOUNT + "notification.md", "보낸 지 (\\d+)분 지난 ticket",
-                        minutes((Duration) constant("notification.push.app.PushReceiptService", "WAIT"))),
+                        minutes((Duration) constant("notification.push.PushReceiptService", "WAIT"))),
                 number(ACCOUNT + "notification.md", "보낸 지 (\\d+)분이 지나면 영수증을 읽는다",
-                        minutes((Duration) constant("notification.push.app.PushReceiptService", "WAIT"))),
+                        minutes((Duration) constant("notification.push.PushReceiptService", "WAIT"))),
                 number(ACCOUNT + "notification.md", "ticket\\(한 번에 (\\d+)개\\)",
-                        (int) constant("notification.push.app.PushReceiptService", "BATCH")),
+                        (int) constant("notification.push.PushReceiptService", "BATCH")),
                 number(ACCOUNT + "notification.md", "영수증을 (\\d+)시간 뒤에 지우므로",
-                        exact(((Duration) constant("notification.push.app.PushReceiptService", "EXPIRY")).toSeconds(), 60 * 60)),
+                        exact(((Duration) constant("notification.push.PushReceiptService", "EXPIRY")).toSeconds(), 60 * 60)),
                 number("apps/api/CONTRACT.md", "개인정보 수집·이용 동의 v(\\d+) 이상에 동의했으면", privacyCoversReading),
                 number("apps/api/CONTRACT.md", "개인정보 v(\\d+) 이상에 동의하지 않은 게스트", privacyCoversReading),
 
                 // challenge.browse·report
                 number(CHALLENGE + "browse.md", "대사 목록 응답: visible이고 삭제하지 않은 챌린지만 (\\d+)개씩",
-                        longConstant("community.challenge.adapter.db.PostgresChallengeBrowse", "PAGE_SIZE")),
+                        longConstant("community.challenge.ChallengeRepository", "PAGE_SIZE")),
                 number(CHALLENGE + "browse.md", "참여작 목록은 (\\d+)개씩", ChallengeRules.ENTRY_PAGE),
                 number(CHALLENGE + "browse.md", "처음 조회한 순서를 (\\d+)분 고정", minutes(ChallengeRules.RANKING_HOLD)),
                 number(CHALLENGE + "browse.md", "(\\d+)분이 지난 커서", minutes(ChallengeRules.RANKING_HOLD)),
@@ -422,7 +429,7 @@ class SpecValueTest {
                 number(CHALLENGE + "report.md", "하루 (\\d+)건까지", ChallengeRules.DAILY_REPORTS),
                 number(CHALLENGE + "report.md", "하루 (\\d+)번째: 429", ChallengeRules.DAILY_REPORTS + 1),
                 number(CHALLENGE + "report.md", "접수순 (\\d+)개씩",
-                        longConstant("community.challenge.adapter.db.PostgresEntryReportRepository", "PAGE")),
+                        longConstant("community.challenge.ReportRepository", "PAGE")),
 
                 // app.ads·audition·support-inquiry
                 text(APP + "ads.md", "LARGE_BANNER (\\d+x\\d+)", size(AdSize.LARGE_BANNER)),
@@ -445,7 +452,7 @@ class SpecValueTest {
                 number(APP + "support-inquiry.md", "새것부터 (\\d+)건", SupportInquiryRules.MINE_LIMIT),
                 number(APP + "support-inquiry.md", "`summary`\\(본문 앞 (\\d+)자", SupportInquiryRules.SUMMARY_CHARS),
                 number(APP + "support-inquiry.md", "본문 앞 (\\d+)자·문의 id",
-                        longConstant("content.support.adapter.slack.SlackSupportInquiryNotifier", "BODY_PREVIEW_CHARS")),
+                        longConstant("content.support.SlackSupportInquiryNotifier", "BODY_PREVIEW_CHARS")),
 
                 // billing.pg-review·subscription
                 number(BILLING + "pg-review.md", "월 ([\\d,]+)원\\(VAT", PgReviewResult.AMOUNT),
@@ -478,10 +485,10 @@ class SpecValueTest {
                 number(community, "글 사진은 (\\S+) 장까지", CommunityImageService.MAX_IMAGES_PER_POST),
                 number(community, "(\\d+)장 이상은 400", CommunityImageService.MAX_IMAGES_PER_POST + 1),
                 number(community, "한 사람이 (\\d+)장까지",
-                        longConstant("community.community.app.CommunityImageService", "PENDING_LIMIT")),
+                        longConstant("community.community.CommunityImageService", "PENDING_LIMIT")),
                 number(community, "`url`은 (\\d+)시간짜리 서명 주소", exact(CommunityImageService.VIEW_SECONDS, 3600)),
                 number(community, "서로 다른 (\\S+) 사람의 처리 전",
-                        longConstant("community.community.adapter.db.PostgresCommunityRepository", "AUTO_HIDE_REPORTERS")));
+                        longConstant("community.community.CommunityRepository", "AUTO_HIDE_REPORTERS")));
     }
 
     @Test

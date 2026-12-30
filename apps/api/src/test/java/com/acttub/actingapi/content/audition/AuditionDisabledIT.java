@@ -7,7 +7,6 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
-import com.acttub.actingapi.content.audition.app.AuditionService;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -44,7 +43,7 @@ class AuditionDisabledIT {
                 """, today.plusDays(5), today, OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
 
         assertThat(context.getBeanNamesForType(
-                Class.forName("com.acttub.actingapi.content.audition.adapter.sched.AuditionCollectScheduler")))
+                Class.forName("com.acttub.actingapi.content.audition.AuditionCollectScheduler")))
                 .isEmpty();
         assertThat(auditions.collect().stored()).isEmpty();
 

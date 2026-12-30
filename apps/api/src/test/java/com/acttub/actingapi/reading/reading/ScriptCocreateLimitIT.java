@@ -11,9 +11,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.platform.json.LenientJson;
-import com.acttub.actingapi.reading.reading.app.script.ScriptCocreateRepository;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -54,7 +53,7 @@ class ScriptCocreateLimitIT {
     @Autowired
     MutableClock clock;
     @Autowired
-    ScriptCocreateRepository cocreations;
+    ScriptCocreations cocreations;
 
     private UUID member;
 

@@ -7,7 +7,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.library.video.app.VideoRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,7 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 시한 지난 올리기 예약을 닫는 주기 작업의 저장소 쪽({@code VideoRepository.sweepExpiredIntents}). 옛 분석 워커의 정리와 함께
+ * 시한 지난 올리기 예약을 닫는 주기 작업의 저장소 쪽({@code VideoShelf.sweepExpiredIntents}). 옛 분석 워커의 정리와 함께
  * 돌던 동안의 시험은 옛 워커와 함께 지웠다(SOMA-1140). 정리는 사용자를 가리지 않으므로 같은 컨텍스트의 다른 테스트가 남긴 행도
  * 닫을 수 있다 — 그래서 이 테스트의 사용자 행만 센다.
  */
@@ -25,7 +24,7 @@ class UploadIntentSweepIT {
     private static final Instant NOW = Instant.parse("2026-11-25T03:00:00Z");
 
     @Autowired JdbcTemplate jdbc;
-    @Autowired VideoRepository videos;
+    @Autowired VideoShelf videos;
 
     private UUID userId;
 

@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
+import com.acttub.actingapi.support.MainSources;
 import com.acttub.actingapi.support.ProductionClasses;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -42,6 +43,17 @@ class ClasspathScanIT {
     @Autowired
     ApplicationContext context;
 
+    /** 기능을 한 패키지로 모아 파일 수가 달라져도 소스 한 개가 검사에서 빠지면 잡는다. */
+    @Test
+    void everyProductionSourceIsOnTheClasspath() {
+        Set<String> compiled = new TreeSet<>();
+        for (JavaClass type : CLASSES) {
+            String file = type.getSource().flatMap(source -> source.getFileName()).orElseThrow();
+            compiled.add(type.getPackageName().replace('.', '/') + "/" + file);
+        }
+        assertThat(compiled).as("클래스에서 읽은 소스 경로와 실제 main 소스").isEqualTo(MainSources.javaFiles().keySet());
+    }
+
     @Test
     void everyEntityClassIsManaged() {
         Set<String> declared = names(CLASSES.stream().filter(type -> type.isAnnotatedWith(Entity.class)));
@@ -50,7 +62,7 @@ class ClasspathScanIT {
                 .map(Class::getName)
                 .collect(Collectors.toCollection(TreeSet::new));
 
-        assertThat(declared).as("클래스 파일을 거의 못 찾았다. 가져오는 패키지가 빗나갔다").hasSizeGreaterThan(50);
+        assertThat(declared).as("JPA 엔티티를 찾지 못했다").isNotEmpty();
         assertThat(managed).as("@Entity 클래스와 JPA 가 관리하는 엔티티가 어긋난다. @EntityScan 목록을 본다").isEqualTo(declared);
         System.out.println("엔티티 " + declared.size());
     }
@@ -62,7 +74,7 @@ class ClasspathScanIT {
                 .filter(type -> type.isAssignableTo(Repository.class))
                 .filter(type -> !type.isAnnotatedWith(NoRepositoryBean.class)));
 
-        assertThat(declared).as("저장소 인터페이스를 거의 못 찾았다").hasSizeGreaterThan(30);
+        assertThat(declared).as("Spring Data 저장소를 찾지 못했다").isNotEmpty();
         assertThat(declared.stream().filter(name -> context.getBeanNamesForType(load(name)).length == 0))
                 .as("빈이 없는 저장소 인터페이스. 저장소 스캔(ActingApiApplication 의 패키지) 밖에 있다")
                 .isEmpty();
@@ -78,7 +90,7 @@ class ClasspathScanIT {
                 .filter(type -> type.isMetaAnnotatedWith(Component.class))
                 .filter(type -> !type.isMetaAnnotatedWith(Conditional.class)));
 
-        assertThat(declared).as("컴포넌트 클래스를 거의 못 찾았다").hasSizeGreaterThan(300);
+        assertThat(declared).as("조건 없는 컴포넌트를 찾지 못했다").isNotEmpty();
         assertThat(declared.stream().filter(name -> context.getBeanNamesForType(load(name)).length == 0))
                 .as("빈이 없는 컴포넌트. 컴포넌트 스캔(ActingApiApplication 의 패키지) 밖에 있다")
                 .isEmpty();

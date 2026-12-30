@@ -11,12 +11,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.community.challenge.app.EntryMedia;
-import com.acttub.actingapi.community.challenge.app.EntryRepository;
-import com.acttub.actingapi.community.challenge.app.NotificationPushWorker;
-import com.acttub.actingapi.notification.push.app.PushMessage;
-import com.acttub.actingapi.notification.push.app.PushSender;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.notification.push.PushMessage;
+import com.acttub.actingapi.notification.push.PushSender;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -79,7 +76,7 @@ class ChallengeNotificationIT {
     @Autowired JwtService jwt;
     @Autowired MutableClock clock;
     @Autowired NotificationPushWorker pushes;
-    @Autowired com.acttub.actingapi.community.challenge.app.EntryViewDigestWorker digest;
+    @Autowired com.acttub.actingapi.community.challenge.EntryViewDigestWorker digest;
     @Autowired EntryRepository entries;
     UUID me;
     String bearer;

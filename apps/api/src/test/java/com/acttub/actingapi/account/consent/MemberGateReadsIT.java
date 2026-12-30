@@ -2,16 +2,15 @@ package com.acttub.actingapi.account.consent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.account.consent.app.ConsentRepository;
-import com.acttub.actingapi.account.consent.app.ConsentService;
-import com.acttub.actingapi.account.consent.app.RecentConsentDocuments;
+import com.acttub.actingapi.account.auth.AgeConfirmation;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.security.CurrentUserService;
 import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
@@ -49,7 +48,13 @@ class MemberGateReadsIT {
     CurrentUserService currentUsers;
 
     @Autowired
-    ConsentRepository repository;
+    ConsentDocumentJpaRepository repository;
+
+    @Autowired
+    UserConsentJpaRepository decisions;
+
+    @Autowired
+    AgeConfirmation ages;
 
     @Autowired
     ProfileGate profiles;
@@ -72,8 +77,9 @@ class MemberGateReadsIT {
         AccountFixtures.passGate(jdbc, member);
         Clock clock = Clock.systemUTC();
         ConsentService consents = new ConsentService(
-                repository, new RecentConsentDocuments(repository, clock, Duration.ofSeconds(30)), List::of, clock,
-                (type, version) -> null);
+                repository, decisions, ages,
+                new RecentConsentDocuments(repository, clock, Duration.ofSeconds(30)),
+                mock(DeployedConsentNotices.class), clock, mock(DeployedReconsentSchedule.class));
         gate = new AccessGate(currentUsers, new FixedWindowRateLimiter(() -> 1L), consents, profiles, transactions);
         gate.gatedUser(request(member));
     }

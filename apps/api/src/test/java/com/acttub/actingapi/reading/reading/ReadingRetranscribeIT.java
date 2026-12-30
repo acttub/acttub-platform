@@ -14,11 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.app.PronunciationAudio;
-import com.acttub.actingapi.reading.reading.app.RetranscribeAudio;
-import com.acttub.actingapi.reading.reading.app.RetranscribeRepository;
-import com.acttub.actingapi.reading.reading.app.RetranscribeWorker;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -108,7 +104,7 @@ class ReadingRetranscribeIT {
     @Autowired
     RetranscribeWorker worker;
     @Autowired
-    RetranscribeRepository queue;
+    Retranscriptions queue;
 
     private UUID session;
     private List<UUID> ninaLines;

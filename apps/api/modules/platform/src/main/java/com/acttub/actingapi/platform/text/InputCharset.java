@@ -1,6 +1,7 @@
 package com.acttub.actingapi.platform.text;
 
-import com.acttub.actingapi.platform.web.ApiException;
+import static com.acttub.actingapi.platform.web.ApiException.refuseIf;
+
 import java.text.Normalizer;
 
 /**
@@ -25,14 +26,14 @@ public final class InputCharset {
      */
     public static void require(String... values) {
         for (String value : values) {
-            if (value != null && !value.isBlank() && !readable(value)) throw new ApiException(400, "unreadable_text");
+            refuseIf(value != null && !value.isBlank() && !readable(value), 400, "unreadable_text");
         }
     }
 
     /** {@link #require} 의 대본용: 문자 종류는 막지 않고 결합 기호·이모지 연결 글자·제어 문자를 쌓는 것만 막는다. */
     public static void requireNoStacking(String... values) {
         for (String value : values) {
-            if (value != null && stacked(value)) throw new ApiException(400, "unreadable_text");
+            refuseIf(value != null && stacked(value), 400, "unreadable_text");
         }
     }
 

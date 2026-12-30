@@ -1,0 +1,2 @@
+account/auth/PostgresAccountHousekeeping.java 1 남김: 오래 쉰 게스트 고르기(IdleGuests#find)는 다른 기능의 표(scripts·reading_sessions·reading_recordings·line_memorization 과 매핑을 내린 upload_intents, §5-1)를 함께 읽는다. 그 기능들에 이 조회를 내주는 Port 가 없다(§5-1)
+account/auth/UserJpaRepository.java 1 남김: 탈퇴가 users.email 과 users.nickname 을 한 문장으로 비운다. nickname 은 UserEntity 에 매핑하지 않는 칸이라(이름의 정본은 user_profiles.name, SOMA-528 결정 I-3) HQL 로 쓸 수 없다

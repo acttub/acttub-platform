@@ -1,6 +1,5 @@
 package com.acttub.actingapi.integration.media;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.file.Files;

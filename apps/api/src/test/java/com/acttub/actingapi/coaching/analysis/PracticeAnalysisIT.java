@@ -14,13 +14,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisContext;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisProcessor;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisResult;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisWorker;
-import com.acttub.actingapi.coaching.analysis.app.DurationResolver;
-import com.acttub.actingapi.coaching.analysis.app.PracticeAnalysisStore;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.integration.observation.ObservationItem;
 import com.acttub.actingapi.integration.observation.ObservationPack;
 import com.acttub.actingapi.integration.observation.SpeechAnalysis;

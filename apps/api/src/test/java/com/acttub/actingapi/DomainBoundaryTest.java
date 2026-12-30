@@ -42,7 +42,7 @@ import org.junit.jupiter.api.Test;
  *   기능이 있으면 아무 경계에도 걸리지 않는다.</li>
  * </ul>
  *
- * <p>한 모듈 안의 기능끼리와 층은 {@link PackageLayerTest}, 순환은 {@link PackageCycleTest}가 본다.
+ * <p>기능별 패키지와 공개 범위는 {@link PackageLayerTest}, 순환은 {@link PackageCycleTest}가 본다.
  */
 class DomainBoundaryTest {
 
@@ -69,7 +69,7 @@ class DomainBoundaryTest {
             }
         }
         assertThat(violations)
-                .as("settings.gradle.kts 에서 뒤에 있는 모듈을 쓴다. 쓰는 쪽이 자기 app 에 Port 를 두고 상대가 구현하게 해서 방향을 바꾼다")
+                .as("settings.gradle.kts 에서 뒤에 있는 모듈을 쓴다. 앞의 모듈에 필요한 포트를 선언하고 뒤의 모듈이 구현한다")
                 .isEmpty();
     }
 
@@ -109,10 +109,10 @@ class DomainBoundaryTest {
     void readsImportsAndFullNamesButNotComments() throws IOException {
         Map<String, Set<String>> names = referencedNames(Map.of("A.java", """
                 package com.acttub.actingapi.billing.billing;
-                import com.acttub.actingapi.content.admin.app.AdminService;
-                import static com.acttub.actingapi.content.ads.app.AdRules.LIMIT;
-                /** {@link com.acttub.actingapi.content.poster.app.Poster} */
-                class A { Object b = com.acttub.actingapi.content.blog.app.Blog.class; String c = "com.acttub.actingapi.content.support"; }
+                import com.acttub.actingapi.content.admin.AdminService;
+                import static com.acttub.actingapi.content.ads.AdRules.LINK_MAX;
+                /** {@link com.acttub.actingapi.content.poster.Poster} */
+                class A { Object b = com.acttub.actingapi.content.blog.BlogPost.class; String c = "com.acttub.actingapi.content.support"; }
                 """));
 
         assertThat(names.get("A.java")).anyMatch(name -> name.contains(".admin.")).anyMatch(name -> name.contains(".ads."))
@@ -173,7 +173,9 @@ class DomainBoundaryTest {
                 moduleOfFile.put(file.getKey(), module);
             }
         }
-        assertThat(sources).as("모듈 소스를 거의 못 찾았다. 경로가 빗나갔다").hasSizeGreaterThan(1000);
+        assertThat(new TreeSet<>(moduleOfFile.values()))
+                .as("참조를 검사한 소스의 모듈과 settings.gradle.kts의 모듈이 다르다")
+                .containsExactlyInAnyOrderElementsOf(modules());
 
         Map<String, Set<String>> used = new TreeMap<>();
         referencedNames(sources).forEach((file, names) -> {

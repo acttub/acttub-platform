@@ -8,15 +8,19 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.coach.app.ConversationService;
-import com.acttub.actingapi.coaching.practice.app.PracticeService;
-import com.acttub.actingapi.community.challenge.app.ChallengeRepository;
-import com.acttub.actingapi.library.video.app.VideoService;
-import com.acttub.actingapi.reading.reading.app.CloudVoiceService;
-import com.acttub.actingapi.reading.reading.app.script.ScriptPlan;
-import com.acttub.actingapi.reading.reading.app.script.ScriptService;
-import com.acttub.actingapi.reading.reading.domain.script.ScriptDraft;
+import com.acttub.actingapi.account.auth.JwtService;
+
+import com.acttub.actingapi.coaching.coach.ConversationService;
+import com.acttub.actingapi.coaching.practice.PracticeService;
+
+import com.acttub.actingapi.community.challenge.ChallengeRepository;
+
+import com.acttub.actingapi.library.video.VideoService;
+
+import com.acttub.actingapi.reading.reading.CloudVoiceService;
+import com.acttub.actingapi.reading.reading.ScriptPlan;
+import com.acttub.actingapi.reading.reading.ScriptService;
+import com.acttub.actingapi.reading.reading.ScriptDraft;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 

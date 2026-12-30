@@ -19,14 +19,21 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.acttub.actingapi.ActingApiApplication;
-import com.acttub.actingapi.content.admin.app.AdminMetricsRepository;
-import com.acttub.actingapi.content.admin.app.TeamFilter;
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.coach.app.CoachMemory;
-import com.acttub.actingapi.coaching.memory.app.ActorMemoryStore;
-import com.acttub.actingapi.account.auth.app.IdleGuests;
-import com.acttub.actingapi.notification.push.app.PushTokenRepository;
-import com.acttub.actingapi.account.transfer.app.MemoryOwnership;
+import com.acttub.actingapi.content.admin.AdminMetrics;
+import com.acttub.actingapi.content.admin.AdminMetricsRepository;
+import com.acttub.actingapi.content.admin.TeamFilter;
+
+import com.acttub.actingapi.account.auth.JwtService;
+
+import com.acttub.actingapi.coaching.coach.CoachMemory;
+import com.acttub.actingapi.coaching.memory.ActorMemoryStore;
+
+import com.acttub.actingapi.account.auth.IdleGuests;
+
+import com.acttub.actingapi.notification.push.PushTokenRepository;
+
+import com.acttub.actingapi.account.transfer.MemoryOwnership;
+
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.DefaultClientHeader;
 import com.acttub.actingapi.support.PostgresContainerSupport;
@@ -42,7 +49,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.annotation.JsonNaming;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -65,8 +74,15 @@ class LegacyStorageCompatibilityIT {
     private static final ObjectMapper MAPPER = JsonMapper.builder()
             .enable(SerializationFeature.INDENT_OUTPUT)
             .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+            // 포트가 돌려준 내부 값은 camelCase, 그 안의 HTTP 응답 두 타입만 snake_case 로 고정해 왔다.
+            .addMixIn(AdminMetrics.AdminTurn.class, SnakeCase.class)
+            .addMixIn(AdminMetrics.AdminAdvisorSession.class, SnakeCase.class)
             .build();
     private static final Path GOLDEN = Path.of("src/test/resources/frozen/legacy-practice-leftovers.json");
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    private interface SnakeCase {
+    }
 
     /** 옛 마이그레이션의 마지막 판. 옛 자료는 이 스키마에 심는다. */
     private static final String LAST_LEGACY_SCHEMA = "108";

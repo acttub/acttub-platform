@@ -7,7 +7,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -15,8 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.RetranscribeRepository;
-import com.acttub.actingapi.reading.reading.app.RetranscribeRepository.Claimed;
+import com.acttub.actingapi.reading.reading.Retranscriptions.Claimed;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,7 +37,7 @@ class RetranscribeRepositoryIT extends ReadingRepositoryFixture {
     private static final int USER_LIMIT = 2;
 
     @Autowired
-    RetranscribeRepository queue;
+    Retranscriptions queue;
 
     private UUID owner;
     private UUID script;

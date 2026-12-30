@@ -1,0 +1,26 @@
+coaching.coach.ConversationService|502|coach_response_unavailable | 1 | coaching.coach.CoachReadsProfileIT
+coaching.coach.ConversationService|409|request is still processing | 1 | platform.observability.HttpMonitoringIT
+coaching.coach.ConversationService|400|unreadable_text | 1 | coaching.coach.ConversationServiceTest
+# 0.1.0 코치 대화·노트(practice.coach, practice.note). 저장만 새 표로 옮겼고 행동 규칙은 그대로다.
+coaching.coach.ConversationService|404|conversation_not_found | 1 | coaching.coach.CoachConversationIT
+coaching.coach.ConversationService|404|note_not_found | 1 | coaching.coach.CoachConversationIT
+coaching.coach.ConversationService|404|practice_not_found | 1 | coaching.coach.CoachConversationIT
+coaching.coach.ConversationService|409|analysis_not_ready | 1 | coaching.coach.CoachConversationIT
+coaching.coach.ConversationService|409|conversation_closed | 2 | coaching.coach.CoachConversationIT
+coaching.coach.ConversationService|409|conversation_conflict | 4 | coaching.coach.CoachConversationIT
+# 대화 이어하기(SOMA-782): 응답 상한 가까움·이어 갈 수 없는 대화.
+coaching.coach.ConversationService|409|conversation_limit_reached | 1 | coaching.coach.ConversationServiceTest
+coaching.coach.ConversationService|409|conversation_not_resumable | 1 | coaching.coach.ConversationServiceTest
+# 다시 열 회차의 묶음에 닫히지 않은 다른 회차가 있다(묶음당 하나, practice.resume).
+coaching.coach.ConversationService|409|practice_in_progress | 1 | coaching.coach.CoachConversationIT
+coaching.coach.ConversationService|422|request_fingerprint_mismatch | 1 | coaching.coach.CoachConversationIT
+# 바깥 호출이 도는 사이에 탈퇴가 끝났다 — 저장 직전의 계정 상태 확인이 낸다(practice.coach).
+coaching.coach.ConversationService|403|account_deactivated | 1 | coaching.coach.CoachConversationIT
+# 배우 일지(practice.journal, SOMA-720). 없는 회차·남의 회차는 한 404 이고, 일지가 없거나 남의 것이면 journal_not_found 다.
+coaching.coach.JournalService|404|practice_not_found | 1 | coaching.coach.JournalServiceTest
+coaching.coach.JournalService|404|journal_not_found | 2 | coaching.coach.JournalServiceTest
+# 노트 평가(practice.note). 게이트·소유권은 노트 조회와 같아 없는 것·남의 것·노트 없음이 한 404 다.
+coaching.coach.NoteRatingService|404|note_not_found | 1 | coaching.coach.NoteRatingIT
+coaching.coach.NoteRatingService|422|comment_too_long | 1 | coaching.coach.NoteRatingIT
+coaching.coach.NoteRatingService|422|request_fingerprint_mismatch | 1 | coaching.coach.NoteRatingIT
+coaching.coach.NoteRatingService|403|account_deactivated | 1 | 제외: 배우 기억과 같은 자리다 — 게이트가 먼저 같은 403 을 내고, 평가에는 바깥 호출이 없다.

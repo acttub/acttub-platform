@@ -1,9 +1,10 @@
 package com.acttub.actingapi.platform.security;
 
+import static com.acttub.actingapi.platform.web.ApiException.refuseIf;
+
 import java.util.UUID;
 
 import com.acttub.actingapi.platform.schema.UserStatus;
-import com.acttub.actingapi.platform.web.ApiException;
 
 /**
  * 인증된 요청 주체. <b>어느 도메인의 것도 아닌 교환 타입이다</b> (ADR-017).
@@ -36,8 +37,6 @@ public record AuthenticatedUser(UUID id, String email, UserStatus status, boolea
      * 어긋난 것조차 보이지 않는다.
      */
     public void requireUsable() {
-        if (status == UserStatus.DEACTIVATED) {
-            throw new ApiException(403, "account_deactivated");
-        }
+        refuseIf(status == UserStatus.DEACTIVATED, 403, "account_deactivated");
     }
 }

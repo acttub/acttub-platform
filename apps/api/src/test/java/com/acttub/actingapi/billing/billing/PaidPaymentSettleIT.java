@@ -3,8 +3,7 @@ package com.acttub.actingapi.billing.billing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.acttub.actingapi.billing.billing.app.CheckoutService.Result;
-import com.acttub.actingapi.billing.billing.app.RefundNotifier;
+import com.acttub.actingapi.billing.billing.CheckoutService.Result;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;

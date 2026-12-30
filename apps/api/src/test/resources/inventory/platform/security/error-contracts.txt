@@ -1,0 +1,13 @@
+platform.security.AccessGate|403|guest_only | 1 | account.auth.AccountGuestIT
+platform.security.AccessGate|403|member_only | 2 | account.auth.AccountGuestIT
+platform.security.CurrentUserService|403|guest_transferred | 1 | account.transfer.GuestTransferIT
+# 회원의 전체 동의, 게스트의 기능별 동의, 웹 유입의 개인정보 동의는 별도 경계다.
+# 게스트 기능은 AccountGuestIT, 웹 유입은 SignupAttributionIT가 검증한다.
+platform.security.AccessGate|403|consent_required | 2 | account.consent.ConsentEndpointIT
+platform.security.AccessGate|403|profile_required | 1 | account.profile.AccountProfileIT
+platform.security.AccessGate|429|rate limit exceeded | 1 | platform.security.RateLimitContractIT
+# 운영 경로 전부(/v2/admin)의 토큰 검사다.
+platform.security.OperatorGate|401|Unauthorized | 1 | content.admin.AdminEndpointIT
+platform.security.OperatorGate|429|rate limit exceeded | 1 | platform.security.OperatorGateTest
+platform.security.AuthenticatedUser|403|account_deactivated | 1 | account.auth.AccountStatusContractIT
+platform.security.CurrentUserService|401|invalid or missing access token | 3 | platform.web.AuthErrorContractIT

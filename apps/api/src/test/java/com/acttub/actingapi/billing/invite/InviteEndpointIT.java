@@ -15,9 +15,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.ProgressChange;
-import com.acttub.actingapi.reading.reading.app.SessionService;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.reading.reading.ProgressChange;
+import com.acttub.actingapi.reading.reading.SessionService;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.LockWaits;
@@ -176,6 +176,22 @@ class InviteEndpointIT {
     }
 
     @Test
+    @DisplayName("코드를 넣은 뒤 초대한 사람이 탈퇴해도 친구는 첫 연습 보상을 한 번 받는다")
+    void rewardSurvivesInviterWithdrawal() throws Exception {
+        json(FRIEND, redeem(codeOf(INVITER)), 200);
+        withdraw(INVITER);
+        assertThat(jdbc.queryForObject("SELECT inviter_id FROM invite_redemptions WHERE invitee_id=?", UUID.class, FRIEND))
+                .isNull();
+
+        completedReading(FRIEND);
+        completedReading(FRIEND);
+
+        assertThat(grants(FRIEND)).isOne();
+        assertThat(grants(INVITER)).isZero();
+        assertThat(json(FRIEND, get("/v2/invite/me"), 200).path("rewarded").booleanValue(false)).isTrue();
+    }
+
+    @Test
     @DisplayName("보상은 두 사람의 계정 행을 id 순으로 먼저 잡는다 — 앞 사람의 행을 기다리는 동안 초대 줄도 뒤 사람의 행도 잡지 않아, 서로를 초대한 두 사람의 보상이 겹쳐도 교착하지 않는다")
     void theRewardLocksBothPeopleBeforeTheInvite() throws Exception {
         json(FRIEND, redeem(codeOf(INVITER)), 200);
@@ -225,9 +241,7 @@ class InviteEndpointIT {
         completedReading(SECOND);
         assertThat(grants(FRIEND)).as("초대받아서 하나, 초대해서 하나").isEqualTo(2);
 
-        MockHttpServletResponse withdrawn = mvc.perform(delete("/v2/me")
-                .header("Authorization", "Bearer " + jwt.issueAccessToken(SECOND).value())).andReturn().getResponse();
-        assertThat(withdrawn.getStatus()).as(withdrawn.getContentAsString()).isEqualTo(200);
+        withdraw(SECOND);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM invite_redemptions WHERE invitee_id=?", Integer.class, SECOND)).isZero();
 
         UUID third = UUID.fromString("55555555-5555-4555-8555-555555555555");
@@ -236,6 +250,12 @@ class InviteEndpointIT {
         completedReading(third);
         assertThat(grants(third)).isEqualTo(1);
         assertThat(grants(FRIEND)).isEqualTo(2);
+    }
+
+    private void withdraw(UUID user) throws Exception {
+        MockHttpServletResponse withdrawn = mvc.perform(delete("/v2/me")
+                .header("Authorization", "Bearer " + jwt.issueAccessToken(user).value())).andReturn().getResponse();
+        assertThat(withdrawn.getStatus()).as(withdrawn.getContentAsString()).isEqualTo(200);
     }
 
     private int grants(UUID user) {

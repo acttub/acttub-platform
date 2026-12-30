@@ -19,10 +19,6 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.account.auth.app.AuthRepository;
-import com.acttub.actingapi.account.auth.app.GuestAccounts;
-import com.acttub.actingapi.account.auth.app.IdentityAlreadyLinkedError;
-import com.acttub.actingapi.account.auth.app.JwtService;
 import com.acttub.actingapi.platform.schema.UserStatus;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
 import com.acttub.actingapi.platform.security.AuthenticatedUsers;
@@ -69,7 +65,10 @@ class AuthStoreIT {
     JdbcTemplate jdbc;
 
     @Autowired
-    AuthRepository accounts;
+    PostgresAuthRepository accounts;
+
+    @Autowired
+    AccountFacts facts;
 
     @Autowired
     AuthenticatedUsers authenticated;
@@ -122,6 +121,44 @@ class AuthStoreIT {
         assertThat(authenticated.find(nullUid)).as("uid 가 비어도 guest 가 아닌 신원이다")
                 .isEqualTo(new AuthenticatedUser(nullUid, null, UserStatus.ACTIVE, false));
         assertThat(authenticated.find(UUID.randomUUID())).isNull();
+    }
+
+    @Test
+    @DisplayName("로그인 조회는 계정 세 칸만 읽고, 요청 인증은 신원으로 게스트 여부까지 가린다")
+    void loginLookupsReadOnlyIdEmailAndStatus() {
+        UUID guest = user(null, "active");
+        identity(guest, "guest", "guest-login");
+        UUID closed = user("gone@example.test", "deactivated");
+        identity(closed, "google", "gone");
+        var inactive = new AuthenticatedUser(closed, "gone@example.test", UserStatus.DEACTIVATED, false);
+
+        assertThat(accounts.findByIdentity("guest", "guest-login"))
+                .isEqualTo(new AuthenticatedUser(guest, null, UserStatus.ACTIVE, false));
+        assertThat(authenticated.find(guest).guest()).isTrue();
+        assertThat(accounts.findByIdentity("google", "gone")).isEqualTo(inactive);
+        assertThat(accounts.findByEmail("gone@example.test")).isEqualTo(inactive);
+        assertThat(accounts.findByEmail("missing@example.test")).isNull();
+        assertThat(accounts.findByIdentity("google", "missing")).isNull();
+    }
+
+    @Test
+    @DisplayName("활성 회원은 게스트가 아닌 신원이 있어야 한다. 가입 시각과 이메일은 계정이 없으면 비어 있다")
+    void accountFactsReadMembershipAndOptionalFields() {
+        UUID user = user("user@example.test", "active");
+        UUID missing = UUID.randomUUID();
+        assertThat(facts.signedUpAt(user)).contains(instant("SELECT created_at FROM users WHERE id=?", user));
+        assertThat(facts.email(user)).contains("user@example.test");
+        assertThat(facts.signedUpAt(missing)).isEmpty();
+        assertThat(facts.email(missing)).isEmpty();
+        assertThat(facts.activeMember(missing)).isFalse();
+        assertThat(facts.activeMember(user)).isFalse();
+        identity(user, "guest", "guest-member");
+        assertThat(facts.activeMember(user)).isFalse();
+        identity(user, "google", "member");
+        assertThat(facts.activeMember(user)).isTrue();
+        jdbc.update("UPDATE users SET status='deactivated', email=NULL WHERE id=?", user);
+        assertThat(facts.activeMember(user)).isFalse();
+        assertThat(facts.email(user)).isEmpty();
     }
 
     // ---- 옮겨진 게스트 닫기 ----
@@ -350,6 +387,12 @@ class AuthStoreIT {
         UUID user = user("s@example.test", "active");
         identity(user, "apple", "a-s");
         soft.assertThat(statementsOf(() -> authenticated.find(user))).containsExactly("select users");
+        soft.assertThat(statementsOf(() -> accounts.findByIdentity("apple", "a-s"))).containsExactly("select users");
+        soft.assertThat(statementsOf(() -> accounts.findByEmail("s@example.test"))).containsExactly("select users");
+        soft.assertThat(statementsOf(() -> facts.signedUpAt(user))).containsExactly("select users");
+        soft.assertThat(statementsOf(() -> facts.email(user))).containsExactly("select users");
+        soft.assertThat(statementsOf(() -> facts.active(user))).containsExactly("select users");
+        soft.assertThat(statementsOf(() -> facts.activeMember(user))).containsExactly("select users");
         soft.assertThat(statementsOf(() -> accounts.providersOf(user))).containsExactly("select user_identities");
         soft.assertThat(statementsOf(() -> {
             accounts.markIdentityUsed("apple", "a-s", now);

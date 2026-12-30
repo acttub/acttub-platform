@@ -14,17 +14,12 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
-import com.acttub.actingapi.reading.reading.app.MemorizationRepository;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository.NewRecording;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository.Precheck;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository.PrecheckOutcome;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository.StoreOutcome;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository.Stored;
-import com.acttub.actingapi.reading.reading.app.SessionRepository;
-import com.acttub.actingapi.reading.reading.app.SessionViews.RecordingView;
-import com.acttub.actingapi.reading.reading.app.script.ScriptRepository;
-import com.acttub.actingapi.reading.reading.domain.SessionPlan;
+import com.acttub.actingapi.reading.reading.Recordings.NewRecording;
+import com.acttub.actingapi.reading.reading.Recordings.Precheck;
+import com.acttub.actingapi.reading.reading.Recordings.PrecheckOutcome;
+import com.acttub.actingapi.reading.reading.Recordings.StoreOutcome;
+import com.acttub.actingapi.reading.reading.Recordings.Stored;
+import com.acttub.actingapi.reading.reading.SessionViews.RecordingView;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,16 +36,16 @@ class RecordingRepositoryIT extends ReadingRepositoryFixture {
     private static final long QUOTA = 1_000_000L;
 
     @Autowired
-    RecordingRepository recordings;
+    Recordings recordings;
 
     @Autowired
-    SessionRepository sessions;
+    ReadingSessions sessions;
 
     @Autowired
-    ScriptRepository scripts;
+    Scripts scripts;
 
     @Autowired
-    MemorizationRepository memorization;
+    MemorizationService memorization;
 
     private UUID owner;
     private UUID script;

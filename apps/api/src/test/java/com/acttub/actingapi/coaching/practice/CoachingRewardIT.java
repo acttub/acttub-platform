@@ -14,10 +14,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.billing.billing.app.AppBillingGateway;
-import com.acttub.actingapi.billing.billing.app.BillingMailer;
-import com.acttub.actingapi.billing.billing.app.RefundNotifier;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.billing.billing.AppBillingGateway;
+import com.acttub.actingapi.billing.billing.BillingMailer;
+import com.acttub.actingapi.billing.billing.RefundNotifier;
 import com.acttub.actingapi.integration.admob.AdMobRewardVerifier;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.support.AccountFixtures;

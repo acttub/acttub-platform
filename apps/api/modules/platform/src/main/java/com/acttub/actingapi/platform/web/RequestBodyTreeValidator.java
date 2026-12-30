@@ -24,15 +24,7 @@ import org.springframework.util.function.SingletonSupplier;
 
 /** DTO record 선언을 정본으로 삼아 Jackson 바인딩 전에 누적 가능한 검증을 수행한다. */
 @Component
-final class RequestBodyTreeValidator {
-    private final ObjectMapper mapper;
-    private final ApiErrorAdvice errors;
-
-    RequestBodyTreeValidator(ObjectMapper mapper, ApiErrorAdvice errors) {
-        this.mapper = mapper;
-        this.errors = errors;
-    }
-
+record RequestBodyTreeValidator(ObjectMapper mapper, ApiErrorAdvice errors) {
     List<Map<String, Object>> validate(Class<?> bodyType, JsonNode body) {
         if (!bodyType.isRecord() || !body.isObject()) {
             return List.of();

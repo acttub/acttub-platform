@@ -20,12 +20,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.account.portfolio.app.PortfolioService;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.account.portfolio.PortfolioService;
 import com.acttub.actingapi.operation.AccountCleanup;
-import com.acttub.actingapi.account.profile.app.ProfileRepository;
-import com.acttub.actingapi.account.profile.app.ProfileService;
-import com.acttub.actingapi.account.profile.domain.Profile;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
@@ -86,7 +83,7 @@ class AccountWritesAndPhotoCleanupIT {
     AccountCleanup cleanup;
 
     @Autowired
-    ProfileRepository profiles;
+    ProfileEdits profiles;
 
     @Autowired
     ProfileService profileService;

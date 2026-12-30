@@ -5,12 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.reading.reading.app.SessionLines;
-import com.acttub.actingapi.reading.reading.app.SessionLines.Line;
-import com.acttub.actingapi.reading.reading.app.SessionRepository;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.ProgressChange;
-import com.acttub.actingapi.reading.reading.app.UpcomingVoiceLines;
-import com.acttub.actingapi.reading.reading.domain.SessionPlan;
+import com.acttub.actingapi.reading.reading.SessionLines.Line;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,7 +18,7 @@ class UpcomingVoiceLinesIT extends ReadingRepositoryFixture {
     UpcomingVoiceLines upcoming;
 
     @Autowired
-    SessionRepository sessions;
+    ReadingSessions sessions;
 
     private UUID owner;
     private UUID session;

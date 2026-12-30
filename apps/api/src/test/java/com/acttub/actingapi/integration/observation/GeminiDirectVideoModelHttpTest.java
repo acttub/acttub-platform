@@ -1,27 +1,30 @@
 package com.acttub.actingapi.integration.observation;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.UncheckedIOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
+import java.net.URI;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 
+import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.platform.observability.LlmTokens;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
+import com.acttub.actingapi.support.LocalHttp;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import com.google.genai.Client;
 import com.google.genai.types.HttpOptions;
-import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import com.acttub.actingapi.platform.json.LenientJson;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** 파일 상태·스트리밍 답·영상 비교·삭제가 Gemini HTTP 요청과 응답에서 어떻게 보이는지 — 가짜 Gemini 서버로 본다. */
 class GeminiDirectVideoModelHttpTest {
@@ -29,45 +32,41 @@ class GeminiDirectVideoModelHttpTest {
     private static final DirectVideoModel.Video VIDEO =
             new DirectVideoModel.Video("files/take-1", "https://example.test/take-1", "video/mp4");
 
-    private final Deque<Response> responses = new ArrayDeque<>();
-    private final List<String> requests = new ArrayList<>();
-    private final List<JsonNode> bodies = new ArrayList<>();
-    private HttpServer server;
-    private Client client;
+    @RegisterExtension
+    static final WireMockExtension server = LocalHttp.server();
 
-    private record Response(int status, String contentType, String body) {
-        Response(String contentType, String body) {
-            this(200, contentType, body);
-        }
-    }
+    private Client client;
+    private int sequence;
 
     @BeforeEach
-    void start() throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", exchange -> {
-            requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath());
-            byte[] raw = exchange.getRequestBody().readAllBytes();
-            bodies.add(raw.length == 0 ? null : JSON.readTree(raw));
-            Response response = responses.isEmpty() ? new Response("application/json", "{}") : responses.removeFirst();
-            byte[] body = response.body().getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", response.contentType());
-            exchange.sendResponseHeaders(response.status(), body.length);
-            exchange.getResponseBody().write(body);
-            exchange.close();
-        });
-        server.start();
+    void start() {
         client = Client.builder().apiKey("not-a-real-key").httpOptions(HttpOptions.builder()
-                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort()).build()).build();
+                .baseUrl(server.baseUrl()).build()).build();
     }
 
     @AfterEach
     void stop() {
         client.close();
-        server.stop(0);
+    }
+
+    private List<String> requests() {
+        return LocalHttp.requests(server).stream()
+                .map(request -> request.getMethod() + " " + URI.create(request.getUrl()).getPath()).toList();
+    }
+
+    private List<JsonNode> bodies() {
+        return LocalHttp.requests(server).stream().map(request -> JSON.readTree(request.getBody())).toList();
+    }
+
+    private void respond(int status, String type, String body) {
+        String state = sequence == 0 ? Scenario.STARTED : String.valueOf(sequence);
+        server.stubFor(any(anyUrl()).inScenario("Gemini").whenScenarioStateIs(state)
+                .willSetStateTo(String.valueOf(++sequence))
+                .willReturn(aResponse().withStatus(status).withHeader("Content-Type", type).withBody(body)));
     }
 
     private void respond(String json) {
-        responses.add(new Response("application/json", json));
+        respond(200, "application/json", json);
     }
 
     private void stream(String... chunks) {
@@ -75,7 +74,7 @@ class GeminiDirectVideoModelHttpTest {
         for (String chunk : chunks) {
             body.append("data: ").append(chunk).append("\r\n\r\n");
         }
-        responses.add(new Response("text/event-stream", body.toString()));
+        respond(200, "text/event-stream", body.toString());
     }
 
     private static String chunk(String text, String finishReason) {
@@ -101,7 +100,7 @@ class GeminiDirectVideoModelHttpTest {
         assertThat(model.ready(VIDEO)).isFalse();
         assertThat(model.ready(VIDEO)).isTrue();
         assertThatThrownBy(() -> model.ready(VIDEO)).hasMessage("video processing failed");
-        assertThat(requests).allSatisfy(request -> assertThat(request).isEqualTo("GET /v1beta/files/take-1"));
+        assertThat(requests()).allSatisfy(request -> assertThat(request).isEqualTo("GET /v1beta/files/take-1"));
     }
 
     @Test
@@ -115,8 +114,8 @@ class GeminiDirectVideoModelHttpTest {
 
         assertThat(reply).isEqualTo("처음 끝까지 봐요");
         assertThat(pieces).containsExactly(" 처음 ", "끝까지 봐요");
-        assertThat(requests).singleElement().asString().contains(":streamGenerateContent");
-        assertThat(LenientJson.asText(bodies.getFirst().path("contents").get(0).path("parts").get(0).path("fileData").path("fileUri"))).isEqualTo("https://example.test/take-1");
+        assertThat(requests()).singleElement().asString().contains(":streamGenerateContent");
+        assertThat(LenientJson.asText(bodies().getFirst().path("contents").get(0).path("parts").get(0).path("fileData").path("fileUri"))).isEqualTo("https://example.test/take-1");
     }
 
     @Test
@@ -139,7 +138,7 @@ class GeminiDirectVideoModelHttpTest {
 
         assertThatThrownBy(() -> model.reply(VIDEO, List.of(new DirectVideoModel.Message("user", "답")), "지침"))
                 .hasMessage("empty video coaching reply");
-        assertThat(LenientJson.asInt(bodies.getFirst().path("generationConfig").path("thinkingConfig").path("thinkingBudget")))
+        assertThat(LenientJson.asInt(bodies().getFirst().path("generationConfig").path("thinkingConfig").path("thinkingBudget")))
                 .isZero();
         assertThat(model.model()).isEqualTo("gemini-2.5-flash");
     }
@@ -153,13 +152,13 @@ class GeminiDirectVideoModelHttpTest {
         String result = model.compare(List.of(VIDEO, second), List.of("1차", "2차"), "비교 지침");
 
         assertThat(result).isEqualTo("{\"same\":true}");
-        JsonNode parts = bodies.getFirst().path("contents").get(0).path("parts");
+        JsonNode parts = bodies().getFirst().path("contents").get(0).path("parts");
         assertThat(parts).hasSize(4);
         assertThat(LenientJson.asText(parts.get(0).path("text"))).isEqualTo("1차");
         assertThat(LenientJson.asText(parts.get(1).path("fileData").path("fileUri"))).isEqualTo("https://example.test/take-1");
         assertThat(LenientJson.asText(parts.get(2).path("text"))).isEqualTo("2차");
         assertThat(LenientJson.asText(parts.get(3).path("fileData").path("mimeType"))).isEqualTo("video/quicktime");
-        JsonNode config = bodies.getFirst().path("generationConfig");
+        JsonNode config = bodies().getFirst().path("generationConfig");
         assertThat(LenientJson.asText(config.path("responseMimeType"))).isEqualTo("application/json");
         assertThat(LenientJson.asInt(config.path("maxOutputTokens"))).isEqualTo(8192);
         assertThat(LenientJson.asInt(config.path("thinkingConfig").path("thinkingBudget"))).isZero();
@@ -172,10 +171,10 @@ class GeminiDirectVideoModelHttpTest {
 
         assertThatThrownBy(() -> model.compare(List.of(VIDEO), List.of(), "지침"))
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("each video needs a label");
-        assertThat(requests).isEmpty();
+        assertThat(requests()).isEmpty();
         assertThatThrownBy(() -> model.compare(List.of(VIDEO), List.of("1차"), "지침"))
                 .hasMessage("empty video comparison");
-        assertThat(LenientJson.asText(bodies.getFirst().path("generationConfig").path("thinkingConfig").path("thinkingLevel")))
+        assertThat(LenientJson.asText(bodies().getFirst().path("generationConfig").path("thinkingConfig").path("thinkingLevel")))
                 .isEqualTo("LOW");
     }
 
@@ -195,7 +194,7 @@ class GeminiDirectVideoModelHttpTest {
         new GeminiDirectVideoModel(client, "gemini-3.8-flash")
                 .replyLight(null, List.of(new DirectVideoModel.Message("user", "긴 코치 말")), "줄이기");
 
-        assertThat(bodies).extracting(body -> LenientJson.asText(body.path("generationConfig").path("thinkingConfig").path("thinkingLevel")))
+        assertThat(bodies()).extracting(body -> LenientJson.asText(body.path("generationConfig").path("thinkingConfig").path("thinkingLevel")))
                 .containsExactly("MINIMAL", "LOW", "LOW", "LOW");
         assertThat(GeminiDirectVideoModel.minimalThinking(null)).isFalse();
         // 3.1 Flash-Lite 는 MINIMAL 을 받는다.
@@ -266,7 +265,7 @@ class GeminiDirectVideoModelHttpTest {
         ReplyTrace other = new ReplyTrace(true);
         other.run(() -> new GeminiDirectVideoModel(client, "gemini-3.8-flash").reply(VIDEO, history, "지침"));
 
-        assertThat(bodies).extracting(body -> LenientJson.asText(body.path("generationConfig").path("thinkingConfig").path("thinkingLevel")))
+        assertThat(bodies()).extracting(body -> LenientJson.asText(body.path("generationConfig").path("thinkingConfig").path("thinkingLevel")))
                 .containsExactly("MINIMAL", "MINIMAL", "LOW", "LOW", "LOW");
         assertThat(followUp.thinking()).isEqualTo("minimal");
         assertThat(followUp.thoughtsTokens()).isEqualTo(7);
@@ -284,25 +283,26 @@ class GeminiDirectVideoModelHttpTest {
 
     @Test
     void deleteRemovesTheUploadedFile() {
+        respond("{}");
         new GeminiDirectVideoModel(client, "gemini-3-flash-preview").delete(VIDEO);
 
-        assertThat(requests).containsExactly("DELETE /v1beta/files/take-1");
+        assertThat(requests()).containsExactly("DELETE /v1beta/files/take-1");
     }
 
     @Test
     void deletingAFileThatIsAlreadyGoneSucceedsButOtherFailuresStillThrow() {
         GeminiDirectVideoModel model = new GeminiDirectVideoModel(client, "gemini-3-flash-preview");
-        responses.add(new Response(403, "application/json", "{\"error\":{\"code\":403,\"message\":\"You do not have "
-                + "permission to access the File take-1 or it may not exist.\",\"status\":\"PERMISSION_DENIED\"}}"));
-        responses.add(new Response(404, "application/json",
-                "{\"error\":{\"code\":404,\"message\":\"File not found.\",\"status\":\"NOT_FOUND\"}}"));
-        responses.add(new Response(400, "application/json",
-                "{\"error\":{\"code\":400,\"message\":\"Bad request.\",\"status\":\"INVALID_ARGUMENT\"}}"));
+        respond(403, "application/json", "{\"error\":{\"code\":403,\"message\":\"You do not have "
+                + "permission to access the File take-1 or it may not exist.\",\"status\":\"PERMISSION_DENIED\"}}");
+        respond(404, "application/json",
+                "{\"error\":{\"code\":404,\"message\":\"File not found.\",\"status\":\"NOT_FOUND\"}}");
+        respond(400, "application/json",
+                "{\"error\":{\"code\":400,\"message\":\"Bad request.\",\"status\":\"INVALID_ARGUMENT\"}}");
 
         model.delete(VIDEO);
         model.delete(VIDEO);
         assertThatThrownBy(() -> model.delete(VIDEO)).isInstanceOf(com.google.genai.errors.ClientException.class);
-        assertThat(requests).hasSize(3);
+        assertThat(requests()).hasSize(3);
     }
 
     @Test
@@ -319,6 +319,6 @@ class GeminiDirectVideoModelHttpTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessage("silent audio must not be uploaded");
         assertThatThrownBy(() -> videoOnly.upload(missing, "video/mp4", new DirectVideoModel.InputInspection(false, false), null))
                 .isInstanceOf(UncheckedIOException.class);
-        assertThat(requests).isEmpty();
+        assertThat(requests()).isEmpty();
     }
 }

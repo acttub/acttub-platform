@@ -8,8 +8,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.AuthRepository;
-import com.acttub.actingapi.account.auth.app.IdentityAlreadyLinkedError;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,7 +22,7 @@ class AuthRepositoryIT {
             UUID.fromString("00000000-0000-4000-8000-000000000702");
 
     @Autowired
-    AuthRepository accounts;
+    PostgresAuthRepository accounts;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -59,8 +57,8 @@ class AuthRepositoryIT {
         var expired = accounts.rotate("c".repeat(64), "f".repeat(64), issuedAt.plusSeconds(7200), null,
                 issuedAt.plusSeconds(120));
 
-        assertThat(unknown).isEqualTo(new AuthRepository.Rotation(null, false));
-        assertThat(expired).isEqualTo(new AuthRepository.Rotation(null, false));
+        assertThat(unknown).isEqualTo(new PostgresAuthRepository.Rotation(null, false));
+        assertThat(expired).isEqualTo(new PostgresAuthRepository.Rotation(null, false));
         assertThat(accounts.getRefresh("c".repeat(64)).revokedAt()).isEqualTo(issuedAt.plusSeconds(120));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_tokens", Integer.class)).isEqualTo(1);
     }
@@ -92,7 +90,7 @@ class AuthRepositoryIT {
 
     @Test
     void onlyAnActiveGuestCountsAsAGuest() {
-        var guests = (com.acttub.actingapi.account.auth.app.GuestAccounts) accounts;
+        var guests = (com.acttub.actingapi.account.auth.GuestAccounts) accounts;
         UUID guest = accounts.createGuest("guest-uid-1").id();
 
         assertThat(guests.activeGuest(guest)).isTrue();

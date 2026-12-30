@@ -11,10 +11,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.SessionRatingStore;
-import com.acttub.actingapi.reading.reading.app.SessionRatingStore.Outcome;
-import com.acttub.actingapi.reading.reading.app.SessionRatingStore.Rating;
-import com.acttub.actingapi.reading.reading.app.SessionRatingStore.Saved;
+import com.acttub.actingapi.reading.reading.SessionRatingService.Outcome;
+import com.acttub.actingapi.reading.reading.SessionRatingService.Rating;
+import com.acttub.actingapi.reading.reading.SessionRatingService.Saved;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 class SessionRatingStoreIT extends ReadingRepositoryFixture {
 
     @Autowired
-    SessionRatingStore ratings;
+    SessionRatingService ratings;
 
     private UUID owner;
     private UUID script;

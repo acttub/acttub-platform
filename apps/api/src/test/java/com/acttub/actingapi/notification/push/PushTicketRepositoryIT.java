@@ -14,13 +14,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.acttub.actingapi.notification.push.app.PushReceiptReader;
-import com.acttub.actingapi.notification.push.app.PushReceiptReader.Outcome;
-import com.acttub.actingapi.notification.push.app.PushReceiptReader.Receipt;
-import com.acttub.actingapi.notification.push.app.PushReceiptService;
-import com.acttub.actingapi.notification.push.app.PushTicketRepository;
-import com.acttub.actingapi.notification.push.app.PushTicketRepository.PendingTicket;
-import com.acttub.actingapi.notification.push.app.SentPushTickets;
+import com.acttub.actingapi.notification.push.PushReceiptReader.Outcome;
+import com.acttub.actingapi.notification.push.PushReceiptReader.Receipt;
+import com.acttub.actingapi.notification.push.PushTicketRepository.PendingTicket;
 import com.acttub.actingapi.platform.observability.FailureKind;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,9 +41,6 @@ class PushTicketRepositoryIT {
     JdbcTemplate jdbc;
 
     @Autowired
-    SentPushTickets sent;
-
-    @Autowired
     PushTicketRepository tickets;
 
     @Autowired
@@ -66,10 +59,10 @@ class PushTicketRepositoryIT {
         UUID token = token("ExponentPushToken[a]", NOW.minus(Duration.ofDays(1)));
 
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            sent.record(List.of(
-                    new SentPushTickets.Ticket("t-1", "ExponentPushToken[a]"),
-                    new SentPushTickets.Ticket("t-2", "ExponentPushToken[gone]")));
-            sent.record(List.of(new SentPushTickets.Ticket("t-1", "ExponentPushToken[a]")));
+            tickets.record(List.of(
+                    new PushTicketRepository.Ticket("t-1", "ExponentPushToken[a]"),
+                    new PushTicketRepository.Ticket("t-2", "ExponentPushToken[gone]")));
+            tickets.record(List.of(new PushTicketRepository.Ticket("t-1", "ExponentPushToken[a]")));
             status.setRollbackOnly();
         });
 

@@ -14,16 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import com.acttub.actingapi.account.profile.app.YearOldRecords;
-import com.acttub.actingapi.notification.push.domain.PracticeReminderPolicy;
-import com.acttub.actingapi.notification.push.app.PracticeReminderRepository;
-import com.acttub.actingapi.notification.push.app.PracticeReminderRepository.Candidate;
-import com.acttub.actingapi.notification.push.app.PracticeReminderService;
-import com.acttub.actingapi.notification.push.app.PushMessage;
-import com.acttub.actingapi.notification.push.app.PushTokenRepository;
-import com.acttub.actingapi.notification.push.domain.ReminderContent;
-import com.acttub.actingapi.notification.push.domain.ReminderCopy;
-import com.acttub.actingapi.notification.push.domain.ReminderKind;
+import com.acttub.actingapi.account.profile.YearOldRecords;
+import com.acttub.actingapi.notification.push.PracticeReminderRepository.Candidate;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,7 +35,7 @@ class PracticeReminderRepositoryIT {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired PracticeReminderRepository reminders;
-    @Autowired @Qualifier("postgresPracticeReminderRepository") YearOldRecords yearOldSends;
+    @Autowired @Qualifier("practiceReminderSendJpaRepository") YearOldRecords yearOldSends;
 
     private static Timestamp kst(String dateTime) {
         return Timestamp.from(LocalDateTime.parse(dateTime).atZone(SEOUL).toInstant());
@@ -308,6 +300,24 @@ class PracticeReminderRepositoryIT {
     }
 
     @Test
+    void journalNextProvidesHomeworkEvenWhenTheLatestNoteIsAnObservation() {
+        UUID user = user("journal-observation", true, "0.1.2", "2026-09-01T10:00");
+        UUID practice = practice(user, null, 1, "관찰 연습", "2026-10-20T22:00", false);
+        note(conversation(practice, "closed", "2026-10-20T22:01"),
+                "observation", null, false, "2026-10-20T22:30");
+        assertThat(reminders.latestHomework(user)).isNull();
+
+        jdbc.update("""
+                INSERT INTO actor_journals(id,user_id,practice_id,answers,draft_status)
+                VALUES (?,?,?, '{"next":{"text":"  마지막까지 상대를 바라보기  "}}','ready')
+                """, UUID.randomUUID(), user, practice);
+
+        var homework = reminders.latestHomework(user);
+        assertThat(homework.practiceId()).isEqualTo(practice);
+        assertThat(homework.nextTake()).isEqualTo("마지막까지 상대를 바라보기");
+    }
+
+    @Test
     void homeworkTextSensitiveTermsComeFromRecentScripts() {
         UUID u = user("sensitive", true, "0.1.2", "2026-09-01T10:00");
         UUID scriptId = script(u, "비밀 작품명", "2026-10-19T10:00");
@@ -404,12 +414,12 @@ class PracticeReminderRepositoryIT {
         PushTokenRepository tokens = new PushTokenRepository() {
             @Override public void register(UUID userId, String token, String platform, String appVersion) { throw new AssertionError(); }
             @Override public void unregister(String token) { }
-            @Override public List<com.acttub.actingapi.notification.push.app.PushTarget> analysisDoneTargets(UUID sessionId) { return List.of(); }
-            @Override public List<com.acttub.actingapi.notification.push.app.PushTarget> inviteRewardTargets(UUID userId) { return List.of(); }
-            @Override public List<com.acttub.actingapi.notification.push.app.PushTarget> pronunciationReportTargets(UUID userId, String minAppVersion) {
+            @Override public List<com.acttub.actingapi.notification.push.PushTarget> analysisDoneTargets(UUID sessionId) { return List.of(); }
+            @Override public List<com.acttub.actingapi.notification.push.PushTarget> inviteRewardTargets(UUID userId) { return List.of(); }
+            @Override public List<com.acttub.actingapi.notification.push.PushTarget> pronunciationReportTargets(UUID userId, String minAppVersion) {
                 return List.of();
             }
-            @Override public List<com.acttub.actingapi.notification.push.app.PushTarget> directMessageTargets(UUID userId) {
+            @Override public List<com.acttub.actingapi.notification.push.PushTarget> directMessageTargets(UUID userId) {
                 return List.of();
             }
         };

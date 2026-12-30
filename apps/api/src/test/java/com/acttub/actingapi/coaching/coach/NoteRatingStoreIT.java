@@ -8,11 +8,10 @@ import java.util.UUID;
 
 import com.acttub.actingapi.coaching.coach.CoachStoreFixture.Race;
 import com.acttub.actingapi.coaching.coach.CoachStoreFixture.Sent;
-import com.acttub.actingapi.coaching.coach.app.NoteRatingStore;
-import com.acttub.actingapi.coaching.coach.app.NoteRatingStore.Outcome;
-import com.acttub.actingapi.coaching.coach.app.NoteRatingStore.Rating;
-import com.acttub.actingapi.coaching.coach.app.NoteRatingStore.Saved;
-import com.acttub.actingapi.account.transfer.app.NoteRatingOwnership;
+import com.acttub.actingapi.coaching.coach.NoteRatingStore.Outcome;
+import com.acttub.actingapi.coaching.coach.NoteRatingJpaRepository.Rating;
+import com.acttub.actingapi.coaching.coach.NoteRatingStore.Saved;
+import com.acttub.actingapi.account.transfer.NoteRatingOwnership;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

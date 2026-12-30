@@ -7,9 +7,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.time.Instant;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository.Saved;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.coaching.coach.ConversationRepository.Saved;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import tools.jackson.databind.JsonNode;
@@ -30,8 +29,6 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import com.acttub.actingapi.platform.json.LenientJson;
-import com.acttub.actingapi.coaching.coach.app.ScriptedCoach;
-import com.acttub.actingapi.coaching.coach.domain.ReplyBudget;
 
 /**
  * practice.coach 의 "검증 방법" 가운데 <b>저장</b>에 해당하는 항목을 HTTP 와 실제 Postgres 로 본다 —
