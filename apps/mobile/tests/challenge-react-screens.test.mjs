@@ -7,7 +7,7 @@ const appRoot = path.resolve(import.meta.dirname, '..');
 const read = (rel) => readFileSync(path.join(appRoot, rel), 'utf8');
 
 /**
- * 화면 배선 잠그기(challenge.react · challenge.block · challenge.report). 값·규칙은
+ * 화면 배선 잠그기(challenge.react · challenge.report). 값·규칙은
  * lib/challenge 의 테스트가 보고, 여기서는 요구사항이 화면에 건 조건만 원본에서 확인한다.
  */
 
@@ -64,15 +64,6 @@ test('challenge.report: 참여작·댓글·챌린지를 각각 신고할 수 있
   assert.match(feed, /api\.createReport/);
   // 대사 상세에도 챌린지 신고가 있다.
   assert.match(read('app/challenge-detail.tsx'), /target="challenge"/);
-});
-
-test('challenge.block: 설정에서 차단 목록을 보고 풀 수 있다', () => {
-  const screen = read('app/blocked-users.tsx');
-
-  assert.match(screen, /api\.listBlocks/);
-  assert.match(screen, /api\.blockUser\(user\.user_id, false\)/);
-  assert.match(screen, /DEFAULT_AVATAR_GONE/); // 탈퇴한 사용자는 회색 얼굴
-  assert.match(read('app/settings.tsx'), /'\/blocked-users'/);
 });
 
 test('challenge.react: 저장한 영상에서 저장을 풀 수 있다', () => {

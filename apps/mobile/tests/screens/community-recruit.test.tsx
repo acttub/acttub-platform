@@ -53,8 +53,13 @@ const post = (over: Partial<CommunityPost> = {}): CommunityPost => ({
   like_count: 0,
   comment_count: 0,
   liked_by_me: false,
+  view_count: 0,
+  anonymous: false,
+  images: [],
+  mine: false,
+  updated_at: new Date(Date.now() - 12 * 60_000).toISOString(),
   author_name: '하늘',
-  author: { id: 'u-sky' },
+  author: { id: 'u-sky', nickname: null, alias: null },
   is_mine: false,
   status: 'visible',
   created_at: new Date(Date.now() - 12 * 60_000).toISOString(),
@@ -229,7 +234,7 @@ describe('글 상세', () => {
 
   test('내 모집 글은 확인 뒤 마감하고, 마감하면 상태가 바뀌고 버튼이 사라진다', async () => {
     mockParams = { id: 'p1' };
-    (api.communityPost as jest.Mock).mockResolvedValue(post({ is_mine: true, author: { id: 'me' }, partner_recruitment: open }));
+    (api.communityPost as jest.Mock).mockResolvedValue(post({ is_mine: true, author: { id: 'me', nickname: null, alias: null }, partner_recruitment: open }));
     (api.closePartnerRecruitment as jest.Mock).mockResolvedValue({ ...open, status: 'closed', closed_at: '2026-12-22T00:00:00Z' });
     await render(<CommunityPostScreen />);
 

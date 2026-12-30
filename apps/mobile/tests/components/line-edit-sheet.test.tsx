@@ -22,6 +22,10 @@ const character = (id: string, name: string, order: number): ScriptCharacter => 
   order,
   voice_preset: null,
   voice: 'alloy',
+  member_ids: [],
+  unnamed: false,
+  gender: null,
+  age_band: null,
   dialogue_count: 3,
 });
 const CHARACTERS = [character('c1', '민재(소리)', 0), character('c2', '서연', 1)];

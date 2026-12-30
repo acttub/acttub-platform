@@ -40,6 +40,7 @@ const rec = (id: string, over: Partial<SessionRecording> = {}): SessionRecording
   byte_size: 1000,
   transcript: null,
   transcript_source: 'none',
+  matched: null,
   playback_url: `https://cdn.test/${id}.m4a`,
   playback_expires_at: '2999-01-01T00:00:00Z',
   ...over,

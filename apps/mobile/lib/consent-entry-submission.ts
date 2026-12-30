@@ -1,3 +1,4 @@
+import type { Schema } from '@/lib/api/schema';
 import type {
   ConsentDocument,
   ConsentEntryDocument,
@@ -52,7 +53,7 @@ export function withDeclinedDefaults(
   return filled;
 }
 
-export type SignupDecision = { document_id: string; action: ConsentChoice };
+export type SignupDecision = Schema<'SignupDecision'>;
 
 /**
  * 가입 제출만 모든 문서의 결정을 한 번에 담는다(그 밖의 결정은 문서 하나씩).
@@ -99,7 +100,7 @@ type SubmitConsentDecisionsInput = {
   recordDecision: (
     documentId: string,
     action: ConsentChoice,
-  ) => Promise<void>;
+  ) => Promise<unknown>;
   refreshEntry: () => Promise<ConsentEntryResponse>;
 };
 

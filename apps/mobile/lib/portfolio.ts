@@ -1,3 +1,4 @@
+import type { Schema } from '@/lib/api/schema';
 import type { components } from './api/v2-schema';
 import { ApiError, classifyUnprocessable } from './api-request.ts';
 import { KST_OFFSET_MS } from './kst.ts';
@@ -20,7 +21,7 @@ export const CREDIT_MAX = 50;
 export const PHOTO_MAX = 10;
 export const CREDIT_YEAR_MIN = 1900;
 
-export type PortfolioCredit = Schemas['PortfolioCredit'];
+export type PortfolioCredit = Schema<'PortfolioCredit'>;
 
 /**
  * `url` 은 시한이 있는 조회 주소다. 서버에 저장소가 설정돼 있지 않으면 null 로 온다
@@ -29,15 +30,15 @@ export type PortfolioCredit = Schemas['PortfolioCredit'];
 export type PortfolioPhoto = Schemas['PortfolioPhoto'];
 
 /** 공유 링크. 주소는 서버가 주는 url 을 그대로 쓴다 — 앱이 조립하지 않는다. */
-export type PortfolioShare = Schemas['PortfolioShare'];
+export type PortfolioShare = Schema<'PortfolioShare'>;
 
-export type Portfolio = Schemas['Portfolio'];
+export type Portfolio = Schema<'Portfolio'>;
 
-export type CreditPayload = Schemas['PortfolioCreditRequest'];
-export type CreditPatch = Schemas['PortfolioCreditPatch'];
-export type PortfolioOrder = Schemas['PortfolioOrderRequest'];
-export type PortfolioPhotoIntentRequest = Schemas['PortfolioPhotoUploadRequest'];
-export type PortfolioPhotoIntent = Schemas['PortfolioPhotoUploadResponse'];
+export type CreditPayload = Schema<'PortfolioCreditRequest'>;
+export type CreditPatch = Schema<'PortfolioCreditPatch'>;
+export type PortfolioOrder = Schema<'PortfolioOrderRequest'>;
+export type PortfolioPhotoIntentRequest = Schema<'PortfolioPhotoUploadRequest'>;
+export type PortfolioPhotoIntent = Schema<'PortfolioPhotoUploadResponse'>;
 
 /** 편집 중인 경력. 연도는 입력 중인 글자 그대로 든다. */
 export type CreditDraft = { title: string; role: string; year: string; kind: CreditKind | null };

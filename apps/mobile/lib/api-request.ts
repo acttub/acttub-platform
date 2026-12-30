@@ -1,5 +1,5 @@
 import { translate } from './i18n.ts';
-import { newRequestId } from './request-id.ts';
+import { attemptAfterFailure, attemptFor, newRequestId, type RequestAttempt } from './request-id.ts';
 import { consumeCoachStream, streamFailureAction, type ByteReader } from './coach-stream.ts';
 
 export class ApiError extends Error {
@@ -223,6 +223,18 @@ export function errorStatus(error: unknown): number | null {
   if (error === null || typeof error !== 'object') return null;
   const status = (error as { status?: unknown }).status;
   return typeof status === 'number' ? status : null;
+}
+
+/**
+ * 서버 오류를 화면이 가르는 종류로 바꾸는 함수를 만든다. 표에서 「상태 코드」(`403 message_blocked`) → 「상태」(`403`) → 「코드」 차례로
+ * 찾고, 없으면 `other` 다.
+ */
+export function failures<const Kind extends string>(table: Record<string, Kind>): (error: unknown) => Kind | 'other' {
+  return (error) => {
+    const [status, code] = [errorStatus(error), errorCode(error)];
+    const key = [`${status} ${code}`, `${status}`, `${code}`].find((name) => Object.hasOwn(table, name));
+    return key ? table[key] : 'other';
+  };
 }
 
 /** 연결 실패로 본다 — 끊겼거나(NetworkError) 상태가 없거나 서버 5xx. 시간 초과·취소(RequestAbortError)는 아니다. */
@@ -916,5 +928,24 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
     request,
     postIdempotent,
     postIdempotentStream,
+  };
+}
+
+/**
+ * 답을 못 받은 요청을 다시 보내도 서버에 둘이 생기지 않게 보낸다. 같은 본문이면 같은 `request_id` 를 붙이고, 답을 받으면 잊는다.
+ * 화면이 `useState(createOnceSender)` 로 하나 들고 쓴다.
+ */
+export function createOnceSender() {
+  let attempt: RequestAttempt | null = null;
+  return async <Body extends object, Answer>(body: Body, send: (body: Body & { request_id: string }) => Promise<Answer>): Promise<Answer> => {
+    attempt = attemptFor(attempt, JSON.stringify(body), newRequestId);
+    try {
+      const answer = await send({ ...body, request_id: attempt.requestId });
+      attempt = null;
+      return answer;
+    } catch (error) {
+      attempt = attemptAfterFailure(attempt, errorStatus(error));
+      throw error;
+    }
   };
 }

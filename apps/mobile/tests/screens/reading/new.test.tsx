@@ -55,8 +55,13 @@ jest.mock('@/lib/api', () => ({
 const PASTED = '민재: 오늘 왔구나.\n서연: 응, 늦어서 미안해.\n민재: 괜찮아.';
 
 function job(over: Partial<ScriptImport> = {}): ScriptImport {
-  return { id: 'i1', status: 'succeeded', script_id: 's1', failure: null, ...over };
+  return { id: 'i1', status: 'succeeded', progress: { done_lines: 0, total_lines: 0, percent: 0 }, script_id: 's1', failure: null, ...over };
 }
+
+type Ticket = Awaited<ReturnType<typeof api.importScript>>;
+/** 나눈 결과 없이 접수만 한 답 — 화면이 작업을 묻는다. */
+const ACCEPTED: Ticket = { import_id: 'i1', duplicate_script_id: null, status: null, script_id: null, failure: null };
+const duplicateOf = (scriptId: string): Ticket => ({ ...ACCEPTED, import_id: null, duplicate_script_id: scriptId });
 
 let server: ReturnType<typeof fakeServer>;
 
@@ -66,10 +71,10 @@ beforeEach(async () => {
   resetReadingState();
   await AsyncStorage.clear();
   server = fakeServer(scriptDetail(TWO_ROLE_LINES));
-  jest.mocked(api.importScript).mockResolvedValue({ import_id: 'i1', duplicate_script_id: null });
+  jest.mocked(api.importScript).mockResolvedValue(ACCEPTED);
   jest.mocked(api.getScriptImport).mockResolvedValue(job());
   jest.mocked(api.createScriptUpload).mockResolvedValue({ upload_id: 'u1', upload_url: 'https://upload.test/u1', content_type: 'text/plain', expires_at: '2026-10-20T00:15:00Z' });
-  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: Promise.resolve({ kind: 'uploaded' }), cancel: jest.fn() });
+  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: Promise.resolve({ kind: 'uploaded' }) });
   jest.mocked(api.completeScriptUpload).mockResolvedValue(undefined);
   jest.mocked(DocumentPicker.getDocumentAsync).mockResolvedValue({
     canceled: false,
@@ -256,7 +261,7 @@ test('나누는 동안은 뒤로 가기를 막지 않는다', async () => {
 });
 
 test('같은 글의 대본이 있으면 그 대본을 열거나 새로 넣을 수 있다', async () => {
-  jest.mocked(api.importScript).mockResolvedValueOnce({ import_id: null, duplicate_script_id: 's1' });
+  jest.mocked(api.importScript).mockResolvedValueOnce(duplicateOf('s1'));
   await render(<ReadingNew />);
   await paste();
 
@@ -270,7 +275,7 @@ test('같은 글의 대본이 있으면 그 대본을 열거나 새로 넣을 �
 });
 
 test('같은 글의 대본 열기를 고르면 그 대본 상세로 간다', async () => {
-  jest.mocked(api.importScript).mockResolvedValueOnce({ import_id: null, duplicate_script_id: 's1' });
+  jest.mocked(api.importScript).mockResolvedValueOnce(duplicateOf('s1'));
   await render(<ReadingNew />);
   await paste();
   await fireEvent.press(screen.getByText('다음'));
@@ -281,7 +286,7 @@ test('같은 글의 대본 열기를 고르면 그 대본 상세로 간다', asy
 });
 
 test('같은 글의 대본을 불러오지 못하면 연결 문구를 띄운다', async () => {
-  jest.mocked(api.importScript).mockResolvedValueOnce({ import_id: null, duplicate_script_id: 'gone' });
+  jest.mocked(api.importScript).mockResolvedValueOnce(duplicateOf('gone'));
   server.get.mockRejectedValue(new ApiError(404, 'gone', 'script_not_found'));
   await render(<ReadingNew />);
   await paste();
@@ -380,7 +385,7 @@ test('알림은 뒤로 가기로도 닫힌다', async () => {
 
 test('파일을 고르면 올려 두고 이름과 크기를 보인 뒤, 다음을 누르면 그 파일로 나눈다', async () => {
   let uploaded: (v: { kind: 'uploaded' }) => void = () => undefined;
-  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: new Promise((resolve) => (uploaded = resolve)), cancel: jest.fn() });
+  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: new Promise((resolve) => (uploaded = resolve)) });
   await render(<ReadingNew />);
 
   const picking = fireEvent.press(screen.getByText('대본 파일 첨부'));
@@ -504,7 +509,7 @@ test('서버의 읽기 자리가 없으면 올린 파일은 두고 잠시 뒤 �
 });
 
 test('올리는 중에 끊기면 연결 문구를 띄우고 파일을 비운다', async () => {
-  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: Promise.resolve({ kind: 'cancelled' }), cancel: jest.fn() });
+  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: Promise.resolve({ kind: 'cancelled' }) });
   await render(<ReadingNew />);
 
   await fireEvent.press(screen.getByText('대본 파일 첨부'));
@@ -569,7 +574,7 @@ test('탭마다 넣은 것을 따로 들고, 보고 있는 탭의 것을 보낸�
 test('무료 대본 한도(free_script_limit)에서 보관 대본이 하나면 「무료는 대본 3개까지 보관해요」, 바꾸기를 확인하면 지우고 같은 글로 다시 나눈다 (SOMA-818)', async () => {
   jest.mocked(api.importScript)
     .mockRejectedValueOnce(new ApiError(403, 'limit', 'free_script_limit'))
-    .mockResolvedValueOnce({ import_id: 'i1', duplicate_script_id: null });
+    .mockResolvedValueOnce(ACCEPTED);
   server.list.mockResolvedValue({
     scripts: [{ id: 'old', title: '옥상, 밤' }],
     total_count: 1,
@@ -606,7 +611,7 @@ test('바꾸려던 대본을 지우지 못하면 「지우지 못했어요」로
 test('무료 대본 3개가 차 있으면 지울 대본을 고르고, 고른 대본만 지운 뒤 다시 나눈다 (SOMA-818)', async () => {
   jest.mocked(api.importScript)
     .mockRejectedValueOnce(new ApiError(403, 'limit', 'free_script_limit'))
-    .mockResolvedValueOnce({ import_id: 'i1', duplicate_script_id: null });
+    .mockResolvedValueOnce(ACCEPTED);
   server.list.mockResolvedValue({
     scripts: [{ id: 'a', title: '옥상, 밤' }, { id: 'b', title: '갈매기' }, { id: 'c', title: '세 자매' }],
     total_count: 3,
@@ -696,9 +701,6 @@ function modalOpen(node: Tree = screen.root as never): boolean {
   return node.type === 'Modal' || node.children.some((child) => typeof child !== 'string' && modalOpen(child));
 }
 
-const ACCEPTED = { import_id: 'i1', duplicate_script_id: null };
-type Ticket = Awaited<ReturnType<typeof api.importScript>>;
-
 test('다음을 누르면 버튼이 「확인하는 중…」이고 다시 눌리지 않으며, 탭도 바꿀 수 없다', async () => {
   const post = held<Ticket>();
   jest.mocked(api.importScript).mockReturnValue(post.promise);
@@ -750,7 +752,7 @@ test('대본을 불러오는 동안에도 「확인하는 중…」이고, 불�
 });
 
 test.each<[string, (post: ReturnType<typeof held<Ticket>>) => void, string]>([
-  ['같은 글', (post) => post.resolve({ import_id: null, duplicate_script_id: 's1' }), '이미 넣은 대본이에요'],
+  ['같은 글', (post) => post.resolve(duplicateOf('s1')), '이미 넣은 대본이에요'],
   ['하루 한도', (post) => post.reject(new ApiError(429, 'limit', 'script_split_daily_limit')), '오늘은 대본을 더 넣을 수 없어요'],
   ['무료 대본 한도', (post) => post.reject(new ApiError(403, 'limit', 'free_script_limit')), '무료는 대본 3개까지 보관해요'],
   ['동의 없음', (post) => post.reject(new ApiError(403, 'consent', 'script_split_consent_required')), '대본을 넣지 못했어요'],
@@ -770,7 +772,7 @@ test.each<[string, (post: ReturnType<typeof held<Ticket>>) => void, string]>([
 });
 
 test('「그래도 넣기」는 팝업을 지우고 모달을 연 채 확인 중으로 돌아간다(iOS 는 닫히는 모달을 곧바로 다시 못 띄운다)', async () => {
-  jest.mocked(api.importScript).mockResolvedValueOnce({ import_id: null, duplicate_script_id: 's1' });
+  jest.mocked(api.importScript).mockResolvedValueOnce(duplicateOf('s1'));
   await render(<ReadingNew />);
   await paste();
   await fireEvent.press(screen.getByText('다음'));

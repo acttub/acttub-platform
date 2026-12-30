@@ -8,13 +8,11 @@
  *
  * 이 파일은 순수 규칙만 둔다(받기는 주입). 파일 내려받기는 example-audio-runtime 이 한다.
  */
+import type { Schema } from '@/lib/api/schema';
+
 
 /** GET /v2/reading/scripts/{script_id}/example-audio 200 답. */
-export type ExampleAudioResponse = {
-  example_id: string;
-  voices: Record<string, string>;
-  lines: { line_id: string; url: string; duration_ms: number }[];
-};
+export type ExampleAudioResponse = Schema<'ReadingExampleAudio'>;
 
 export type ExampleAudioLine = { url: string; durationMs: number };
 

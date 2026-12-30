@@ -1,3 +1,4 @@
+import type { Schema } from '@/lib/api/schema';
 import type { ConsentDocument, TokenPair } from './api.ts';
 import { ApiError, conflictProviders } from './api-request.ts';
 import { translate } from './i18n.ts';
@@ -124,7 +125,7 @@ export type SignupRequiredResponse = {
   documents: ConsentDocument[];
 };
 
-export type LoginResponse = SignedInResponse | SignupRequiredResponse;
+export type LoginResponse = Schema<'LoginResponse'>;
 
 /** 처음 온 신원이 동의 화면에서 들고 있는 것. 계정은 아직 없고, 화면에서 나가면 버린다. */
 export type PendingSignup = {

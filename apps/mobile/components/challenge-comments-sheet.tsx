@@ -193,7 +193,6 @@ export function ChallengeCommentsSheet({
             {!!(error || readable.hint) && <InlineErrorLine message={(error || readable.hint) as string} />}
             <ChatComposer
               placeholder={t('comments.placeholder')}
-              label={t('comments.placeholder')}
               value={draft}
               onChangeText={readable.onChangeText}
               maxLength={COMMENT_MAX}

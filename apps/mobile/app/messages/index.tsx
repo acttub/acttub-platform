@@ -1,15 +1,14 @@
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback } from 'react';
+import { useRouter } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PartnerAvatar } from '@/components/messages/partner-avatar';
 import { Badge } from '@/components/ui/badge';
-import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
+import { useFocusRefresh } from '@/hooks/use-focus-refresh';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { api } from '@/lib/api';
 import { translate as t } from '@/lib/i18n';
@@ -27,78 +26,57 @@ const fetchConversations = async (cursor?: string) => {
 export default function MessagesScreen() {
   const router = useRouter();
   const { items: rows, error, refresh, loadMore } = usePagedList(fetchConversations, { idOf: (row) => row.id });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
-  );
-
-  const header = <NavHeader title={t('messages.title')} left={<NavBackButton onPress={() => router.back()} phLabel="messages_back" />} />;
-
-  if (error && !rows) {
-    return (
-      <SafeAreaView style={styles.safe} edges={['top']}>
-        {header}
-        <StatusScreen title={t('messages.loadFail')} body={t('common.checkConnection')} primary={{ label: t('common.retry'), onPress: () => void refresh() }} />
-      </SafeAreaView>
-    );
-  }
-
-  if (rows && rows.length === 0) {
-    return (
-      <SafeAreaView style={styles.safe} edges={['top']}>
-        {header}
-        <StatusScreen kind="empty" title={t('messages.emptyTitle')} body={t('messages.emptyBody')} />
-      </SafeAreaView>
-    );
-  }
+  useFocusRefresh(refresh);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      {header}
-      <FlatList
-        testID="messages-list"
-        data={rows ?? []}
-        keyExtractor={(row) => row.id}
-        contentContainerStyle={styles.body}
-        onEndReached={() => void loadMore()}
-        onEndReachedThreshold={0.4}
-        ListHeaderComponent={rows === null ? <SkeletonRows count={6} card={false} style={styles.skeletonFlush} /> : undefined}
-        renderItem={({ item: row, index }) => {
-          const badge = unreadBadge(row.unread_count);
-          return (
-            <Pressable
-              style={({ pressed }) => [styles.row, index > 0 && styles.divider, pressed && styles.pressed]}
-              onPress={() => router.push({ pathname: '/messages/[id]', params: { id: row.id } })}
-              accessibilityRole="button"
-              accessibilityLabel={[row.partner.name, badge ? t('messages.unreadA11y', { count: row.unread_count }) : null].filter(Boolean).join(', ')}
-              ph-label="messages_row">
-              <PartnerAvatar uri={row.partner.photo_url} seed={row.partner.id} size={48} />
-              <View style={styles.rowBody}>
-                <View style={styles.rowHead}>
-                  <Text style={[styles.name, row.partner.withdrawn && styles.nameLeft]} numberOfLines={1}>
-                    {row.partner.name}
-                  </Text>
-                  <Text style={styles.time}>{listTime(row)}</Text>
+    <Screen title={t('messages.title')} back={{ phLabel: 'messages_back' }} edges={['top']}>
+      {error && !rows ? (
+        <StatusScreen title={t('messages.loadFail')} body={t('common.checkConnection')} primary={{ label: t('common.retry'), onPress: () => void refresh() }} />
+      ) : rows?.length === 0 ? (
+        <StatusScreen kind="empty" title={t('messages.emptyTitle')} body={t('messages.emptyBody')} />
+      ) : (
+        <FlatList
+          testID="messages-list"
+          data={rows ?? []}
+          keyExtractor={(row) => row.id}
+          contentContainerStyle={styles.body}
+          onEndReached={() => void loadMore()}
+          onEndReachedThreshold={0.4}
+          ListHeaderComponent={rows === null ? <SkeletonRows count={6} card={false} style={styles.skeletonFlush} /> : undefined}
+          renderItem={({ item: { id, partner, unread_count, last_message, ...row }, index }) => {
+            const badge = unreadBadge(unread_count);
+            return (
+              <Pressable
+                style={({ pressed }) => [styles.row, index > 0 && styles.divider, pressed && styles.pressed]}
+                onPress={() => router.push({ pathname: '/messages/[id]', params: { id } })}
+                accessibilityRole="button"
+                accessibilityLabel={[partner.name, badge && t('messages.unreadA11y', { count: unread_count })].filter(Boolean).join(', ')}
+                ph-label="messages_row">
+                <PartnerAvatar uri={partner.photo_url} seed={partner.id} size={48} />
+                <View style={styles.rowBody}>
+                  <View style={styles.rowHead}>
+                    <Text style={[styles.name, partner.withdrawn && styles.nameLeft]} numberOfLines={1}>
+                      {partner.name}
+                    </Text>
+                    <Text style={styles.time}>{listTime(row)}</Text>
+                  </View>
+                  <View style={styles.rowHead}>
+                    <Text style={[styles.preview, badge && styles.previewUnread]} numberOfLines={1}>
+                      {last_message?.preview.replace(/\s+/g, ' ') ?? ''}
+                    </Text>
+                    {badge ? <Badge label={badge} /> : null}
+                  </View>
                 </View>
-                <View style={styles.rowHead}>
-                  <Text style={[styles.preview, badge && styles.previewUnread]} numberOfLines={1}>
-                    {row.last_message?.preview.replace(/\s+/g, ' ') ?? ''}
-                  </Text>
-                  {badge ? <Badge label={badge} /> : null}
-                </View>
-              </View>
-            </Pressable>
-          );
-        }}
-      />
-    </SafeAreaView>
+              </Pressable>
+            );
+          }}
+        />
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   skeletonFlush: { paddingHorizontal: 0 },
   body: { paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[10] },
   row: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3] },

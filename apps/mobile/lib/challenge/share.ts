@@ -1,3 +1,4 @@
+import type { Schema } from '@/lib/api/schema';
 import { errorCode, isOfflineError } from '../api-request.ts';
 import { translate } from '../i18n.ts';
 import { entryShareUrl } from './deeplink.ts';
@@ -156,9 +157,9 @@ export function isMosaicNotReady(error: unknown): boolean {
 }
 
 /** 서버 응답(ChallengeEntryShareFrameVideo). */
-export type ShareFrameVideo = { status: 'rendering' | 'ready' | 'failed'; video_url: string | null };
+export type ShareFrameVideo = Schema<'ChallengeEntryShareFrameVideo'>;
 /** 서버 응답(ChallengeEntryShareFramePreview). */
-export type ShareFramePreview = { image_url: string };
+export type ShareFramePreview = Schema<'ChallengeEntryShareFramePreview'>;
 
 /** 프레임 고르기는 영상이 나가는 길(인스타 스토리·영상 저장)이 열릴 때만 보인다. */
 export function canPickFrame(entry: ShareContext): boolean {

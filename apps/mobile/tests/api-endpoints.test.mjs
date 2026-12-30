@@ -41,6 +41,8 @@ const CASES = [
     { method: 'get', path: '/v2/consents/entry' }, { body: sample('ConsentEntryResponse') }],
   ['consentEntry without bodies', () => api.consentEntry({ includeBody: false }),
     { method: 'get', path: '/v2/consents/entry?include_body=false' }, { body: sample('ConsentEntryResponse') }],
+  ['getAppConfig', () => api.getAppConfig(),
+    { method: 'get', path: '/v2/app/config', auth: false }, { body: sample('AppConfig') }],
   ['getPosters', () => api.getPosters({ platform: 'ios', locale: 'ko', app_version: '0.1.0' }),
     { method: 'get', path: '/v2/app/posters?platform=ios&locale=ko&app_version=0.1.0' }, { body: sample('AppPosterList') }],
   ['getNotices', () => api.getNotices({ platform: 'ios', locale: 'ko' }),

@@ -25,6 +25,12 @@ jest.mock('expo-router', () => {
   };
 });
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
+jest.mock('@/components/ad-slot', () => ({
+  AdSlot: ({ slot, anchored }: { slot: string; anchored?: boolean }) => {
+    const { Text } = require('react-native');
+    return <Text>{`광고 ${slot}${anchored ? ' 붙임' : ''}`}</Text>;
+  },
+}));
 jest.mock('@/lib/api', () => ({
   api: { communityCategories: jest.fn(), communityPosts: jest.fn() },
 }));
@@ -46,9 +52,16 @@ const post = (over: Partial<CommunityPost> = {}): CommunityPost => ({
   like_count: 9,
   comment_count: 7,
   liked_by_me: false,
+  view_count: 0,
+  anonymous: false,
+  status: 'visible',
+  images: [],
+  author: { id: null, nickname: null, alias: null },
   author_name: '하늘',
   is_mine: false,
+  mine: false,
   created_at: TWELVE_MIN_AGO,
+  updated_at: TWELVE_MIN_AGO,
   ...over,
 });
 
@@ -81,6 +94,15 @@ test('분류 칩(전체 + 서버 분류)·공지 카드·글 행을 그리고, �
 
   await fireEvent.press(screen.getByText('독백 2분 넘으면 감점인가요?'));
   expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/community-post', params: { id: 'p1' } });
+});
+
+test('위에서부터 공지, 분류 칩, 글 목록이고 맨 아래(탭바 위)에 붙인 광고 하나다', async () => {
+  communityPosts.mockResolvedValue({ posts: [post()], next_cursor: null });
+  await renderBoard();
+  await screen.findByText('독백 2분 넘으면 감점인가요?');
+
+  const shown = screen.getAllByText(/^(게시판 이용 규칙|전체|독백 2분 넘으면 감점인가요\?|광고 .*)$/).map((node) => node.props.children);
+  expect(shown).toEqual(['게시판 이용 규칙', '전체', '독백 2분 넘으면 감점인가요?', '광고 community_list_top 붙임']);
 });
 
 test('분류를 고르면 그 분류로 다시 받는다', async () => {

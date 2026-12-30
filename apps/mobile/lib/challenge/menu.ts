@@ -21,7 +21,7 @@ const DETAIL_HEADER: Record<DetailRole, DetailHeader> = {
   host_locked: { kind: 'share' },
 };
 
-export function detailHeader(challenge: { is_host?: boolean; entry_count: number } | null): DetailHeader {
+export function detailHeader(challenge: Parameters<typeof canDelete>[0] | null): DetailHeader {
   if (!challenge) return { kind: 'none' };
   const role: DetailRole = !challenge.is_host ? 'viewer' : canDelete(challenge) ? 'host_deletable' : 'host_locked';
   return DETAIL_HEADER[role];

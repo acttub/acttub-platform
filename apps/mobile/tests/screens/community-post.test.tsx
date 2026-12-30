@@ -50,8 +50,13 @@ const post = (over: Partial<CommunityPost> = {}): CommunityPost => ({
   like_count: 3,
   comment_count: 2,
   liked_by_me: false,
+  view_count: 0,
+  anonymous: false,
+  images: [],
+  mine: false,
+  updated_at: new Date(Date.now() - 12 * 60_000).toISOString(),
   author_name: '하늘',
-  author: { id: 'u-sky' },
+  author: { id: 'u-sky', nickname: null, alias: null },
   is_mine: false,
   status: 'visible',
   created_at: new Date(Date.now() - 12 * 60_000).toISOString(),
@@ -60,9 +65,13 @@ const post = (over: Partial<CommunityPost> = {}): CommunityPost => ({
 const comment = (over: Partial<CommunityComment> = {}): CommunityComment => ({
   id: 'c1',
   post_id: 'p1',
+  anonymous: false,
+  status: 'visible',
+  mine: false,
+  updated_at: new Date(Date.now() - 10 * 60_000).toISOString(),
   body: '저는 2분은 지키는 편이 안전했어요.',
   author_name: '달빛',
-  author: { id: 'u-moon' },
+  author: { id: 'u-moon', nickname: null, alias: null },
   is_mine: false,
   created_at: new Date(Date.now() - 10 * 60_000).toISOString(),
   ...over,
@@ -76,7 +85,7 @@ const menuLabels = () =>
 beforeEach(() => {
   jest.clearAllMocks();
   communityComments.mockResolvedValue({
-    comments: [comment(), comment({ id: 'c2', body: '감사해요!', author_name: '하늘', author: { id: 'u-sky' } })],
+    comments: [comment(), comment({ id: 'c2', body: '감사해요!', author_name: '하늘', author: { id: 'u-sky', nickname: null, alias: null } })],
     next_cursor: null,
   });
 });
@@ -137,6 +146,7 @@ test('신고는 사유를 골라 보내고 접수 안내를 띄운다', async ()
     expect(api.reportCommunityContent).toHaveBeenCalledWith({ target_type: 'post', target_id: 'p1', reason: 'spam' }),
   );
   expect(await screen.findByText('신고를 접수했어요')).toBeOnTheScreen();
+  expect(logEvent).toHaveBeenCalledWith('community_report', { target: 'post', reason: 'spam' });
 });
 
 test('내 글 ⋯ 메뉴는 수정하기·삭제(맨 아래)이고, 삭제는 확인 뒤 지우고 돌아간다', async () => {
@@ -362,7 +372,7 @@ test('사진은 본문 아래에 차례대로 놓이고, 누르면 전체 화면
 test('글·댓글 작성자 이름을 누르면 그 사람과의 메시지 대화로 간다(시트·팝업 없이), 내 이름은 눌리지 않는다', async () => {
   communityPost.mockResolvedValue(post());
   communityComments.mockResolvedValue({
-    comments: [comment(), comment({ id: 'mine', body: '제 댓글', author_name: '나', author: { id: 'me' }, is_mine: true })],
+    comments: [comment(), comment({ id: 'mine', body: '제 댓글', author_name: '나', author: { id: 'me', nickname: null, alias: null }, is_mine: true })],
     next_cursor: null,
   });
   await render(<CommunityPostScreen />);
@@ -424,7 +434,7 @@ test('댓글 아래에 답글이 작성순으로 한 단계 들여 보이고, �
       comment({ id: 'a', body: '상위 댓글' }),
       comment({ id: 'b', body: '다른 댓글' }),
       comment({ id: 'a1', body: '첫 답글', parent_comment_id: 'a' }),
-      comment({ id: 'gone', body: '삭제된 댓글입니다', placeholder: true, author: null, author_name: null }),
+      comment({ id: 'gone', body: '삭제된 댓글입니다', placeholder: true, author: { id: null, nickname: null, alias: null }, author_name: null }),
       comment({ id: 'g1', body: '남은 답글', parent_comment_id: 'gone' }),
     ],
     next_cursor: null,
@@ -498,8 +508,8 @@ const threadWithReplies = async () => {
   communityComments.mockResolvedValue({
     comments: [
       comment({ id: 'a', body: '상위 댓글' }),
-      comment({ id: 'a1', body: '서아 답글', author_name: '서아', author: { id: 'u-a1' }, parent_comment_id: 'a' }),
-      comment({ id: 'a2', body: '민재 답글', author_name: '민재', author: { id: 'u-a2' }, parent_comment_id: 'a' }),
+      comment({ id: 'a1', body: '서아 답글', author_name: '서아', author: { id: 'u-a1', nickname: null, alias: null }, parent_comment_id: 'a' }),
+      comment({ id: 'a2', body: '민재 답글', author_name: '민재', author: { id: 'u-a2', nickname: null, alias: null }, parent_comment_id: 'a' }),
     ],
     next_cursor: null,
   });
@@ -604,7 +614,7 @@ test('익명으로 답글을 달면 답할 댓글과 anonymous 를 함께 보내
   communityComments.mockResolvedValue({
     comments: [
       comment({ id: 'a', body: '상위 댓글' }),
-      comment({ id: 'a1', body: '익명 답글', anonymous: true, author_name: '익명2', author: { id: null, alias: '익명2' }, parent_comment_id: 'a' }),
+      comment({ id: 'a1', body: '익명 답글', anonymous: true, author_name: '익명2', author: { id: null, alias: '익명2', nickname: null }, parent_comment_id: 'a' }),
     ],
     next_cursor: null,
   });

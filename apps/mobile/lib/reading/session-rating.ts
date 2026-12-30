@@ -1,3 +1,4 @@
+import type { Schema } from '@/lib/api/schema';
 import { createNoteRatingQueue, noteRatingCommentText, type NoteRatingQueueDeps } from '../practice/note-rating.ts';
 
 /**
@@ -21,10 +22,10 @@ export const READING_BAD_REASONS = [
   ['slow', 'rateReasonSlow'],
 ] as const;
 
-export type ReadingRatingBody = { request_id: string; rating: ReadingRatingValue; comment?: string };
+export type ReadingRatingBody = Schema<'ReadingSessionRatingRequest'>;
 
 /** PUT /v2/reading/sessions/{id}/rating 의 답이자 회차 조회의 my_rating. */
-export type ReadingRating = { rating: ReadingRatingValue; comment: string | null; updated_at: string };
+export type ReadingRating = Schema<'ReadingSessionRating'>;
 
 export function buildReadingRatingBody(input: {
   requestId: string;

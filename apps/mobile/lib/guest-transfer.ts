@@ -1,3 +1,4 @@
+import type { Schema } from '@/lib/api/schema';
 import { ApiError, classifyUnprocessable } from './api-request.ts';
 
 /**
@@ -16,7 +17,7 @@ export type MemoryChoice = 'member' | 'guest';
 /** 팝업의 기본은 회원 것이다. 고른 쪽만 남는다. */
 export const DEFAULT_MEMORY_CHOICE: MemoryChoice = 'member';
 
-export type TransferRequestBody = { code: string; memory_choice?: MemoryChoice };
+export type TransferRequestBody = Schema<'GuestTransferRequest'>;
 
 /** 숫자만 남겨 여섯 자리까지 받는다. */
 export function formatTransferCodeInput(text: string): string {

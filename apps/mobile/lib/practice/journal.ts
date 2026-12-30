@@ -1,3 +1,4 @@
+import type { Filled, Schema } from '@/lib/api/schema';
 import { formatKoreanDate } from '../format.ts';
 import { translate } from '../i18n.ts';
 
@@ -9,44 +10,15 @@ import { translate } from '../i18n.ts';
  * 빈 칸은 목록에서 빠진다. 배우의 답은 고치지 않고 그대로 보인다(「없어요」·「아직 안 정했어요」는 숨긴다).
  */
 
-export type JournalFeeling = { choice: string | null; text: string | null };
-export type JournalUnknown = { none: boolean | null; text: string | null };
-export type JournalNext = { undecided: boolean | null; text: string | null };
-export type JournalAnswers = {
-  feeling: JournalFeeling | null;
-  unknown: JournalUnknown | null;
-  next: JournalNext | null;
-  review: string | null;
-};
-export type JournalPracticeLine = { text: string; basis: string };
-export type JournalCharacterLine = { aspect: 'wants' | 'partner' | 'situation' | string; text: string };
-export type JournalFeedbackLine = { text: string; giver: string; at: number | null };
-export type JournalDraftStatus = 'pending' | 'ready' | 'failed';
+export type JournalAnswers = Filled<Schema<'JournalAnswers'>>;
+type JournalFeeling = JournalAnswers['feeling'];
+type JournalUnknown = JournalAnswers['unknown'];
 
-/** GET·PUT /v2/practices/{id}/journal 의 응답(PracticeJournal). */
-export type PracticeJournal = {
-  id: string;
-  practice_id: string;
-  conversation_id: string | null;
-  answers: JournalAnswers;
-  draft_status: JournalDraftStatus;
-  practice: JournalPracticeLine[];
-  character: JournalCharacterLine[];
-  feedback: JournalFeedbackLine[];
-  edited_at: string | null;
-  created_at: string;
-  updated_at: string;
-  title: string | null;
-  purpose: 'evaluate' | 'stuck' | 'character' | 'concern' | null;
-  role_name: string | null;
-};
+export type JournalUpdateBody = Schema<'JournalUpdateRequest'>;
+type JournalLines = Pick<JournalUpdateBody, 'practice' | 'character' | 'feedback'>;
 
-export type JournalUpdateBody = {
-  answers: JournalAnswers;
-  practice: JournalPracticeLine[];
-  character: JournalCharacterLine[];
-  feedback: JournalFeedbackLine[];
-};
+/** GET·PUT /v2/practices/{id}/journal 의 응답. 줄의 모양은 고쳐 보낼 때와 같다. */
+export type PracticeJournal = Filled<Omit<Schema<'PracticeJournal'>, keyof JournalLines> & JournalLines>;
 
 const FEELING_KEYS = ['easy', 'nervous', 'awkward', 'unsure'] as const;
 
@@ -87,13 +59,13 @@ export function timeLabel(seconds: number): string {
   return `▶ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export function feelingText(feeling: JournalFeeling | null): string | null {
+export function feelingText(feeling: JournalFeeling): string | null {
   if (!feeling) return null;
   const parts = [feelingLabel(feeling.choice), feeling.text?.trim()].filter((part): part is string => !!part);
   return parts.length ? parts.join(' · ') : null;
 }
 
-export function unknownText(unknown: JournalUnknown | null): string | null {
+export function unknownText(unknown: JournalUnknown): string | null {
   return unknown?.text?.trim() || null;
 }
 

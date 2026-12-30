@@ -7,6 +7,7 @@ import { DialogButtons, DialogCard, DialogModal, useAfterDialog } from '@/compon
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
+import { runTask } from '@/lib/run-task';
 
 export type DialogAction = {
   label: string;
@@ -51,6 +52,7 @@ type DialogState =
  * 사용법:
  *   const { confirm, alert, sheet, dialog } = useAppDialog();
  *   if (await confirm({ title: '삭제할까요?', destructive: true })) { ... }
+ *   await ask({ title: '삭제할까요?', destructive: true }, () => api.remove(id), '삭제하지 못했어요');
  *   ...
  *   return (<View>...{dialog}</View>);
  */
@@ -68,26 +70,26 @@ export function useAppDialog() {
     resolve?.(result);
   }, []);
 
-  const confirm = useCallback((options: ConfirmOptions) => {
-    setState({ kind: 'confirm', options });
+  const open = useCallback((next: DialogState) => {
+    setState(next);
     return new Promise<boolean>((resolve) => {
       resolveRef.current = resolve;
     });
   }, []);
+  const confirm = useCallback((options: ConfirmOptions) => open({ kind: 'confirm', options }), [open]);
+  const alert = useCallback((options: AlertOptions) => open({ kind: 'alert', options }), [open]);
+  const sheet = useCallback((options: SheetOptions) => open({ kind: 'sheet', options }), [open]);
 
-  const alert = useCallback((options: AlertOptions) => {
-    setState({ kind: 'alert', options });
-    return new Promise<boolean>((resolve) => {
-      resolveRef.current = resolve;
-    });
-  }, []);
-
-  const sheet = useCallback((options: SheetOptions) => {
-    setState({ kind: 'sheet', options });
-    return new Promise<boolean>((resolve) => {
-      resolveRef.current = resolve;
-    });
-  }, []);
+  /** 묻고, 그러겠다고 하면 `run` 을 하고, 실패하면 알린다. 끝까지 했으면 true. */
+  const ask = useCallback(
+    async (options: ConfirmOptions, run: () => unknown, failTitle: string): Promise<boolean> =>
+      (await confirm(options)) &&
+      runTask(
+        async () => void (await run()),
+        async () => void (await alert({ title: failTitle, message: t('common.tryLater') })),
+      ),
+    [confirm, alert],
+  );
 
   const locked = state?.kind === 'confirm' && state.options.locked;
   const dialog: ReactElement | null =
@@ -140,7 +142,7 @@ export function useAppDialog() {
       )
     );
 
-  return { confirm, alert, sheet, dialog };
+  return { confirm, alert, sheet, ask, dialog };
 }
 
 const styles = StyleSheet.create({

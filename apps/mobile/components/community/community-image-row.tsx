@@ -8,6 +8,8 @@ import { MAX_IMAGES, type DraftImage } from '@/lib/community';
 import { translate as t } from '@/lib/i18n';
 
 const TILE = 64;
+/** 사진마다 읽어 줄 이름. */
+const A11Y = { failed: 'communityNew.imageRetryA11y', uploading: 'communityNew.imageUploadingA11y', done: 'communityNew.imageA11y' };
 
 /**
  * 글쓰기 사진 줄 — 맨 앞 「+ 사진 n/5」 칸(64 · r8 · 1px border · bg-subtle · 카메라 아이콘) 뒤로 고른 사진 썸네일(64 · r8).
@@ -48,13 +50,7 @@ export function CommunityImageRow({
             onPress={d.status === 'failed' ? () => onRetry(d.key) : undefined}
             disabled={d.status !== 'failed'}
             accessibilityRole={d.status === 'failed' ? 'button' : 'image'}
-            accessibilityLabel={
-              d.status === 'failed'
-                ? t('communityNew.imageRetryA11y', { n: i + 1 })
-                : d.status === 'uploading'
-                  ? t('communityNew.imageUploadingA11y', { n: i + 1 })
-                  : t('communityNew.imageA11y', { n: i + 1 })
-            }
+            accessibilityLabel={t(A11Y[d.status], { n: i + 1 })}
             ph-label={d.status === 'failed' ? 'community_new_image_retry' : undefined}>
             <Image source={{ uri: d.uri }} style={styles.image} contentFit="cover" />
             {d.status === 'uploading' ? (

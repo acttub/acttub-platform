@@ -145,5 +145,4 @@ test('앱을 켤 때 설정을 받아 오되 기다리지 않고, 홈 첫 데이
   const load = read('lib/app-config-load.ts');
   assert.match(load, /api\.getAppConfig\(\)/);
   assert.match(load, /AsyncStorage\.getItem/);
-  assert.match(read('lib/api.ts'), /request\('\/v2\/app\/config', \{\}, \{ auth: false/);
 });

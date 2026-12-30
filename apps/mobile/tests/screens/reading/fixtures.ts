@@ -16,6 +16,10 @@ export function scriptDetail(lines: LineSeed[], over: Partial<ScriptDetail> = {}
     order: i,
     voice_preset: null,
     voice: i % 2 ? 'F1' : 'M1',
+    member_ids: [],
+    unnamed: false,
+    gender: null,
+    age_band: null,
     dialogue_count: lines.filter((l) => l[0] === 'dialogue' && l[1] === name).length,
   }));
   const idOf = new Map(characters.map((c) => [c.name, c.id]));

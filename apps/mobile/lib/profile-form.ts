@@ -1,3 +1,4 @@
+import type { Schema } from '@/lib/api/schema';
 import { classifyUnprocessable } from './api-request.ts';
 import type { ProfileGateStatus } from './app-bootstrap.ts';
 import { translate } from './i18n.ts';
@@ -31,17 +32,7 @@ export const NAME_MAX_LENGTH = 20;
 export const BIO_MAX_LENGTH = 80;
 
 /** GET /v2/me의 profile. 0.1.0 이전 회원은 name(옛 닉네임)만 있고 나머지는 null이다. */
-export type ServerProfile = {
-  name: string | null;
-  gender: Gender | null;
-  birth_date: string | null;
-  age?: number | null;
-  directions: Direction[];
-  experience: Experience | null;
-  goal: Goal | null;
-  photo_url?: string | null;
-  bio?: string | null;
-};
+export type ServerProfile = Schema<'Profile'>;
 
 export type ProfileFormState = {
   name: string;
@@ -53,15 +44,7 @@ export type ProfileFormState = {
   goal: Goal | null;
 };
 
-export type ProfilePayload = {
-  name: string;
-  gender: Gender;
-  birth_date: string;
-  directions: Direction[];
-  experience: Experience;
-  goal: Goal;
-  bio?: string | null;
-};
+export type ProfilePayload = Schema<'ProfileRequest'>;
 
 /**
  * 이름 칸의 첫 값: 서버에 있는 이름(0.1.0 이전 회원의 옛 닉네임)이 먼저고, 없으면 제공자가

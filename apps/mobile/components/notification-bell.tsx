@@ -1,9 +1,6 @@
 import { useRouter } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
 
-import { NavIconButton } from '@/components/ui/nav-header';
-import { palette } from '@/constants/palette';
-import { radius } from '@/constants/tokens';
+import { NavDotButton } from '@/components/ui/nav-header';
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
 import { translate as t } from '@/lib/i18n';
 
@@ -13,30 +10,15 @@ import { translate as t } from '@/lib/i18n';
  */
 export function NotificationBell({ phLabel }: { phLabel: string }) {
   const router = useRouter();
-  const unread = useUnreadNotifications();
+  const unread = useUnreadNotifications().count > 0;
   return (
-    <View>
-      <NavIconButton
-        icon="bell"
-        label={unread.count > 0 ? t('home.bellUnreadA11y') : t('home.bellA11y')}
-        phLabel={phLabel}
-        onPress={() => router.push('/notifications')}
-      />
-      {unread.count > 0 && <View pointerEvents="none" style={styles.dot} testID="bell-unread-dot" />}
-    </View>
+    <NavDotButton
+      icon="bell"
+      label={t(unread ? 'home.bellUnreadA11y' : 'home.bellA11y')}
+      phLabel={phLabel}
+      onPress={() => router.push('/notifications')}
+      dot={unread}
+      testID="bell-unread-dot"
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  dot: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 8,
-    height: 8,
-    borderRadius: radius.full,
-    backgroundColor: palette.danger,
-    borderWidth: 1.5,
-    borderColor: palette.bg,
-  },
-});

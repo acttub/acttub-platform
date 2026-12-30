@@ -20,7 +20,7 @@ const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString(
 function comment(id: string, over: Partial<EntryComment> = {}): EntryComment {
   return {
     id,
-    author: { name: '윤서', user_id: `u-${id}` },
+    author: { name: '윤서', user_id: `u-${id}`, photo_url: null },
     body: `댓글 ${id}`,
     created_at: minutesAgo(5),
     is_mine: false,
@@ -93,7 +93,7 @@ describe('목록', () => {
   test('댓글마다 이름·올린 때·본문과, 내 댓글엔 삭제·남의 댓글엔 신고를 보인다', async () => {
     listComments.mockResolvedValue({
       comments: [
-        comment('c1', { author: { name: '나', user_id: 'me' }, body: '첫 촬영 응원해요', is_mine: true }),
+        comment('c1', { author: { name: '나', user_id: 'me', photo_url: null }, body: '첫 촬영 응원해요', is_mine: true }),
         comment('c2', { author: { name: '태오', user_id: 'u2', photo_url: 'https://photo.test/u2.jpg' }, body: '좋아요!' }),
       ],
       next_cursor: null,
@@ -239,7 +239,7 @@ describe('쓰기', () => {
   test('공백을 정리해 보내고, 새 댓글을 맨 위에 올리고 칸을 비운다', async () => {
     listComments.mockResolvedValue({ comments: [comment('c1')], next_cursor: null });
     createComment.mockImplementation(async (_entry: string, body: { body: string }) =>
-      comment('new', { body: body.body, is_mine: true, author: { name: '나', user_id: 'me' } }),
+      comment('new', { body: body.body, is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } }),
     );
     const { onCountChange } = await open({ count: 1 });
     await screen.findByText('댓글 c1');

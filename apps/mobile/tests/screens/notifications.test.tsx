@@ -36,6 +36,7 @@ function group(overrides: Partial<NotificationGroup>): NotificationGroup {
     latest_at: new Date().toISOString(),
     read: false,
     target_available: true,
+    target_hidden: false,
     ...overrides,
   };
 }

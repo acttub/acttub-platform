@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Image, Platform, StyleSheet, Text, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
 import { palette } from '@/constants/palette';
-import { radius, space, type } from '@/constants/tokens';
+import { pill, radius, space, type } from '@/constants/tokens';
 import { nativeListAllowed, nativeUnitFor, type NativeListSlot } from '@/lib/ads';
 import { isAdMobReady, nonPersonalizedAdsOnly, subscribeAdMobReady } from '@/lib/ads-native';
 import { logEvent } from '@/lib/analytics';
@@ -240,15 +240,7 @@ const styles = StyleSheet.create({
   icon: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: palette.bgSoft },
   text: { flex: 1, minWidth: 0, gap: space[1] },
   top: { flexDirection: 'row', alignItems: 'center', gap: space[1.5] },
-  badge: {
-    ...type.micro,
-    color: palette.textSub,
-    backgroundColor: palette.bgSoft,
-    borderRadius: radius.xs,
-    overflow: 'hidden',
-    paddingHorizontal: space[1.5],
-    paddingVertical: 2,
-  },
+  badge: { ...pill, color: palette.textSub, backgroundColor: palette.bgSoft },
   advertiser: { ...type.micro, flexShrink: 1, color: palette.textMeta },
   headline: { ...type.body2Bold, color: palette.text },
   body: { ...type.caption, color: palette.textSub },

@@ -20,6 +20,7 @@ function doc(overrides: Partial<ConsentEntryDocument> & Pick<ConsentEntryDocumen
     body: `# ${overrides.title}\n\n제1조 목적`,
     published_at: '2026-10-01T00:00:00+09:00',
     current_decision: null,
+    decided_at: null,
     ...overrides,
   };
 }

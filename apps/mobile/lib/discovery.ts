@@ -9,6 +9,8 @@
  * academy_school·community 는 화면에서 뺐다. google_youtube 는 값 이름만 그대로 두고 화면에는 '구글'로 보인다.
  * Airbridge 가 이미 출처를 확인한 설치는 묻지 않는다(shouldAskDiscovery).
  */
+import type { Schema } from '@/lib/api/schema';
+
 export const DISCOVERY_SOURCES = [
   'instagram',
   'app_store_search',
@@ -26,11 +28,7 @@ export type DiscoveryState = {
   otherText: string;
 };
 
-export type DiscoveryPayload = {
-  source: DiscoverySource | null;
-  detail: null;
-  other_text: string | null;
-};
+export type DiscoveryPayload = Schema<'DiscoveryAnswerRequest'>;
 
 export const EMPTY_DISCOVERY: DiscoveryState = { source: null, otherText: '' };
 

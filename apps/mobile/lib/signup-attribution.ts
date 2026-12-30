@@ -11,18 +11,10 @@
  * ⚠️ 이 파일은 CI(`node --test tests/*.test.mjs`)에서 타입 스트리핑으로 그대로 import된다. 최상위에
  * react-native·expo·SDK 모듈을 import하지 않는다 — 저장소와 전송은 주입받는다(lib/signup-attribution-runtime.ts).
  */
+import type { Schema } from '@/lib/api/schema';
 
-export type SignupAttributionPayload = {
-  source: 'airbridge';
-  platform: 'ios' | 'android';
-  channel: string;
-  campaign?: string;
-  ad_group?: string;
-  ad_creative?: string;
-  content?: string;
-  term?: string;
-  sub_publisher?: string;
-};
+
+export type SignupAttributionPayload = Schema<'SignupAttributionRequest'>;
 
 export type SignupAttributionState = {
   /** 처음 받은 귀속 결과. 뒤에 다시 와도 바꾸지 않는다. */

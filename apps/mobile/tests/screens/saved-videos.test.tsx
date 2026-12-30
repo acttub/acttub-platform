@@ -22,9 +22,9 @@ const listSaved = api.listSavedEntries as jest.Mock;
 const listMine = api.listMyChallengeEntries as jest.Mock;
 const saveEntry = api.saveEntry as jest.Mock;
 
-const savedA = entryCard({ id: 's1', author: { name: '태오', user_id: 'u2' }, caption: '눈빛 참고', like_count: 12 });
-const savedB = entryCard({ id: 's2', author: { name: '민재', user_id: 'u3' }, caption: null, like_count: 3 });
-const mineA = entryCard({ id: 'm1', author: { name: '나', user_id: 'me' }, caption: '첫 도전', is_mine: true });
+const savedA = entryCard({ id: 's1', author: { name: '태오', user_id: 'u2', photo_url: null }, caption: '눈빛 참고', like_count: 12 });
+const savedB = entryCard({ id: 's2', author: { name: '민재', user_id: 'u3', photo_url: null }, caption: null, like_count: 3 });
+const mineA = entryCard({ id: 'm1', author: { name: '나', user_id: 'me', photo_url: null }, caption: '첫 도전', is_mine: true });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -132,7 +132,7 @@ test('불러오기가 그 밖의 이유로 실패하면 InlineError 로 알리�
 });
 
 test('탭의 수는 받은 만큼이 아니라 전체 수이고, 끝까지 내리면 21번째부터 이어 받는다', async () => {
-  const more = entryCard({ id: 's21', author: { name: '하린', user_id: 'u9' }, caption: '스물한 번째' });
+  const more = entryCard({ id: 's21', author: { name: '하린', user_id: 'u9', photo_url: null }, caption: '스물한 번째' });
   listSaved
     .mockResolvedValueOnce({ entries: [savedA, savedB], my_entry_count: 34, saved_count: 21, next_cursor: 'cur-2' })
     .mockResolvedValueOnce({ entries: [savedB, more], my_entry_count: 34, saved_count: 21, next_cursor: null });

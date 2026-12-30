@@ -1,4 +1,4 @@
-import type { SceneContext } from '@/lib/api';
+import type { PracticeScene } from '@/lib/practice/types';
 import type { ContinueOrigin } from './resume.ts';
 import type { PracticeNote } from './types.ts';
 
@@ -16,7 +16,7 @@ export type Practice = {
   ordinal: number;
   /** 회차와 1:1 인 대화. 아직 시작하지 않았으면 null. */
   conversationId: string | null;
-  scene: SceneContext;
+  scene: PracticeScene;
   /** 기기 복사본 uri 또는 빈 문자열. 없으면 playbackUrl 로 튼다. */
   videoUri: string;
   playbackUrl: string | null;
@@ -45,7 +45,7 @@ export function startPractice(input: {
   practiceId: string;
   rootId: string;
   ordinal: number;
-  scene: SceneContext;
+  scene: PracticeScene;
   videoUri: string;
   playbackUrl: string | null;
   conversationId?: string | null;

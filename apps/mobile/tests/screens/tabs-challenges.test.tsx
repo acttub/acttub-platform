@@ -82,6 +82,7 @@ function card(over: Partial<ChallengeCard> = {}): ChallengeCard {
     scene_note: '비 오는 밤 현관 앞',
     origin: 'member',
     host_name: '윤서',
+    is_host: false,
     starts_at: '2026-10-01T00:00:00Z',
     ends_at: inThreeDays(),
     featured_on: null,
@@ -89,9 +90,10 @@ function card(over: Partial<ChallengeCard> = {}): ChallengeCard {
     entry_count: 3,
     like_sum: 5,
     participants: [
-      { name: '윤서', user_id: 'u1' },
-      { name: '태오', user_id: 'u2' },
+      { name: '윤서', user_id: 'u1', photo_url: null },
+      { name: '태오', user_id: 'u2', photo_url: null },
     ],
+    ranking_state: null,
     more_count: 2,
     ...over,
   };

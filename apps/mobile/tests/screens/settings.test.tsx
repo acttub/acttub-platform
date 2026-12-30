@@ -38,7 +38,7 @@ const settings = { analysis_done: true, challenge: false, evening_reminder: true
 
 function doc(
   id: string,
-  type: string,
+  type: ConsentEntryDocument['type'],
   title: string,
   required: boolean,
   current_decision: 'granted' | 'declined' | null,
@@ -62,7 +62,7 @@ const docs = [
   doc('d-terms', 'terms', '이용약관', true, 'granted'),
   doc('d-privacy', 'privacy', '개인정보 처리방침', true, 'granted'),
   doc('d-email', 'marketing_email', '광고성 이메일', false, 'declined', { decided_at: null }),
-  doc('d-ret', 'post_withdrawal_retention', 'AI 분석 보관', false, null, { published_at: null as never }),
+  doc('d-ret', 'retention', 'AI 분석 보관', false, null, { published_at: null as never }),
 ];
 
 beforeEach(() => {

@@ -1,8 +1,9 @@
+import type { Schema } from '@/lib/api/schema';
 import type { components } from './api/v2-schema';
 import { translateList } from './i18n.ts';
 
 /** 연습한 날(한국 시간)과 그날의 종류별 횟수 — GET /v2/practices/days. */
-export type PracticeDays = components['schemas']['PracticeDays'];
+export type PracticeDays = Schema<'PracticeDays'>;
 export type PracticeDayCount = components['schemas']['PracticeDayCount'];
 
 export type ActivityDay = {

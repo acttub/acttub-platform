@@ -47,6 +47,7 @@ const REC: SessionRecording = {
   byte_size: 1000,
   transcript: '괜찮다',
   transcript_source: 'stt',
+  matched: null,
   playback_url: 'https://cdn.test/rec5.m4a',
   playback_expires_at: '2999-01-01T00:00:00Z',
 };

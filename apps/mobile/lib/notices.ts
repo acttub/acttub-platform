@@ -2,6 +2,8 @@
  * 앱 공지사항(app.notice, SOMA-919). 팝업으로 한 번 닫은 공지를 다시 볼 수 있게 서버(GET /v2/app/notices)가
  * 지금 떠 있는 공지와 끝난 공지를 공지한 날 늦은 순으로 준다. 제목·본문·이미지는 팝업 포스터와 같다.
  */
+import type { Schema } from '@/lib/api/schema';
+
 
 export type NoticeCtaAction = 'none' | 'cloud_voice_enable' | 'route' | 'url';
 
@@ -27,7 +29,7 @@ export type Notice = {
   image_bg?: string | null;
 };
 
-export type NoticesResponse = { notices: Notice[] };
+export type NoticesResponse = Schema<'AppNoticeList'>;
 
 /** 앱에 들어 있는 이미지. 서버가 이 밖의 이름을 주면 그림 칸을 숨긴다(팝업 포스터와 같다). */
 export const NOTICE_IMAGE_ASSETS = ['mascot-reading'] as const;

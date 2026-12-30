@@ -3,64 +3,20 @@
  *
  * 분량은 서버가 대사 5자 = 1초로 어림한 추정치다. 실제 낭독 시간으로 보정한 값이 아니므로 「약 1분」처럼만 보인다.
  */
-import type { components } from './api/v2-schema';
+import type { Filled, Schema } from '@/lib/api/schema';
 import { translate as t } from './i18n.ts';
 
 export type SampleScriptExperience = 'beginner' | 'exam' | 'experienced';
 
-export type SampleScriptCharacter = { name: string; gender: string | null; age_band: string | null; mine: boolean };
-export type SampleScriptLine = { kind: 'scene' | 'direction' | 'dialogue'; character: string | null; text: string };
-
-export type SampleScript = {
-  id: string;
-  version: number;
-  version_count: number;
-  title: string;
-  scene: string;
-  characters: SampleScriptCharacter[];
-  lines: SampleScriptLine[];
-  design: {
-    relation: string;
-    incident: string;
-    prop: string;
-    my_objective: string;
-    other_reason: string;
-    turn_action: string;
-  };
-  emotion: string;
-  situation: string;
-  character_count: number;
-  length_minutes: number;
-  estimated_seconds: number;
-  revisions_used: number;
-  revisions_left: number;
-  note: string | null;
-  script_id: string | null;
-  created_at: string;
-} & SampleScriptDaily;
-
 /** 오늘(한국 시간) 더 만들 수 있는 수와 그것이 무료 한도인지(SOMA-1412). 이 칸을 모르는 옛 서버의 응답에는 없다. */
-export type SampleScriptDaily = Pick<components['schemas']['SampleScript'], 'daily_left' | 'free_limited'>;
+export type SampleScriptDaily = Pick<Schema<'SampleScript'>, 'daily_left' | 'free_limited'>;
+export type SampleScriptLine = { kind: 'scene' | 'direction' | 'dialogue'; character: string | null; text: string };
+export type SampleScript = Filled<Omit<Schema<'SampleScript'>, 'lines' | keyof SampleScriptDaily>> &
+  SampleScriptDaily & { lines: SampleScriptLine[] };
 
-export type CreateSampleScriptBody = {
-  request_id: string;
-  experience?: SampleScriptExperience | null;
-  age?: number | null;
-  gender?: 'female' | 'male' | 'unspecified' | null;
-  goal?: 'hobby' | 'audition' | 'professional' | null;
-  emotion?: string | null;
-  situation?: string | null;
-  direction?: string | null;
-  character_count: number;
-  length_minutes: number;
-};
+export type CreateSampleScriptBody = Schema<'SampleScriptCreateRequest'>;
 
-export type ReviseSampleScriptBody = {
-  base_version: number;
-  text?: string | null;
-  character_count?: number | null;
-  length_minutes?: number | null;
-};
+export type ReviseSampleScriptBody = Schema<'SampleScriptRevisionRequest'>;
 
 /**
  * 감정 칩(서버의 고정 목록과 같다) + 「잘 모르겠어요」. 보이는 순서는 pen P14.1(서운함부터).

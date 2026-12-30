@@ -94,6 +94,7 @@ function challenge(over: Partial<ChallengeDetail> = {}): ChallengeDetail {
     scene_note: null,
     origin: 'member',
     host_name: '윤서',
+    is_host: false,
     starts_at: '2026-10-01T00:00:00Z',
     ends_at: new Date(Date.now() + 3 * DAY).toISOString(),
     featured_on: null,
@@ -111,7 +112,7 @@ function entry(over: Partial<EntryCard> = {}): EntryCard {
   return {
     id: 'e1',
     challenge_id: 'c1',
-    author: { name: '민지', user_id: 'u-minji' },
+    author: { name: '민지', user_id: 'u-minji', photo_url: null },
     caption: '첫 테이크',
     like_count: 3,
     comment_count: 2,
@@ -120,6 +121,7 @@ function entry(over: Partial<EntryCard> = {}): EntryCard {
     final_like_count: null,
     published_at: '2026-10-10T00:00:00Z',
     playback_url: 'https://play/e1',
+    original_playback_url: null,
     liked: false,
     saved: false,
     is_mine: false,
@@ -129,11 +131,11 @@ function entry(over: Partial<EntryCard> = {}): EntryCard {
 }
 
 const second = (over: Partial<EntryCard> = {}) =>
-  entry({ id: 'e2', author: { name: '태오', user_id: 'u-taeo' }, caption: null, playback_url: 'https://play/e2', ...over });
+  entry({ id: 'e2', author: { name: '태오', user_id: 'u-taeo', photo_url: null }, caption: null, playback_url: 'https://play/e2', ...over });
 
 const comment = (over: Partial<EntryComment> = {}): EntryComment => ({
   id: 'cm1',
-  author: { name: '하린', user_id: 'u-harin' },
+  author: { name: '하린', user_id: 'u-harin', photo_url: null },
   body: '멋져요',
   created_at: new Date().toISOString(),
   is_mine: false,
@@ -239,7 +241,7 @@ describe('불러오기', () => {
 
   test('공개 목록에 없는 내 비공개 참여작은 그 참여작 하나만 보여 준다', async () => {
     mockParams = { entryId: 'mine' };
-    const own = entry({ id: 'mine', is_mine: true, author: { name: '나', user_id: 'me' }, caption: '비공개 연습' });
+    const own = entry({ id: 'mine', is_mine: true, author: { name: '나', user_id: 'me', photo_url: null }, caption: '비공개 연습' });
     mocked.getEntry.mockResolvedValue(own);
     mocked.listChallengeEntries.mockRejectedValue(serverError(404, 'entry_not_found'));
     await render(<ChallengePlayScreen />);
@@ -361,7 +363,7 @@ describe('내 참여작 얼굴 모자이크 (SOMA-809)', () => {
   const mine = (over: Partial<EntryCard> = {}) =>
     entry({
       is_mine: true,
-      author: { name: '나', user_id: 'me' },
+      author: { name: '나', user_id: 'me', photo_url: null },
       playback_url: 'https://play/e1.mosaic',
       original_playback_url: 'https://play/e1',
       ...over,
@@ -661,7 +663,7 @@ describe('넘기기', () => {
   });
 
   test('끝에 가까워지면 다음 20개를 이어 받고, 받는 동안 다시 부르지 않는다', async () => {
-    await renderFeed([entry(), second(), entry({ id: 'e3', author: { name: '하린', user_id: 'u-h' } })], 'cur-1');
+    await renderFeed([entry(), second(), entry({ id: 'e3', author: { name: '하린', user_id: 'u-h', photo_url: null } })], 'cur-1');
 
     let resolve: (v: unknown) => void = () => undefined;
     mocked.listChallengeEntries.mockReturnValueOnce(new Promise((r) => (resolve = r)));
@@ -670,7 +672,7 @@ describe('넘기기', () => {
     expect(mocked.listChallengeEntries).toHaveBeenCalledTimes(2);
     expect(mocked.listChallengeEntries).toHaveBeenLastCalledWith('c1', { sort: 'likes', cursor: 'cur-1' });
 
-    await act(async () => resolve(entriesPage([entry({ id: 'e4', author: { name: '도윤', user_id: 'u-d' } })])));
+    await act(async () => resolve(entriesPage([entry({ id: 'e4', author: { name: '도윤', user_id: 'u-d', photo_url: null } })])));
     expect(screen.getByText('도윤')).toBeOnTheScreen();
     expect(screen.getByText('4 / 4')).toBeOnTheScreen();
     expect(screen.queryByText('마지막 참여작이에요.')).not.toBeOnTheScreen();
@@ -683,7 +685,7 @@ describe('넘기기', () => {
     await renderFeed([entry(), second()], 'cur-1');
     mocked.listChallengeEntries
       .mockRejectedValueOnce(serverError(410, 'cursor_expired'))
-      .mockResolvedValueOnce(entriesPage([entry({ id: 'f1', author: { name: '새얼굴', user_id: 'u-n' } })], 'cur-9'));
+      .mockResolvedValueOnce(entriesPage([entry({ id: 'f1', author: { name: '새얼굴', user_id: 'u-n', photo_url: null } })], 'cur-9'));
     await swipeTo(1, '민지');
 
     expect(await screen.findByText('새얼굴')).toBeOnTheScreen();
@@ -861,7 +863,7 @@ describe('좋아요·저장', () => {
     });
 
     test('내 참여작은 두 번 눌러도 하트도 좋아요도 없다', async () => {
-      await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me' } })]);
+      await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })]);
       await doubleTap();
       expect(screen.queryByTestId('like-burst')).toBeNull();
       expect(mocked.likeEntry).not.toHaveBeenCalled();
@@ -869,7 +871,7 @@ describe('좋아요·저장', () => {
   });
 
   test('내 참여작에는 좋아요·저장 버튼이 꺼져 있다', async () => {
-    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me' } })]);
+    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })]);
     expect(screen.getByRole('button', { name: '좋아요' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '저장' })).toBeDisabled();
     await fireEvent.press(screen.getByRole('button', { name: '좋아요' }));
@@ -879,7 +881,7 @@ describe('좋아요·저장', () => {
 
 describe('댓글', () => {
   test('댓글을 열어 쓰거나 지우면 아래 댓글 수가 바로 바뀐다', async () => {
-    mocked.listComments.mockResolvedValue({ comments: [comment({ id: 'mine-c', is_mine: true, author: { name: '나', user_id: 'me' } })], next_cursor: null });
+    mocked.listComments.mockResolvedValue({ comments: [comment({ id: 'mine-c', is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })], next_cursor: null });
     mocked.createComment.mockResolvedValue(comment({ id: 'new-c', is_mine: true, body: '잘 봤어요' }));
     mocked.deleteComment.mockResolvedValue(undefined);
     await renderFeed([entry({ comment_count: 5 })]);
@@ -953,7 +955,7 @@ describe('공유', () => {
   });
 
   test('내 참여작은 인스타 스토리와 영상 저장이 함께 보인다', async () => {
-    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me' } })]);
+    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })]);
     await fireEvent.press(screen.getByRole('button', { name: '공유' }));
     expect(await screen.findByText('인스타')).toBeOnTheScreen();
     expect(screen.getByText('영상으로 저장')).toBeOnTheScreen();
@@ -981,14 +983,14 @@ describe('반응 메뉴', () => {
   });
 
   test('내 참여작 메뉴에는 영상 신고·차단이 없다 — 스스로 신고하지 않는다', async () => {
-    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me' } })]);
+    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })]);
     await openMenu();
     expect(menuLabels()).toEqual(['이 대사 신고']);
   });
 
   test('내가 연 대사의 내 참여작이면 메뉴에 할 일이 없어 ⋯ 를 두지 않는다', async () => {
     mocked.getChallenge.mockResolvedValue(challenge({ is_host: true }));
-    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me' } })]);
+    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })]);
     expect(screen.queryByRole('button', { name: '더보기' })).not.toBeOnTheScreen();
   });
 
@@ -1000,7 +1002,7 @@ describe('반응 메뉴', () => {
   });
 
   test('작성자 id 가 없는 참여작(탈퇴 등)은 차단할 수 없다', async () => {
-    await renderFeed([entry({ author: { name: '탈퇴', user_id: null as unknown as string } })]);
+    await renderFeed([entry({ author: { name: '탈퇴', user_id: null as unknown as string, photo_url: null } })]);
     await openMenu();
     expect(screen.queryByText('이 사용자 차단')).not.toBeOnTheScreen();
   });
@@ -1093,7 +1095,7 @@ describe('반응 메뉴', () => {
 
   test('둘째 영상에서 차단하면 그 자리에서 다음 영상을 튼다', async () => {
     mocked.blockUser.mockResolvedValue(undefined);
-    await renderFeed([entry(), second(), entry({ id: 'e3', playback_url: 'https://play/e3', author: { name: '수아', user_id: 'u-sua' } })]);
+    await renderFeed([entry(), second(), entry({ id: 'e3', playback_url: 'https://play/e3', author: { name: '수아', user_id: 'u-sua', photo_url: null } })]);
     await swipeTo(1, '민지');
     await fireEvent.press(iconButtonsAt(1).menu);
     await fireEvent.press(screen.getByText('이 사용자 차단'));
@@ -1111,7 +1113,7 @@ describe('반응 메뉴', () => {
       entry(),
       second(),
       entry({ id: 'e3', playback_url: 'https://play/e3' }),
-      entry({ id: 'e4', playback_url: 'https://play/e4', author: { name: '수아', user_id: 'u-sua' } }),
+      entry({ id: 'e4', playback_url: 'https://play/e4', author: { name: '수아', user_id: 'u-sua', photo_url: null } }),
     ]);
     await swipeTo(2, '민지');
     await fireEvent.press(iconButtonsAt(2).menu);

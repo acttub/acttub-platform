@@ -1,4 +1,4 @@
-import type { PracticeReport } from '../api';
+import type { Schema } from '@/lib/api/schema';
 
 /**
  * 회차(practice) 계약 타입 — 0.1.0에서 연습은 묶음의 n차이고, 영상은 보관함의 독립 자산이다.
@@ -249,12 +249,7 @@ export type CoachTurnResult = {
   note: PracticeNote | null;
 };
 
-export type CoachReplyBody = {
-  conversation_id: string;
-  request_id: string;
-  text: string;
-  revision: number;
-};
+export type CoachReplyBody = Schema<'CoachReplyRequest'>;
 
 export const COACH_ANSWER_MAX = 300;
 
@@ -265,19 +260,10 @@ export type NoteKind = 'action' | 'observation' | 'record_only' | 'analysis' | '
 
 export type NoteFormat = 'legacy' | 'v2';
 
-export type NoteQuote = {
-  quote: string;
-  /** 인용의 출처 — 배우가 한 말인지 영상 관찰인지. */
-  kind: 'actor' | 'observation';
-  source_ref: string;
-};
+export type NoteQuote = Schema<'CoachNoteQuote'>;
 
 /** Pro 「대사별로 본 것」 한 항목 — 대사·순간, 코치가 본 것, 다음 테이크에 해 볼 것. */
-export type NoteLine = {
-  line: string;
-  seen: string;
-  try: string;
-};
+export type NoteLine = Schema<'CoachNoteLine'>;
 
 export type PracticeNote = {
   id: string;
@@ -296,7 +282,7 @@ export type PracticeNote = {
   /** 생성이 두 번 실패해 확인된 것만 담았다. */
   fallback: boolean;
   /** 서버가 공개용으로 변환한 원문. 내부 출처 목록은 노출하지 않는다. */
-  report: PracticeReport | null;
+  report: Schema<'CoachNote'>['report'];
   source_revision: number;
   created_at: string;
   /** 이 노트에 남긴 평가. 없으면 null. 코치 응답에 실린 노트는 언제나 null 이다(노트 조회만 채운다). */
@@ -310,18 +296,9 @@ export type PracticeNote = {
 export type NoteRatingValue = 'helpful' | 'not_helpful';
 
 /** 남긴 평가 — 저장 응답이자 노트 조회의 my_rating. */
-export type NoteRating = {
-  rating: NoteRatingValue;
-  comment: string | null;
-  updated_at: string;
-};
+export type NoteRating = Schema<'NoteRating'>;
 
-export type NoteRatingBody = {
-  request_id: string;
-  rating: NoteRatingValue;
-  /** 앞뒤 공백을 걷은 1~100자. 빼면 서버가 한 줄을 비운다. */
-  comment?: string;
-};
+export type NoteRatingBody = Schema<'NoteRatingRequest'>;
 
 // ─── 기록(practice.library 의 연습 묶음) ─────────────────────────────────────
 
@@ -346,11 +323,7 @@ export type PracticeGroupDetail = PracticeGroup & {
   practices: PracticeRound[];
 };
 
-export type GroupPatch = {
-  favorite?: boolean;
-  hidden?: boolean;
-  title?: string;
-};
+export type GroupPatch = Schema<'PracticeGroupPatch'>;
 
 /** 코치 답을 스트림으로 받을 때 화면이 쥐는 끈. 모두 선택이다 — 없으면 일반 호출과 같다. */
 export type CoachStreamCallbacks = {

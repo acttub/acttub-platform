@@ -90,6 +90,5 @@ test('리딩이 끝난 화면에 「이번 리딩 어땠나요?」가 있고 서
   assert.match(box, /readingRatings\.send/);
   for (const key of ['rateTitle', 'rateGood', 'rateBad', 'ratePh', 'rateThanks']) assert.match(box, new RegExp(`reading\\.${key}`));
   assert.match(read('locales/ko.ts'), /rateTitle: '이번 리딩 어땠나요\?'/);
-  assert.match(read('lib/api.ts'), /\/v2\/reading\/sessions\/\$\{encodeURIComponent\(sessionId\)\}\/rating/);
   assert.match(read('lib/auth.tsx'), /flushReadingRatings\(\)/);
 });

@@ -7,9 +7,10 @@ import { SkeletonGroup, SkeletonLine } from '@/components/ui/skeleton';
 import { motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
-import { bodyPreview, boardFailureMessage, categoryLabel, hasPostTitle, postHeading, relativeTime, type BoardFailure, type CommunityPost } from '@/lib/community';
+import { bodyPreview, boardFailureMessage, categoryLabel, hasPostTitle, postHeading, type BoardFailure, type CommunityPost } from '@/lib/community';
 import { HOME_BOARD_CATEGORIES, latestByCategory, popularPosts } from '@/lib/home-board';
 import { translate as t } from '@/lib/i18n';
+import { postedAtLabel } from '@/lib/time-label';
 
 /** 홈이 받은 게시판 첫 쪽. null 은 처음 받는 중이다. 다시 받는 동안에는 보던 값을 그대로 둔다. */
 export type HomeBoardState = null | { posts: CommunityPost[] } | { failure: BoardFailure };
@@ -106,7 +107,7 @@ export function HomeBoard({
                   <Text style={styles.latestTitle} numberOfLines={1}>
                     {postHeading(post)}
                   </Text>
-                  <Text style={styles.time}>{relativeTime(post.created_at)}</Text>
+                  <Text style={styles.time}>{postedAtLabel(post.created_at)}</Text>
                 </Pressable>
               </Animated.View>
             ))}

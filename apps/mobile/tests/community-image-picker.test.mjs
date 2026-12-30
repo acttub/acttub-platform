@@ -3,12 +3,12 @@ import { beforeEach, test } from 'node:test';
 
 import { stubModules } from './helpers/stub-modules.mjs';
 
-// 게시판 사진(SOMA-873) — 사진 고르기·권한·압축·파일 크기·서버만 바꾸고 올리는 순서(community-image)는 그대로 돈다.
+// 게시판 사진(SOMA-873) — 사진 고르기·권한·압축·파일 크기·서버만 바꾸고 올리는 순서(lib/photo-upload)는 그대로 돈다.
 const state = { calls: [], permission: null, picked: null, compressor: true, sizes: new Map(), upload: 'uploaded' };
 globalThis.__cimg = state;
 globalThis.require = (name) => {
   if (name !== 'react-native-compressor' || !state.compressor) throw new Error(`Cannot find module '${name}'`);
-  return { Image: { compress: async (uri, options) => { state.calls.push(['compress', uri, options.maxWidth, options.maxHeight]); return `${uri}.small.jpg`; } } };
+  return { Image: { compress: async (uri, options) => { state.calls.push(['compress', uri, options]); return `${uri}.small.jpg`; } } };
 };
 stubModules({
   'expo-image-picker': `const s = globalThis.__cimg;
@@ -67,7 +67,7 @@ test('한 장을 1600 으로 줄여 upload_headers 와 함께 PUT 하고 끝을 
   assert.equal(await picker.uploadPickedImage('file:///cache/a.jpg'), 'img-1');
   assert.deepEqual(state.calls, [
     ['track', 'file:///cache/a.jpg'],
-    ['compress', 'file:///cache/a.jpg', 1600, 1600],
+    ['compress', 'file:///cache/a.jpg', { compressionMethod: 'manual', maxWidth: 1600, maxHeight: 1600, output: 'jpg', quality: 0.85 }],
     ['track', 'file:///cache/a.jpg.small.jpg'],
     ['intent', { mime_type: 'image/jpeg', size_bytes: 300_000 }],
     ['put', 'https://s3.test/c', 'file:///cache/a.jpg.small.jpg', 'image/jpeg', { 'Content-Type': 'image/jpeg', 'x-amz-meta-a': '1' }],
@@ -76,10 +76,17 @@ test('한 장을 1600 으로 줄여 upload_headers 와 함께 PUT 하고 끝을 
   ]);
 });
 
-test('PUT 이 끝나지 않으면 끝을 알리지 않고 실패한다', async () => {
+test('PUT 이 끝나지 않으면 끝을 알리지 않고 실패하며, 줄인 파일만 지운다 — 고른 원본은 썸네일로 쓴다', async () => {
   state.upload = 'cancelled';
   await assert.rejects(picker.uploadPickedImage('file:///cache/a.jpg'));
   assert.equal(state.calls.some(([name]) => name === 'complete'), false);
+  assert.deepEqual(state.calls.at(-1), ['discard', ['file:///cache/a.jpg.small.jpg']]);
+});
+
+test('줄인 파일의 크기를 못 읽으면 주소를 받지 않는다', async () => {
+  state.sizes.clear();
+  await assert.rejects(picker.uploadPickedImage('file:///cache/a.jpg'));
+  assert.equal(state.calls.some(([name]) => name === 'intent'), false);
 });
 
 test('줄이는 모듈이 없는 빌드는 원본을 올리지 않는다', async () => {

@@ -61,6 +61,7 @@ function recording(over: Partial<SessionRecording>): SessionRecording {
     byte_size: 1000,
     transcript: null,
     transcript_source: 'none',
+    matched: null,
     playback_url: 'https://cdn.test/rec1.m4a',
     playback_expires_at: FUTURE,
     ...over,

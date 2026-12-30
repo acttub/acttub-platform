@@ -9,11 +9,10 @@
  * ⚠️ 이 파일은 CI(`node --test tests/*.test.mjs`)에서 타입 스트리핑으로 그대로 import된다. 최상위에
  * react-native·expo·SDK 모듈을 import하지 않는다 — 저장소·SDK·전송은 주입받는다(lib/signup-attribution-runtime.ts).
  */
+import type { Schema } from '@/lib/api/schema';
 
-export type AirbridgeDevicePayload = {
-  platform: 'ios' | 'android';
-  device_uuid: string;
-};
+
+export type AirbridgeDevicePayload = Schema<'AirbridgeDeviceRequest'>;
 
 export type AirbridgeDeviceState = {
   /** 이 기기에서 가입을 마친 첫 계정. 이 계정만 보낸다. */

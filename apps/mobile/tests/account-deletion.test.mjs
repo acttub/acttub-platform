@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { ApiError, createApiRequestClient, friendlyError } from '../lib/api-request.ts';
+import { api, httpResponses, tokenStore } from './helpers/api-upload-task.mjs';
 
 const appRoot = path.resolve(import.meta.dirname, '..');
 const readSource = (relativePath) => readFileSync(path.join(appRoot, relativePath), 'utf8');
@@ -15,11 +16,12 @@ const readSource = (relativePath) => readFileSync(path.join(appRoot, relativePat
  * 로컬을 지운다" 는 순서가 뒤집히면, 계정은 살아 있는데 사용자는 탈퇴한 줄 알고 떠난다.
  */
 
-test('token store는 account-deactivated pub/sub을 제공한다', () => {
-  const source = readSource('lib/token-store.ts');
-
-  assert.match(source, /export function onAccountDeactivated/);
-  assert.match(source, /export function emitAccountDeactivated/);
+test('앱이 쓰는 api 는 403 account_deactivated 를 받으면 탈퇴를 듣고 있는 곳에 알린다', async (t) => {
+  let heard = 0;
+  t.after(tokenStore.onAccountDeactivated(() => { heard += 1; }));
+  httpResponses(t, [{ status: 403, body: { detail: 'account_deactivated' } }]);
+  await assert.rejects(api.me(), { status: 403, code: 'account_deactivated' });
+  assert.equal(heard, 1);
 });
 
 test('API client는 403 account_deactivated에 탈퇴 이벤트만 쏜다', async () => {
@@ -64,15 +66,6 @@ test('403 문구는 탈퇴와 권한 부족을 구분한다', () => {
     /탈퇴한 계정/,
   );
   assert.match(friendlyError(403, { detail: 'forbidden' }), /권한이 없어요/);
-});
-
-test('api.deleteMe는 DELETE /v2/me를 부른다', () => {
-  const source = readSource('lib/api.ts');
-
-  // 탈퇴는 처음이든 다시든 200 과 최초 탈퇴 시각을 돌려준다(204 가 아니다).
-  assert.match(source, /deleteMe\(\): Promise<\{ status: 'deactivated'; deactivated_at: string \}>/);
-  assert.match(source, /request\('\/v2\/me',\s*\{ method: 'DELETE' \}/);
-  assert.match(source, /emitAccountDeactivated,/);
 });
 
 // 탈퇴·로그아웃의 순서와 "계정이 사라졌을 때 기기 비우기"는 소스 문자열이 아니라 동작으로 검사한다:

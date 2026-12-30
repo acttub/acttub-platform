@@ -38,7 +38,6 @@ export function SkeletonBlock({
   return <Animated.View style={[styles.block, { width, height, borderRadius: radius }, animated, style]} />;
 }
 
-/** 뼈대 묶음의 바깥 틀. 화면 낭독기에는 「불러오는 중」 하나로 읽힌다. */
 /**
  * 글 한 줄 자리. 실제 글과 같은 줄 높이(lineHeight)를 차지하고, 가운데에 글자 크기만 한 회색 막대를 둔다.
  * 실제 화면의 글 스타일(type.*)을 그대로 넘기면 뼈대와 실제 화면의 세로 배치가 같아진다.
@@ -60,6 +59,7 @@ export function SkeletonLine({
   );
 }
 
+/** 뼈대 묶음의 바깥 틀. 화면 낭독기에는 「불러오는 중」 하나로 읽힌다. */
 export function SkeletonGroup({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return (
     <View

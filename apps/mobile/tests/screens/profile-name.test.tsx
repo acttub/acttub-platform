@@ -41,6 +41,7 @@ const fullProfile: ServerProfile = {
   name: '김민지',
   gender: 'female',
   birth_date: '2004-03-14',
+  age: 22,
   directions: ['stage'],
   experience: 'y1_to_3',
   goal: 'audition',

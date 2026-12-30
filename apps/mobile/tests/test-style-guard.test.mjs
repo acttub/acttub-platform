@@ -35,7 +35,6 @@ const LEGACY = {
     'cloud-voice-contract.test.mjs',
     'coach-ui-656.test.mjs',
     'coaching-entry-748.test.mjs',
-    'community-screens.test.mjs',
     'components/spotlight-guide.test.tsx',
     'continue-split-672.test.mjs',
     'crashlytics-config.test.mjs',

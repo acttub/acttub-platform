@@ -1,12 +1,12 @@
 import Feather from '@expo/vector-icons/Feather';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 
 import { palette } from '@/constants/palette';
-import { space, type } from '@/constants/tokens';
+import { radius, space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
 
-type FeatherName = React.ComponentProps<typeof Feather>['name'];
+type FeatherName = ComponentProps<typeof Feather>['name'];
 
 /**
  * 화면 머리 — 디자인 시스템 pen 「NavHeader」. 높이 44, 안쪽 좌우 4, 왼쪽·오른쪽 44 칸, 가운데 제목 headline.
@@ -93,6 +93,16 @@ export function NavIconButton({
   );
 }
 
+/** 안 읽은 것이 있으면(`dot`) 빨간 점을 단 머리 버튼 — 알림 종, 메시지함. */
+export function NavDotButton({ dot, testID, ...button }: ComponentProps<typeof NavIconButton> & { dot: boolean; testID: string }) {
+  return (
+    <View>
+      <NavIconButton {...button} />
+      {dot && <View pointerEvents="none" style={styles.dot} testID={testID} />}
+    </View>
+  );
+}
+
 /** 머리 왼쪽 칸의 꺾쇠(26). 나가기처럼 뜻이 다른 꺾쇠는 `label`을 바꾼다. */
 export function NavBackButton({
   onPress,
@@ -119,6 +129,17 @@ const styles = StyleSheet.create({
   sideRight: { justifyContent: 'flex-end' },
   icon: { width: SIDE, height: SIDE, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
+  dot: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 8,
+    height: 8,
+    borderRadius: radius.full,
+    backgroundColor: palette.danger,
+    borderWidth: 1.5,
+    borderColor: palette.bg,
+  },
   large: { height: 72, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space[5] },
   largeTitle: { ...type.display, flex: 1, color: palette.text },
   largeSlot: { flex: 1, minWidth: 0 },

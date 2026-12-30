@@ -126,9 +126,16 @@ const post = (i: number): CommunityPost => ({
   like_count: 0,
   comment_count: 0,
   liked_by_me: false,
+  view_count: 0,
+  anonymous: false,
+  status: 'visible',
+  images: [],
+  author: { id: null, nickname: null, alias: null },
   author_name: '하늘',
   is_mine: false,
+  mine: false,
   created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
 });
 const posts = (n: number) => Array.from({ length: n }, (_, i) => post(i + 1));
 const renderBoard = () => render(<CommunityBoard bottomSpace={0} onWrite={jest.fn()} />);
@@ -289,6 +296,7 @@ describe('배우들이 연 챌린지', () => {
     scene_note: null,
     origin: 'member',
     host_name: '윤서',
+    is_host: false,
     starts_at: '2026-10-01T00:00:00Z',
     ends_at: inDays(3),
     featured_on: null,
@@ -297,6 +305,7 @@ describe('배우들이 연 챌린지', () => {
     like_sum: 0,
     participants: [],
     more_count: 0,
+    ranking_state: null,
     ...over,
   });
 

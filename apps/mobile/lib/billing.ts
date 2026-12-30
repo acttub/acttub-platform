@@ -5,6 +5,7 @@
  * 읽어 보여 주고, 앱 안에서 웹 결제로 보내는 버튼·링크·문구는 두지 않는다(Apple 규정). 결제가 됐는지는 언제나 서버의
  * /v2/billing/me 가 정한다.
  */
+import type { Schema } from '@/lib/api/schema';
 import type { components } from './api/v2-schema';
 import { errorCode, errorStatus } from './api-request.ts';
 import { translate as t } from './i18n.ts';
@@ -12,7 +13,7 @@ import type { StorePlan } from './store-billing.ts';
 import { KST_OFFSET_MS } from './kst.ts';
 
 /** 구독 상태와 Pro 권한. 웹 결제와 서버가 카드 없이 준 기간도 함께 담긴다. */
-export type BillingMe = components['schemas']['BillingMe'];
+export type BillingMe = Schema<'BillingMe'>;
 export type BillingStatus = BillingMe['status'];
 
 export const TERMS_URL = 'https://acttub.com/terms';

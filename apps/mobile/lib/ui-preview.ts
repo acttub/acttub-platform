@@ -1,4 +1,4 @@
-import type { SceneContext } from '@/lib/api';
+import type { PracticeScene } from '@/lib/practice/types';
 import { getPractice, startPractice } from '@/lib/practice/session-state';
 import type { PracticeBlockage, PracticeDetail } from '@/lib/practice/types';
 
@@ -12,7 +12,7 @@ import type { PracticeBlockage, PracticeDetail } from '@/lib/practice/types';
  * 들고 있고, 이 파일은 순수 데이터라 배포 번들에 들어가도 실행되지 않는다.
  */
 
-const SCENE: SceneContext = {
+const SCENE: PracticeScene = {
   situation: '이별을 통보받은 직후, 카페에서',
   character: '담담한 척하는 20대 후반 여성',
   goal: '상대가 마음을 돌려 다시 앉게 만들기',

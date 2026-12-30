@@ -5,6 +5,7 @@
  * ⚠️ CI 가 `node --test` 로 이 파일을 그대로 import 한다 — react-native·expo 모듈을 최상위에서 import 하지 않는다.
  */
 
+import type { Schema } from '@/lib/api/schema';
 import { isProductionApiUrl } from './api-env.ts';
 import { fullYearsOn } from './profile-form.ts';
 
@@ -59,16 +60,7 @@ export type AdCreative = {
   link_url: string | null;
 };
 
-export type AdSlotPick = {
-  kind: AdKind;
-  slot: string;
-  size: AdSize;
-  width: number;
-  height: number;
-  ad: AdCreative | null;
-  /** NETWORK 일 때 AdMob 이 안 채워지면 대신 그릴 우리 앱 광고(SOMA-1030). 옛 서버는 보내지 않는다. */
-  fallback?: AdCreative | null;
-};
+export type AdSlotPick = Schema<'AdSlotPick'>;
 
 /** 광고 칸 모서리·라벨 — 디자인 결정(SOMA-876). */
 export const AD_RADIUS = 16;

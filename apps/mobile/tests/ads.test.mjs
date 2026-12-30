@@ -59,6 +59,8 @@ test('dev·개발 빌드는 Google 테스트 단위, 운영 API 빌드만 실제
   assert.equal(bannerUnitFor('home_top', 'android', 'https://acttub.com/'), PRODUCTION_BANNER_UNITS.browse.android);
   assert.equal(bannerUnitFor('upload_wait', 'ios', 'https://acttub.com'), PRODUCTION_BANNER_UNITS.practice.ios);
   assert.equal(bannerUnitFor('community_list_top', 'ios', 'https://acttub.com'), PRODUCTION_BANNER_UNITS.community.ios);
+  // 게시판 아래에 붙이는 광고는 얇은 배너(320×50)다.
+  assert.equal(AD_SLOTS.community_list_top.size, 'BANNER');
 });
 
 test('첫 사용자로 확인되면 서버에 묻지 않는다', () => {
