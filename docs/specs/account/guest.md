@@ -21,7 +21,7 @@
 | `POST /v2/consents` (게스트의 동의 시트) | 헤더 `Authorization`(게스트 토큰), `ConsentRequest`: `document_id`, `action`, 첫 동의의 `age_confirmed` | `ConsentEventResponse` 201, 같은 결정이면 200 | 선택 문서 `member_only` 403, `age_confirmation_required` 422 (나머지는 account.consent) |
 | `POST /v2/guest/transfer-code` | 헤더 `Authorization`(게스트 토큰) | `TransferCodeResponse` 201 | 회원 토큰 `guest_only` 403, 주체 한도 429 |
 | `POST /v2/guest-transfers` | 헤더 `Authorization`(게이트를 지난 회원), `GuestTransferRequest`: `code`, 둘 다 기억이 있으면 `memory_choice` | `GuestTransferResponse` 200 | 게스트 토큰 `member_only` 403, `transfer_code_not_found` 404, `memory_choice_required` 409, 코드 모양 422 배열, 틀린 시도 한도 429 |
-| `AccountHousekeeping#runDaily` 게스트 정리 (매일, 시각과 실패 처리는 [CONTRACT §6-12](../../../apps/api/CONTRACT.md#6-12-매일-도는-일)) | 마지막 활동 30일 지난 활성 게스트 | `ProfileService#withdraw`로 파기 | — |
+| `AccountHousekeeping#runDaily` 게스트 정리 (매일) | 마지막 활동 30일 지난 활성 게스트 | `ProfileService#withdraw`로 파기 | — |
 | `AccountHousekeeping#runDaily` 이관 코드 정리 (위와 같음) | 쓰였거나 시한이 지난 지 30일 지난 `guest_transfer_codes` 행 | 행 삭제 | — |
 
 게스트가 보호 기능을 부를 때의 403 `consent_required`·`member_only`는 아래 규칙을 따른다.

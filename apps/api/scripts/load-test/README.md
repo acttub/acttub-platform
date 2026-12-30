@@ -3,21 +3,13 @@
 dev API에 운영과 비슷한 요청 구성으로 초당 일정한 건수를 보내고, API 안에서 잰 응답 시간을 단계·구간별로 본다.
 뒤의 변경(Spring Boot·Java·커넥션 풀·힙·GC·DB 설정)을 견줄 기준선을 만드는 데 쓴다.
 
-| 파일 | 하는 일 |
-|---|---|
-| `k6-load.js` | k6 시나리오. 테스트 계정 `k6-load-<n>`을 준비하고(로그인·약관 동의·대본·회차·녹음) 정해진 비율로 요청을 보낸다. |
-| `run.sh` | 홈서버에서 k6 컨테이너를 띄우고, 운영을 지키는 감시를 돌린다. |
-| `ab-guc.sh` | 초당 100건 10분 안에서 dev DB 설정 하나를 150초마다 기본값·시험값으로 번갈아 바꾼다. |
-| `sampler.sql` | `ab-guc.sh`가 dev DB의 대기 이벤트를 0.2초마다 남길 때 쓴다. |
-| `analyze.py` | dev API 요청 로그를 구간별 숫자로 바꾼다(표준 라이브러리만). |
-
 ## 어디서 도는가
 
 홈서버에서 `grafana/k6` 컨테이너가 `acttub-dev_edge` 네트워크로 dev의 proxy 입구(`http://web:3000`)에 보낸다.
-Cloudflare를 거치지 않는다. dev와 운영이 같은 호스트에 있으므로 `run.sh`가 약 30초마다 운영을 본다:
-운영 API `/health`가 1초를 넘거나 호스트 CPU가 90%를 넘는 일이 두 번 연속이면 k6를 멈춘다(`HEALTH_MAX`, `CPU_MAX`로 바꾼다).
+Cloudflare를 거치지 않는다. dev와 운영이 같은 호스트에 있으므로 `run.sh`가 도는 동안 운영 API 응답과 호스트 CPU를
+보고, 기준(`HEALTH_MAX`·`CPU_MAX`)을 넘으면 k6를 멈춘다.
 
-테스트 계정은 dev 전용 `development` 로그인 제공자로 만든다. 계정마다 분당 180회 한도가 있어 초당 100건을 계정 150개에 나눈다.
+테스트 계정은 dev 전용 `development` 로그인 제공자로 만든다. 계정마다 요청 한도가 있어 요청을 여러 계정에 나눈다.
 
 ## 서버에 올린다
 
@@ -71,13 +63,11 @@ python3 apps/api/scripts/load-test/analyze.py api-requests.log --marks marks.txt
 python3 apps/api/scripts/load-test/analyze.py api-requests.log --window "초당 100건:<시작 epoch>:<끝 epoch>"
 ```
 
-구간마다 건수, 초당 건수, p50·p95·p99·최대(ms), 1초 넘은 요청 수, 한꺼번에 느려진 초의 수, 2xx가 아닌 응답 수를 낸다.
+구간마다 건수, 초당 건수, p50·p95·p99·최대(ms), 1초 넘은 요청 수, 한꺼번에 느려진 초(`analyze.py`의 `SLOW_MS`·`SLOW_PER_SECOND`)의 수, 2xx가 아닌 응답 수를 낸다.
 
-- 백분위는 정렬한 값의 `int(n*p)`번째(범위를 넘으면 마지막) 값이다.
-- "한꺼번에 느려진 초"는 한 초에 `took_ms`가 300을 넘는 요청이 15건 이상인 초다. 이 숫자가 늘어난 원인을 찾은 기록은
-  팀 위키 `research/2026-11-23-dev-load-test-disk-flush-stall`에 있다.
-- p95·p99는 실행마다 크게 흔들린다. 2~3분 구간 하나로 판정하지 않는다. 같은 실행 안에서 번갈아 바꾸며(`ab-guc.sh`)
-  느려진 초의 수를 5분 넘게 센다.
+p95·p99는 실행마다 크게 흔들린다. 2~3분 구간 하나로 판정하지 않는다. 같은 실행 안에서 번갈아 바꾸며(`ab-guc.sh`)
+느려진 초의 수를 5분 넘게 센다. 느려진 초가 늘어난 원인을 찾은 기록은 팀 위키
+`research/2026-11-23-dev-load-test-disk-flush-stall`에 있다.
 
 ## 테스트
 

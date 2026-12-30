@@ -87,7 +87,7 @@ import org.springframework.transaction.annotation.Transactional;
  *        Hibernate 는 인덱스·CHECK 를 검증 대상으로 보지 않는다.)</li>
  *   <li>값 목록이 CHECK 로 걸린 text 컬럼이 {@link jakarta.persistence.AttributeConverter} 로
  *       읽고 쓰인다 (SOMA-462 이전에는 네이티브 Postgres enum 컬럼이었다)</li>
- *   <li>{@code Persistable} 덕분에 신규 저장에 <b>SELECT 가 앞서지 않는다</b> (apps/api/CONTRACT.md §5-3-2)</li>
+ *   <li>{@code Persistable} 덕분에 신규 저장에 <b>SELECT 가 앞서지 않는다</b></li>
  * </ul>
  */
 @SpringBootTest(properties = {"JWT_SECRET=test-secret", SqlRecorder.PROPERTY})
@@ -249,7 +249,7 @@ class EntityMappingIT {
 
     @Test
     @Transactional
-    @DisplayName("Persistable 구현 덕분에 신규 INSERT 앞에 SELECT 가 붙지 않는다 (apps/api/CONTRACT.md §5-3-2)")
+    @DisplayName("Persistable 구현 덕분에 신규 INSERT 앞에 SELECT 가 붙지 않는다")
     void newEntityDoesNotSelectBeforeInsert() {
         SqlRecorder.STATEMENTS.get().clear();
 

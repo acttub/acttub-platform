@@ -1,4 +1,4 @@
-// 운영 유입 비교용 최초 웹 UTM(ANALYTICS.md 「운영 유입 비교용 최초 웹 UTM」)의 나머지 갈래.
+// 운영 유입 비교용 최초 웹 UTM(src/lib/analytics/web-attribution.ts)의 나머지 갈래.
 // 고장 난 저장소, 계정 경계, 전송 중 멈춤을 가짜 의존성으로 돌려 본다. 실제 브라우저에 붙은
 // 모듈 손잡이는 web-attribution-browser.test.mjs 가 본다.
 import assert from "node:assert/strict";

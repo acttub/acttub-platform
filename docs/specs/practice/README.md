@@ -22,8 +22,23 @@
 | Actor Memory (배우 기억) | 배우 한 사람에 대해 연습을 가로질러 남는 값. 연습 하나에 매인 Observation·Scene Context와 다르고, 배우가 직접 적는 Profile과도 다르다. | 메모리(수식 없이), 코치 기억, 사용자 정보 |
 | Exit Survey (이탈 설문) | 코치 대화나 노트 화면에서 나갈 때 묻는 한 줄 소감. 서비스 사용 소감이며 연기 평가가 아니다. | 피드백(수식 없이), 평점, 후기 |
 
-화면 단계를 가리키는 말(Practice Stage·Setup Step·Blockage Selection·Analysis Status·Upload Stage)은
-[ARCHITECTURE 「연습 화면의 전환」](../../ARCHITECTURE.md#연습-화면의-전환)에 있다.
+### 연습 화면의 전환
+
+연습 하나는 **Practice Stage** 여섯을 지난다(`준비 → 막힘 선택 → 업로드 → 분석 → 대화 → 연습 노트`).
+"단계"라는 말이 이 제품에서 다섯 가지를 뜻해서 아래 이름으로 가르고, 수식 없이 "단계"라고만 쓰지 않는다.
+
+| 용어 | 뜻 | 피할 말 |
+|---|---|---|
+| Practice Stage | 연습 하나가 지나가는 화면의 단계. 사람이 "지금 어디까지 왔나"로 읽는 단위다. | 단계(수식 없이), 모드, step, phase |
+| Setup Step | 준비 화면 안에서 채우는 순서(영상 올리기 · 장면 적기 · 질문 받기). 화면이 바뀌지 않는다. | 단계(수식 없이), stage |
+| Blockage Selection | 무엇에 막혔는지 고르는 갈래(큰 갈래 · 세부 · 서술). 값과 건너뛰기는 [practice.start](start.md). | 단계, 막힘 단계 |
+| Analysis Status | 서버가 영상 분석의 진행을 말하는 값. 화면과 1:1이 아니다 — 실패는 화면을 바꾸지만 시작 전과 분석 중은 같은 화면이다. | 단계, 상태(수식 없이) |
+| Upload Stage | 영상을 스토리지에 올리는 내부 구간(올릴 자리 받기 · 올리기 · 마무리). 사람에게 보이지 않고 실패 메시지를 가른다. 업로드 화면 하나에 셋이 다 들어간다. | 단계, 업로드 단계 |
+
+- **모바일**은 라우트로 나뉘지만 라우트 이름이 Practice Stage와 1:1이 아니다 →
+  [PRACTICE-FLOW.md](../../../apps/mobile/docs/PRACTICE-FLOW.md)의 화면 표.
+
+진행 표시를 만들 때 Practice Stage와 Setup Step을 섞지 않는다.
 
 ## 0.1.0 스키마 전환
 

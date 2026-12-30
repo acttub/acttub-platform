@@ -34,7 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 커밋되면 "키는 사라졌는데 장부에는 없는" 객체가 생긴다(CONTRACT §6-8).
  *
  * <p>{@code videos}·{@code video_transcripts} 만 쓰는 문장은 Spring Data·JPQL·HQL 이다. 은퇴한 예약 장부({@code upload_intents},
- * 매핑을 내렸다 — CONTRACT §5-1)와 다른 기능의 표({@code users} 잠금, 목록·상세의 {@code practices}·{@code challenge_entries}
+ * 매핑을 내렸다)와 다른 기능의 표({@code users} 잠금, 목록·상세의 {@code practices}·{@code challenge_entries}
  * 세기, 포스터 고르기)를 쓰는 문장은 native SQL 로 둔다(apps/api/CONTRACT.md §5-9).
  */
 @Repository

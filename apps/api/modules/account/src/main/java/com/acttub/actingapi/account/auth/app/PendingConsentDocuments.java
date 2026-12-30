@@ -12,7 +12,7 @@ import java.util.UUID;
  *
  * <p>교환 타입({@link PendingConsent}·{@link SignupDecision}·{@link AcceptedConsent})도 소비자인
  * 여기에 산다. 제공자({@code consent})의 타입을 시그니처에 두면 소비자 → 제공자 간선이 남고, 그러면
- * 제공자가 이 포트를 구현하는 순간 순환이다(ADR-017 의 ⚠, 6단계에서 실제로 걸렸던 자리).
+ * 제공자가 이 포트를 구현하는 순간 순환이다.
  *
  * <p>🔎 <b>게이트와 다른 포트다.</b> "지금 이 요청을 막을 것인가"는
  * {@code platform/security/PendingConsentGate} 가 묻는다 — 배관이 쓰는 것이라 배관에 선언이 있다.

@@ -12,9 +12,9 @@ import jakarta.persistence.Table;
 /**
  * {@code users} — M0 의 {@code ddl-auto: validate} 검증용 매핑 2종 중 하나.
  *
- * <p>관계 매핑({@code @ManyToOne} 등)을 만들지 않는다 (apps/api/CONTRACT.md §5-1).
+ * <p>관계 매핑({@code @ManyToOne} 등)을 만들지 않는다({@code EntityMappingIT} 가 막는다).
  * PK 는 앱에서 {@code UUID.randomUUID()} 로 만들고 {@link Persistable} 로 신규 여부를 알려
- * {@code save()} 가 SELECT-then-INSERT 로 새지 않게 한다 (apps/api/CONTRACT.md §5-3-2).
+ * {@code save()} 가 SELECT-then-INSERT 로 새지 않게 한다.
  *
  * <p>{@code nickname} 은 매핑하지 않는다. 이름은 {@code user_profiles.name} 이 정본이고, 컬럼은
  * 직전 릴리스의 서버를 위해 남아 있을 뿐이다 (apps/api/CONTRACT.md §5-1).

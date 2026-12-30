@@ -1,8 +1,7 @@
 # apps/ops
 
 운영 대시보드다. 서비스 진행 상황·운영·사용자 계측·모니터링을 한곳에서 보고 다음 할 일을 정하는 화면이다.
-`ops.acttub.com` 은 전체 화면을, `ad.acttub.com` 은 광고 관리만 연다. 코드는 비공개 저장소 `acttub/ops`
-(커밋 `66836bc`)에서 이력 없이 옮겼다.
+`ops.acttub.com` 은 전체 화면을, `ad.acttub.com` 은 광고 관리만 연다.
 
 ## 데이터
 
@@ -17,17 +16,12 @@
 - 개발 서버: `pnpm --filter ops dev`. `OPS_TEAM_ACTORS`·`OPS_ADVISORS` 가 없으면 화면이 500 이다. 로컬에서는
   `apps/ops/.env` 에 `OPS_TEAM_ACTORS={"actors":[]}`, `OPS_ADVISORS={"advisors":[]}` 를 넣는다.
 - Node 서버: `pnpm --filter ops build` 뒤 `node apps/ops/dist/server/entry.mjs`(`HOST`·`PORT` 로 주소를 정한다). 서버가
-  부르는 acttub API 주소는 실행 환경의 `ACTTUB_API_BASE`(없으면 `https://acttub.com`)다. 인프라 구역의 `/health`·동의 문서
-  검사만 공개 주소로 부른다(사용자가 닿는 길을 본다).
-- 호스트 이름은 빌드 때 굳는다. 빌드 환경의 `OPS_HOST`(ops 주소)와 `OPS_ADS_HOSTS`(광고 관리 주소 쉼표 목록. 첫째가 정본이고
-  나머지로 오면 첫째로 넘긴다)를 읽고, 둘 다 없으면 운영 주소다(`src/lib/ops-hosts.ts`).
-- 프록시 뒤에 둘 때는 원래 `Host` 와 `X-Forwarded-Proto: https` 를 넘긴다. Astro 는 위 빌드 값으로 만든
+  부르는 acttub API 주소는 실행 환경의 `ACTTUB_API_BASE` 다.
+- 호스트 이름은 빌드 때 굳는다(빌드 환경의 `OPS_HOST`·`OPS_ADS_HOSTS`, `src/lib/ops-hosts.ts`). 새 도메인으로 띄우면 빌드
+  값에 넣고 다시 빌드한다.
+- 프록시 뒤에 둘 때는 원래 `Host` 와 `X-Forwarded-Proto: https` 를 넘긴다. Astro 는 빌드 값으로 만든
   `security.allowedDomains` 에 맞는 둘만 믿고, 아니면 요청을 `http://localhost:<포트>` 로 본다. 그러면 로그인 폼이 403 이고
-  광고 관리 주소가 ops 로 열린다. 새 도메인으로 띄우면 빌드 값에 넣고 다시 빌드한다. `scripts/smoke.sh` 가 같은 헤더와 같은
-  빌드 값으로 시험한다.
-- 홈서버: dev·운영 모두 `deploy/home/compose.yml` 의 `ops` 서비스(프로필 `ops`)로 돈다. 이미지는 환경마다 `OPS_HOST`·
-  `OPS_ADS_HOSTS` 를 넣어 굽고, 컨테이너는 `ACTTUB_API_BASE=http://api:8080` 으로 API 를 내부망에서 읽는다. 서버 `.env` 키는
-  [DEPLOY-HOME](../../docs/deploy/DEPLOY-HOME.md)과 `deploy/home/.env.example` 이 정한다.
+  광고 관리 주소가 ops 로 열린다.
 - 읽는 환경 변수 목록: `git grep -hoE "(requireEnv|env)\('[A-Z_]+'\)" apps/ops/src | sort -u`
 
 ## 원칙

@@ -22,7 +22,7 @@
 | `POST /v2/auth/refresh` | `RefreshRequest`: `refresh_token` | `RefreshTokenResponse` 200 | `invalid_refresh_token` 401(소진된 토큰이면 그 회원의 세션 전부 폐기), `guest_transferred` 401, IP·주체 한도 429 |
 | `POST /v2/auth/providers/naver/disconnect` | 폼 `clientId`·`encryptUniqueId`·`timestamp`·`signature`. 클라이언트 판 헤더와 액세스 토큰을 보지 않는다 | 204(모르는 신원도 같다) | `invalid_provider_signature` 401, `provider_not_configured` 503 |
 | `POST /v2/auth/providers/kakao/disconnect` | `app_id`·`user_id`, 헤더 `Authorization: KakaoAK <어드민 키>`. 클라이언트 판 헤더를 보지 않는다 | 200 본문 없음(모르는 신원도 같다) | `invalid_provider_signature` 401, `provider_not_configured` 503 |
-| `AccountHousekeeping#runDaily` 리프레시 토큰 정리 (매일, 시각과 실패 처리는 [CONTRACT §6-12](../../../apps/api/CONTRACT.md#6-12-매일-도는-일)) | 만료·폐기 30일 지난 `refresh_tokens` 행 | 행 삭제 | — |
+| `AccountHousekeeping#runDaily` 리프레시 토큰 정리 (매일) | 만료·폐기 30일 지난 `refresh_tokens` 행 | 행 삭제 | — |
 
 ## 상태
 `users.status`(`ck_users_status`):
@@ -148,7 +148,7 @@
   거부하면 기기의 토큰을 지우고 로그인 화면으로 보낸다. 네트워크 오류는 로그아웃 사유가 아니다.
 - 30일 동안 앱을 한 번도 열지 않으면 다시 로그인해야 한다.
 - 자격 값은 422 배열의 `input`으로 되돌려 보내지 않고 로그에도 남기지 않는다. 무엇이 틀렸는지는 `loc`·`type`이
-  말한다. 어느 칸이 자격 값인지는 [CONTRACT §6-6](../../../apps/api/CONTRACT.md#6-6-로그인과-가입-제출)이 정본이다.
+  말한다. 자격 값은 `@CredentialField` 가 붙은 칸이다.
 
 ## 예외
 - 제공자 토큰이 잘못됐거나 만료됐으면 401. 지원하지 않는 제공자는 400. 제공자 설정이 없으면 503.

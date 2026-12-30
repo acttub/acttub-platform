@@ -29,7 +29,7 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 /**
- * 실제 S3 경계. endpoint 가 비면 AWS 이고, presign endpoint는 global이 아니라 설정된 region에 고정한다.
+ * 실제 S3 경계. endpoint 가 비면 AWS 이고, presign endpoint는 global이 아니라 설정된 region에 고정한다(global 은 새 버킷에 307 을 낸다).
  * endpoint 가 있으면 그 주소의 S3 호환 저장소(Cloudflare R2 등)에 경로 방식(주소/버킷/키)으로 붙는다.
  */
 public final class AwsS3Storage implements ObjectStorage, AutoCloseable {

@@ -68,8 +68,6 @@ components:
 Pen MCP 없이 `acttub-design-system.pen`을 읽지 못하는 에이전트와, 앱 톤을 맞춰야 하는 저장소 밖 작업(발표 자료,
 캐러셀)이 읽습니다.
 
-- 앞부분 값은 앱 코드 `constants/palette.ts`·`tokens.ts`·`motion.ts`와 버튼·머리·고르기 카드 부품의 값과 같습니다.
-  어긋나면 `tests/design-system.test.mjs`가 실패하고, 형식은 CI가 `@google/design.md lint`로 검사합니다.
 - 앱 전용입니다. 웹 화면은 다른 pen 파일을 따릅니다([조건부 정본](../../CLAUDE.md#조건부-정본)).
 - 제품 정체성에서 나오는 규칙(평가표처럼 보이지 않기, AI 템플릿 장식 금지, 카피)은
   [PRD 「디자인」](../../docs/PRD.md#디자인)에 있고 여기에 옮겨 적지 않습니다.
@@ -92,7 +90,6 @@ Pretendard 하나만 씁니다. 위 11단계 밖의 크기·굵기를 새로 만
 
 ## Layout
 
-- 화면 좌우 여백은 `gutter`(20px)입니다.
 - 간격은 `spacing` 표에서만 고릅니다. 6px(`1.5`)는 아이콘과 글자 사이에만 씁니다.
 
 ## Elevation & Depth
@@ -108,17 +105,13 @@ Pretendard 하나만 씁니다. 위 11단계 밖의 크기·굵기를 새로 만
 ## Motion
 
 나타날 때 `ease-enter`, 사라질 때 `ease-exit`, 자리 이동·펼치기는 `ease-standard` 곡선을 씁니다. 기본 길이는
-`standard`(250ms), 짧은 반응은 `fast`(150ms), 온보딩처럼 강조할 전환만 `slow`(400ms)입니다. 기기의 "동작
-줄이기"를 따릅니다.
+`standard`, 짧은 반응은 `fast`, 온보딩처럼 강조할 전환만 `slow`입니다. 기기의 "동작 줄이기"를 따릅니다.
 
 ## Components
 
 - 새 화면·부품은 pen 파일 `4 부품`에 있는 것을 먼저 고르고, 코드는 `components/ui`의 같은 부품을 씁니다.
 - 같은 화면이 여러 곳에 나오면 모두 똑같이 만듭니다.
-- 버튼 높이는 큰 버튼 48, 중간 버튼 40, 작은 버튼 32 셋입니다(`components/ui/buttons.tsx`).
-- 화면 머리 줄은 높이 44, 제목은 `headline`입니다(`components/ui/nav-header.tsx`).
-- 고르는 카드는 안 고르면 1px `border` 테두리, 고르면 1.5px `blue` 테두리 + `blue-soft` 바탕 + `blue-deep` 글자입니다
-  (`components/ui/select-card.tsx`).
+- 고르는 카드의 테두리는 안 고르면 1px `border`, 고르면 1.5px `blue`입니다(앞부분 `select-card` 에 없는 값).
 
 ## Do's and Don'ts
 
