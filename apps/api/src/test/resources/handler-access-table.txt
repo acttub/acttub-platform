@@ -115,11 +115,11 @@ GET /v2/consents/documents - skip require
 GET /v2/consents/entry - verify require
 GET /v2/consents/notices - skip require
 GET /v2/consents/pending - verify require
+GET /v2/entries/*/ai-report gatedUser verify require
+POST /v2/entries/*/ai-report gatedUser verify require
 DELETE /v2/entries/{id} gatedUser verify require
 GET /v2/entries/{id} gatedUser verify require
 PATCH /v2/entries/{id} gatedUser verify require
-GET /v2/entries/{id}/ai-report gatedUser verify require
-POST /v2/entries/{id}/ai-report gatedUser verify require
 GET /v2/entries/{id}/comments gatedUser verify require
 POST /v2/entries/{id}/comments gatedUser verify require
 DELETE /v2/entries/{id}/like gatedUser verify require

@@ -100,7 +100,7 @@ class OpenApiSnapshotIT {
                 .filter(path -> path.startsWith("/v2/") && !paths.has(path)))
                 .containsExactlyInAnyOrder("/v2/billing/store-notify/revenuecat", "/v2/coaching-rewards/ssv",
                         "/v2/billing/web/checkout/{state}", "/v2/billing/web/checkout/{state}/success",
-                        "/v2/billing/web/checkout/{state}/fail", "/v2/entries/{id}/ai-report");
+                        "/v2/billing/web/checkout/{state}/fail", "/v2/entries/*/ai-report");
     }
 
     @Test
