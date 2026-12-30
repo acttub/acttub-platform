@@ -10,6 +10,7 @@
  * 하나라 보정값이 필요 없다.
  */
 
+import { createChangeListeners } from './home-changes.ts';
 import { type SpotlightStep } from './guide-spotlight';
 
 export type SpotlightRequest = {
@@ -20,21 +21,16 @@ export type SpotlightRequest = {
 };
 
 let current: SpotlightRequest | null = null;
-const listeners = new Set<() => void>();
+const changes = createChangeListeners();
 
 export function showSpotlight(request: SpotlightRequest | null): void {
   if (current === request) return;
   current = request;
-  listeners.forEach((fn) => fn());
+  changes.notify();
 }
 
 export function currentSpotlight(): SpotlightRequest | null {
   return current;
 }
 
-export function onSpotlightChanged(fn: () => void): () => void {
-  listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
-}
+export const onSpotlightChanged = changes.subscribe;

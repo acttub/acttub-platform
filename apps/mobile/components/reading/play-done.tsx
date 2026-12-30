@@ -3,6 +3,8 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 
+import { useOnMount } from '@/hooks/use-on-mount';
+import { runTask } from '@/lib/run-task';
 import { useAppDialog } from '@/components/app-dialog';
 import { CommunityPromptRows } from '@/components/community-prompt-rows';
 import { DiffText } from '@/components/diff-text';
@@ -91,7 +93,7 @@ export function ReadingDone({ run, session, script, myNames, maskMode, monologue
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 250);
   }, []);
 
-  useEffect(() => {
+  useOnMount(() => {
     const timer = setTimeout(() => setDoneLocked(false), DONE_LOCK_MS);
     // 결과로 넘어갈 때 전면 광고(SOMA-1085) — 별점 묻기는 광고를 닫은 뒤에 한다(둘이 겹치지 않게). 세지 않는 회차는 묻지 않는다.
     void (async () => {
@@ -99,9 +101,7 @@ export function ReadingDone({ run, session, script, myNames, maskMode, monologue
       if (completed) void askRating({ kind: 'reading' });
     })();
     return () => clearTimeout(timer);
-    // 끝난 화면이 뜰 때 한 번만.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
 
   useEffect(() => {
     let live = true;
@@ -133,28 +133,28 @@ export function ReadingDone({ run, session, script, myNames, maskMode, monologue
   const readAgain = async (startLineId?: string) => {
     if (busy) return;
     setRestarting(true);
-    try {
-      const from = startLineId ?? session.start_line_id;
-      requestIds.current[from] ??= newRequestId();
-      const next = await startSession(
-        script.id,
-        buildStartBody({
-          requestId: requestIds.current[from],
-          myCharacterIds: session.my_character_ids,
-          startLineId: from,
-          endLineId: session.end_line_id,
-          // 다시 읽기도 같은 방식으로 — 자동 넘김(timed)·전체 듣기 회차가 말하기 회차로 바뀌어 마이크를 묻지 않게(11/1 폰 확인).
-          advance: session.advance,
-          record: session.record,
-        }),
-      );
-      setCurrentSession(next);
-      router.replace('/reading/play');
-    } catch (e) {
-      void alert({ title: t('reading.startFailed'), message: scriptErrorMessage(e) });
-    } finally {
-      setRestarting(false);
-    }
+    await runTask(
+      async () => {
+        const from = startLineId ?? session.start_line_id;
+        requestIds.current[from] = requestIds.current[from] ?? newRequestId();
+        const next = await startSession(
+          script.id,
+          buildStartBody({
+            requestId: requestIds.current[from],
+            myCharacterIds: session.my_character_ids,
+            startLineId: from,
+            endLineId: session.end_line_id,
+            // 다시 읽기도 같은 방식으로 — 자동 넘김(timed)·전체 듣기 회차가 말하기 회차로 바뀌어 마이크를 묻지 않게(11/1 폰 확인).
+            advance: session.advance,
+            record: session.record,
+          }),
+        );
+        setCurrentSession(next);
+        router.replace('/reading/play');
+      },
+      (e) => void alert({ title: t('reading.startFailed'), message: scriptErrorMessage(e) }),
+      () => setRestarting(false),
+    );
   };
 
   const roles = listenAll ? t('reading.listenAllRole') : myNames.join(', ');

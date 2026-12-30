@@ -1,3 +1,5 @@
+import { createChangeListeners } from '../home-changes.ts';
+
 /**
  * 첫 사용자인가 — 홈 「뭐부터 해 볼까요?」(bHxn1I)와 같은 기준: 연습 1회를 아직 끝내지 않은 사람.
  * 시작만 하고 나간 것(노트 전 코칭·넣기만 한 대본)은 세지 않는다(SOMA-827, 옛 기준은 SOMA-781 「무엇이든 시작」).
@@ -70,7 +72,7 @@ export function firstUserHasPracticeInProgress(input: {
 
 let state: FirstTimeState = 'unknown';
 let inProgress = false;
-const listeners = new Set<() => void>();
+const changes = createChangeListeners();
 
 export function getFirstTimeState(): FirstTimeState {
   return state;
@@ -79,7 +81,7 @@ export function getFirstTimeState(): FirstTimeState {
 export function setFirstTimeState(next: FirstTimeState): void {
   if (state === next) return;
   state = next;
-  listeners.forEach((listener) => listener());
+  changes.notify();
 }
 
 /** 홈이 받은 기록으로 적는 「첫 사용자에게 진행 중인 연습이 있다」. 하단바가 읽는다. 같은 구독자에게 알린다. */
@@ -90,12 +92,7 @@ export function getFirstUserInProgress(): boolean {
 export function setFirstUserInProgress(next: boolean): void {
   if (inProgress === next) return;
   inProgress = next;
-  listeners.forEach((listener) => listener());
+  changes.notify();
 }
 
-export function subscribeFirstTimeState(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+export const subscribeFirstTimeState = changes.subscribe;

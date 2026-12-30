@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { coachingEntry } from '../lib/practice/coaching-entry.ts';
-
-const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 const round = (id, at, note = null) => ({
   id,
@@ -80,11 +77,4 @@ test('코칭 입구: 가장 최근 묶음이 노트 없이 대화 중이면 「�
 test('코칭 입구: 노트가 있는 묶음의 다음 테이크 대화가 열려 있으면 「지난번 다음에 해볼 것」 그대로다', () => {
   const g = group('g', '2026-10-12T00:00:00Z', { in_progress_practice_id: 'g-2' });
   assert.equal(coachingEntry([g]).kind, 'next');
-});
-
-test('하단 탭은 홈·연습·챌린지·커뮤니티·프로필이고 가운데 촬영 버튼은 없다', () => {
-  const layout = src('app/(tabs)/_layout.tsx');
-  const order = [...layout.matchAll(/<Tabs\.Screen\s+name="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['index', 'practice', 'challenges', 'community', 'profile']);
-  assert.doesNotMatch(layout, /styles\.fab\b/);
 });

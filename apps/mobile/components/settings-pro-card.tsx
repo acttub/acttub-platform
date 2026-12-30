@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { PRO_STOPS } from '@/components/home-plan-badge';
 import { BandGradient } from '@/components/ui/band-gradient';
 import { MaterialIcon } from '@/components/ui/material-icon';
 import { palette } from '@/constants/palette';
@@ -13,10 +14,6 @@ const CARD_STOPS = [
   [0, '#EAF2FF'],
   [0.55, '#DDE8FF'],
   [1, '#D9D3FB'],
-] as const;
-const TILE_STOPS = [
-  [0, '#6F9CFA'],
-  [1, '#7C6BEF'],
 ] as const;
 
 /**
@@ -49,7 +46,7 @@ export function SettingsProCard({ sub, free = false, onPress }: { sub: string; f
           </View>
         ) : (
           <View style={styles.tile}>
-            <BandGradient stops={TILE_STOPS} />
+            <BandGradient stops={PRO_STOPS} />
             <MaterialIcon name="crown-outline" size={30} color={palette.onAccent} />
           </View>
         )}

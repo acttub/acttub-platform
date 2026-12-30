@@ -1,9 +1,9 @@
 /** 프로필 탭(pen S14, SOMA-748)의 「이번 달 연습」 숫자와 「연습 기록」 카드 순서. */
 
 import { kstDayKey } from './kst.ts';
-import type { PracticeDayCount } from './practice-activity.ts';
+import { practiceCount, type PracticeDayCount, type PracticeTime } from './practice-activity.ts';
 
-export type MonthPracticeCounts = { coaching: number; reading: number; challenge: number; total: number };
+export type MonthPracticeCounts = Omit<PracticeDayCount, 'day'> & { total: number };
 
 /** 서버가 센 날마다의 횟수에서 이번 달(한국 시간) 것만 더한다. */
 export function monthPracticeCounts(days: readonly PracticeDayCount[], now: Date): MonthPracticeCounts {
@@ -15,13 +15,13 @@ export function monthPracticeCounts(days: readonly PracticeDayCount[], now: Date
     counts.reading += d.reading;
     counts.challenge += d.challenge;
   }
-  return { ...counts, total: counts.coaching + counts.reading + counts.challenge };
+  return { ...counts, total: practiceCount(counts) };
 }
 
 type CardGroup = {
   hidden_at: string | null;
   last_practiced_at?: string | null;
-  practices: readonly { created_at: string }[];
+  practices: readonly PracticeTime[];
 };
 
 /** 묶음의 마지막 연습 시각 — 목록이 채워 준 값, 없으면 회차 중 가장 늦은 것. */

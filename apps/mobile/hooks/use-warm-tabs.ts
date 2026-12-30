@@ -1,6 +1,7 @@
 import { usePathname } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { api } from '@/lib/api';
 import { isHomeReady, subscribeHomeReady } from '@/lib/launch-splash';
 import { prefetchCommunity, prefetchOtherTabs } from '@/lib/tab-prefetch';
@@ -11,11 +12,7 @@ import { scheduleTabWarmup, type WarmTab } from '@/lib/tab-warmup';
  */
 export function useWarmTabs(): ReadonlySet<WarmTab> {
   const [warm, setWarm] = useState<ReadonlySet<WarmTab>>(() => new Set());
-  const pathname = usePathname();
-  const pathnameRef = useRef(pathname);
-  useEffect(() => {
-    pathnameRef.current = pathname;
-  }, [pathname]);
+  const pathnameRef = useLatestRef(usePathname());
   useEffect(
     () =>
       scheduleTabWarmup({
@@ -42,7 +39,7 @@ export function useWarmTabs(): ReadonlySet<WarmTab> {
         homeShowing: () => pathnameRef.current === '/',
         warm: (tab) => setWarm((prev) => (prev.has(tab) ? prev : new Set([...prev, tab]))),
       }),
-    [],
+    [pathnameRef],
   );
   return warm;
 }

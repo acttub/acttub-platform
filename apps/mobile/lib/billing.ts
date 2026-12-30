@@ -6,15 +6,13 @@
  * /v2/billing/me 가 정한다.
  */
 import type { Schema } from '@/lib/api/schema';
-import type { components } from './api/v2-schema';
 import { errorCode, errorStatus } from './api-request.ts';
 import { translate as t } from './i18n.ts';
-import type { StorePlan } from './store-billing.ts';
+import { hasPlanPrice, type StorePlan, type StorePlatform } from './store-billing.ts';
 import { KST_OFFSET_MS } from './kst.ts';
 
 /** 구독 상태와 Pro 권한. 웹 결제와 서버가 카드 없이 준 기간도 함께 담긴다. */
 export type BillingMe = Schema<'BillingMe'>;
-export type BillingStatus = BillingMe['status'];
 
 export const TERMS_URL = 'https://acttub.com/terms';
 export const REFUND_URL = 'https://acttub.com/refund';
@@ -68,7 +66,7 @@ export function homePlan(me: BillingMe | null | undefined): 'pro' | 'free' | nul
 }
 
 /** 앱 안에서 구매를 시작할 수 있는 자리가 열려 있는가(스토어 결제 2단계가 붙는 자리). */
-export function purchaseOpen(me: BillingMe | null): boolean {
+export function purchaseOpen(me: BillingMe | null | undefined): boolean {
   return me?.app_enabled === true && !me.pro;
 }
 
@@ -87,7 +85,11 @@ export function storeLive(me: BillingMe | null | undefined): boolean {
 }
 
 /** 스토어 동기화를 두 번 연속 보내지 않는 최소 간격. */
-export const BILLING_SYNC_MIN_INTERVAL_MS = 30_000;
+const BILLING_SYNC_MIN_INTERVAL_MS = 30_000;
+
+export function billingSyncDue(lastRun: number | null, now: number): boolean {
+  return lastRun === null || now - lastRun >= BILLING_SYNC_MIN_INTERVAL_MS;
+}
 
 /**
  * 구독 상태를 새로 받는다. 스토어 구독이 살아 있으면 서버에 RevenueCat 을 다시 읽어 달라고 한 결과(해지 예약·만료 반영)를 쓰고,
@@ -112,14 +114,12 @@ export async function loadBilling(deps: {
  * 탈퇴 화면이 이 사람에게 스토어 구독 관리 링크를 보인다. 이미 해지했으면(canceled) 더 결제되지 않아 링크가 필요 없다.
  */
 export function storeSubscribed(me: BillingMe | null | undefined): boolean {
-  if (!me || (me.provider !== 'apple' && me.provider !== 'google')) return false;
-  return me.status === 'active' || me.status === 'past_due';
+  return storeLive(me) && me?.status !== 'canceled';
 }
 
 /** Pro 안내에 들어온 곳(라우트 `from`). 들어온 곳마다 위 안내·제목·혜택 세 줄이 다르다. */
-export type ProFrom = 'default' | 'coaching' | 'script' | 'pron' | 'sample_script';
-
-const PRO_FROM: readonly ProFrom[] = ['coaching', 'script', 'pron', 'sample_script'];
+const PRO_FROM = ['coaching', 'script', 'pron', 'sample_script'] as const;
+export type ProFrom = 'default' | (typeof PRO_FROM)[number];
 
 export function proFrom(raw: unknown): ProFrom {
   return PRO_FROM.find((from) => from === raw) ?? 'default';
@@ -145,8 +145,7 @@ export function paywallState(
   if (!purchaseOpen(me)) return { kind: 'closed' };
   if (purchase.busy) return { kind: 'busy', label: purchase.status ?? '' };
   // 훅은 가격을 다 받았는지 알려 주지 않는다. 가격 없이 오류만 있으면 불러오기가 실패한 것이다.
-  const priced = purchase.prices.monthly !== null || purchase.prices.yearly !== null;
-  if (!priced) return purchase.error ? { kind: 'prices_failed' } : { kind: 'prices_loading' };
+  if (!hasPlanPrice(purchase.prices)) return purchase.error ? { kind: 'prices_failed' } : { kind: 'prices_loading' };
   return purchase.error ? { kind: 'failed', message: purchase.error } : { kind: 'ready' };
 }
 
@@ -170,11 +169,9 @@ export type ManageView = {
   cta: ManageCta | null;
 };
 
-export type StoreOs = 'ios' | 'android';
-
 type StoreProvider = 'apple' | 'google';
 
-const STORE_OF_OS: Record<StoreOs, StoreProvider> = { ios: 'apple', android: 'google' };
+const STORE_OF_OS: Record<StorePlatform, StoreProvider> = { ios: 'apple', android: 'google' };
 
 /** 스토어마다 다른 문구 키. 이름은 「~에서 산 구독」, 줄·안내는 그 스토어 앱 이름이다. */
 const STORE_COPY: Record<StoreProvider, { name: string; manage: string; resubscribe: string; fixPayment: string }> = {
@@ -195,7 +192,7 @@ export function planSummary(me: BillingMe): string {
  * 구독 관리 화면이 그릴 것. 구독의 상태·출처와 이 기기 스토어로 정한다. 웹(토스) 구독은 상태만 말하고 웹으로 가는 줄은 두지
  * 않는다. 구매 복원은 서버가 앱 결제를 열어 둔 때만 줄로 보인다(닫혀 있으면 스토어에 연결하지 않는다).
  */
-export function manageView(me: BillingMe, os: StoreOs): ManageView {
+export function manageView(me: BillingMe, os: StorePlatform): ManageView {
   const refund: ManageRow = { kind: 'refund', label: t('pro.refund') };
   const tail: ManageRow[] = me.app_enabled === true ? [refund, { kind: 'restore', label: t('pro.restore') }] : [refund];
   const explore: ManageCta = { kind: 'explore', label: t('pro.explore') };

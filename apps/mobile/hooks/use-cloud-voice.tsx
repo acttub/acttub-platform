@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { runTask } from '@/lib/run-task';
 import { Markdown } from '@/components/markdown';
 import { DialogButtons, DialogCard } from '@/components/ui/dialog';
 import { InlineErrorLine } from '@/components/ui/inline-error';
@@ -63,7 +64,7 @@ export function useCloudVoice({ deferUntilHomeReady = false }: { deferUntilHomeR
     if (busy) return false;
     setBusy(true);
     sourceRef.current = source;
-    try {
+    const request = async () => {
       const current = await api.getCloudVoiceStatus();
       setStatus(current);
       if (!current.available) return false;
@@ -74,7 +75,8 @@ export function useCloudVoice({ deferUntilHomeReady = false }: { deferUntilHomeR
       setDecideFailed(false);
       setDocument(cloudDocument);
       return false;
-    } catch { return false; } finally { setBusy(false); }
+    };
+    return request().catch(() => false).finally(() => setBusy(false));
   }, [busy, finishEnable]);
 
   /**
@@ -83,37 +85,46 @@ export function useCloudVoice({ deferUntilHomeReady = false }: { deferUntilHomeR
    * 끈 사람, 무료 첫 리딩이 아닌 경우, 상태를 못 받은 경우에는 묻지 않고 바로 돌아온다.
    */
   const askFirstReading = useCallback(async (scriptId: string): Promise<void> => {
-    try {
-      if (!(await loadCloudVoiceEnabled())) return;
-      const current = await api.getCloudVoiceStatus({ scriptId });
-      if (current.reason !== 'first_reading' || current.consent !== 'undecided') return;
-      const entry = await api.consentEntry();
-      const cloudDocument = entry.documents.find((item) => item.type === 'cloud_voice') ?? null;
-      if (!cloudDocument) return;
-      sourceRef.current = 'first_reading';
-      setDecideFailed(false);
-      await new Promise<void>((resolve) => {
-        settleRef.current = resolve;
-        setDocument(cloudDocument);
-      });
-    } catch { /* 물어보지 못해도 리딩은 기기 목소리로 시작한다 */ }
+    await runTask(
+      async () => {
+        if (!(await loadCloudVoiceEnabled())) return;
+        const current = await api.getCloudVoiceStatus({ scriptId });
+        if (current.reason !== 'first_reading' || current.consent !== 'undecided') return;
+        const entry = await api.consentEntry();
+        const cloudDocument = entry.documents.find((item) => item.type === 'cloud_voice') ?? null;
+        if (!cloudDocument) return;
+        sourceRef.current = 'first_reading';
+        setDecideFailed(false);
+        await new Promise<void>((resolve) => {
+          settleRef.current = resolve;
+          setDocument(cloudDocument);
+        });
+      },
+      () => {
+        // 물어보지 못해도 리딩은 기기 목소리로 시작한다.
+      },
+    );
   }, []);
 
   const decide = useCallback(async (granted: boolean) => {
     if (!document || busy) return;
     setBusy(true);
     setDecideFailed(false);
-    try {
-      await api.recordConsent(document.id, granted ? 'granted' : 'declined');
-      setDocument(null);
-      settle();
-      if (granted) await finishEnable(sourceRef.current);
-      else {
-        await saveCloudVoiceEnabled(false);
-        setEnabled(false);
-        setStatus((current) => current ? { ...current, consent: 'denied' } : current);
-      }
-    } catch { setDecideFailed(true); } finally { setBusy(false); }
+    await runTask(
+      async () => {
+        await api.recordConsent(document.id, granted ? 'granted' : 'declined');
+        setDocument(null);
+        settle();
+        if (granted) await finishEnable(sourceRef.current);
+        else {
+          await saveCloudVoiceEnabled(false);
+          setEnabled(false);
+          setStatus((current) => current ? { ...current, consent: 'denied' } : current);
+        }
+      },
+      () => setDecideFailed(true),
+      () => setBusy(false),
+    );
   }, [busy, document, finishEnable, settle]);
 
   const disable = useCallback(async () => {

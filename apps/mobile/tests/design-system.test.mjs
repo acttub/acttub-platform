@@ -17,7 +17,7 @@ const HEX_ALLOWED = {
   'components/launch-splash-screen.tsx': 8,
   'components/mic-button.tsx': 1,
   'components/practice-video-modal.tsx': 2,
-  'components/settings-pro-card.tsx': 5,
+  'components/settings-pro-card.tsx': 3,
   'components/streak-celebration-screen.tsx': 7,
   'components/ui/default-avatar.tsx': 10,
   'components/ui/tab-bar.tsx': 1,

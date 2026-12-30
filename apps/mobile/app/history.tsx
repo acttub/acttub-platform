@@ -1,10 +1,11 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useLoad } from '@/hooks/use-load';
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
 import { useKeptChange } from '@/hooks/use-focus-load';
 import { AdSlot } from '@/components/ad-slot';
 import { useAppDialog } from '@/components/app-dialog';
@@ -13,36 +14,18 @@ import { pt } from '@/components/ui/anchored-menu';
 import { Chip } from '@/components/ui/chip';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { InlineError } from '@/components/ui/inline-error';
-import { NavBackButton, NavHeader, NavIconButton } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
+import { NavIconButton } from '@/components/ui/nav-header';
 import { SkeletonLine, SkeletonRows } from '@/components/ui/skeleton';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
-import { api } from '@/lib/api';
 import { screenApi } from '@/lib/screen-api';
 import { formatKoreanDate } from '@/lib/format';
 import { translate as t } from '@/lib/i18n';
-import { practiceGroupActions } from '@/lib/practice/group-actions';
+import { practiceGroupMenu } from '@/lib/practice-group-menu';
 import { filterGroups, groupPoster, groupRowTarget, groupTitle } from '@/lib/practice/groups';
-import type { PracticeGroup, PracticeGroupFilter } from '@/lib/practice/types';
-import type { SignedImage } from '@/lib/signed-image';
+import type { PracticeGroupFilter } from '@/lib/practice/types';
 import type { GestureResponderEvent } from 'react-native';
-
-type Row = {
-  id: string;
-  /** 월별로 묶는 기준 — 묶음의 마지막 회차 시각. */
-  at: string;
-  title: string;
-  /** 첫 장면 사진(SOMA-671). 없으면 원래 아이콘이다. */
-  poster: SignedImage | null;
-  meta: string;
-  /** 썸네일 오른쪽 아래 배지 — 묶음의 회차 수. */
-  count: string;
-  onPress: () => void;
-  onMenu: (e?: GestureResponderEvent) => void;
-  chips: string[];
-  /** 열린 테이크가 있는 묶음 — 「대화 중」 배지를 붙이고 누르면 그 대화로 간다(SOMA-672). */
-  talking: boolean;
-};
 
 /**
  * A1.1 연습 기록 — AI 코치와 한 연습 묶음의 목록.
@@ -54,119 +37,68 @@ type Row = {
  */
 export default function HistoryScreen() {
   const router = useRouter();
-  const [groups, setGroups] = useState<PracticeGroup[]>([]);
   const [filter, setFilter] = useState<PracticeGroupFilter>('all');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const { confirm, alert, sheet, dialog } = useAppDialog();
-
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const groupList = await screenApi.listPracticeGroups('all');
-      setGroups(groupList.groups);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('history.loadFail'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load]),
+  const { alert, confirm, sheet, dialog } = useAppDialog();
+  const { data, error: failure, reload, setData: setGroups } = useLoad('all', async () =>
+    (await screenApi.listPracticeGroups('all')).groups,
   );
-  useKeptChange(load);
+  // 처음 열 때만 뼈대를 보인다. 실패하고 다시 받을 때도 이전의 빈 목록을 둔다.
+  const [firstLoad, setFirstLoad] = useState(true);
+  if (firstLoad && (data || failure)) setFirstLoad(false);
+  const error = failure ? (failure instanceof Error ? failure.message : t('history.loadFail')) : null;
+  const groups = data ?? [];
 
-  const openGroup = (rootId: string) => router.push({ pathname: '/practice-group', params: { rootId } });
+  // 첫 조회는 useLoad가 한다. 다른 탭에 다녀온 뒤에도 매번 새로 받는다.
+  const entered = useRef(false);
+  useFocusEffect(useCallback(() => {
+    if (entered.current) void reload();
+    entered.current = true;
+  }, [reload]));
+  useKeptChange(reload);
 
-  const actions = practiceGroupActions({ confirm, alert });
-  /** 서버가 돌려준 묶음으로 그 줄만 바꾼다. 숨긴 묶음은 filterGroups 가 뺀다. */
-  const replaceGroup = (next: PracticeGroup) => setGroups((prev) => prev.map((g) => (g.root_id === next.root_id ? next : g)));
-  const hideGroup = async (group: PracticeGroup) => {
-    const hidden = await actions.hide(group);
-    if (hidden) replaceGroup(hidden);
-  };
-  /** 목록에서 먼저 빼고, 지우지 못하면 다시 읽는다. */
-  const deleteGroup = (group: PracticeGroup) =>
-    actions.remove(group, {
-      onConfirmed: () => setGroups((prev) => prev.filter((g) => g.root_id !== group.root_id)),
-      onFailed: () => void load(),
-    });
-
-  const toggleFavorite = async (group: PracticeGroup) => {
-    try {
-      replaceGroup(await api.patchPracticeGroup(group.root_id, { favorite: !group.favorite }));
-    } catch {
-      void load();
-    }
-  };
-
-  const onGroupMenu = (group: PracticeGroup, e?: GestureResponderEvent) => {
-    void sheet({
-      anchor: pt(e),
-      title: groupTitle(group),
-      actions: [
-        { label: t('history.fullView'), onPress: () => openGroup(group.root_id) },
-        {
-          label: group.favorite ? t('history.favOff') : t('history.favOn'),
-          onPress: () => void toggleFavorite(group),
-        },
-        { label: t('history.menuHide'), onPress: () => void hideGroup(group) },
-        { label: t('history.menuDelete'), destructive: true, onPress: () => void deleteGroup(group) },
-      ],
-    });
-  };
-
-  const dayLabel = (iso: string) => formatKoreanDate(iso, { month: 'long', day: 'numeric' });
-
-  const rows = useMemo<Row[]>(() => {
-    return filterGroups(groups, filter)
-      .map<Row>((group) => ({
+  // 월별 그룹 — 라벨은 "8월"처럼 짧게. 해가 바뀌면 연도를 붙인다.
+  const thisYear = useRenderSnapshot(() => new Date().getFullYear());
+  const monthGroups = useMemo(() => {
+    // 목록에는 보일 값만 넘긴다. 묶음에 딸린 회차와 대화 정보는 줄마다 복사하지 않는다.
+    const rows = filterGroups(groups, filter)
+      .map((group) => ({
         id: `g:${group.root_id}`,
         at: group.last_practiced_at ?? '',
         title: groupTitle(group),
         poster: groupPoster(group),
-        meta: dayLabel(group.last_practiced_at ?? ''),
+        meta: formatKoreanDate(group.last_practiced_at ?? '', { month: 'long', day: 'numeric' }),
         count: t('history.countTimes', { count: group.ordinal_count }),
         chips: group.tags ?? [],
         talking: Boolean(group.in_progress_practice_id),
         onPress: () => router.push(groupRowTarget(group)),
-        onMenu: (e?: GestureResponderEvent) => onGroupMenu(group, e),
+        onMenu: (e?: GestureResponderEvent) =>
+          practiceGroupMenu({ alert, confirm, sheet }, group, pt(e), {
+            open: () => router.push({ pathname: '/practice-group', params: { rootId: group.root_id } }),
+            favorite: true,
+            setGroups,
+            reload,
+          }),
       }))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [groups, filter]);
-
-  // 월별 그룹 — 라벨은 "8월"처럼 짧게. 해가 바뀌면 연도를 붙인다.
-  const monthGroups = useMemo(() => {
-    const thisYear = new Date().getFullYear();
-    const out: { label: string; data: Row[] }[] = [];
-    let cur: { label: string; data: Row[] } | null = null;
+    const out: { label: string; data: typeof rows }[] = [];
     for (const row of rows) {
-      const d = new Date(row.at);
       const label = formatKoreanDate(
         row.at,
-        d.getFullYear() === thisYear ? { month: 'long' } : { year: 'numeric', month: 'long' },
+        new Date(row.at).getFullYear() === thisYear ? { month: 'long' } : { year: 'numeric', month: 'long' },
       );
-      if (!cur || cur.label !== label) {
-        cur = { label, data: [] };
-        out.push(cur);
-      }
-      cur.data.push(row);
+      const last = out.at(-1);
+      if (last?.label === label) last.data.push(row);
+      else out.push({ label, data: [row] });
     }
     return out;
-  }, [rows]);
+  }, [groups, filter, thisYear, router, alert, confirm, sheet, setGroups, reload]);
 
   // 돌아갈 곳이 없으면 홈('/')으로 — replace 는 탭 묶음을 하나 더 쌓아 navigate 로 간다(SOMA-1120).
   const goBack = () => (router.canGoBack() ? router.back() : router.navigate('/'));
   const roundTotal = groups.reduce((sum, g) => sum + g.ordinal_count, 0);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <NavHeader title={t('history.title')} left={<NavBackButton onPress={goBack} phLabel="history_back" />} />
-
+    <Screen title={t('history.title')} edges={['top']} back={{ onPress: goBack, phLabel: 'history_back' }}>
       {/* 기록은 연습할수록 쌓이므로 보이는 줄만 그린다. */}
       <SectionList
         contentContainerStyle={[styles.list, { paddingBottom: tabBarSpace + space[5] }]}
@@ -178,9 +110,9 @@ export default function HistoryScreen() {
             {/* 받기 전 숫자는 0 대신 뼈대, 한 번도 못 받았으면 숫자를 두지 않는다. */}
             {(!error || groups.length > 0) && (
               <View style={styles.summary}>
-                <Stat value={loading ? null : t('history.countTimes', { count: roundTotal })} label={t('history.statTotal')} />
+                <Stat value={firstLoad ? null : t('history.countTimes', { count: roundTotal })} label={t('history.statTotal')} />
                 <View style={styles.statDivider} />
-                <Stat value={loading ? null : t('history.countItems', { count: groups.length })} label={t('history.statLines')} />
+                <Stat value={firstLoad ? null : t('history.countItems', { count: groups.length })} label={t('history.statLines')} />
               </View>
             )}
 
@@ -200,12 +132,12 @@ export default function HistoryScreen() {
 
             <AdSlot slot="archive_top" />
 
-            {loading && <SkeletonRows count={5} avatar card={false} />}
-            {error && <InlineError message={error} onRetry={() => void load()} />}
+            {firstLoad && <SkeletonRows count={5} avatar card={false} />}
+            {error && <InlineError message={error} onRetry={() => void reload()} />}
           </View>
         }
         ListEmptyComponent={
-          loading || error ? undefined : (
+          firstLoad || error ? undefined : (
             <View style={styles.empty}>
               <InlineEmpty
                 title={filter === 'favorite' ? t('history.favEmpty') : t('history.empty')}
@@ -263,7 +195,7 @@ export default function HistoryScreen() {
         )}
       />
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
@@ -277,7 +209,6 @@ function Stat({ value, label }: { value: string | null; label: string }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   list: { paddingHorizontal: space.gutter, paddingTop: space[2] },
   top: { gap: space[4] },
   empty: { marginTop: space[4] },

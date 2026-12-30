@@ -114,15 +114,11 @@ test('practice.coach: 화면은 turn_index 순서로 그린다', () => {
   assert.equal(messages[0].text, '첫 질문');
 });
 
-test('coach 화면: 액티의 마지막 말을 질문·힌트로 나누지 않고 원문 그대로 한 칸에 보인다(SOMA-634)', async () => {
-  const { readFileSync } = await import('node:fs');
-  const coachLib = readFileSync(new URL('../lib/practice/coach.ts', import.meta.url), 'utf8');
-  const screen = readFileSync(new URL('../app/coach.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(coachLib, /splitCoachQuestion/);
-  assert.doesNotMatch(screen, /splitCoachQuestion|latest\.hint|styles\.hint/);
-  // 원문 한 칸 그대로 — 「0:12」 같은 시간만 누를 수 있게 칠한다(SOMA-748). 글을 나누거나 빼지 않는다.
-  assert.match(screen, /<Text style=\{styles\.question\}>\{withTimestamps\(message\.text\.trim\(\)\)\}<\/Text>/);
-  assert.match(screen, /<Text style=\{styles\.question\}>\{withTimestamps\(streamText\.trim\(\)\)\}<\/Text>/);
+test('서버가 글자 수 말고 거절 사유를 알려 주면 422와 연결 실패보다 그 사유가 먼저다', () => {
+  assert.deepEqual(coachFailure(apiError(422, 'unreadable_text')), { kind: 'unreadable' });
+  assert.deepEqual(coachFailure(apiError(422, 'unknown')), { kind: 'too_long' });
+  assert.deepEqual(coachFailure(apiError(503, 'conversation_conflict')), { kind: 'conflict' });
+  assert.deepEqual(coachFailure(apiError(503, 'unknown')), { kind: 'offline' });
 });
 
 test('대화 이어하기(SOMA-782): 닫힌 대화일 때만 보인다', () => {

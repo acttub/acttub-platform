@@ -1,6 +1,8 @@
+import { formatClipDuration } from '../archive-format.ts';
 import type { Filled, Schema } from '@/lib/api/schema';
 import { formatKoreanDate } from '../format.ts';
 import { translate } from '../i18n.ts';
+import { optionalPracticeRead } from './optional-read.ts';
 
 /**
  * 배우 일지(practice.journal, SOMA-720) — 요약형 완성 일지를 보이고 고치는 규칙. 새 일지를 만드는 화면은 없다.
@@ -31,7 +33,7 @@ function feelingLabel(choice: string | null | undefined): string | null {
 
 // ---- 완성 일지(요약형) ----
 
-export type JournalRowKey = 'feedback' | 'practice' | 'feeling' | 'character' | 'unknown';
+export type JournalRowKey = keyof JournalLines | 'feeling' | 'unknown';
 
 /** 목록 한 줄. `lines` 는 펼쳤을 때·편집할 때의 줄들이고, `preview` 는 접힌 한 줄 미리보기다. */
 export type JournalRow = { key: JournalRowKey; label: string; preview: string; lines: JournalRowLine[] };
@@ -55,8 +57,7 @@ export function preview(text: string, max: number = PREVIEW_CHARS): string {
 
 /** 영상 시간 「▶ 0:31」. */
 export function timeLabel(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  return `▶ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return `▶ ${formatClipDuration(Math.max(0, Math.floor(seconds)))}`;
 }
 
 export function feelingText(feeling: JournalFeeling): string | null {
@@ -81,27 +82,27 @@ export function journalNext(journal: Pick<PracticeJournal, 'answers'> | null | u
 export function journalSummary(journal: PracticeJournal): JournalSummary {
   const { answers } = journal;
   const rows: JournalRow[] = [];
-  const feedback = journal.feedback.filter((line) => line.text.trim());
-  if (feedback.length) {
-    const lines = feedback.map((line, index) => ({ id: `feedback-${index}`, text: line.text, at: line.at, prefix: line.at != null ? timeLabel(line.at) : undefined }));
+  function addRow(key: JournalRowKey, lines: JournalRowLine[], max = PREVIEW_CHARS) {
     const first = lines[0];
-    rows.push({ key: 'feedback', label: translate('journal.row.feedback'), preview: preview(first.prefix ? `${first.prefix} · ${first.text}` : first.text, 20), lines });
-  }
-  const practice = journal.practice.filter((line) => line.text.trim());
-  if (practice.length) {
-    rows.push({ key: 'practice', label: translate('journal.row.practice'), preview: preview(practice[0].text), lines: practice.map((line, index) => ({ id: `practice-${index}`, text: line.text })) });
-  }
-  const feeling = feelingText(answers.feeling);
-  if (feeling) rows.push({ key: 'feeling', label: translate('journal.row.feeling'), preview: preview(feeling, 18), lines: [{ id: 'feeling', text: feeling }] });
-  const character = journal.character.filter((line) => line.text.trim());
-  if (character.length) {
-    const lines = character.map((line, index) => ({ id: `character-${index}`, text: line.text, prefix: aspectLabel(line.aspect) }));
-    const row: JournalRow = { key: 'character', label: translate('journal.row.character'), preview: preview(character[0].text), lines };
-    if (journal.purpose === 'character') rows.unshift(row);
+    if (!first) return;
+    const text = key === 'feedback' && first.prefix ? `${first.prefix} · ${first.text}` : first.text;
+    const row = { key, label: translate(`journal.row.${key}`), preview: preview(text, max), lines };
+    if (key === 'character' && journal.purpose === 'character') rows.unshift(row);
     else rows.push(row);
   }
+
+  const hasText = (line: { text: string }) => line.text.trim();
+  addRow('feedback', journal.feedback.filter(hasText).map(({ text, at }, i) => ({
+    id: `feedback-${i}`, text, at, prefix: at != null ? timeLabel(at) : undefined,
+  })), 20);
+  addRow('practice', journal.practice.filter(hasText).map(({ text }, i) => ({ id: `practice-${i}`, text })));
+  const feeling = feelingText(answers.feeling);
+  if (feeling) addRow('feeling', [{ id: 'feeling', text: feeling }], 18);
+  addRow('character', journal.character.filter(hasText).map(({ text, aspect }, i) => ({
+    id: `character-${i}`, text, prefix: aspectLabel(aspect),
+  })));
   const unknown = unknownText(answers.unknown);
-  if (unknown) rows.push({ key: 'unknown', label: translate('journal.row.unknown'), preview: preview(unknown), lines: [{ id: 'unknown', text: unknown }] });
+  if (unknown) addRow('unknown', [{ id: 'unknown', text: unknown }]);
   return {
     review: answers.review?.trim() || null,
     feelingTag: feelingLabel(answers.feeling?.choice),
@@ -115,36 +116,38 @@ function aspectLabel(aspect: string): string | undefined {
   return aspect === 'wants' || aspect === 'partner' || aspect === 'situation' ? translate(`journal.aspect.${aspect}`) : undefined;
 }
 
-const PURPOSES = ['evaluate', 'stuck', 'character', 'concern'] as const;
+const PURPOSES: readonly string[] = ['evaluate', 'stuck', 'character', 'concern'];
+
+function journalHeading({ created_at, purpose }: Pick<PracticeJournal, 'created_at' | 'purpose'>) {
+  return {
+    date: formatKoreanDate(created_at, { month: 'long', day: 'numeric' }),
+    purpose: purpose && PURPOSES.includes(purpose) ? translate(`journal.purpose.${purpose}`) : null,
+  };
+}
 
 /** 머리 줄 「10월 23일 · 서연 역 · 평가 받기」. 모르는 칸은 뺀다. */
 export function journalMeta(journal: Pick<PracticeJournal, 'created_at' | 'role_name' | 'purpose'>): string {
-  const parts = [formatKoreanDate(journal.created_at, { month: 'long', day: 'numeric' })];
-  if (journal.role_name?.trim()) parts.push(translate('journal.role', { name: journal.role_name.trim() }));
-  if (journal.purpose && (PURPOSES as readonly string[]).includes(journal.purpose)) parts.push(translate(`journal.purpose.${journal.purpose}`));
-  return parts.filter(Boolean).join(' · ');
+  const { date, purpose } = journalHeading(journal);
+  const name = journal.role_name?.trim();
+  return [date, name && translate('journal.role', { name }), purpose].filter(Boolean).join(' · ');
 }
 
 /** 제목 — AI 가 본 장면 이름(회차 제목). 없으면 목적·날짜(pen 「배우 일지(노트)」 메모, 24개 중 10·11번). */
 export function journalTitle(journal: Pick<PracticeJournal, 'title' | 'created_at' | 'purpose'>): string {
   const title = journal.title?.trim();
   if (title) return title;
-  const date = formatKoreanDate(journal.created_at, { month: 'long', day: 'numeric' });
-  const purpose = journal.purpose && (PURPOSES as readonly string[]).includes(journal.purpose) ? translate(`journal.purpose.${journal.purpose}`) : null;
+  const { date, purpose } = journalHeading(journal);
   return [purpose ?? translate('journal.title'), date].filter(Boolean).join(' · ');
 }
 
 // ---- 편집 ----
 
 /** 편집 화면의 고칠 수 있는 값들. 배우의 답(후기·다음·해 보니 글·모르는 것)과 AI 칸의 줄들. */
-export type JournalEdit = {
+export type JournalEdit = Record<keyof JournalLines, string[]> & {
   review: string;
   next: string;
   feelingText: string;
   unknown: string;
-  practice: string[];
-  character: string[];
-  feedback: string[];
 };
 
 export function editOf(journal: PracticeJournal): JournalEdit {
@@ -170,6 +173,8 @@ export function buildUpdate(journal: PracticeJournal, edit: JournalEdit): Journa
   const feelingBody = text(edit.feelingText);
   const unknownBody = text(edit.unknown);
   const nextBody = text(edit.next);
+  const edited = <T extends { text: string }>(lines: T[], values: string[]) =>
+    lines.map((line, index) => ({ ...line, text: values[index] ?? line.text }));
   return {
     answers: {
       feeling: feelingChoice || feelingBody ? { choice: feelingChoice, text: feelingBody } : null,
@@ -177,26 +182,10 @@ export function buildUpdate(journal: PracticeJournal, edit: JournalEdit): Journa
       next: nextBody ? { undecided: false, text: nextBody } : answers.next?.undecided ? { undecided: true, text: null } : null,
       review: text(edit.review),
     },
-    practice: journal.practice.map((line, index) => ({ ...line, text: edit.practice[index] ?? line.text })),
-    character: journal.character.map((line, index) => ({ ...line, text: edit.character[index] ?? line.text })),
-    feedback: journal.feedback.map((line, index) => ({ ...line, text: edit.feedback[index] ?? line.text })),
+    practice: edited(journal.practice, edit.practice),
+    character: edited(journal.character, edit.character),
+    feedback: edited(journal.feedback, edit.feedback),
   };
 }
 
-/** 서버가 404 journal_not_found 로 답했는가 — 일지가 아직 없다는 뜻이다. */
-export function isJournalMissing(error: unknown): boolean {
-  return !!error && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === 'journal_not_found';
-}
-
-/** 일지를 읽는다. 아직 없으면 null, 다른 실패는 던진다. */
-export async function readOptionalJournal(
-  getJournal: (practiceId: string) => Promise<PracticeJournal>,
-  practiceId: string,
-): Promise<PracticeJournal | null> {
-  try {
-    return await getJournal(practiceId);
-  } catch (error) {
-    if (isJournalMissing(error)) return null;
-    throw error;
-  }
-}
+export const readOptionalJournal = optionalPracticeRead<PracticeJournal>('journal_not_found');

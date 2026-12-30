@@ -126,6 +126,26 @@ test('찍은 영상을 보관함 폴더로 옮겨 큐에 넣고, 줄인 업로�
   assert.ok(changes > 0);
 });
 
+test('보관함 알림을 받는 중 구독을 풀면 뒤의 올리기 알림은 남은 화면만 받는다', async () => {
+  const seen = [];
+  const off = runner.onLibraryChange(() => {
+    seen.push('한 번');
+    off();
+  });
+  const offLast = runner.onLibraryChange(() => seen.push('계속'));
+  try {
+    state.files.set('file:///camera/change.mp4', 1_000);
+    await runner.saveRecordingToLibrary({ uri: 'file:///camera/change.mp4', durationMs: 1_000, owner: 'u1' });
+    await runner.flushLibraryUploads('u1');
+    assert.deepEqual(seen.slice(0, 2), ['한 번', '계속']);
+    assert.ok(seen.length > 2);
+    assert.ok(seen.slice(2).every((value) => value === '계속'));
+  } finally {
+    off();
+    offLast();
+  }
+});
+
 test('다른 계정으로 로그인했거나 로그아웃한 동안에는 앞 계정의 영상을 올리지 않는다', async () => {
   for (const user of [{ id: 'u2' }, null]) {
     state.user = user;

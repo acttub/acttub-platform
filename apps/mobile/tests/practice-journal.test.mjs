@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { readOptionalPracticeNote } from '../lib/practice/note.ts';
 import {
   buildUpdate,
   editOf,
@@ -72,6 +73,27 @@ test('빈 칸은 숨긴다 — 건너뛴 질문, 「없어요」·「아직 안 
   assert.deepEqual(summary, { review: null, feelingTag: null, unknownCount: 0, next: null, rows: [] });
 });
 
+test('빈 줄을 뺀 뒤 번호를 붙이고 영상 시각만 미리보기에 넣는다', () => {
+  const text = '아주 조용한 밤 거리에 소나기가 내린 뒤';
+  const { rows } = journalSummary(journal({
+    purpose: 'character',
+    feedback: [{ text: '  ', at: 8 }, { text, at: 0 }, { text: '다음', at: null }],
+    practice: [{ text: '  ' }],
+    character: [{ text: ' ', aspect: 'partner' }, { text, aspect: 'wants' }],
+    answers: { feeling: { choice: null, text }, unknown: { text }, next: null },
+  }));
+  assert.deepEqual(rows.map((row) => row.key), ['character', 'feedback', 'feeling', 'unknown']);
+  assert.equal(rows[0].lines[0].id, 'character-0');
+  assert.equal(rows[0].preview, preview(text));
+  assert.equal(rows[1].preview, preview('▶ 0:00 · ' + text, 20));
+  assert.deepEqual(rows[1].lines, [
+    { id: 'feedback-0', text, at: 0, prefix: '▶ 0:00' },
+    { id: 'feedback-1', text: '다음', at: null, prefix: undefined },
+  ]);
+  assert.equal(rows[2].preview, preview(text, 18));
+  assert.equal(rows[3].preview, preview(text));
+});
+
 test('인물 이해하기는 장면과 인물이 맨 위다(pen ⓒ3 메모)', () => {
   assert.equal(journalSummary(journal({ purpose: 'character' })).rows[0].key, 'character');
 });
@@ -121,4 +143,16 @@ test('느낌 칩은 키(easy)로 저장돼 있고, 일지에는 고른 말(편�
   const saved = journalSummary(journal({ answers: { ...fixture.answers, feeling: { choice: 'easy', text: null } } }));
   assert.equal(saved.feelingTag, '편했어요');
   assert.equal(saved.rows.find((r) => r.key === 'feeling').lines[0].text, '편했어요');
+});
+
+test('일지와 노트는 자기 자료가 없다는 답만 비우고 다른 404나 권한 오류를 그대로 전한다', async () => {
+  for (const [read, own, other] of [
+    [readOptionalJournal, 'journal_not_found', 'note_not_found'],
+    [readOptionalPracticeNote, 'note_not_found', 'journal_not_found'],
+  ]) {
+    assert.equal(await read(() => { throw { code: own }; }, 'p'), null);
+    for (const error of [{ status: 404, code: other }, { status: 404 }, { status: 403, code: 'forbidden' }]) {
+      await assert.rejects(read(async () => { throw error; }, 'p'), (caught) => caught === error);
+    }
+  }
 });

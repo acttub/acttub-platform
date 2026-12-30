@@ -1,4 +1,5 @@
 import type { Schema } from '@/lib/api/schema';
+import type { DeviceStorage } from './device-storage.ts';
 import type { CloudVoiceConsent } from './reading/cloud-voice.ts';
 
 /**
@@ -119,33 +120,27 @@ export function migrateLegacyPromo(state: PosterState, legacyRaw: string | null)
   };
 }
 
-export type PosterStorage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-  removeItem(key: string): Promise<void>;
-};
-
 /** 기기 상태를 읽는다. 옛 홍보 키가 남아 있으면 옮겨 저장하고 지운다. */
-export async function loadPosterState(storage: PosterStorage): Promise<PosterState> {
+export async function loadPosterState(storage: DeviceStorage): Promise<PosterState> {
   const [raw, legacyRaw] = await Promise.all([storage.getItem(POSTERS_KEY), storage.getItem(LEGACY_PROMO_KEY)]);
   const state = parsePosterState(raw);
   if (legacyRaw === null) return state;
   const migrated = migrateLegacyPromo(state, legacyRaw);
-  await storage.setItem(POSTERS_KEY, JSON.stringify(migrated));
+  await savePosterState(storage, migrated);
   await storage.removeItem(LEGACY_PROMO_KEY);
   return migrated;
 }
 
-export async function savePosterState(storage: PosterStorage, state: PosterState): Promise<void> {
+export async function savePosterState(storage: DeviceStorage, state: PosterState): Promise<void> {
   await storage.setItem(POSTERS_KEY, JSON.stringify(state));
 }
 
 export function imageAssetOf(poster: Pick<Poster, 'image_asset'>): PosterImageAsset | null {
-  return (IMAGE_ASSETS as readonly string[]).includes(poster.image_asset ?? '') ? (poster.image_asset as PosterImageAsset) : null;
+  return IMAGE_ASSETS.find((asset) => asset === poster.image_asset) ?? null;
 }
 
 export function audioAssetOf(poster: Poster): PosterAudioAsset | null {
-  return (AUDIO_ASSETS as readonly string[]).includes(poster.audio_asset ?? '') ? (poster.audio_asset as PosterAudioAsset) : null;
+  return AUDIO_ASSETS.find((asset) => asset === poster.audio_asset) ?? null;
 }
 
 /** 누를 수 있는 버튼. 문구가 없거나 대상이 안전하지 않으면 null — 버튼을 숨긴다. */

@@ -10,17 +10,13 @@
  * npm 설치 없이 도는데(전례: i18next 사고), 최상단 네이티브 import 가 있으면
  * 순수 함수 테스트조차 모듈 로드에서 깨진다(lib/device-storage).
  */
+import { readSetting } from './device-settings.ts';
 import { deviceStorage as storage } from './device-storage.ts';
 import { kstDayKey } from './kst.ts';
 
 const LAST_SEEN_KEY = 'acttub.streak.lastSeen';
 /** 마지막으로 본 연속일을 적은 날(한국 시간 YYYY-MM-DD). 같은 날에는 그 값을 낮추지 않는다(11/2 폰 QA). */
 const LAST_SEEN_DAY_KEY = 'acttub.streak.lastSeenDay';
-
-/** 한국 시간 오늘(YYYY-MM-DD). */
-export function kstToday(now: number = Date.now()): string {
-  return kstDayKey(now);
-}
 
 /** 지금 연속일이 마지막으로 본 값보다 크면(=오늘 늘었으면) 축하한다. */
 export function shouldCelebrateStreak(lastSeen: number, current: number): boolean {
@@ -31,22 +27,17 @@ export function shouldCelebrateStreak(lastSeen: number, current: number): boolea
 
 /** 저장된 '마지막으로 본 연속일'. 없거나 깨졌으면 0. */
 export async function readLastSeenStreak(): Promise<number> {
-  try {
-    const raw = await storage().getItem(LAST_SEEN_KEY);
-    if (raw === null) return 0;
-    const n = Number.parseInt(raw, 10);
-    return Number.isFinite(n) && n >= 0 ? n : 0;
-  } catch {
-    // 저장소를 못 읽으면 0으로 본다 — 최악은 축하가 한 번 더 뜨는 것뿐이다.
-    return 0;
-  }
+  // 읽지 못하면 0으로 본다. 축하가 한 번 더 뜰 수 있다.
+  const raw = await readSetting(LAST_SEEN_KEY);
+  const count = Number.parseInt(raw ?? '', 10);
+  return Number.isFinite(count) && count >= 0 ? count : 0;
 }
 
 /** 방금 본 연속일을 저장한다(오늘 날짜와 함께). 실패해도 조용히 넘어간다(축하는 곁다리 기능이다). */
 export async function writeLastSeenStreak(current: number): Promise<void> {
   try {
     await storage().setItem(LAST_SEEN_KEY, String(Math.max(0, Math.trunc(current))));
-    await storage().setItem(LAST_SEEN_DAY_KEY, kstToday());
+    await storage().setItem(LAST_SEEN_DAY_KEY, kstDayKey(Date.now()));
   } catch {
     // 무시 — 다음 진입에서 다시 시도된다.
   }
@@ -54,12 +45,8 @@ export async function writeLastSeenStreak(current: number): Promise<void> {
 
 /** 마지막으로 본 연속일을 적은 날. 옛 판(날짜 없이 적음)이거나 못 읽으면 null. */
 export async function readLastSeenStreakDay(): Promise<string | null> {
-  try {
-    const raw = await storage().getItem(LAST_SEEN_DAY_KEY);
-    return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
-  } catch {
-    return null;
-  }
+  const raw = await readSetting(LAST_SEEN_DAY_KEY);
+  return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
 }
 
 export type CelebrationDot = { key: string; label: string; state: 'done' | 'today' | 'empty' };
@@ -94,9 +81,8 @@ export function streakCelebrationStep(input: {
   lastSeenDay?: string | null;
   today?: string;
 }): { celebrate: boolean; remember: number | null } {
-  if (!input.loaded) return { celebrate: false, remember: null };
   // 기록을 다 못 받은 진입은 판단하지 않는다 — 오프라인으로 켠 홈이 0 을 기억하면 연결된 뒤 같은 날 불꽃이 또 떴다(11/2 폰 QA).
-  if (input.failed) return { celebrate: false, remember: null };
+  if (!input.loaded || input.failed) return { celebrate: false, remember: null };
   // 같은 날 이미 본 값보다 작게 세였다면(잠깐 덜 받은 기록) 기억을 낮추지 않는다. 날이 바뀌면 끊긴 연속을 그대로 적는다.
   const sameDay = !!input.lastSeenDay && input.lastSeenDay === input.today;
   if (sameDay && input.current < input.lastSeen) return { celebrate: false, remember: null };

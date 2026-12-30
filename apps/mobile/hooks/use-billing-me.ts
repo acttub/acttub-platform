@@ -9,7 +9,7 @@ import { AppState } from 'react-native';
 
 import { api } from '@/lib/api';
 import { afterHomeReady } from '@/lib/launch-splash';
-import { BILLING_SYNC_MIN_INTERVAL_MS, loadBilling, type BillingMe } from '@/lib/billing';
+import { billingSyncDue, loadBilling, type BillingMe } from '@/lib/billing';
 
 export type BillingState = {
   /** 마지막으로 받은 값. loading 이 true 이면 아직 확정이 아니다. 결제 기능이 닫혀 있거나 실패하면 null. */
@@ -27,8 +27,7 @@ export function useBillingMe(): BillingState {
 
   const refresh = useCallback(() => {
     const mine = (seq.current += 1);
-    const now = Date.now();
-    const syncAllowed = lastSync.current === null || now - lastSync.current >= BILLING_SYNC_MIN_INTERVAL_MS;
+    const syncAllowed = billingSyncDue(lastSync.current, Date.now());
     setState((prev) => ({ ...prev, loading: true }));
     loadBilling({ me: () => api.billingMe(), sync: () => api.syncStorePurchases(), syncAllowed })
       .then(({ me, synced }) => {

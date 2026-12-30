@@ -1,3 +1,6 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { parseStoredObject } from '../device-settings.ts';
 import type { VideoStart } from './start.ts';
 
 /**
@@ -16,18 +19,11 @@ export type WaitingUpload = VideoStart & {
   savedAt: number;
 };
 
-export type WaitingStorage = {
-  getItem: (key: string) => Promise<string | null>;
-  setItem: (key: string, value: string) => Promise<void>;
-  removeItem: (key: string) => Promise<void>;
-};
+const key = (owner: string) => 'acttub.waitingUpload:' + encodeURIComponent(owner);
 
-const KEY_PREFIX = 'acttub.waitingUpload:';
-
-function isWaiting(value: unknown): value is WaitingUpload {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const v = value as Partial<WaitingUpload>;
+function isWaiting(v: Record<string, unknown> | null): v is WaitingUpload {
   return (
+    v !== null &&
     typeof v.owner === 'string' &&
     typeof v.pendingId === 'string' &&
     typeof v.requestId === 'string' &&
@@ -38,26 +34,20 @@ function isWaiting(value: unknown): value is WaitingUpload {
   );
 }
 
-export function createWaitingUploadStore(storage: WaitingStorage) {
-  const key = (owner: string) => KEY_PREFIX + encodeURIComponent(owner);
-  return {
-    async save(waiting: WaitingUpload): Promise<void> {
-      await storage.setItem(key(waiting.owner), JSON.stringify(waiting));
-    },
-    async load(owner: string): Promise<WaitingUpload | null> {
-      const raw = await storage.getItem(key(owner));
-      if (raw === null) return null;
-      try {
-        const parsed: unknown = JSON.parse(raw);
-        if (isWaiting(parsed) && parsed.owner === owner) return parsed;
-      } catch {
-        // 깨진 기록은 버린다
-      }
-      await storage.removeItem(key(owner));
-      return null;
-    },
-    async clear(owner: string): Promise<void> {
-      await storage.removeItem(key(owner));
-    },
-  };
-}
+export const waitingUploadStore = {
+  async save(waiting: WaitingUpload): Promise<void> {
+    await AsyncStorage.setItem(key(waiting.owner), JSON.stringify(waiting));
+  },
+  async load(owner: string): Promise<WaitingUpload | null> {
+    const raw = await AsyncStorage.getItem(key(owner));
+    if (raw === null) return null;
+    const parsed = parseStoredObject(raw);
+    if (isWaiting(parsed) && parsed.owner === owner) return parsed;
+    // 깨졌거나 현재 계정의 기록이 아니면 이 키만 버린다. 읽기 자체가 실패했을 때는 지우지 않는다.
+    await AsyncStorage.removeItem(key(owner));
+    return null;
+  },
+  async clear(owner: string): Promise<void> {
+    await AsyncStorage.removeItem(key(owner));
+  },
+};

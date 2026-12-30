@@ -88,6 +88,15 @@ test('찍은 장면·코칭 표시를 계정별로 남기고 다시 읽는다', 
   assert.deepEqual(await markSceneCoached(null, 's1'), {});
 });
 
+test('기기에서 장면을 읽은 직후 다시 열린 화면이 바로 그 기록을 본다', async () => {
+  const takes = { s1: { takenAt: T0 } };
+  const read = Promise.resolve(JSON.stringify(takes));
+  const loading = loadSceneTakes('u1', { getItem: () => read });
+  await read;
+  assert.deepEqual(knownSceneTakes('u1'), takes);
+  assert.deepEqual(await loading, takes);
+});
+
 test('저장소를 못 읽거나 못 써도 막지 않고, 모양이 틀린 값은 버린다', async () => {
   assert.deepEqual(await loadSceneTakes('u1', broken), {});
   const all = await recordSceneTake('u1', 's1', { pendingId: 'p', durationMs: null }, T0, broken);

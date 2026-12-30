@@ -60,11 +60,11 @@ import { attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id'
  * A18.1·A18.2 올리기 → A18.3 완료(challenge.entry).
  *
  * 영상은 보관함의 확정된 영상(video_id)이거나 방금 찍은 것이다 — 찍은 것은 보관함 큐가 확정한
- * 뒤에 올린다(영상은 연습과 같은 videos 를 쓴다). 공개 범위는 여기서 **명시적으로** 고른다.
+ * 뒤에 올린다(영상은 연습과 같은 videos 를 쓴다).
  * 같은 시도의 재전송은 같은 요청 id 라 참여작은 하나다. 완료 문구는 공개와 비공개가 다르다.
  *
- * SOMA-748(h9wxCz·bu9BAX·oiXiqF): 큰 썸네일 줄, 「나만 보기」·「공개」 선택지(체크 동그라미), 완료는 pen 10-11 「비공개로 저장했어요」 모양(가운데 액티+체크, 안내 알약).
- * 디자인은 「나만 보기」를 기본으로 골라 두지만 정본(challenge/entry)이 "미리 선택 없음"이라 고르기 전까지 비워 둔다.
+ * SOMA-748(h9wxCz·bu9BAX·oiXiqF)의 큰 썸네일과 완료 안내를 쓴다. 공개 범위는 pen C9.16·C9.17처럼
+ * 「공개」가 먼저 골라져 있고 배우가 「나만 보기」로 바꿀 수 있다.
  */
 export default function ChallengeUploadScreen() {
   const router = useRouter();

@@ -1,3 +1,4 @@
+import { errorStatus, failures } from '../api-request.ts';
 import { translate } from '../i18n.ts';
 import type { AnalysisStatus, PracticeStatus } from './types.ts';
 
@@ -43,10 +44,6 @@ export type WatchDependencies = {
   intervalMs?: number;
 };
 
-function aborted(signal: AbortSignal | undefined): boolean {
-  return Boolean(signal?.aborted);
-}
-
 /**
  * 끝날 때까지(또는 화면을 떠날 때까지) 상태를 읽는다. 첫 조회는 기다리지 않는다 —
  * 들어오자마자, 그리고 돌아오자마자 서버 상태가 먼저다.
@@ -61,7 +58,7 @@ export async function watchAnalysis(
   let failures = 0;
   let first = true;
   for (;;) {
-    if (aborted(signal)) return { kind: 'stopped' };
+    if (signal?.aborted) return { kind: 'stopped' };
     if (!first) {
       try {
         // 조회가 실패한 뒤에는 짧게 묻지 않는다. 잠깐 끊긴 연결을 1초 만에 오류로 보게 된다.
@@ -69,7 +66,7 @@ export async function watchAnalysis(
       } catch {
         return { kind: 'stopped' };
       }
-      if (aborted(signal)) return { kind: 'stopped' };
+      if (signal?.aborted) return { kind: 'stopped' };
     }
     first = false;
     let status: PracticeStatus;
@@ -77,12 +74,12 @@ export async function watchAnalysis(
       status = await dependencies.getStatus(practiceId, signal);
       failures = 0;
     } catch (error) {
-      if (aborted(signal)) return { kind: 'stopped' };
+      if (signal?.aborted) return { kind: 'stopped' };
       failures += 1;
       if (failures >= STATUS_POLL_MAX_FAILURES) return { kind: 'error', error };
       continue;
     }
-    if (aborted(signal)) return { kind: 'stopped' };
+    if (signal?.aborted) return { kind: 'stopped' };
     dependencies.onStatus?.(status);
     if (status.stage !== 'analyzing' && status.analysis_status) {
       return { kind: 'ready', analysis: status.analysis_status };
@@ -97,22 +94,18 @@ export async function watchAnalysis(
   }
 }
 
+const failureText = failures({
+  gemini_timeout: 'analysis.timeout',
+  gemini_parse_error: 'analysis.summarizeFail',
+  unsupported_media: 'analysis.badFormat',
+  cancelled: 'analysis.cancelled',
+  account_deactivated: 'analysis.deactivated',
+});
+
 /** 실패 사유(서버 이름 그대로)를 사람 말로. 모르는 사유는 일반 문구로 떨어진다. */
 export function analysisFailureMessage(reason: string | null): string {
-  switch (reason) {
-    case 'gemini_timeout':
-      return translate('analysis.timeout');
-    case 'gemini_parse_error':
-      return translate('analysis.summarizeFail');
-    case 'unsupported_media':
-      return translate('analysis.badFormat');
-    case 'cancelled':
-      return translate('analysis.cancelled');
-    case 'account_deactivated':
-      return translate('analysis.deactivated');
-    default:
-      return translate('analysis.failed');
-  }
+  const key = failureText({ code: reason });
+  return translate(key === 'other' ? 'analysis.failed' : key);
 }
 
 /** 못 본 구간이 있는 분석의 안내. 채우지 않았다는 것을 그대로 알린다. */
@@ -134,7 +127,7 @@ export async function cancelAnalysis(
     await cancel(practiceId);
     return 'cancelled';
   } catch (error) {
-    const status = error !== null && typeof error === 'object' ? (error as { status?: unknown }).status : null;
+    const status = errorStatus(error);
     if (status === 409 || status === 404) return 'already_done';
     throw error;
   }

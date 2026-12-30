@@ -34,8 +34,6 @@ const LEGACY = {
     'challenge-viewer-738.test.mjs',
     'cloud-voice-contract.test.mjs',
     'coach-ui-656.test.mjs',
-    'coaching-entry-748.test.mjs',
-    'components/spotlight-guide.test.tsx',
     'continue-split-672.test.mjs',
     'crashlytics-config.test.mjs',
     'first-user-flash-932.test.mjs',

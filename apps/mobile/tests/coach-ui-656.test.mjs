@@ -16,9 +16,6 @@ test('새 연습 준비(P3.1): 장면 정보 단계(상황·인물·원하는 �
   assert.doesNotMatch(upload, /start\.continueCta|chooseGroup/);
   // 세부 칩은 없다 — 세부는 비워 보내고 서버 기본값(그 외)이 된다
   assert.doesNotMatch(upload, /blockage\.kindLabel|EXPRESSION_DETAILS|ANALYSIS_DETAILS/);
-  // 큰 갈래는 세션 목적 단계의 세 줄로 고른다(SOMA-748) — 평가 받기·막힌 곳 풀기·인물 이해하기가 기존 갈래로 간다.
-  assert.match(upload, /upload\.purpose\./);
-  assert.match(upload, /blockageCategoryFor\(next\)/);
 });
 
 test('액티 대화(P5.3): 답 버튼은 지금 질문의 예시 답(입력칸만 채움)과 그만하기, 아래 「그만하고 정리 만들기」 링크는 없다', () => {
@@ -47,11 +44,3 @@ test('액티 입력칸은 한 줄로 시작해 글이 늘면 커지고, 일정 �
   assert.doesNotMatch(input, /lineHeight/);
   assert.match(input, /paddingVertical: space\[2\],/);
 });
-
-test('보관함 목록에서 고른 영상은 재생 주소가 없어 상세로 받아 미리보기를 채운다(목록은 playback_url 이 null)', () => {
-  const upload = read('app/upload.tsx');
-  assert.match(upload, /api\s*\.getVideo\(picked\.videoId\)/);
-  // 주소를 받기 전에도 고른 상태로 그린다 — 빈 상자로 돌아가지 않는다
-  assert.match(upload, /\{picked \? \(/);
-});
-

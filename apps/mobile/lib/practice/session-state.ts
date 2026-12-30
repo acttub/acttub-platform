@@ -1,6 +1,6 @@
-import type { PracticeScene } from '@/lib/practice/types';
+import { createHandoff } from '../handoff.ts';
 import type { ContinueOrigin } from './resume.ts';
-import type { PracticeNote } from './types.ts';
+import type { PracticeNote, PracticeScene } from './types.ts';
 
 /**
  * 화면 사이로 들고 다니는 진행 중 회차(모듈 스토어). 정본은 서버이고 여기는 표시에 필요한 만큼만 둔다.
@@ -10,47 +10,34 @@ import type { PracticeNote } from './types.ts';
  * - conversationId·note: 대화 화면이 채우고 읽는다(정본은 서버).
  * - 이어하기 출처(continue origin)와 고른 영상은 준비 화면이 꺼내 간다.
  */
-export type Practice = {
+type PracticeInput = {
   practiceId: string;
   rootId: string;
   ordinal: number;
   /** 회차와 1:1 인 대화. 아직 시작하지 않았으면 null. */
-  conversationId: string | null;
+  conversationId?: string | null;
   scene: PracticeScene;
   /** 기기 복사본 uri 또는 빈 문자열. 없으면 playbackUrl 로 튼다. */
   videoUri: string;
   playbackUrl: string | null;
+  /** 회차를 시작한 시각(서버 created_at). 모르면 null — 코칭 끝 화면이 연습한 날을 미리 적을지 정한다. */
+  createdAt?: string | null;
+};
+
+export type Practice = Required<PracticeInput> & {
   /** 대화가 닫히며 함께 온 노트. 대화 화면이 마치는 버튼(노트 보기·그냥 마치기)을 고른다. */
   note: PracticeNote | null;
-  /** 회차를 시작한 시각(서버 created_at). 모르면 null — 코칭 끝 화면이 연습한 날을 미리 적을지 정한다. */
-  createdAt: string | null;
 };
 
 let current: Practice | null = null;
-let origin: ContinueOrigin | null = null;
 
-/** 이어하기로 들어갈 때 준비 화면에 넘기는 것(A1.2 기록·A8.1 이전 연습·리딩 마무리). */
-export function setContinueOrigin(next: ContinueOrigin | null): void {
-  origin = next;
-}
+/** 기록·이전 연습·리딩 마무리에서 준비 화면으로 넘기고, 다음 새 연습에 새지 않도록 꺼내면서 비운다. */
+export const {
+  set: setContinueOrigin,
+  take: takeContinueOrigin,
+} = createHandoff<ContinueOrigin | null>();
 
-/** 꺼내면 비워진다 — 다음 새 연습에 이어받기가 새면 안 된다. */
-export function takeContinueOrigin(): ContinueOrigin | null {
-  const o = origin;
-  origin = null;
-  return o;
-}
-
-export function startPractice(input: {
-  practiceId: string;
-  rootId: string;
-  ordinal: number;
-  scene: PracticeScene;
-  videoUri: string;
-  playbackUrl: string | null;
-  conversationId?: string | null;
-  createdAt?: string | null;
-}): Practice {
+export function startPractice(input: PracticeInput): Practice {
   current = {
     practiceId: input.practiceId,
     rootId: input.rootId,
@@ -79,5 +66,5 @@ export function clearPractice(): void {
  */
 export function resetPracticeState(): void {
   current = null;
-  origin = null;
+  setContinueOrigin(null);
 }

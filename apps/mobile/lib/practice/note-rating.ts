@@ -11,10 +11,8 @@ import type { NoteRatingBody } from './types.ts';
  * 옛 요청이 나중에 도착해 새 평가를 덮지 않게 하려는 것이다. 평가마다 누른 계정(owner)을 적어, 다른 계정으로 로그인한
  * 동안에는 보내지 않고 그대로 둔다. owner 가 없는 옛 항목은 지금 사람의 것으로 본다.
  */
-const PENDING_KEY = 'acttub.noteRating.pending';
-
+export const NOTE_RATING_PENDING_KEY = 'acttub.noteRating.pending';
 export const NOTE_RATING_COMMENT_MAX = 100;
-export const NOTE_RATING_PENDING_KEY = PENDING_KEY;
 
 /** 앞뒤 공백을 걷은 한 줄. 비었으면 null(보내지 않는다). */
 export function noteRatingCommentText(text: string | null | undefined): string | null {
@@ -69,7 +67,7 @@ type PendingRating<Body> = { practice_id: string; body: Body; owner?: string };
  */
 export function createNoteRatingQueue<Body extends { request_id: string } = NoteRatingBody>(dependencies: NoteRatingQueueDeps<Body>) {
   const { storage, submit, owner } = dependencies;
-  const list = storedList<PendingRating<Body>>(storage, dependencies.pendingKey ?? PENDING_KEY);
+  const list = storedList<PendingRating<Body>>(storage, dependencies.pendingKey ?? NOTE_RATING_PENDING_KEY);
 
   /** 그 노트에 밀린 요청을 이것으로 바꾼다. 없으면 빼기만 한다. */
   async function keepOnly(practiceId: string, next: PendingRating<Body>[]): Promise<void> {

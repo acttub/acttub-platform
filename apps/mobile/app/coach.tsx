@@ -1,9 +1,8 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
 import { CoachPurposeCards } from '@/components/coach-purpose-cards';
@@ -12,7 +11,7 @@ import { CoachVideoRow } from '@/components/coach-video-row';
 import { CoachWaiting } from '@/components/coach-waiting';
 import { ActyMotion } from '@/components/ui/acty-motion';
 import type { MicButtonProps } from '@/components/mic-button';
-import { logFoldOpen, SceneFoldBody } from '@/components/practice-chrome';
+import { logFoldOpen } from '@/components/practice-chrome';
 import { PrimaryButton, SecondaryButton } from '@/components/ui/buttons';
 import { ChatComposer } from '@/components/ui/chat-composer';
 import { Chip } from '@/components/ui/chip';
@@ -21,6 +20,7 @@ import { InlineErrorLine } from '@/components/ui/inline-error';
 import { MASCOT, MASCOT_SIZE } from '@/components/ui/mascot';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { StatusScreen } from '@/components/ui/status-screen';
+import { Screen } from '@/components/ui/screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
@@ -50,7 +50,7 @@ import type { CoachConversation, CoachTurnResult } from '@/lib/practice/types';
 import { readingNextLine } from '@/lib/reading/voice-coaching';
 import { COACH_ANSWER_MAX } from '@/lib/practice/types';
 import { hasUnreadableText } from '@/lib/practice/readable-text';
-import { newRequestId } from '@/lib/request-id';
+import { attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id';
 import { runTask } from '@/lib/run-task';
 import { useReadableInput } from '@/hooks/use-readable-input';
 
@@ -130,7 +130,7 @@ function CoachTalk() {
   const mountedRef = useRef(true);
   const startInFlightRef = useRef(false);
   /** 이번 답의 요청 id — 같은 답을 다시 보내면 그대로 쓴다(메시지가 늘지 않는다). */
-  const attemptRef = useRef<{ text: string; requestId: string } | null>(null);
+  const attemptRef = useRef<RequestAttempt | null>(null);
   // 보내기를 빠르게 두 번 눌러도 한 번만 보낸다 — 화면이 「생각 중」으로 바뀌기 전에 들어온 두 번째 누름을 막는다.
   const sendingRef = useRef(false);
   const startRequestIdRef = useRef<string>(newRequestId());
@@ -145,7 +145,9 @@ function CoachTalk() {
   const [waiting, setWaiting] = useState(false);
   // 못 보내는 보내기를 눌렀나(SOMA-1057). 이유가 바뀌거나 풀리면 다시 누를 때까지 줄을 숨긴다.
   const [sendBlocked, setSendBlocked] = useState(false);
-  const sendBlock = waiting || connecting || !conversation ? 'waiting' : !input.trim() ? 'empty' : null;
+  const busy = waiting || connecting;
+  const editable = !busy && !!conversation;
+  const sendBlock = !editable ? 'waiting' : !input.trim() ? 'empty' : null;
   useEffect(() => setSendBlocked(false), [sendBlock]);
   /** 코치가 지금 쓰고 있는 답(스트리밍). 비어 있으면 아직 첫 글자 전이거나 스트리밍이 아니다. */
   const [streamText, setStreamText] = useState('');
@@ -169,9 +171,9 @@ function CoachTalk() {
   // 대화를 여는 데 실패한 까닭 — 연결이 끊긴 것이면 「대화가 잠깐 끊겼어요」 한 장으로 보인다.
   const [startFailureKind, setStartFailureKind] = useState<string | null>(null);
   const { confirm, dialog } = useAppDialog();
+  const [observedLine, setObservedLine] = useState<string | null>(null);
   // 대화 위 한 줄 「AI가 본 장면 · …」 — 분석 공개 요약의 본 장면(SOMA-778). 없으면 줄을 숨긴다.
   // 「고치기」는 본 장면을 바로잡는 서버 API 가 없어 아직 두지 않는다.
-  const [observedLine, setObservedLine] = useState<string | null>(null);
 
   const closed = isClosed(conversation);
 
@@ -250,95 +252,86 @@ function CoachTalk() {
     }
   }, [applyResult, conversation?.id, practice]);
 
-  const sendText = useCallback(
-    async (text: string) => {
-      if (!practice || !conversation) return;
-      const trimmed = text.trim();
-      if (!canSendAnswer({ text: trimmed, waiting, closed, conversationId: conversation.id })) {
-        if (answerTooLong(trimmed)) setError(t('coach.answerTooLong'));
-        return;
-      }
-      if (sendingRef.current) return;
-      sendingRef.current = true;
-      // 같은 답의 재전송은 같은 요청 id 다 — 본문이 바뀌면 새로 만든다.
-      const attempt =
-        attemptRef.current?.text === trimmed
-          ? attemptRef.current
-          : { text: trimmed, requestId: newRequestId() };
-      attemptRef.current = attempt;
-      setWaiting(true);
-      setError(null);
-      // 카톡처럼 보낸 답을 바로 대화에 올리고 입력칸을 비운다. 그만하기 신호는 말풍선으로 올리지 않는다.
-      const shownAsBubble = trimmed !== COACH_END_WORD;
-      if (shownAsBubble) {
-        setPendingText(trimmed);
-        setInput('');
-      }
-      await runTask(
-        async () => {
-          const result = await api.replyToCoach(
-            buildReplyBody({ conversation, requestId: attempt.requestId, text: trimmed }),
-            streamCallbacks,
-          );
-          if (!mountedRef.current) return;
-          attemptRef.current = null;
-          setInput('');
-          // 대화가 방금 닫혀도 바로 넘기지 않는다 — 마지막 코치 말을 읽고 「코칭 마치기」로 직접 넘어간다.
-          applyResult(result);
-        },
-        async (e) => {
-          if (!mountedRef.current) return;
-          if (shownAsBubble) setInput((was) => (was.trim() ? was : trimmed));
-          const failure = coachFailure(e);
-          setError(coachFailureMessage(failure));
-          // 충돌했거나 이미 닫혔으면 입력을 보존한 채 최신 대화를 다시 읽는다.
-          if (failure.kind === 'conflict' || failure.kind === 'closed') await reloadConversation();
-          if (failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
-        },
-        () => {
-          sendingRef.current = false;
-          if (mountedRef.current) {
-            setStreamText('');
-            setPendingText(null);
-            setWaiting(false);
-          }
-        },
-      );
-    },
-    [applyResult, closed, conversation, goToNote, practice, reloadConversation, streamCallbacks, waiting],
-  );
-
-  /**
-   * 정리 뒤 「대화 이어하기」(SOMA-782) — 같은 대화를 다시 열어 입력창을 돌려준다. 새 회차가 아니다.
-   * 실패하면 닫힌 채로 두고 안내만 보인다. 충돌이면 최신 대화를 다시 읽는다.
-   */
-  const continueTalk = useCallback(async () => {
-    if (!conversation || waiting || !canContinueConversation(conversation)) return;
+  // 답장과 대화 이어가기는 같은 차례로 보낸다. 답장만 임시 말풍선·입력 복구와 요청 번호가 있다.
+  const sendTurn = async (request: () => Promise<CoachTurnResult>, reply?: string) => {
+    const answering = reply !== undefined;
+    // 보낸 글은 바로 말풍선으로 보인다. 「그만」은 대화를 마치는 신호다.
+    const bubble = answering && reply !== COACH_END_WORD;
     setWaiting(true);
     setError(null);
+    if (bubble) {
+      setPendingText(reply);
+      setInput('');
+    }
     await runTask(
       async () => {
-        const result = await api.continueConversation(conversation.id, conversation.revision);
+        const result = await request();
         if (!mountedRef.current) return;
+        if (answering) {
+          attemptRef.current = null;
+          setInput('');
+        }
+        // 닫혔어도 마지막 코치 말을 읽고 「코칭 마치기」로 직접 넘어간다.
         applyResult(result);
       },
       async (e) => {
         if (!mountedRef.current) return;
+        if (bubble) setInput((was) => (was.trim() ? was : reply));
         const failure = coachFailure(e);
         setError(coachFailureMessage(failure));
-        if (failure.kind === 'conflict') await reloadConversation();
+        // 충돌·이미 닫힌 답장은 입력을 보존한 채 최신 대화만 다시 읽는다.
+        if (failure.kind === 'conflict' || (answering && failure.kind === 'closed')) await reloadConversation();
+        if (answering && failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
       },
       () => {
-        if (mountedRef.current) setWaiting(false);
+        if (answering) sendingRef.current = false;
+        if (!mountedRef.current) return;
+        if (answering) {
+          setStreamText('');
+          setPendingText(null);
+        }
+        setWaiting(false);
       },
     );
-  }, [applyResult, conversation, reloadConversation, waiting]);
+  };
+
+  const canSend = (text: string) => canSendAnswer({ text, waiting, closed, conversationId: conversation?.id ?? null });
+  const sendText = (text: string) => {
+    if (!practice || !conversation) return;
+    const trimmed = text.trim();
+    if (!canSend(trimmed)) {
+      if (answerTooLong(trimmed)) setError(t('coach.answerTooLong'));
+      return;
+    }
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    const attempt = attemptFor(attemptRef.current, trimmed, newRequestId);
+    attemptRef.current = attempt;
+    return sendTurn(
+      () => api.replyToCoach(buildReplyBody({ conversation, requestId: attempt.requestId, text: trimmed }), streamCallbacks),
+      trimmed,
+    );
+  };
+
+  // 정리 뒤 이어가기는 새 회차를 만들지 않고 같은 대화의 입력칸을 다시 연다(SOMA-782).
+  // 이어가기가 실패하면 닫힌 채로 두고, 다른 곳에서 먼저 바뀐 경우만 최신 대화를 읽는다.
+  const continueTalk = () => {
+    if (!conversation || waiting || !canContinueConversation(conversation)) return;
+    return sendTurn(() => api.continueConversation(conversation.id, conversation.revision));
+  };
 
   /** 닫힌 대화에서 다시 코칭하려면 새 회차다 — 「다음 테이크 찍기」로 영상을 새로 고른다(SOMA-672). */
   const readingPurpose = conversation?.purpose?.purpose === 'reading';
   /** 리딩 녹음 코칭이 끝나면 영상 한 줄로 같은 묶음을 이어 간다 — 다음 테이크와 같은 이어하기 길(upload → continuePractice). */
   const readingEnd = readingPurpose && (conversation?.purpose?.step === 'wrap' || closed);
   const [closingForVideo, setClosingForVideo] = useState(false);
+  const nextTake = (to: Href) => {
+    if (!practice) return;
+    setContinueOrigin({ kind: 'group', rootId: practice.rootId, practiceId: practice.practiceId });
+    clearPractice();
+    leaveThen(() => router.replace(to));
+  };
+
   const startReadingVideo = async () => {
     if (!practice || !conversation || closingForVideo) return;
     const line = readingNextLine(conversation?.purpose);
@@ -362,37 +355,25 @@ function CoachTalk() {
       );
       if (!sent || !mountedRef.current) return;
     }
-    setContinueOrigin({ kind: 'group', rootId: practice.rootId, practiceId: practice.practiceId });
-    clearPractice();
-    leaveThen(() => router.replace({ pathname: '/record-video', params: line ? { mode: 'ai', next: 'upload', line } : { mode: 'ai', next: 'upload' } }));
-  };
-
-  const startNextTake = () => {
-    if (!practice) return;
-    setContinueOrigin({ kind: 'group', rootId: practice.rootId, practiceId: practice.practiceId });
-    clearPractice();
-    leaveThen(() => router.replace('/upload'));
+    nextTake({ pathname: '/record-video', params: { mode: 'ai', next: 'upload', ...(line && { line }) } });
   };
 
   useOnMount(() => {
     mountedRef.current = true;
     void startConversation();
+    // 첫 질문을 먼저 요청한다. 분석 요약이 없거나 못 받으면 별도 대기·실패 상태 없이 대화만 보인다.
+    let live = true;
+    if (practice) {
+      void Promise.resolve()
+        .then(() => aheadApi.getPracticeAnalysis(practice.practiceId))
+        .then((analysis) => {
+          if (live) setObservedLine(observedSceneLine(analysis));
+        })
+        .catch(() => undefined);
+    }
     return () => {
+      live = false;
       mountedRef.current = false;
-    };
-  });
-
-  useOnMount(() => {
-    if (!practice) return;
-    let alive = true;
-    void Promise.resolve()
-      .then(() => aheadApi.getPracticeAnalysis(practice.practiceId))
-      .then((analysis) => {
-        if (alive) setObservedLine(observedSceneLine(analysis));
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
     };
   });
 
@@ -415,19 +396,19 @@ function CoachTalk() {
 
   if (!practice) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <Screen header={null} edges={['bottom']}>
         <StatusScreen
           mascot={MASCOT.coach}
           title={t('report.noPracticeTitle')}
           body={t('report.noPracticeBody')}
           primary={{ label: t('common.goHome'), onPress: () => router.dismissTo('/(tabs)') }}
         />
-      </SafeAreaView>
+      </Screen>
     );
   }
 
   // 대화를 열지 못했다(연결 실패·닫힌 대화 등). 그만하기는 이때 화면 나가기로 쓴다.
-  const openFailed = !conversation && !!error && !connecting && !waiting;
+  const openFailed = !conversation && !!error && !busy;
 
   const endConversation = async () => {
     const ok = await confirm({
@@ -449,13 +430,12 @@ function CoachTalk() {
 
   const latestCoachIndex = messages.map((m) => m.role).lastIndexOf('coach');
   const latestQuestion = latestCoachIndex >= 0 ? messages[latestCoachIndex].text : null;
-  const choices = answerChoices(conversation, { busy: waiting || connecting || !!streamText || !!pendingText });
-  const canSend = canSendAnswer({ text: input, waiting, closed, conversationId: conversation?.id ?? null });
+  const choices = answerChoices(conversation, { busy: busy || !!streamText || !!pendingText });
   // 보내기는 막지 않고 늘 둔다(SOMA-1057). 못 보낼 때 누르면 보내지 않고 이유를 한 줄로 알린다 — 코치를 기다리는 중이면 입력칸 위,
   // 입력이 비었으면 입력칸 아래. 조건이 채워지면 줄은 바로 사라진다. 너무 길거나 읽을 수 없는 글은 아래에 이미 줄이 있다.
   const pressSend = () => {
     // 너무 길거나 읽을 수 없는 글은 입력칸 아래에 이미 이유가 있다 — 보내지 않고 칸으로 돌아간다.
-    if (!sendBlock) return canSend ? void sendText(input) : inputRef.current?.focus();
+    if (!sendBlock) return canSend(input) ? void sendText(input) : inputRef.current?.focus();
     setSendBlocked(true);
     if (sendBlock === 'empty') inputRef.current?.focus();
   };
@@ -465,7 +445,7 @@ function CoachTalk() {
   // 대화를 열지 못하고 연결만 끊겼으면(pen 「추가 · 끊긴 코칭 이어 하기」) 한 장 안내로 바꾼다. 답한 것은 서버에 남아 있다.
   // 대화 id가 없으면 첫 질문부터 실패한 것이라 「답한 건 저장돼 있어요」가 틀린다.
   const firstFailed = !kept.started;
-  const interrupted = !!error && !conversation && !waiting && !connecting && (startFailureKind === 'offline' || startFailureKind === 'other');
+  const interrupted = openFailed && (startFailureKind === 'offline' || startFailureKind === 'other');
 
   /** 코치 말 속 「0:12」를 누르면 위 영상을 펼쳐 그 초부터 튼다. */
   const seekTo = (seconds: number, label: string) => {
@@ -489,9 +469,24 @@ function CoachTalk() {
       ),
     );
 
+  const coachBubble = (text: string) => (
+    <CoachMessage>
+      <Text style={styles.question}>{withTimestamps(text.trim())}</Text>
+    </CoachMessage>
+  );
+  const actorBubble = (text: string, turn?: number) => (
+    <View
+      key={turn}
+      testID={turn === undefined ? 'coach-bubble-pending' : 'coach-bubble-mine'}
+      style={styles.mine}
+      accessibilityLabel={turn === undefined ? undefined : `${t('coach.roleMe')}: ${text}`}>
+      <Text style={styles.mineText}>{text}</Text>
+    </View>
+  );
+
   if (interrupted) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <Screen header={null} edges={['bottom']}>
         <Stack.Screen options={{ headerShown: false }} />
         {/* 나가기는 머리의 뒤로 — 상태 화면 버튼은 문구 아래 하나다. */}
         <StatusScreen
@@ -504,12 +499,12 @@ function CoachTalk() {
           primary={{ label: t(firstFailed ? 'common.retry' : 'coach.interruptedResume'), onPress: () => void startConversation(), phLabel: 'coach_interrupted_resume' }}
         />
         {dialog}
-      </SafeAreaView>
+      </Screen>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={keyboardVisible ? ['top'] : ['top', 'bottom']}>
+    <Screen header={null} edges={keyboardVisible ? ['top'] : ['top', 'bottom']}>
       {/* iOS 새 구조에서 기본 머리(native header)의 headerRight 누름이 자주 씹혀 「그만하기」가 안 눌렸다(10/23 iOS 제보).
           머리를 화면 안에 직접 그려 누름을 앱이 받는다. 제목은 늘 「질문 대화」(pen 09). */}
       <Stack.Screen options={{ headerShown: false }} />
@@ -550,17 +545,18 @@ function CoachTalk() {
           {/* 오늘 영상 줄 — 누르면 영상을 펼친다. 예전 「영상과 장면 보기」 띠를 대신한다(pen 질문 대화 첫 응답). */}
           {/* 영상 없이 말로 시작한 회차(SOMA-745)는 펼칠 영상이 없어 줄을 두지 않는다. */}
           {sceneVideo ? (
-          <CoachVideoRow
-            open={sceneOpen}
-            sub={sceneWritten ? t('coach.sceneWritten') : t('coach.videoHint')}
-            onPress={() => {
-              if (!sceneOpen) logFoldOpen('coach');
-              setSceneOpen(!sceneOpen);
-              setSeek(null);
-            }}
-          />
+            <CoachVideoRow
+              open={sceneOpen}
+              videoUri={sceneVideo}
+              track="coach"
+              startAt={seek}
+              sub={sceneWritten ? t('coach.sceneWritten') : t('coach.videoHint')}
+              onPress={() => {
+                setSceneOpen(!sceneOpen);
+                setSeek(null);
+              }}
+            />
           ) : null}
-          {sceneVideo ? <SceneFoldBody open={sceneOpen} videoUri={sceneVideo} track="coach" startAt={seek} /> : null}
 
           <CoachPurposeCards purpose={conversation?.purpose} hasVideo={!!sceneVideo} onSeek={(at) => seekTo(at, String(at))} />
 
@@ -594,31 +590,13 @@ function CoachTalk() {
                           }
                         : undefined
                     }>
-                    <CoachMessage>
-                      <Text style={styles.question}>{withTimestamps(message.text.trim())}</Text>
-                    </CoachMessage>
+                    {coachBubble(message.text)}
                   </View>
-                ) : (
-                  <View
-                    key={message.turn_index}
-                    testID="coach-bubble-mine"
-                    style={[styles.bubble, styles.mine]}
-                    accessibilityLabel={`${t('coach.roleMe')}: ${message.text}`}>
-                    <Text style={styles.mineText}>{message.text}</Text>
-                  </View>
-                ),
+                ) : actorBubble(message.text, message.turn_index),
               )}
-              {pendingText ? (
-                <View testID="coach-bubble-pending" style={[styles.bubble, styles.mine]}>
-                  <Text style={styles.mineText}>{pendingText}</Text>
-                </View>
-              ) : null}
+              {pendingText ? actorBubble(pendingText) : null}
               {/* 스트리밍 중에는 쓰이는 글이 새 코치 말풍선에 자란다. */}
-              {streamText ? (
-                <CoachMessage>
-                  <Text style={styles.question}>{withTimestamps(streamText.trim())}</Text>
-                </CoachMessage>
-              ) : null}
+              {streamText ? coachBubble(streamText) : null}
             </View>
           )}
 
@@ -663,7 +641,7 @@ function CoachTalk() {
           <CtaBar safeBottom={false}>
             {/* 영상 없이 말로 한 대화(말로 코칭)는 찍은 테이크가 없어 「다음 테이크 찍기」를 두지 않는다. */}
             {sceneVideo && (
-              <SecondaryButton label={t('history.nextTake')} phLabel="coach_next_take" onPress={startNextTake} />
+              <SecondaryButton label={t('history.nextTake')} phLabel="coach_next_take" onPress={() => nextTake('/upload')} />
             )}
             {readingEnd && <PrimaryButton label={t('coach.readingVideoCta')} phLabel="reading_voice_coach_video" loading={closingForVideo} disabled={waiting || closingForVideo} onPress={() => void startReadingVideo()} />}
             {readingEnd ? (
@@ -694,7 +672,7 @@ function CoachTalk() {
                     key={index}
                     size="sm"
                     label={choice.label}
-                    disabled={waiting || connecting}
+                    disabled={busy}
                     phLabel="coach_purpose_choice"
                     style={styles.choiceChip}
                     onPress={() => {
@@ -717,16 +695,16 @@ function CoachTalk() {
             )}
             {sendBlocked && sendBlock === 'waiting' && <InlineErrorLine message={t('coach.blockWaiting')} />}
             <View style={styles.inputRow}>
-              {MicButton && <MicButton onText={changeInput} disabled={connecting || waiting || !conversation} />}
+              {MicButton && <MicButton onText={changeInput} disabled={!editable} />}
               <ChatComposer
                 inputRef={inputRef}
                 // 코치가 질문을 만드는 동안은 입력칸 안내로 그 상태를 알린다.
-                placeholder={waiting || connecting ? t('coach.composerPhWaiting') : t('coach.composerPh')}
+                placeholder={busy ? t('coach.composerPhWaiting') : t('coach.composerPh')}
                 label={t('coach.composerLabel')}
                 value={input}
                 onChangeText={changeInput}
                 maxLength={COACH_ANSWER_MAX}
-                editable={!connecting && !waiting && !!conversation}
+                editable={editable}
                 canSend
                 onSend={pressSend}
                 sendLabel={t('coach.send')}
@@ -734,7 +712,7 @@ function CoachTalk() {
             </View>
             {sendBlocked && sendBlock === 'empty' ? (
               <InlineErrorLine message={t('coach.blockEmpty')} />
-            ) : answerTooLong(input.trim()) ? (
+            ) : answerTooLong(input) ? (
               <InlineErrorLine message={t('coach.answerTooLong')} />
             ) : strippedHint && input.trim() ? (
               <InlineErrorLine message={t('coach.answerStripped')} />
@@ -745,12 +723,11 @@ function CoachTalk() {
         )}
       </View>
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   flex: { flex: 1 },
   pressed: { opacity: 0.7 },
 
@@ -790,8 +767,10 @@ const styles = StyleSheet.create({
 
   thread: { gap: space[3] },
   // 내 답 — Chat/Bubble/Me: blue-deep 바탕 · on-accent 글자, 꼬리 쪽(오른쪽 위) 모서리만 r-xs.
-  bubble: { maxWidth: '85%', paddingVertical: space[3], paddingHorizontal: space[4], borderRadius: radius.lg },
-  mine: { alignSelf: 'flex-end', backgroundColor: palette.blueDeep, borderTopRightRadius: radius.xs },
+  mine: {
+    maxWidth: '85%', paddingVertical: space[3], paddingHorizontal: space[4], borderRadius: radius.lg,
+    alignSelf: 'flex-end', backgroundColor: palette.blueDeep, borderTopRightRadius: radius.xs,
+  },
   mineText: { ...type.body1, color: palette.onAccent },
 
   doneText: { ...type.caption, color: palette.textSub },

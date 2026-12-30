@@ -1,4 +1,4 @@
-import { pushId } from './push-open.ts';
+import { isPushObject, pushId } from './push-open.ts';
 
 /** 연습 알림 가운데 앱이 대상 화면을 찾아 여는 종류(SOMA-862). 찾지 못하면 /reminder-open 이 홈으로 보낸다. */
 export type ReminderOpenKind = 'homework' | 'pending_video' | 'unread_script' | 'script_ready';
@@ -16,33 +16,32 @@ function openPath(kind: ReminderOpenKind, id: unknown, fallback = '/(tabs)'): st
  * 다른 푸시는 null(부르는 쪽이 따로 처리한다).
  */
 export function reminderTarget(data: unknown): string | null {
-  if (!data || typeof data !== 'object') return null;
-  const d = data as Record<string, unknown>;
-  if (d.kind === 'analysis_complete' || (d.kind === 'evening_reminder' && d.reminder_kind === 'resume')) {
-    const id = pushId(d.practice_id);
+  if (!isPushObject(data)) return null;
+  if (data.kind === 'analysis_complete' || (data.kind === 'evening_reminder' && data.reminder_kind === 'resume')) {
+    const id = pushId(data.practice_id);
     if (id) return '/coach?practiceId=' + encodeURIComponent(id);
-    return d.kind === 'analysis_complete' ? null : '/(tabs)';
+    return data.kind === 'analysis_complete' ? null : '/(tabs)';
   }
   // 대본 나누기 완료(SOMA-960) — 나누는 중 화면을 떠났어도 그 대본의 목소리 정하기로 이어 간다.
-  if (d.kind === 'script_split_complete') return openPath('script_ready', d.script_id, '/practice?mode=reading');
+  if (data.kind === 'script_split_complete') return openPath('script_ready', data.script_id, '/practice?mode=reading');
   // 발음 보고서 완료(SOMA-1169) — 긴 리딩은 채점이 몇 분 걸려 화면을 떠난 사람에게 그 회차의 보고서를 연다.
-  if (d.kind === 'pronunciation_report_ready') {
-    const sessionId = pushId(d.session_id);
+  if (data.kind === 'pronunciation_report_ready') {
+    const sessionId = pushId(data.session_id);
     return sessionId ? '/reading/pronunciation?sessionId=' + encodeURIComponent(sessionId) : '/practice?mode=reading';
   }
   // 새 1:1 메시지(SOMA-1039) — 그 대화를 연다. 대화 id 를 못 읽으면 메시지 목록이다.
-  if (d.kind === 'direct_message') {
-    const conversationId = pushId(d.conversation_id);
+  if (data.kind === 'direct_message') {
+    const conversationId = pushId(data.conversation_id);
     return conversationId ? '/messages/' + encodeURIComponent(conversationId) : '/messages';
   }
-  if (d.kind !== 'evening_reminder') return null;
-  switch (d.reminder_kind) {
+  if (data.kind !== 'evening_reminder') return null;
+  switch (data.reminder_kind) {
     case 'homework':
-      return openPath('homework', d.practice_id);
+      return openPath('homework', data.practice_id);
     case 'pending_video':
-      return openPath('pending_video', d.video_id);
+      return openPath('pending_video', data.video_id);
     case 'unread_script':
-      return openPath('unread_script', d.script_id);
+      return openPath('unread_script', data.script_id);
     case 'first_practice':
     case 'first_nudge':
       return '/reading/sample';
@@ -53,13 +52,12 @@ export function reminderTarget(data: unknown): string | null {
 
 /** 연습 알림을 눌렀을 때 남길 계측 값. 연습 알림이 아니면 null. */
 export function reminderOpenEvent(data: unknown): Record<string, string> | null {
-  if (!data || typeof data !== 'object') return null;
-  const d = data as Record<string, unknown>;
-  if (d.kind !== 'evening_reminder') return null;
+  if (!isPushObject(data)) return null;
+  if (data.kind !== 'evening_reminder') return null;
   const target = reminderTarget(data) ?? '';
   return {
-    reminder_kind: typeof d.reminder_kind === 'string' ? d.reminder_kind.slice(0, 40) : 'unknown',
-    template_id: typeof d.template_id === 'string' ? d.template_id.slice(0, 60) : '',
+    reminder_kind: typeof data.reminder_kind === 'string' ? data.reminder_kind.slice(0, 40) : 'unknown',
+    template_id: typeof data.template_id === 'string' ? data.template_id.slice(0, 60) : '',
     target: target.startsWith('/reminder-open') ? 'resolve' : target === '/(tabs)' ? 'home' : target.split('?')[0],
   };
 }

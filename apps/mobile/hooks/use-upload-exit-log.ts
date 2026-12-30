@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { logEvent } from '@/lib/analytics';
 import {
   PRACTICE_UPLOAD_EVENTS,
@@ -17,10 +18,7 @@ import {
  * `state`로 나간 지점을 남긴다. 돌려주는 함수들은 렌더마다 바뀌지 않는다.
  */
 export function useUploadExitLog(state: StartState) {
-  const latest = useRef(state);
-  useEffect(() => {
-    latest.current = state;
-  });
+  const latest = useLatestRef(state);
   const visit = useRef({ openedAt: Date.now(), source: null as PickSource | null, pendingSince: null as number | null, blockedTaps: 0, started: false });
   useEffect(() => {
     const { current } = visit;
@@ -28,7 +26,7 @@ export function useUploadExitLog(state: StartState) {
       if (current.started) return;
       logEvent(PRACTICE_UPLOAD_EVENTS.screenExit, uploadExitParams({ ...latest.current, ...current, now: Date.now() }));
     };
-  }, []);
+  }, [latest]);
   return useMemo(
     () => ({
       picked(source: PickSource, video: { videoId: string | null; pendingId: string | null; durationMs: number | null }) {
@@ -55,6 +53,6 @@ export function useUploadExitLog(state: StartState) {
         visit.current.started = true;
       },
     }),
-    [],
+    [latest],
   );
 }

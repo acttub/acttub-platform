@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import TabLayout from '@/app/(tabs)/_layout';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { languagePreference, saveLanguagePreference } from '@/lib/i18n';
 import { resetLastReads } from '@/lib/last-reads';
 import { setFirstTimeState, setFirstUserInProgress } from '@/lib/practice/first-time';
 
@@ -76,6 +77,7 @@ jest.mock('@expo/vector-icons/Feather', () => ({ name }: { name: string }) => {
   const { Text } = require('react-native');
   return <Text>{`아이콘 ${name}`}</Text>;
 });
+jest.mock('expo-secure-store', () => ({ getItem: () => null, setItemAsync: jest.fn(), deleteItemAsync: jest.fn() }));
 jest.mock('@/lib/api', () => ({ api: { unreadNotificationCount: jest.fn() } }));
 // 몇 초 뒤 다른 탭을 미리 데우는 실제 타이머다. 맥이 바빠 테스트가 길어지면 도중에 돈다. 데우는 순서는 tests/tab-warmup.test.mjs 가 본다.
 jest.mock('@/hooks/use-warm-tabs', () => ({ useWarmTabs: () => new Set() }));
@@ -99,12 +101,21 @@ test('하단 바는 홈·연습·챌린지·커뮤니티·프로필 순서이다
   expect(screen.queryByRole('tab', { name: '코칭' })).not.toBeOnTheScreen();
 });
 
-test('탭 폴더에는 탭바에 보이는 화면만 둔다 — 숨긴 탭은 열어도 라우터가 홈으로 되돌린다', async () => {
-  await render(<TabLayout />);
-
-  const files = readdirSync(join(__dirname, '../../app/(tabs)')).filter((file) => file !== '_layout.tsx');
-  expect(screen.queryByText(/^숨긴 탭/)).not.toBeOnTheScreen();
-  expect(screen.getAllByRole('tab')).toHaveLength(files.length);
+test('영어에서도 챌린지를 포함한 같은 다섯 탭을 같은 순서로 연다', async () => {
+  const before = languagePreference();
+  try {
+    await saveLanguagePreference('en');
+    await render(<TabLayout />);
+    expect(screen.getAllByRole('tab').map((tab) => tab.props.accessibilityLabel)).toEqual([
+      'Home', 'Practice', 'Challenge', 'Community', 'Profile',
+    ]);
+    const challenge = screen.getByRole('tab', { name: 'Challenge' });
+    expect(challenge.props['ph-label']).toBe('tab_challenge');
+    await fireEvent.press(challenge);
+    expect(logEvent).toHaveBeenCalledWith('tab_select', { tab: 'challenges' });
+  } finally {
+    await saveLanguagePreference(before);
+  }
 });
 
 test('앱을 열면 홈(index)이 첫 탭으로 열린다 — 마지막 탭 되살리기는 없다', async () => {

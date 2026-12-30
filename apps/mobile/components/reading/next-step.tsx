@@ -2,6 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { runTask } from '@/lib/run-task';
 import { Button } from '@/components/ui/buttons';
 import { Checkbox } from '@/components/ui/checkbox';
 import { palette } from '@/constants/palette';
@@ -76,17 +77,21 @@ export function ReadingNextStep({ step }: { step: NextStep }) {
     if (!previous || busy) return;
     const from = notify;
     setBusy(true);
-    try {
-      const result = await setNotificationToggle(previous, 'evening_reminder', true);
-      settingsRef.current = result.settings;
-      const denied = result.kind === 'permission_blocked';
-      if (alive.current) setNotify(denied ? 'denied' : 'on');
-      logEvent('reading_next_step_notify', { result: denied ? 'denied' : from === 'ask' ? 'granted' : 'enabled_setting' });
-    } catch {
-      // 저장 실패 — 상자를 그대로 두어 다시 누를 수 있게 한다.
-    } finally {
-      if (alive.current) setBusy(false);
-    }
+    await runTask(
+      async () => {
+        const result = await setNotificationToggle(previous, 'evening_reminder', true);
+        settingsRef.current = result.settings;
+        const denied = result.kind === 'permission_blocked';
+        if (alive.current) setNotify(denied ? 'denied' : 'on');
+        logEvent('reading_next_step_notify', { result: denied ? 'denied' : from === 'ask' ? 'granted' : 'enabled_setting' });
+      },
+      () => {
+        // 저장 실패 — 상자를 그대로 두어 다시 누를 수 있게 한다.
+      },
+      () => {
+        if (alive.current) setBusy(false);
+      },
+    );
   };
 
   const openSettings = () => {

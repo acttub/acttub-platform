@@ -1,4 +1,4 @@
-import type { Schema } from '@/lib/api/schema';
+import type { Filled, Schema } from '@/lib/api/schema';
 
 /**
  * 회차(practice) 계약 타입 — 0.1.0에서 연습은 묶음의 n차이고, 영상은 보관함의 독립 자산이다.
@@ -14,7 +14,7 @@ export type PracticeStage = 'analyzing' | 'conversing' | 'closed';
 export type JobStatus = 'pending' | 'running' | 'succeeded' | 'failed';
 
 /** 분석 결과(analyses)의 상태. 부분 실패는 partial로 남고 대화는 시작된다. */
-export type AnalysisStatus = 'ready' | 'partial';
+export type AnalysisStatus = Schema<'PracticeAnalysis'>['status'];
 
 /** 막힘 큰 갈래. 고르지 않으면 '그 외'(막힘 미특정)다. */
 export type BlockageCategory = '분석' | '표현' | '그 외';
@@ -22,12 +22,11 @@ export type BlockageCategory = '분석' | '표현' | '그 외';
 /** 막힘 세부. 표현의 넷과 '그 외'뿐이고 고르지 않으면 '그 외'다. */
 export type BlockageDetail = '감정' | '움직임' | '화술' | '표정' | '캐릭터 분석' | '대사 분석' | '그 외';
 
+// 요청은 빈 값을 허용하지만 회차 응답의 세 칸은 모두 문자열이다.
+type ServerPractice = Schema<'Practice'>;
+
 /** 상황·인물·목표. 셋 다 선택이고 비우면 빈 문자열로 저장된다(시작 뒤 불변). */
-export type PracticeScene = {
-  situation: string;
-  character: string;
-  goal: string;
-};
+export type PracticeScene = Pick<ServerPractice, 'situation' | 'character' | 'goal'>;
 
 export type PracticeBlockage = {
   category: BlockageCategory;
@@ -42,111 +41,67 @@ export type PracticeJob = {
   attempt_count?: number;
 };
 
-/** 시작·이어하기 응답. */
-export type Practice = {
-  id: string;
-  root_id: string;
-  ordinal: number;
+/** 시작·이어하기 응답. 연습한 날은 시작 시각(created_at)으로 센다(lib/practice/counted). */
+export type Practice = Pick<ServerPractice, 'id' | 'root_id' | 'ordinal' | 'created_at'> & {
   stage: PracticeStage;
   analysis_status: AnalysisStatus | null;
   job: PracticeJob | null;
-  /** 회차를 시작한 시각 — 연습한 날은 이 날로 센다(lib/practice/counted). */
-  created_at: string;
 };
 
-/** 회차 상세(GET /v2/practices/{id}). 코치·노트는 PM3가 쓴다. */
-export type PracticeDetail = Practice & {
-  video_id: string | null;
-  scene: PracticeScene;
-  blockage: PracticeBlockage;
-  conversation_id: string | null;
-  conversation_status: ConversationStatus | null;
-  previous_conversations: PreviousConversation[];
-};
+/** 회차 상세(GET /v2/practices/{id}). 서버의 평평한 응답을 화면용 장면·막힘으로 묶는다. */
+export type PracticeDetail = Practice &
+  Pick<PracticeResponse, 'video_id' | 'conversation_id' | 'conversation_status' | 'previous_conversations'> & {
+    scene: PracticeScene;
+    blockage: PracticeBlockage;
+  };
 
-/** 폴링이 읽는 것(GET /v2/practices/{id}/status). */
 /**
  * 분석 공개 요약(`GET /v2/practices/{id}/analysis`, practice.analyze). summary 는 갈래(format)마다 모양이 달라
  * (legacy ObservationPackResponse · video_record_v1 VideoRecordSummaryResponse) 읽는 쪽이 모양을 확인한다.
  */
-export type PracticeAnalysis = {
-  id: string;
-  format: 'legacy' | 'video_record_v1';
-  status: AnalysisStatus;
-  summary: unknown;
-};
+export type PracticeAnalysis = Omit<Schema<'PracticeAnalysis'>, 'summary'> & { summary: unknown };
 
-export type PracticeStatus = {
-  stage: PracticeStage;
-  close_reason: string | null;
-  job: PracticeJob | null;
-  analysis_status: AnalysisStatus | null;
-};
+/** 폴링이 읽는 것(GET /v2/practices/{id}/status). */
+export type PracticeStatus = Pick<PracticeResponse, 'stage' | 'job' | 'analysis_status' | 'close_reason'>;
 
-export type PreviousConversation = { id: string; status: ConversationStatus; created_at: string };
+export type PreviousConversation = Schema<'PreviousConversation'> & { status: ConversationStatus };
 
 /** PracticeDtos.PracticeResponse: 장면·막힘은 응답 최상위에 있다. */
-export type PracticeResponse = Practice & {
-  video_id: string | null;
-  close_reason: string | null;
-  experience_version: 'legacy' | 'three_layers_v1';
-  situation: string;
-  character: string;
-  goal: string;
-  blockage_category: BlockageCategory;
-  blockage_detail: BlockageDetail;
-  blockage_note: string | null;
-  created_at: string;
-  conversation_id: string | null;
-  conversation_status: ConversationStatus | null;
-  conversation_count: number;
-  note_id: string | null;
-  note_title: string | null;
-  note_kind: NoteKind | null;
-  previous_conversations: PreviousConversation[];
-  /** 그 회차 영상의 첫 장면 사진(서명 주소, 10분). 서버가 만들기 전이거나 옛 서버면 없다(SOMA-671). */
-  poster_url?: string | null;
-  /** 그 회차 영상의 길이(밀리초). 서버 스위치가 꺼져 있으면 없고, 영상이 없거나 길이를 모르면 null이다(SOMA-810). */
-  video_duration_ms?: number | null;
-};
+export type PracticeResponse = Practice & PracticeScene &
+  Required<Pick<ServerPractice,
+    'video_id' | 'close_reason' | 'blockage_note' | 'conversation_id' | 'conversation_count' | 'note_id' | 'note_title'
+  >> &
+  // 첫 장면 사진(10분 서명 주소)은 만들기 전이나 옛 서버에서 빠진다(SOMA-671).
+  // 길이(밀리초)는 스위치가 꺼지면 빠지고 영상이 없거나 길이를 모르면 null이다(SOMA-810).
+  Pick<ServerPractice, 'poster_url' | 'video_duration_ms'> & {
+    experience_version: 'legacy' | 'three_layers_v1';
+    blockage_category: BlockageCategory;
+    blockage_detail: BlockageDetail;
+    conversation_status: ConversationStatus | null;
+    note_kind: NoteKind | null;
+    previous_conversations: PreviousConversation[];
+  };
 
-export type PracticeGroupResponse = {
-  root_id: string;
-  title: string | null;
-  ordinal_count: number;
-  last_conversation_at: string | null;
-  tags: string[];
-  favorite: boolean;
-  hidden_at: string | null;
-  in_progress_practice_id: string | null;
-  practices: PracticeResponse[];
-  /** 이 장면에서 노트가 생긴 회차 수(「n/3번 해 봤어요」의 n). 서버 스위치가 꺼져 있으면 없고, 옛 자료면 null이다(SOMA-810). */
-  practice_count?: number | null;
-  /** 장면마다 권하는 연습 횟수(지금 3). 서버 스위치가 꺼져 있으면 없다(SOMA-810). */
-  practice_goal?: number;
-};
+type ServerGroup = Schema<'PracticeGroup'>;
+// 노트가 생긴 회차 수와 장면별 권장 횟수(지금 3)는 스위치가 꺼지면 빠진다. 옛 자료의 회차 수는 null일 수도 있다(SOMA-810).
+export type PracticeGroupResponse = Omit<ServerGroup, 'practices'> &
+  Required<Pick<ServerGroup, 'title' | 'last_conversation_at' | 'hidden_at' | 'in_progress_practice_id'>> &
+  { practices: PracticeResponse[] };
 
-/** 묶음 목록의 한 줄. 진행 중 회차 id로 복귀시킨다(409의 본문은 코드뿐이다). */
-export type PracticeGroup = {
-  root_id: string;
-  /** 서버가 계산해 준 제목. 없으면 앱이 노트 제목 → 상황 문장 → 대체 제목 순으로 고른다. */
-  title: string | null;
+/**
+ * 묶음 목록의 한 줄. 진행 중 회차 id로 복귀시킨다(409의 본문은 코드뿐이다).
+ * 서버 제목이 없으면 노트 제목 → 상황 문장 → 대체 제목 순으로 고른다.
+ */
+export type PracticeGroup = Omit<PracticeGroupResponse, 'tags' | 'last_conversation_at' | 'practices'> & {
   /** 마지막 회차 노트의 제목(초점 원문). record_only 면 null. */
   note_title?: string | null;
   /** 첫 회차의 상황 문장. 노트 제목이 없을 때 쓴다. */
   situation?: string | null;
-  ordinal_count: number;
-  in_progress_practice_id: string | null;
-  favorite: boolean;
-  hidden_at: string | null;
   tags?: string[];
   last_practiced_at?: string | null;
   /** 가장 최근 회차 중 사진이 있는 회차의 첫 장면 사진. */
   poster_url?: string | null;
   practices: PracticeRound[];
-  /** 서버 묶음 응답의 값을 그대로 옮긴다(SOMA-810). 스위치가 꺼져 있으면 없다. */
-  practice_count?: number | null;
-  practice_goal?: number;
 };
 
 export type PracticeGroupFilter = 'all' | 'favorite' | 'recent30';
@@ -182,47 +137,33 @@ export type CreateReadingPracticeBody = {
 };
 
 /** 이어하기. video_id가 없으면 서버가 이전 회차의 영상을 그대로 쓴다. */
-export type ContinuePracticeBody = {
-  request_id: string;
-  video_id?: string;
-  scene: PracticeScene;
-  blockage: PracticeBlockage;
-  face_mosaic?: boolean;
-  purge_video_after_coaching?: boolean;
-};
+export type ContinuePracticeBody = Omit<CreatePracticeBody, 'title' | 'video_id'> & { video_id?: string };
 
 // ─── 대화(practice.coach) ────────────────────────────────────────────────────
 
 export type ConversationStatus = 'open' | 'closed';
 
-export type CoachMessage = {
-  turn_index: number;
-  role: 'coach' | 'actor';
-  text: string;
-  created_at: string | null;
+export type CoachMessage = Required<Schema<'CoachTurn'>> & { role: 'coach' | 'actor' };
+export type CoachCardItem = Required<Schema<'CoachResultCardItem'>>;
+
+export type CoachPurpose = Filled<Omit<Schema<'CoachPurpose'>, 'purpose' | 'lines'>> & {
+  // 회차 쪽에는 영상 없이 리딩 녹음으로 시작한 대화도 있다.
+  purpose: NonNullable<ServerPractice['session_purpose']>;
+  // 대사에 해당하는 영상 시각이 없으면 결과 카드와 같이 at이 null이다.
+  lines: CoachCardItem[];
 };
 
 /**
- * 회차와 1:1 인 대화. 열린 대화는 같은 id 로 재개하고, 닫힌 뒤 다시 코칭하려면 새 회차다.
- * 동시 요청은 revision 으로 가른다(다르면 409 conversation_conflict).
+ * 회차와 1:1인 대화. 열린 대화는 같은 id로 재개하고, 닫힌 뒤 다시 코칭하려면 새 회차다.
+ * 동시 요청은 revision으로 가른다(다르면 409 conversation_conflict).
+ * 시작 응답을 포함한 코치 응답 수와 상한은 서버가 준다.
  */
-export type CoachPurpose = {
-  purpose: 'evaluate' | 'stuck' | 'character' | 'concern' | 'reading';
-  step: string;
-  choices: { label: string; at: number | null }[];
-  scene: { situation: string; character: string; partner: string } | null;
-  lines: { at: number | null; text: string }[];
-  card: { good: CoachCardItem | null; issue: CoachCardItem | null; next: CoachCardItem | null } | null;
-  character_card: { cells: { key: string; label: string; value: string; source: string }[] } | null;
-};
-export type CoachCardItem = { at: number | null; text: string };
-
-export type CoachConversation = {
+export type CoachConversation = Required<Pick<Schema<'CoachConversation'>,
+  'id' | 'practice_id' | 'created_at' | 'revision' | 'coach_reply_count' | 'reply_limit'
+>> & {
   purpose?: CoachPurpose | null;
   /** 목적 없는 질문 대화에서 지금 코치 질문 아래에 보일 예시 답(0~2개). 옛 서버는 보내지 않는다. */
   answer_examples?: string[];
-  id: string;
-  practice_id: string | null;
   status: ConversationStatus;
   close_reason:
     | 'user_ended'
@@ -233,11 +174,6 @@ export type CoachConversation = {
     | 'input_rejected'
     | 'unknown'
     | null;
-  created_at: string | null;
-  revision: number;
-  /** 시작 응답을 포함한 코치 응답 수. 상한은 서버가 reply_limit으로 준다. */
-  coach_reply_count: number;
-  reply_limit: number;
   messages: CoachMessage[];
 };
 
@@ -265,35 +201,24 @@ export type NoteQuote = Schema<'CoachNoteQuote'>;
 /** Pro 「대사별로 본 것」 한 항목 — 대사·순간, 코치가 본 것, 다음 테이크에 해 볼 것. */
 export type NoteLine = Schema<'CoachNoteLine'>;
 
-export type PracticeNote = {
-  id: string;
-  conversation_id: string;
-  format: NoteFormat;
-  kind: NoteKind;
-  /** 초점 문구 원문. record_only 는 null 이고 목록은 묶음의 대체 제목을 쓴다. */
-  title: string | null;
-  /** 배우 말·관찰의 원문 발췌, 최대 둘. */
-  summary_quotes: NoteQuote[];
-  /** 다음 촬영에서 해볼 한 가지. 근거가 없으면 null. */
-  next_take: string | null;
-  actor_words: string[];
-  corrections: string[];
-  tags: string[];
-  /** 생성이 두 번 실패해 확인된 것만 담았다. */
-  fallback: boolean;
-  /** 서버가 공개용으로 변환한 원문. 내부 출처 목록은 노출하지 않는다. */
-  report: Schema<'CoachNote'>['report'];
-  source_revision: number;
-  created_at: string;
-  /** 이 노트에 남긴 평가. 없으면 null. 코치 응답에 실린 노트는 언제나 null 이다(노트 조회만 채운다). */
-  my_rating?: NoteRating | null;
-  /** Pro 의 대사별로 본 것. 없거나 옛 서버면 비어 있다. */
-  line_notes?: NoteLine[];
-};
+type ServerNote = Schema<'CoachNote'>;
+
+/**
+ * 초점 제목은 record_only일 때, 다음 촬영에서 해볼 제안은 근거가 없을 때 null이다.
+ * summary_quotes는 원문 발췌 최대 두 개, fallback은 생성이 두 번 실패해 확인된 것만 남겼다는 뜻이다.
+ * my_rating은 노트 조회만 채우며 Pro의 line_notes는 옛 서버에서 오지 않을 수 있다.
+ */
+export type PracticeNote = Omit<ServerNote, 'format' | 'kind' | 'report'> &
+  Required<Pick<ServerNote, 'title' | 'next_take'>> & {
+    format: NoteFormat;
+    kind: NoteKind;
+    /** 서버가 공개용으로 변환한 원문. 내부 출처 목록은 노출하지 않는다. */
+    report: ServerNote['report'];
+  };
 
 // ─── 노트 평가(practice.note) ────────────────────────────────────────────────
 
-export type NoteRatingValue = 'helpful' | 'not_helpful';
+export type NoteRatingValue = NoteRating['rating'];
 
 /** 남긴 평가 — 저장 응답이자 노트 조회의 my_rating. */
 export type NoteRating = Schema<'NoteRating'>;
@@ -302,25 +227,18 @@ export type NoteRatingBody = Schema<'NoteRatingRequest'>;
 
 // ─── 기록(practice.library 의 연습 묶음) ─────────────────────────────────────
 
-export type PracticeRound = {
-  id: string;
-  ordinal: number;
-  video_id: string | null;
-  created_at: string;
-  stage: PracticeStage;
+export type PracticeRound = Pick<PracticeResponse,
+  'id' | 'ordinal' | 'video_id' | 'created_at' | 'stage' |
+  'conversation_id' | 'previous_conversations' | 'video_duration_ms'
+> & {
   /** 그 회차의 대화 메시지 수(배우+코치). */
   message_count: number;
-  note: { id: string; title: string | null; kind: NoteKind } | null;
-  conversation_id: string | null;
-  previous_conversations: PreviousConversation[];
-  /** 그 회차 영상의 길이(밀리초). 서버 스위치가 꺼져 있으면 없고, 모르면 null이다(SOMA-810). */
-  video_duration_ms?: number | null;
+  note: Pick<PracticeNote, 'id' | 'title' | 'kind'> | null;
 };
 
 export type PracticeGroupDetail = PracticeGroup & {
   video_id: string | null;
   last_conversation_id: string | null;
-  practices: PracticeRound[];
 };
 
 export type GroupPatch = Schema<'PracticeGroupPatch'>;

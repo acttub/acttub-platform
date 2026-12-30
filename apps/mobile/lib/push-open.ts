@@ -15,6 +15,11 @@ type PushOpenRecord = Omit<PushOpenBody, 'platform'>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// 푸시 값은 처음에 객체인지만 보고, 주소와 열기 기록에서 각자 필요한 칸을 검사한다.
+export function isPushObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
+}
+
 /** 연습·챌린지·게시판 모두 푸시의 대상 번호를 주소에 넣기 전에 확인한다. */
 export function pushId(value: unknown): string | null {
   return typeof value === 'string' && UUID.test(value) ? value : null;
@@ -33,11 +38,10 @@ function text(value: unknown, max: number): string | undefined {
 
 /** 푸시 data 에서 남길 값만 뽑는다. data 가 객체가 아니면 null(남기지 않는다). */
 export function pushOpenRecord(data: unknown): PushOpenRecord | null {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
-  const d = data as Record<string, unknown>;
-  const record: PushOpenRecord = { kind: text(d.kind, LIMITS.kind) ?? 'unknown' };
-  const reminderKind = text(d.reminder_kind, LIMITS.reminder_kind);
-  const templateId = text(d.template_id, LIMITS.template_id);
+  if (!isPushObject(data) || Array.isArray(data)) return null;
+  const record: PushOpenRecord = { kind: text(data.kind, LIMITS.kind) ?? 'unknown' };
+  const reminderKind = text(data.reminder_kind, LIMITS.reminder_kind);
+  const templateId = text(data.template_id, LIMITS.template_id);
   if (reminderKind) record.reminder_kind = reminderKind;
   if (templateId) record.template_id = templateId;
   return record;

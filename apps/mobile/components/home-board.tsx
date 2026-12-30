@@ -54,37 +54,57 @@ export function HomeBoard({
     </View>
   );
 
-  if (board && 'failure' in board && board.failure !== 'other') {
-    // 게시판은 회원 전용이다 — 게스트에게는 두 구역 대신 한 줄만 둔다.
+  if (!board || 'failure' in board) {
+    const failure = board?.failure;
+    const restricted = failure && failure !== 'other';
     return (
       <View style={styles.block}>
-        {head(t('home.boardTitle'), false)}
-        <Text style={styles.note}>{board.failure === 'member_only' ? t('home.boardMemberOnly') : boardFailureMessage(board.failure)}</Text>
+        {head(t('home.boardTitle'), !restricted)}
+        {!failure ? (
+          <BoardRowsSkeleton />
+        ) : restricted ? (
+          // 게시판은 회원 전용이다 — 게스트에게는 두 구역 대신 한 줄만 둔다.
+          <Text style={styles.note}>{failure === 'member_only' ? t('home.boardMemberOnly') : boardFailureMessage(failure)}</Text>
+        ) : (
+          <InlineError message={t('home.boardLoadFail')} onRetry={onRetry} />
+        )}
       </View>
     );
   }
 
-  if (board === null) {
-    return (
-      <View style={styles.block}>
-        {head(t('home.boardTitle'), true)}
-        <BoardRowsSkeleton />
-      </View>
-    );
-  }
-
-  if ('failure' in board) {
-    return (
-      <View style={styles.block}>
-        {head(t('home.boardTitle'), true)}
-        <InlineError message={t('home.boardLoadFail')} onRetry={onRetry} />
-      </View>
-    );
-  }
-
+  const rows = (posts: CommunityPost[], from: 'latest' | 'popular') => {
+    const latest = from === 'latest';
+    return posts.map((post, i) => {
+      const category = categoryLabel(post.category_slug, post.category_name);
+      const title = postHeading(post);
+      return (
+        <Animated.View key={post.id} entering={entering}>
+          <Pressable
+            onPress={() => onOpen(post, from)}
+            {...pressAhead(() => openAhead.post(post.id))}
+            accessibilityRole="button"
+            {...(latest && { accessibilityLabel: `${category} · ${title}` })}
+            ph-label={latest ? 'home_board_latest' : 'home_board_popular'}
+            style={({ pressed }) => [latest ? styles.latestRow : styles.popularRow, i > 0 && styles.divider, pressed && styles.pressed]}>
+            {latest && <Text style={styles.category}>{category}</Text>}
+            <Text style={latest ? styles.latestTitle : styles.popularTitle} numberOfLines={1}>{title}</Text>
+            {latest ? (
+              <Text style={styles.time}>{postedAtLabel(post.created_at)}</Text>
+            ) : (
+              <>
+                {hasPostTitle(post) && <Text style={styles.preview} numberOfLines={1}>{bodyPreview(post.body)}</Text>}
+                <Text style={styles.meta} numberOfLines={1}>
+                  {t('home.popularMeta', { category, likes: post.like_count, comments: post.comment_count })}
+                </Text>
+              </>
+            )}
+          </Pressable>
+        </Animated.View>
+      );
+    });
+  };
   const latest = latestByCategory(board.posts);
   const popular = popularPosts(board.posts);
-
   return (
     <>
       <View style={styles.block}>
@@ -95,61 +115,15 @@ export function HomeBoard({
             <TextButton label={t('home.boardEmptyWrite')} tone="accent" phLabel="home_board_empty_write" onPress={onWrite} />
           </View>
         ) : (
-          <View>
-            {latest.map((post, i) => (
-              <Animated.View key={post.id} entering={entering}>
-                <Pressable
-                  onPress={() => onOpen(post, 'latest')}
-                  {...pressAhead(() => openAhead.post(post.id))}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${categoryLabel(post.category_slug, post.category_name)} · ${postHeading(post)}`}
-                  ph-label="home_board_latest"
-                  style={({ pressed }) => [styles.latestRow, i > 0 && styles.divider, pressed && styles.pressed]}>
-                  <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
-                  <Text style={styles.latestTitle} numberOfLines={1}>
-                    {postHeading(post)}
-                  </Text>
-                  <Text style={styles.time}>{postedAtLabel(post.created_at)}</Text>
-                </Pressable>
-              </Animated.View>
-            ))}
-          </View>
+          <View>{rows(latest, 'latest')}</View>
         )}
       </View>
-
-      {popular.length > 0 ? (
+      {popular.length > 0 && (
         <View style={styles.block}>
           {head(t('home.popularTitle'), true)}
-          <View>
-            {popular.map((post, i) => (
-              <Animated.View key={post.id} entering={entering}>
-                <Pressable
-                  onPress={() => onOpen(post, 'popular')}
-                  {...pressAhead(() => openAhead.post(post.id))}
-                  accessibilityRole="button"
-                  ph-label="home_board_popular"
-                  style={({ pressed }) => [styles.popularRow, i > 0 && styles.divider, pressed && styles.pressed]}>
-                  <Text style={styles.popularTitle} numberOfLines={1}>
-                    {postHeading(post)}
-                  </Text>
-                  {hasPostTitle(post) ? (
-                    <Text style={styles.preview} numberOfLines={1}>
-                      {bodyPreview(post.body)}
-                    </Text>
-                  ) : null}
-                  <Text style={styles.meta} numberOfLines={1}>
-                    {t('home.popularMeta', {
-                      category: categoryLabel(post.category_slug, post.category_name),
-                      likes: post.like_count,
-                      comments: post.comment_count,
-                    })}
-                  </Text>
-                </Pressable>
-              </Animated.View>
-            ))}
-          </View>
+          <View>{rows(popular, 'popular')}</View>
         </View>
-      ) : null}
+      )}
     </>
   );
 }

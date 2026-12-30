@@ -14,25 +14,24 @@ import type { UploadOptions } from '@/lib/practice/start';
 export function UploadOptionsPage({ initial, onDone }: { initial?: UploadOptions | null; onDone: (options: UploadOptions) => void }) {
   const [purge, setPurge] = useState(initial?.purgeAfterAnalysis ?? true);
   const [mosaic, setMosaic] = useState(initial?.faceMosaic ?? false);
+  const switches = [
+    { key: 'purge', value: purge, onValueChange: setPurge },
+    { key: 'mosaic', value: mosaic, onValueChange: setMosaic },
+  ] as const;
   return (
     <View style={styles.root}>
       <View style={styles.body}>
         <CoachBubble title={t('uploadFlow.optionsBubble')} />
         <View style={styles.card}>
-          <View style={styles.row}>
-            <View style={styles.text}>
-              <Text style={styles.title}>{t('uploadFlow.purge')}</Text>
-              <Text style={styles.sub}>{t('uploadFlow.purgeSub')}</Text>
+          {switches.map(({ key, ...toggle }) => (
+            <View key={key} style={styles.row}>
+              <View style={styles.text}>
+                <Text style={styles.title}>{t(`uploadFlow.${key}`)}</Text>
+                <Text style={styles.sub}>{t(`uploadFlow.${key}Sub`)}</Text>
+              </View>
+              <BlueSwitch {...toggle} accessibilityLabel={t(`uploadFlow.${key}`)} />
             </View>
-            <BlueSwitch value={purge} onValueChange={setPurge} accessibilityLabel={t('uploadFlow.purge')} />
-          </View>
-          <View style={styles.row}>
-            <View style={styles.text}>
-              <Text style={styles.title}>{t('uploadFlow.mosaic')}</Text>
-              <Text style={styles.sub}>{t('uploadFlow.mosaicSub')}</Text>
-            </View>
-            <BlueSwitch value={mosaic} onValueChange={setMosaic} accessibilityLabel={t('uploadFlow.mosaic')} />
-          </View>
+          ))}
         </View>
       </View>
       {/* 화면 전체를 덮는 겹침 화면이라 부모의 아래 여백을 못 받는다 — 아래 바가 안전영역만큼 띄운다. */}

@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { billingSyncDue, purchaseOpen } from '../lib/billing.ts';
 import {
   confirmMessage,
-  needsRecovery,
   planPackage,
   planPrices,
   yearlyDeal,
   purchaseCancelled,
   purchasePending,
-  recoveryDue,
   retryable,
   revenueCatKey,
   syncPurchase,
@@ -139,13 +138,13 @@ test('재시도 판정과 사용자 문구', () => {
 });
 
 test('시작 복구 — 서버가 앱 결제를 열었고 아직 Pro 가 아닐 때만, 30초 안에는 다시 돌지 않는다', () => {
-  assert.equal(needsRecovery({ ...me, pro: false }), true);
-  assert.equal(needsRecovery(me), false);
-  assert.equal(needsRecovery({ ...me, pro: false, app_enabled: false }), false);
-  assert.equal(needsRecovery(null), false);
-  assert.equal(recoveryDue(null, 1000), true);
-  assert.equal(recoveryDue(1000, 20_000), false);
-  assert.equal(recoveryDue(1000, 31_000), true);
+  assert.equal(purchaseOpen({ ...me, pro: false }), true);
+  assert.equal(purchaseOpen(me), false);
+  assert.equal(purchaseOpen({ ...me, pro: false, app_enabled: false }), false);
+  assert.equal(purchaseOpen(null), false);
+  assert.equal(billingSyncDue(null, 1000), true);
+  assert.equal(billingSyncDue(1000, 20_000), false);
+  assert.equal(billingSyncDue(1000, 31_000), true);
 });
 
 test('연 구독 할인율·월 환산은 스토어 현지 통화로 — 원화 30%, 달러 16%(내림), 값이 없으면 null', () => {

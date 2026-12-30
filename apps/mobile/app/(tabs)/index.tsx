@@ -2,9 +2,11 @@ import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BackHandler, type ImageRequireSource, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { BackHandler, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PRACTICE_STEPS, type PracticeStepKey } from '@/components/practice/practice-steps';
+import { ddayTone } from '@/components/announcement-styles';
 import { AdSlot } from '@/components/ad-slot';
 import { AD_SIZES, AD_SLOTS } from '@/lib/ads';
 import { BandGradient } from '@/components/ui/band-gradient';
@@ -28,7 +30,7 @@ import { sessionPracticeDays, subscribeSessionPracticeDays } from '@/lib/practic
 import { skipsHomeGuide } from '@/lib/returning-account';
 import { hasSeenSpotlight, hasSeenTutorial, markSpotlightSeen, markTutorialSeen } from '@/lib/guide-state';
 import { kstDayKey } from '@/lib/kst';
-import { groupByUniversity, upcomingNotices, type AdmissionsResponse } from '@/lib/admissions';
+import { groupByUniversity, upcomingNotices } from '@/lib/admissions';
 import { isKorean, translate as t } from '@/lib/i18n';
 import {
   firstTimeStateFrom,
@@ -50,6 +52,8 @@ import { HomeUploadCard } from '@/components/home-upload-card';
 import { WeekPracticeCard } from '@/components/week-practice-card';
 import { HomePlanBadge } from '@/components/home-plan-badge';
 import { useBillingMe } from '@/hooks/use-billing-me';
+import { useLoad } from '@/hooks/use-load';
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
 import { useFocusLoad } from '@/hooks/use-focus-load';
 import { useHomeRecords } from '@/hooks/use-home-records';
 import { homePlan, settingsTarget } from '@/lib/billing';
@@ -67,29 +71,17 @@ import {
   readLastSeenStreak,
   celebrationDots,
   streakCelebrationStep,
-  kstToday,
   readLastSeenStreakDay,
   writeLastSeenStreak,
 } from '@/lib/streak-celebration';
-
-/**
- * 첫 홈의 세 행동(SOMA-1292) — 연습 탭 맨 위 단계 칸(components/practice/practice-steps)과 같은 이름·그림·순서·한 줄 설명.
- * 누르면 「다음」 없이 바로 그 기능을 연다(연습 탭에서 같은 기능을 다시 고르게 하지 않는다).
- */
-type FirstStep = 'read' | 'shoot' | 'coach';
-const FIRST_STEPS: { key: FirstStep; title: string; sub: string; art: ImageRequireSource }[] = [
-  { key: 'read', title: 'practiceTab.stepRead', sub: 'practiceTab.stepReadSub', art: MASCOT.reading },
-  { key: 'shoot', title: 'practiceTab.stepShoot', sub: 'practiceTab.stepShootSub', art: MASCOT.slate },
-  { key: 'coach', title: 'practiceTab.stepCoach', sub: 'practiceTab.stepCoachSub', art: MASCOT.coach },
-];
 
 /** 안드로이드 뒤로가기를 이 시간 안에 한 번 더 누르면 앱을 닫는다. */
 const EXIT_BACK_WINDOW_MS = 2000;
 
 /**
  * A1. 홈(pen 일반 홈 BTT6at·SSeGm·gVzpd, 첫 사용자 홈 bHxn1I, SOMA-748).
- * 첫 연습 전이면 인사·소개 말풍선과 「뭐부터 해 볼까요?」 선택 카드(고르면 펼쳐지고 「계속하기」로 들어간다), 그 뒤로는 히어로(인사·액티·이번 주 연습) +
- * 광고 칸 + (올리는 중이면 올리는 카드) + 게시판·인기 글(components/home-board) + 마감 임박(app.audition) + 의견 보내기 + 팀 연락처다.
+ * 첫 연습 전이면 인사·소개 말풍선과 「뭐부터 해 볼까요?」 선택 카드(누르면 그 기능이 열린다), 그 뒤로는 히어로(인사·액티·이번 주 연습) +
+ * 광고 칸 + (올리는 중이면 올리는 카드) + 게시판·인기 글(components/home-board) + 입시 마감 임박 + 의견 보내기 + 팀 연락처다.
  * 리딩·코칭 이어 하기는 연습 탭 맨 위에 있어 홈에 두지 않는다.
  * 디자인의 「업데이트 소식」 띠와 일정 D-day 줄은 서버 기능이 없어 그리지 않는다.
  */
@@ -111,11 +103,11 @@ export default function HomeScreen() {
     return () => clearTimeout(timer);
   }, [consentAllowed]);
   const gateOpen = consentAllowed && profile.status === 'complete';
-  const records = useHomeRecords({ gateOpen, userId: user?.id ?? null });
+  const owner = user?.id ?? null;
+  const records = useHomeRecords({ gateOpen, userId: owner });
   // 게시판 첫 쪽 — 「게시판」·「인기 글」 두 구역이 같이 쓴다(components/home-board). 홈이 보일 때와 당길 때 다시 받는다.
   const [board, setBoard] = useState<HomeBoardState>(null);
   const boardRequest = useRef(0);
-  const owner = user?.id ?? null;
   const loadBoard = useCallback(() => {
     const id = ++boardRequest.current;
     const askedAt = readGeneration();
@@ -135,20 +127,15 @@ export default function HomeScreen() {
     );
   }, [owner]);
   useFocusLoad(loadBoard, [loadBoard]);
-  // 앱을 켤 때 지난번 글을 먼저 그린다. 새 답이 먼저 왔으면 덮지 않는다(연결 문제로 못 받은 것은 답이 아니다).
+  // 기록과 게시판은 따로 받는다. 새 답이 먼저 왔으면 지난번 글로 덮지 않는다(연결 문제는 제외).
+  const { data: savedPosts } = useLoad(gateOpen ? owner : null, readHomeBoard);
   useEffect(() => {
-    if (!gateOpen || !owner) return;
-    let live = true;
-    void readHomeBoard<CommunityPost>(owner).then((posts) => {
-      if (live && posts) setBoard((now) => (now && ('posts' in now || now.failure !== 'other') ? now : { posts }));
-    });
-    return () => {
-      live = false;
-    };
-  }, [gateOpen, owner]);
+    if (!savedPosts) return;
+    setBoard((now) => (now && ('posts' in now || now.failure !== 'other') ? now : { posts: savedPosts }));
+  }, [savedPosts]);
+
   /** 이 기기에서 리딩·코칭을 끝까지 해 본 계정인가(SOMA-827). 읽기 전엔 null — 첫 사용자 화면을 함부로 띄우지 않는다. */
   const [graduated, setGraduated] = useState<boolean | null>(null);
-  const [admissions, setAdmissions] = useState<AdmissionsResponse | null>(null);
   const [celebrateStreak, setCelebrateStreak] = useState<number | null>(null);
   // 불꽃 축하를 따져 본 연속일 — 따지기 전에는 「첫 연습 끝!」 안내를 띄우지 않는다(11/2 QA: 안내가 먼저 떠 축하가 다음 방문으로 밀렸다).
   const [streakCheckedFor, setStreakCheckedFor] = useState<number | null>(null);
@@ -227,26 +214,11 @@ export default function HomeScreen() {
     await Promise.all([records.refresh(), loadBoard()]).finally(() => setRefreshing(false));
   };
 
-  // 오디션 공고는 홈에서 뺐다(12/2 사용자 「오디션은 제거해」) — 받아오지도 않는다. 공고는 커뮤니티 탭 「오디션」 분류에 있다(SOMA-1268).
+  const refreshControl = <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.blue} />;
 
-  // 연기 입시 일정 — 입시생에게만 보이는 구역이라 입시생일 때만 읽는다(SOMA-654). 실패하면 구역만 빠진다.
+  // 오디션은 커뮤니티에서만 받는다. 입시도 한국어로 보는 입시생일 때만 읽고 실패하면 구역만 뺀다.
   const wantsAdmissions = isKorean() && showsHomeAdmissions(profile.me?.profile);
-  useEffect(() => {
-    if (!wantsAdmissions) return;
-    let cancelled = false;
-    screenApi
-      .admissions()
-      .then((data) => {
-        if (!cancelled) setAdmissions(data);
-      })
-      .catch(() => {
-        if (!cancelled) setAdmissions(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [wantsAdmissions]);
-
+  const { data: admissions } = useLoad(wantsAdmissions ? 'admissions' : null, () => screenApi.admissions());
 
   // 화면에 그리는 연습한 날 — 받은 기록에 이번 실행에서 막 끝낸 코칭의 날을 더한다. 기기 누적분에는 넣지 않는다(SOMA-1075).
   const shownDays = useMemo(
@@ -258,9 +230,10 @@ export default function HomeScreen() {
   // 「이번 주 연습」 원에 쓰는 날마다 횟수 — 연습한 날은 최소 1, 그 날 센 연습(코칭·리딩·챌린지)이 더 많으면 그 수.
   const weekDays = useMemo(() => withPracticeCounts(days, records.counts), [days, records.counts]);
   // 연속 연습 일수는 회차 시작 날짜를 한국 시간으로 센다(practice.library).
-  const streak = useMemo(() => practiceStreak(shownDays.map((d) => d.created_at)), [shownDays]);
+  const startedAt = useMemo(() => shownDays.map((d) => d.created_at), [shownDays]);
+  const streak = useMemo(() => practiceStreak(startedAt), [startedAt]);
   // 누적 연습일(SOMA-1003) — 연속이 끊겨도 줄지 않는 숫자. 같은 날 여러 번 해도 하루다.
-  const totalDays = useMemo(() => practiceDayTotal(shownDays.map((d) => d.created_at)), [shownDays]);
+  const totalDays = useMemo(() => practiceDayTotal(startedAt), [startedAt]);
   const activityLoaded = records.status !== 'loading';
   // 「첫 연습 끝!」 안내는 연습 1회(노트 생긴 코칭·끝낸 리딩·올린 참여작)를 한 뒤에만 띄운다(SOMA-773).
   const practiced = activityLoaded && shownDays.length > 0;
@@ -281,7 +254,7 @@ export default function HomeScreen() {
         practicedToday,
         failed: records.recordsFailed,
         lastSeenDay,
-        today: kstToday(),
+        today: kstDayKey(Date.now()),
       });
       if (step.celebrate) setCelebrateStreak(streak);
       if (step.remember !== null) void writeLastSeenStreak(step.remember);
@@ -364,9 +337,9 @@ export default function HomeScreen() {
     }, []),
   );
 
-  // 첫 홈의 세 행동 — 연습 탭 단계 칸과 같은 곳으로 바로 간다(SOMA-1292). 대사 익히기는 예시 대본 고르기를 펼친 새 대본 화면(연습 탭 「대사 익히기」의 대본 없는 경우와 같다, SOMA-1269),
+  // 첫 홈의 세 행동 — 연습 탭과 같은 이름·그림·순서로 보이고 같은 곳으로 바로 간다(SOMA-1292). 대사 익히기는 예시 대본 고르기를 펼친 새 대본 화면(연습 탭 「대사 익히기」의 대본 없는 경우와 같다, SOMA-1269),
   // 촬영은 대본 고르기(맨 위 「대본 없이 찍기」), 코칭은 첫 코칭(영상 올리기·바로 찍기)이다.
-  const startFirstStep = (step: FirstStep) => {
+  const startFirstStep = (step: PracticeStepKey) => {
     logEvent('home_first_step_tap', { step });
     if (step === 'read') router.push({ pathname: '/reading/new', params: { start: 'sample' } });
     else if (step === 'shoot') router.push({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
@@ -395,27 +368,16 @@ export default function HomeScreen() {
     router.push('/community-new');
   };
 
-  // 연기 입시 마감 임박(pen P1.1·P1.3, 한국어 입시생만). 가까운 순 둘, 없으면 구역을 그리지 않는다. 오디션 공고는 커뮤니티 탭 「오디션」에 있다.
-  const todayKst = kstDayKey();
-  const deadlineBlocks: DeadlineBlock[] = [];
-  if (wantsAdmissions && admissions) {
-    const rows = upcomingNotices(groupByUniversity(admissions, todayKst), todayKst, 2).map(({ university, notice, remaining }) => ({
-      id: notice.id,
-      days: remaining.days,
-      title: university.name,
-      sub: [notice.department, remaining.label, notice.practical_date && t('home.admissionPractical', { date: monthDay(notice.practical_date) })]
-        .filter(Boolean)
-        .join(' · '),
-    }));
-    if (rows.length > 0) deadlineBlocks.push({ key: 'admissions', title: t('home.admissionsTitle'), a11y: t('home.admissionsA11y'), route: '/admissions', rows });
-  }
-
+  // 접수 일정이 가까운 순으로 두 건만 보인다.
+  const todayKst = useRenderSnapshot(kstDayKey);
+  const deadlines = admissions ? upcomingNotices(groupByUniversity(admissions, todayKst), todayKst, 2) : [];
+  const openAdmissions = () => router.push('/admissions');
 
   // 지금 플랜(SOMA-981). 다시 받는 동안은 지난 값을 그대로 두고, 처음 받기 전·실패면 그리지 않는다.
-  const billing = useBillingMe();
-  const plan = homePlan(billing.me);
+  const { me: billing } = useBillingMe();
+  const plan = homePlan(billing);
   const planBadge = (style?: typeof styles.heroPlan) =>
-    plan && billing.me ? <HomePlanBadge plan={plan} style={style} onPress={() => billing.me && router.push(settingsTarget(billing.me))} /> : null;
+    plan && billing ? <HomePlanBadge plan={plan} style={style} onPress={() => router.push(settingsTarget(billing))} /> : null;
 
   const bell = (
     <Pressable
@@ -487,7 +449,7 @@ export default function HomeScreen() {
         // 첫 홈(SOMA-1292) — 하단바 없이 액티 인사 · 「뭐부터 해 볼까요?」 아래 연습 탭과 같은 세 행동을 두고, 누르면 바로 그 기능을 연다.
         // 하단바가 숨어 있어 설정(로그아웃·탈퇴) 길을 오른쪽 위에 둔다. 맨 아래 「먼저 둘러볼게요」는 일반 홈과 하단바로 간다.
         <View style={styles.flex}>
-          <ScrollView contentContainerStyle={styles.firstContainer} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.blue} />}>
+          <ScrollView contentContainerStyle={styles.firstContainer} refreshControl={refreshControl}>
             <View style={styles.firstTop}>
               {/* 처음 온 사람에게 FREE·「Pro 알아보기」는 이르다(11/2 QA) — Pro 를 받은 사람만 PRO 를 보인다. */}
               {plan === 'pro' && planBadge()}
@@ -502,7 +464,7 @@ export default function HomeScreen() {
               <Text style={styles.firstQuestionTitle} accessibilityRole="header">{t('home.firstQuestion')}</Text>
             </View>
             <View style={styles.firstChoices}>
-              {FIRST_STEPS.map((step) => (
+              {PRACTICE_STEPS.map((step) => (
                 <Pressable
                   key={step.key}
                   onPress={() => startFirstStep(step.key)}
@@ -530,7 +492,7 @@ export default function HomeScreen() {
           style={styles.scrollBg}
           contentContainerStyle={{ paddingBottom: tabBarSpace + space[5] }}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.blue} />}>
+          refreshControl={refreshControl}>
           {/* 히어로(pen 「홈」) — 인사·책 읽는 액티·알림 버튼과 이번 주 연습 카드. */}
           {/* 요소·배치는 개편본, 배경은 흰색까지 옅어지는 파랑 띠와 창문 빛(SOMA-923). */}
           {heroBand(false)}
@@ -549,35 +511,47 @@ export default function HomeScreen() {
           <HomeBoard board={board} onOpen={openBoardPost} onMore={openBoardMore} onWrite={writeFirstPost} onRetry={() => void loadBoard()} />
 
           {/* 연기 입시 마감 임박(입시생만) — 가까운 마감 두 줄(pen P1.1). 없으면 구역째 그리지 않는다(P1.3). */}
-          {deadlineBlocks.map((block) => (
-            <View key={block.key} style={styles.deadlineBlock}>
+          {deadlines.length > 0 && (
+            <View style={styles.deadlineBlock}>
               <View style={styles.sectionHead}>
-                <Text style={styles.sectionTitle} accessibilityRole="header">{block.title}</Text>
-                <Pressable onPress={() => router.push(block.route)} hitSlop={8} accessibilityRole="link" accessibilityLabel={block.a11y} ph-label={`home_${block.key}_all`}>
+                <Text style={styles.sectionTitle} accessibilityRole="header">{t('home.admissionsTitle')}</Text>
+                <Pressable
+                  onPress={openAdmissions}
+                  hitSlop={8}
+                  accessibilityRole="link"
+                  accessibilityLabel={t('home.admissionsA11y')}
+                  ph-label="home_admissions_all">
                   <Text style={styles.sectionAll}>{t('home.seeAll')}</Text>
                 </Pressable>
               </View>
               <View style={styles.deadlineList}>
-                {block.rows.map((row) => (
-                  <Pressable
-                    key={row.id}
-                    onPress={() => router.push(block.route)}
-                    accessibilityRole="button"
-                    ph-label={`home_${block.key}_row`}
-                    style={({ pressed }) => [styles.deadlineRow, pressed && styles.pressed]}>
-                    <View style={[styles.dday, ddayTone(row.days).box]}>
-                      <Text style={[styles.ddayText, ddayTone(row.days).text]}>D-{row.days === 0 ? 'DAY' : row.days}</Text>
-                    </View>
-                    <View style={styles.flex}>
-                      <Text style={styles.listTitle} numberOfLines={2}>{row.title}</Text>
-                      <Text style={styles.listMeta} numberOfLines={1}>{row.sub}</Text>
-                    </View>
-                    <Feather name="chevron-right" size={18} color={palette.iconFaint} />
-                  </Pressable>
-                ))}
+                {deadlines.map(({ university, notice, remaining }) => {
+                  const { days, label } = remaining;
+                  const tone = ddayTone(days);
+                  const practical = notice.practical_date && t('home.admissionPractical', { date: monthDay(notice.practical_date) });
+                  return (
+                    <Pressable
+                      key={notice.id}
+                      onPress={openAdmissions}
+                      accessibilityRole="button"
+                      ph-label="home_admissions_row"
+                      style={({ pressed }) => [styles.deadlineRow, pressed && styles.pressed]}>
+                      <View style={[styles.dday, tone.box]}>
+                        <Text style={[styles.ddayText, tone.text]}>D-{days === 0 ? 'DAY' : days}</Text>
+                      </View>
+                      <View style={styles.flex}>
+                        <Text style={styles.listTitle} numberOfLines={2}>{university.name}</Text>
+                        <Text style={styles.listMeta} numberOfLines={1}>
+                          {[notice.department, label, practical].filter(Boolean).join(' · ')}
+                        </Text>
+                      </View>
+                      <Feather name="chevron-right" size={18} color={palette.iconFaint} />
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
-          ))}
+          )}
           {/* 의견 보내기(11/1 사용자: 프로필보다 자주 보는 홈에 둔다, SOMA-953) — 연락처 바로 위에 테두리 없는 한 줄로. */}
           <SettingsCard
             icon="message-circle"
@@ -619,20 +593,6 @@ export default function HomeScreen() {
   );
 }
 
-type DeadlineBlock = {
-  key: 'admissions';
-  title: string;
-  a11y: string;
-  route: '/admissions';
-  rows: { id: string; days: number; title: string; sub: string }[];
-};
-
-/** D-day 배지 — 3일 안은 danger, 그 밖은 파랑. 한 화면에 상태색은 하나만 쓴다. */
-function ddayTone(days: number): { box: { backgroundColor: string }; text: { color: string } } {
-  if (days <= 3) return { box: { backgroundColor: palette.dangerSoft }, text: { color: palette.danger } };
-  return { box: { backgroundColor: palette.blueSoft }, text: { color: palette.blueDeep } };
-}
-
 /** 2026-10-26 → 10월 26일. */
 function monthDay(date: string): string {
   const m = date.match(/^\d{4}-(\d{2})-(\d{2})/);
@@ -666,7 +626,7 @@ function HomeSkeleton({
             <Text style={styles.firstQuestionTitle}>{t('home.firstQuestion')}</Text>
           </View>
           <View style={styles.firstChoices}>
-            {FIRST_STEPS.map((step) => (
+            {PRACTICE_STEPS.map((step) => (
               <View key={step.key} style={styles.firstStep}>
                 <SkeletonBlock width={40} height={40} radius={radius.full} />
                 <View style={styles.flex}>

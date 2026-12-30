@@ -1,3 +1,5 @@
+import { createHandoff } from './handoff.ts';
+
 /**
  * 앱 내 촬영 결과 핸드오프 (SOMA-477).
  *
@@ -15,23 +17,10 @@ export type RecordedVideo = {
   source?: 'camera' | 'gallery';
 };
 
-let pending: RecordedVideo | null = null;
-
-export function setRecordedVideo(video: RecordedVideo): void {
-  pending = video;
-}
-
-/** 대기 중인 촬영 결과를 꺼내며 비운다. 없으면 null. */
-export function takeRecordedVideo(): RecordedVideo | null {
-  const v = pending;
-  pending = null;
-  return v;
-}
-
-/**
- * 비우지 않고 들여다본다 — 촬영 뒤 "챌린지에 올릴지 / AI 분석할지" 고르는 화면이 미리보기만
- * 그릴 때. take 로 꺼내면 다음 화면(업로드·챌린지 올리기)이 결과를 못 받는다.
- */
-export function peekRecordedVideo(): RecordedVideo | null {
-  return pending;
-}
+// 촬영 뒤 챌린지에 올릴지 AI 분석할지 고르는 화면은 미리보기만 한다.
+// 여기서 꺼내면 업로드·챌린지 올리기 화면이 촬영 결과를 못 받는다.
+export const {
+  set: setRecordedVideo,
+  take: takeRecordedVideo,
+  peek: peekRecordedVideo,
+} = createHandoff<RecordedVideo>();

@@ -2,11 +2,11 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { VideoView } from 'expo-video';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton, SecondaryButton, TextButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { startSceneCoaching } from '@/hooks/scene-coaching';
@@ -15,6 +15,7 @@ import { formatClipDuration } from '@/lib/archive-format';
 import { logEvent } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
+import { runTask } from '@/lib/run-task';
 import { setRecordScript, takeRecordScript } from '@/lib/practice/record-script';
 
 /**
@@ -49,17 +50,13 @@ export default function SceneTakeScreen() {
       return;
     }
     setBusy(true);
-    try {
-      await startSceneCoaching(
-        router,
-        user?.id,
-        { id: script.scriptId, title, roles: role ? role.split(', ') : [] },
-        { pendingId: params.pendingId ?? null, durationMs: durationMs || null },
-        true,
-      );
-    } finally {
-      setBusy(false);
-    }
+    const scene = { id: script.scriptId, title, roles: role ? role.split(', ') : [] };
+    const take = { pendingId: params.pendingId ?? null, durationMs: durationMs || null };
+    await runTask(
+      () => startSceneCoaching(router, user?.id, scene, take, true),
+      (error) => { throw error; },
+      () => setBusy(false),
+    );
   };
   const retake = () => {
     logEvent('scene_take_action', { action: 'retake' });
@@ -72,11 +69,14 @@ export default function SceneTakeScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <NavHeader
-        title={t('sceneTake.title')}
-        left={<NavIconButton icon="x" size={26} label={t('common.close')} phLabel="scene_take_close" onPress={keep} />}
-      />
+    <Screen
+      edges={['top']}
+      header={
+        <NavHeader
+          title={t('sceneTake.title')}
+          left={<NavIconButton icon="x" size={26} label={t('common.close')} phLabel="scene_take_close" onPress={keep} />}
+        />
+      }>
       <View style={styles.body}>
         <View style={styles.thumb}>
           {uri ? <VideoView style={StyleSheet.absoluteFill} player={player} nativeControls={false} contentFit="cover" /> : null}
@@ -89,12 +89,11 @@ export default function SceneTakeScreen() {
         {script?.scriptId ? <SecondaryButton label={t('sceneTake.retake')} phLabel="scene_take_retake" onPress={retake} /> : null}
         <TextButton label={t('sceneTake.keep')} phLabel="scene_take_keep" onPress={keep} />
       </CtaBar>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space[3], paddingHorizontal: space.gutter },
   // 세로 영상 비율(3:4) 썸네일 — 화면 폭의 40%.
   thumb: { width: '40%', aspectRatio: 3 / 4, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.bgSoft, marginBottom: space[2] },

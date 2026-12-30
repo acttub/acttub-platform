@@ -1,12 +1,11 @@
+import type { useAppDialog } from '@/components/app-dialog';
 import { api } from '@/lib/api';
 import { translate as t } from '@/lib/i18n';
 import { forgetLocalCopy } from '@/lib/library/library-runner';
 import { videoErrorMessage } from '@/lib/library/video-checks';
+import { runTask } from '@/lib/run-task';
 
-type Dialog = {
-  confirm: (options: { title: string; message: string; confirmLabel: string; destructive?: boolean }) => Promise<boolean>;
-  alert: (options: { title: string; message: string }) => Promise<unknown>;
-};
+type Dialog = Pick<ReturnType<typeof useAppDialog>, 'confirm' | 'alert'>;
 
 /**
  * 영상 지우기 — 확인을 묻고, 서버와 폰에서 지우고, 실패하면 까닭을 알린다. 지웠으면 true.
@@ -20,12 +19,12 @@ export async function deleteVideo({ confirm, alert }: Dialog, videoId: string, u
     destructive: true,
   });
   if (!ok) return false;
-  try {
-    await (used ? api.purgeVideoFile(videoId) : api.deleteVideo(videoId));
-  } catch (e) {
-    void alert({ title: t('history.purgeFail'), message: videoErrorMessage(e) });
-    return false;
-  }
-  await forgetLocalCopy(videoId).catch(() => undefined);
-  return true;
+  const removed = await runTask(
+    async () => {
+      await (used ? api.purgeVideoFile(videoId) : api.deleteVideo(videoId));
+    },
+    (error) => void alert({ title: t('history.purgeFail'), message: videoErrorMessage(error) }),
+  );
+  if (removed) await forgetLocalCopy(videoId).catch(() => undefined);
+  return removed;
 }

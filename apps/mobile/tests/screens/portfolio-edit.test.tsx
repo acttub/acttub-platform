@@ -10,7 +10,7 @@ import { ApiError } from '@/lib/api-request';
 import type { Portfolio, PortfolioCredit } from '@/lib/portfolio';
 import { pickAndUploadPortfolioPhoto } from '@/lib/profile-photo-upload';
 
-jest.mock('expo-router', () => ({ Stack: { Screen: () => null } }));
+jest.mock('expo-router', () => ({ useRouter: () => ({}), Stack: { Screen: () => null } }));
 const mockNavigation = { setOptions: jest.fn() };
 jest.mock('expo-router/react-navigation', () => ({ useNavigation: () => mockNavigation, usePreventRemove: jest.fn() }));
 jest.mock('@/lib/api', () => ({
@@ -61,15 +61,15 @@ const leave = async () => {
 const buttons = (name: string) => screen.getAllByRole('button', { name });
 
 /** 칸마다 크기를 알려 준 뒤 `id` 칸을 길게 눌러 `by`만큼 끌고 놓는다. */
-async function drag(ids: string[], id: string, axis: 'x' | 'y', by: number) {
+async function drag(ids: string[], id: string, axis: 'x' | 'y', by: number | number[]) {
   for (const each of ids) {
     await fireEvent(screen.getByTestId(`drag-item-${each}`), 'layout', {
       nativeEvent: { layout: { x: 0, y: 0, width: 100, height: 72 } },
     });
   }
-  const move = axis === 'x' ? { translationX: by } : { translationY: by };
+  const moves = [by].flat().map((distance) => axis === 'x' ? { translationX: distance } : { translationY: distance });
   await act(async () => {
-    fireGestureHandler(getByGestureTestId(`drag-${id}`), [{ state: State.BEGAN }, { state: State.ACTIVE }, move, { state: State.END }]);
+    fireGestureHandler(getByGestureTestId(`drag-${id}`), [{ state: State.BEGAN }, { state: State.ACTIVE }, ...moves, { state: State.END }]);
   });
 }
 
@@ -346,6 +346,21 @@ describe('경력', () => {
 
     expect(a.reorderPortfolioCredits).toHaveBeenCalledWith({ ids: ['c2', 'c1'] });
     expect(creditOrder()).toEqual(['친구 역 · 2024 · 드라마', '햄릿 역 · 2023 · 연극']);
+  });
+
+  test('그리기 전에 두 칸을 지나 한 칸 돌아오면 마지막 순서를 한 번만 보낸다', async () => {
+    const third = { ...drama, id: 'c3', title: '세 번째' };
+    a.portfolio.mockResolvedValue(portfolio({ credits: [hamlet, drama, third] }));
+    a.reorderPortfolioCredits.mockResolvedValue(portfolio({ credits: [drama, hamlet, third] }));
+    await loaded();
+
+    await drag(['c1', 'c2', 'c3'], 'c1', 'y', [175, 80]);
+    expect(a.reorderPortfolioCredits).toHaveBeenCalledTimes(1);
+    expect(a.reorderPortfolioCredits).toHaveBeenCalledWith({ ids: ['c2', 'c1', 'c3'] });
+
+    // 방금 저장한 목록에서 다시 옮겼다가 원위치에서 놓으면 요청하지 않는다.
+    await drag(['c2', 'c1', 'c3'], 'c1', 'y', [-90, 0]);
+    expect(a.reorderPortfolioCredits).toHaveBeenCalledTimes(1);
   });
 
   test('이웃 칸 절반을 넘지 않고 놓으면 보내지 않는다', async () => {

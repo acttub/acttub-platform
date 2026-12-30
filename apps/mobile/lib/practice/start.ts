@@ -16,11 +16,7 @@ import type {
 export const SCENE_MAX = 300;
 export const BLOCKAGE_NOTE_MAX = 500;
 
-export type SceneDraft = {
-  situation: string;
-  character: string;
-  goal: string;
-};
+export type SceneDraft = PracticeScene;
 
 export type BlockageDraft = {
   category: BlockageCategory | null;
@@ -33,10 +29,8 @@ export const emptyBlockageDraft: BlockageDraft = { category: null, detail: null,
 
 /** 서버가 422로 막기 전에 화면이 먼저 막는다. 넘친 칸 이름을 돌려준다. */
 export function sceneOverflow(scene: SceneDraft): keyof SceneDraft | null {
-  if (scene.situation.trim().length > SCENE_MAX) return 'situation';
-  if (scene.character.trim().length > SCENE_MAX) return 'character';
-  if (scene.goal.trim().length > SCENE_MAX) return 'goal';
-  return null;
+  const fields = ['situation', 'character', 'goal'] as const;
+  return fields.find((field) => sceneValueForSubmit(scene[field]).length > SCENE_MAX) ?? null;
 }
 
 export function blockageNoteOverflow(blockage: BlockageDraft): boolean {

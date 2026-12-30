@@ -4,7 +4,6 @@ import { useFirstReading } from '@/hooks/use-first-reading';
 import { FIRST_READING_HREF } from '@/lib/reading/first-reading';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton, SecondaryButton, TextButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
@@ -13,13 +12,15 @@ import { InfoBanner } from '@/components/ui/info-banner';
 import { InlineErrorLine } from '@/components/ui/inline-error';
 import { MASCOT, MASCOT_SIZE } from '@/components/ui/mascot';
 import { MascotBubble } from '@/components/ui/mascot-bubble';
-import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
 import { SelectCard } from '@/components/ui/select-card';
 import { TextField } from '@/components/ui/text-field';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { useAppDialog } from '@/components/app-dialog';
+import { useLatestRef } from '@/hooks/use-latest-ref';
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
 import { useWaitExit } from '@/hooks/use-wait-exit';
+import { Screen } from '@/components/ui/screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
@@ -30,7 +31,8 @@ import { logEvent } from '@/lib/analytics';
 import { recordScriptFromCocreated, setRecordScript } from '@/lib/practice/record-script';
 import { setContinueOrigin } from '@/lib/practice/session-state';
 import { loadIntoCurrent, rememberMyRoles } from '@/lib/reading/store';
-import { newRequestId } from '@/lib/request-id';
+import { attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id';
+import { runTask } from '@/lib/run-task';
 import { cocreateChips } from '@/lib/app-config';
 import {
   anyEmotion,
@@ -55,6 +57,8 @@ import {
   type SampleScript,
 } from '@/lib/script-cocreate';
 
+const REVISION_LABEL = { shorter: 'Shorter', stronger: 'Stronger', moreMine: 'MoreMine' } as const;
+
 type Step = 'start' | 'failed' | 'emotion' | 'situation' | 'direction' | 'generating' | 'result' | 'edit' | 'saved';
 
 /**
@@ -73,15 +77,7 @@ const GENERATION_POLL_MS = 5_000;
 
 export default function ScriptCocreateScreen() {
   const router = useRouter();
-  const firstReading = useFirstReading();
-  const firstReadingRef = useRef<boolean | null>(null);
-  firstReadingRef.current = firstReading;
-  // 만든 대본 상세는 대본 탭 바로 위에 하나만 둔다. 「내 대본 올리기」에서 열었을 때 replace 하면 그 화면이 상세 밑에 남아
-  // 뒤로가기가 대본 올리기로 갔다.
-  const toReadingDetail = () => {
-    router.dismissTo('/practice?mode=reading');
-    router.push('/reading/detail');
-  };
+  const firstReadingRef = useLatestRef(useFirstReading());
   const { mode, start } = useLocalSearchParams<{ mode?: string; start?: string }>();
   // 내 대본 올리기에서 「새 대본 만들기」를 이미 고르고 왔으면 처음 고르기(예시/새로)를 건너뛴다(10/25).
   const skipStart = start === 'make';
@@ -111,7 +107,7 @@ export default function ScriptCocreateScreen() {
     setError(t(errorKey(code, revising)));
   };
 
-  const generation = useRef<{ payload: string; requestId: string } | null>(null);
+  const generation = useRef<RequestAttempt | null>(null);
 
   // 만드는 중이거나 실패해 같은 요청으로 이어 물을 것이 있으면 앞의 남은 수를 지킨다. 서버가 주는 수는 그 요청까지 센 것이라,
   // 0이 오면 이미 만들어진 대본을 받을 버튼이 꺼진다.
@@ -120,11 +116,11 @@ export default function ScriptCocreateScreen() {
     return { daily_left, free_limited };
   };
 
-  const generate = async () => {
+  const generate = () => {
     setError(null);
     setFreeLimited(false);
     setStep('generating');
-    try {
+    return runTask(async () => {
       const body = {
         experience: experienceFor(me?.experience),
         age: me?.age ?? null,
@@ -136,12 +132,9 @@ export default function ScriptCocreateScreen() {
         character_count: characterCount,
         length_minutes: minutes,
       };
-      const payload = JSON.stringify(body);
-      if (generation.current?.payload !== payload) {
-        generation.current = { payload, requestId: newRequestId() };
-      }
-      const requestId = generation.current.requestId;
-      // 받는 길이 먼저 끊겨도(웹 프록시 60초) 서버는 끝까지 만든다 — 같은 요청 id로 3분까지 다시 물어 받는다.
+      generation.current = attemptFor(generation.current, JSON.stringify(body), newRequestId);
+      const { requestId } = generation.current;
+      // 프록시가 60초에 먼저 끊겨도 서버는 계속 만든다. 같은 요청 번호로 최대 3분까지 다시 묻는다.
       const made = await generateWithWait(() => api.createSampleScript({ ...body, request_id: requestId }), {
         deadlineMs: GENERATION_WAIT_MS,
         intervalMs: GENERATION_POLL_MS,
@@ -149,7 +142,7 @@ export default function ScriptCocreateScreen() {
       generation.current = null; // 다음 의도적인 생성은 새 요청이다. 실패한 재시도만 같은 id를 쓴다.
       setScript(made);
       setStep('result');
-    } catch (e) {
+    }, (e) => {
       const code = e instanceof ApiError ? e.code : undefined;
       const daily = dailyFromError(code);
       if (!script) {
@@ -166,10 +159,12 @@ export default function ScriptCocreateScreen() {
         fail(e);
       }
       setStep('result');
-    }
+    });
   };
 
-  // 오늘 더 만들 수 있는 수는 서버가 대본과 함께 준다. 0이면 누르기 전에 알리고 다시 만들기를 끈다.
+  // 화면을 연 뒤 도착하는 설정을 다음에 그릴 때 읽는다. 같은 설정에서는 같은 칩 배열이다.
+  const chips = useRenderSnapshot(() => step === 'emotion' ? cocreateChips().emotions : cocreateChips().situations);
+  // 서버가 준 오늘 남은 수가 0이면 누르기 전에 알리고 다시 만들기를 끈다.
   const dailyDone = script?.daily_left === 0;
   const regenLimited = dailyDone && !!script?.free_limited;
   useEffect(() => {
@@ -177,22 +172,21 @@ export default function ScriptCocreateScreen() {
   }, [regenLimited]);
 
   // Pro 를 사거나 날이 바뀐 뒤 이 화면이나 앱으로 돌아오면 오늘 남은 수만 새로 받는다. 화면의 대본과 고치던 글은 그대로 둔다.
-  const refreshDaily = useRef(() => {});
-  refreshDaily.current = () => {
+  const refreshDailyRef = useLatestRef(() => {
     if (!script) return;
     api.getSampleScript(script.id).then(
       (latest) => setScript((was) => (was?.id === latest.id ? { ...was, ...dailyOf(was, latest) } : was)),
       () => undefined,
     );
-  };
+  });
   useFocusEffect(
     useCallback(() => {
-      refreshDaily.current();
+      refreshDailyRef.current();
       const subscription = AppState.addEventListener('change', (next) => {
-        if (next === 'active') refreshDaily.current();
+        if (next === 'active') refreshDailyRef.current();
       });
       return () => subscription.remove();
-    }, []),
+    }, [refreshDailyRef]),
   );
 
   const openPro = () => {
@@ -207,6 +201,12 @@ export default function ScriptCocreateScreen() {
     setStep('edit');
   };
 
+  const runEdit = async (run: () => Promise<void>, onError: (e: unknown) => void | Promise<void> = fail) => {
+    setBusy(true);
+    setError(null);
+    await runTask(run, onError, () => setBusy(false));
+  };
+
   const applyEdit = () => {
     if (!script || !revisionChanged(script, edit)) return;
     return runRevision(revisionBody(script, edit));
@@ -215,80 +215,59 @@ export default function ScriptCocreateScreen() {
   // 수정 칩 — 칩 문구를 그 지시로 보내 고친 대본을 받는다.
   const reviseWithChip = (chip: RevisionChip) => {
     if (!script || busy || script.revisions_left <= 0) return;
-    const instruction = t(`scriptCocreate.chip${chip === 'shorter' ? 'Shorter' : chip === 'stronger' ? 'Stronger' : 'MoreMine'}Text`);
+    const instruction = t(`scriptCocreate.chip${REVISION_LABEL[chip]}Text`);
     return runRevision({ base_version: script.version, text: instruction });
   };
 
-  const runRevision = async (revision: ReviseSampleScriptBody) => {
+  const runRevision = (revision: ReviseSampleScriptBody) => {
     if (!script) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const revised = await api.reviseSampleScript(script.id, revision);
-      setScript({ ...revised, ...dailyOf(script, revised) });
-      setStep('result');
-    } catch (e) {
-      try {
-        const latest = await api.getSampleScript(script.id);
-        setScript({ ...latest, ...dailyOf(script, latest) });
-        if (latest.version_count > script.version_count || latest.version !== script.version || latest.script_id) {
-          setStep('result');
-          return; // 응답만 유실된 성공 또는 다른 기기의 최신 결과. 자동으로 다시 수정하지 않는다.
-        }
-        fail(e, true);
-      } catch {
-        // 결과가 불확실할 때 '원본 그대로'라고 단정하지 않는다.
-        setError(t('scriptCocreate.errorConflict'));
-      }
-    } finally {
-      setBusy(false);
-    }
+    const show = (next: SampleScript) => setScript({ ...next, ...dailyOf(script, next) });
+    return runEdit(
+      async () => {
+        show(await api.reviseSampleScript(script.id, revision));
+        setStep('result');
+      },
+      async (error) => {
+        // 응답만 잃었을 수 있다. 최신 결과부터 읽고, 자동으로 다시 수정하지 않는다.
+        const latest = await api.getSampleScript(script.id).catch(() => null);
+        if (!latest) return setError(t('scriptCocreate.errorConflict'));
+        show(latest);
+        if (latest.version_count > script.version_count || latest.version !== script.version || latest.script_id) setStep('result');
+        else fail(error, true);
+      },
+    );
   };
 
-  const restorePrevious = async () => {
+  const restorePrevious = () => {
     if (!script || script.version <= 1) return;
-    setBusy(true);
-    setError(null);
-    try {
+    return runEdit(async () => {
       const restored = await api.restoreSampleScript(script.id, script.version - 1);
       setScript({ ...restored, ...dailyOf(script, restored) });
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const confirm = async () => {
+  const openReading = async (id: string, fromSave: boolean) => {
+    if (!(await loadIntoCurrent(id))) throw new Error('saved_script_not_found');
+    // 만든 대본 상세는 대본 탭 바로 위에 하나만 둔다. replace 하면 대본 올리기 화면이 밑에 남는다.
+    // 저장 중에 첫 리딩임을 알게 돼도 배역 고르기로 바로 보낸다.
+    const to = fromSave && firstReadingRef.current ? FIRST_READING_HREF : '/reading/detail';
+    router.dismissTo('/practice?mode=reading');
+    router.push(to);
+  };
+
+  const confirm = () => {
     if (!script) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const saved = await api.saveSampleScript(script.id);
-      // 만들 때 정한 내 배역을 기억한다 — 목록의 「배역 안 고름」과 촬영 카드의 내 대사 강조, 리딩의 배역 미리 고르기에 쓴다.
-      await rememberMyRoles(saved.script_id, [myRole(script)]);
-      setScript({ ...script, script_id: saved.script_id });
-      if (readingMode) {
-        const loaded = await loadIntoCurrent(saved.script_id);
-        if (!loaded) throw new Error('saved_script_not_found');
-        if (firstReadingRef.current) {
-          // 첫 리딩이면 만든 대본의 상세·구간을 건너뛰고 배역 고르기로(10/29). 뒤로 가면 리딩 탭이다.
-          router.dismissTo('/practice?mode=reading');
-          router.push(FIRST_READING_HREF);
-          return;
-        }
-        toReadingDetail();
-      } else {
-        setStep('saved');
-      }
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
-    }
+    return runEdit(async () => {
+      const { script_id } = await api.saveSampleScript(script.id);
+      // 아직 읽지 않은 대본도 목록과 촬영에 내 배역을 보이고 리딩에서 미리 고를 수 있게 한다.
+      await rememberMyRoles(script_id, [myRole(script)]);
+      setScript({ ...script, script_id });
+      if (readingMode) await openReading(script_id, true);
+      else setStep('saved');
+    });
   };
 
-  // 지금 찍기 — 장면 칸을 채워 두고 카메라 → 새 연습 준비(next=upload)로 간다.
+  // 만든 대본의 장면을 채우고, 촬영 뒤 새 연습 준비를 연다.
   const recordNow = () => {
     if (!script) return;
     setContinueOrigin({ kind: 'reading', scene: coachSceneFor(script) });
@@ -298,23 +277,12 @@ export default function ScriptCocreateScreen() {
   };
 
   // 저장한 대본을 리딩 대본 화면으로 연다(리딩 탭 「업로드한 대본」에도 있는 그 대본).
-  const openInReading = async () => {
-    if (!script?.script_id) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const loaded = await loadIntoCurrent(script.script_id);
-      if (!loaded) throw new Error('saved_script_not_found');
-      toReadingDetail();
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy(false);
-    }
+  const openInReading = () => {
+    const id = script?.script_id;
+    if (id) return runEdit(() => openReading(id, false));
   };
 
-  // 만드는 중에 뒤로 가면 시작한 탭(대본 올리기에서 왔으면 리딩, 코칭 입구면 코칭)의 첫 화면으로 간다(10-27 정함).
-  // 나간 뒤에는 만든 대본을 다시 찾을 길이 없어 나가기 전에 묻는다.
+  // 만드는 중에 떠나면 대본을 다시 찾을 수 없어 먼저 묻고, 시작한 탭으로 돌아간다.
   const leaveWaiting = useWaitExit(step === 'generating', readingMode ? '/practice?mode=reading' : '/practice?mode=coaching', () =>
     ask({
       title: t('scriptCocreate.leaveTitle'),
@@ -336,13 +304,9 @@ export default function ScriptCocreateScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      {/* 만드는 중에는 iOS 밀어서 나가기를 처음부터 꺼 둔다 — 켜 두면 아래 화면이 잠깐 보이다 되돌아온다. 머리 뒤로·안드로이드 뒤로는 물음 창만 띄운다(SOMA-966). */}
+    <Screen title={t('scriptCocreate.title')} edges={['top']} back={{ phLabel: 'script_cocreate_back', onPress: back }}>
+      {/* 만드는 중에는 iOS 밀기를 끈다. 머리 뒤로·안드로이드 뒤로는 확인창을 띄운다(SOMA-966). */}
       <Stack.Screen options={{ headerShown: false, gestureEnabled: step !== 'generating' }} />
-      <NavHeader
-        title={t('scriptCocreate.title')}
-        left={<NavBackButton phLabel="script_cocreate_back" onPress={back} />}
-      />
       {step === 'generating' ? (
         <View style={styles.wait}>
           <Image source={MASCOT.reading} style={MASCOT_SIZE.empty} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
@@ -365,7 +329,7 @@ export default function ScriptCocreateScreen() {
                 <Chip
                   key={chip}
                   size="sm"
-                  label={t(`scriptCocreate.chip${chip === 'shorter' ? 'Shorter' : chip === 'stronger' ? 'Stronger' : 'MoreMine'}`)}
+                  label={t(`scriptCocreate.chip${REVISION_LABEL[chip]}`)}
                   phLabel="script_cocreate_chip"
                   disabled={busy || script.revisions_left <= 0}
                   onPress={() => void reviseWithChip(chip)}
@@ -412,12 +376,8 @@ export default function ScriptCocreateScreen() {
               style={styles.area}
               accessibilityLabel={t('scriptCocreate.editAsk')}
             />
-            <CastAndLength
-              characterCount={edit.characterCount}
-              minutes={edit.minutes}
-              onCount={(n) => setEdit((was) => ({ ...was, characterCount: n }))}
-              onMinutes={(n) => setEdit((was) => ({ ...was, minutes: n }))}
-            />
+            <ChoiceGrid {...CAST} value={edit.characterCount} onPick={(characterCount) => setEdit((was) => ({ ...was, characterCount }))} />
+            <ChoiceGrid {...LENGTH} value={edit.minutes} onPick={(minutes) => setEdit((was) => ({ ...was, minutes }))} />
             {error ? <InlineErrorLine message={error} /> : null}
           </KeyboardAwareScroll>
           <CtaBar>
@@ -496,12 +456,12 @@ export default function ScriptCocreateScreen() {
             {step === 'emotion' ? (
               <>
                 <MascotBubble title={t('scriptCocreate.emotionAsk')} guide={t('scriptCocreate.pickNext')} />
-                <ChoiceGrid options={[...cocreateChips().emotions, anyEmotion()]} value={emotion} phLabel="script_cocreate_emotion" onPick={setEmotion} />
+                <ChoiceGrid options={[...chips, anyEmotion()]} value={emotion} phLabel="script_cocreate_emotion" onPick={setEmotion} />
               </>
             ) : step === 'situation' ? (
               <>
                 <MascotBubble title={t('scriptCocreate.situationAsk')} guide={t('scriptCocreate.pickNext')} />
-                <ChoiceGrid options={[...cocreateChips().situations, anySituation()]} value={situation} phLabel="script_cocreate_situation" onPick={setSituation} />
+                <ChoiceGrid options={[...chips, anySituation()]} value={situation} phLabel="script_cocreate_situation" onPick={setSituation} />
                 {/* 칩에 없는 상황은 직접 쓴다(pen 에는 없는 칸 — 서버가 자유 글을 받으므로 남겨 둔다). */}
                 <TextField
                   value={situation}
@@ -515,7 +475,8 @@ export default function ScriptCocreateScreen() {
               <>
                 <MascotBubble title={t('scriptCocreate.directionAsk')} guide={t('scriptCocreate.directionSub')} />
                 {/* pen P14.3 — 인원 → 바라는 것(큰 칸) → 고른 것 알약 순서. 분량은 pen 에 없지만 서버 값이라 아래에 남긴다. */}
-                <CastPicker characterCount={characterCount} onCount={setCharacterCount} />
+                <ChoiceGrid {...CAST} value={characterCount} onPick={setCharacterCount} />
+                {/* 상황 입력과 같은 자리에 둔다. 사이를 감싸면 다음을 눌렀을 때 입력 중인 칸의 초점이 풀린다. */}
                 <TextField
                   value={direction}
                   onChangeText={setDirection}
@@ -533,27 +494,18 @@ export default function ScriptCocreateScreen() {
                     </View>
                   ))}
                 </View>
-                <LengthPicker minutes={minutes} onMinutes={setMinutes} />
+                <ChoiceGrid {...LENGTH} value={minutes} onPick={setMinutes} />
                 {error ? <InlineErrorLine message={error} /> : null}
               </>
             )}
           </KeyboardAwareScroll>
-          {step === 'emotion' ? (
+          {step === 'emotion' || step === 'situation' ? (
             <CtaBar>
               <PrimaryButton
                 label={t('scriptCocreate.next')}
-                phLabel="script_cocreate_emotion_next"
-                onPress={() => setStep('situation')}
-                disabled={!emotion}
-              />
-            </CtaBar>
-          ) : step === 'situation' ? (
-            <CtaBar>
-              <PrimaryButton
-                label={t('scriptCocreate.next')}
-                phLabel="script_cocreate_situation_next"
-                onPress={() => setStep('direction')}
-                disabled={!situation.trim()}
+                phLabel={`script_cocreate_${step}_next`}
+                onPress={() => setStep(step === 'emotion' ? 'situation' : 'direction')}
+                disabled={step === 'emotion' ? !emotion : !situation.trim()}
               />
             </CtaBar>
           ) : step === 'direction' ? (
@@ -564,102 +516,63 @@ export default function ScriptCocreateScreen() {
         </KeyboardLift>
       )}
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
-/** 배역 수(혼자 독백 / 2인 대화)와 분량(약 1분 / 약 3분). 고르기만으로는 서버를 부르지 않는다. 수정 화면이 쓴다. */
-function CastAndLength({
-  characterCount,
-  minutes,
-  onCount,
-  onMinutes,
-}: {
-  characterCount: number;
-  minutes: number;
-  onCount: (n: number) => void;
-  onMinutes: (n: number) => void;
+// 처음 만들기와 수정이 같은 인원·분량을 쓴다. 고르기만으로는 서버를 부르지 않는다.
+const CAST = {
+  kind: 'cast', options: CAST_OPTIONS, phLabel: 'script_cocreate_cast',
+  label: (count: number) => t(count === 1 ? 'scriptCocreate.castSolo' : 'scriptCocreate.castPair'),
+} as const;
+const LENGTH = {
+  kind: 'length', options: LENGTH_OPTIONS, phLabel: 'script_cocreate_length',
+  label: (count: number) => t('scriptCocreate.lengthMinutes', { count }),
+} as const;
+
+function ChoiceGrid<T extends string | number>({ options, value, phLabel, onPick, kind = 'grid', label = String }: {
+  options: readonly T[];
+  value: T | null;
+  phLabel: string;
+  onPick: (v: T) => void;
+  kind?: 'grid' | 'cast' | 'length';
+  label?: (option: T) => string;
 }) {
-  return (
-    <>
-      <CastPicker characterCount={characterCount} onCount={onCount} />
-      <LengthPicker minutes={minutes} onMinutes={onMinutes} />
-    </>
-  );
-}
-
-function CastPicker({ characterCount, onCount }: { characterCount: number; onCount: (n: number) => void }) {
-  return (
-    <View style={styles.castBlock}>
-      <Text style={styles.label}>{t('scriptCocreate.castLabel')}</Text>
-      <View style={styles.castRow}>
-        {CAST_OPTIONS.map((n) => (
-          <Chip
-            key={n}
-            label={n === 1 ? t('scriptCocreate.castSolo') : t('scriptCocreate.castPair')}
-            role="radio"
-            selected={characterCount === n}
-            phLabel="script_cocreate_cast"
-            onPress={() => onCount(n)}
-            style={[styles.gridBox, styles.castBox]}
-          />
-        ))}
-      </View>
+  const small = kind === 'length';
+  const cast = kind === 'cast';
+  const grid = (
+    <View style={small ? styles.chips : cast ? styles.castRow : styles.grid}>
+      {options.map((item, i) => (
+        <Chip
+          key={item}
+          label={label(item)}
+          size={small ? 'sm' : 'md'}
+          role="radio"
+          selected={value === item}
+          phLabel={phLabel}
+          onPress={() => onPick(item)}
+          style={small ? undefined : [styles.gridBox, cast ? styles.castBox : i === options.length - 1 && options.length % 2 === 1 && styles.gridFull]}
+        />
+      ))}
     </View>
   );
-}
-
-function LengthPicker({ minutes, onMinutes }: { minutes: number; onMinutes: (n: number) => void }) {
+  if (cast) return (
+    <View style={styles.castBlock}>
+      <Text style={styles.label}>{t('scriptCocreate.castLabel')}</Text>
+      {grid}
+    </View>
+  );
+  if (!small) return grid;
   return (
     <>
       <Text style={styles.label}>{t('scriptCocreate.lengthLabel')}</Text>
-      <View style={styles.chips}>
-        {LENGTH_OPTIONS.map((n) => (
-          <Chip
-            key={n}
-            size="sm"
-            label={t('scriptCocreate.lengthMinutes', { count: n })}
-            role="radio"
-            selected={minutes === n}
-            phLabel="script_cocreate_length"
-            onPress={() => onMinutes(n)}
-          />
-        ))}
-      </View>
+      {grid}
       <Text style={styles.hint}>{t('scriptCocreate.lengthHint')}</Text>
     </>
   );
 }
 
-function ChoiceGrid({
-  options,
-  value,
-  phLabel,
-  onPick,
-}: {
-  options: readonly string[];
-  value: string | null;
-  phLabel: string;
-  onPick: (v: string) => void;
-}) {
-  return (
-    <View style={styles.grid}>
-      {options.map((label, i) => (
-        <Chip
-          key={label}
-          label={label}
-          role="radio"
-          selected={value === label}
-          phLabel={phLabel}
-          onPress={() => onPick(label)}
-          style={[styles.gridBox, i === options.length - 1 && options.length % 2 === 1 && styles.gridFull]}
-        />
-      ))}
-    </View>
-  );
-}
-
-/** 만든 대본 한 장 — 제목·요약·메모와 줄(장면·지문·대사). 결과 화면과 저장 화면이 같이 쓴다. */
+/** 결과에서 저장한 뒤에도 찍기 전에 대사를 다시 볼 수 있게 같은 종이를 보여 준다. */
 function ScriptPaper({ script }: { script: SampleScript }) {
   const mine = myRole(script);
   return (
@@ -686,7 +599,6 @@ function ScriptPaper({ script }: { script: SampleScript }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   flex: { flex: 1, minWidth: 0 },
   wait: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space[3], paddingHorizontal: space.gutter },
   waitTitle: { ...type.title2, color: palette.text, textAlign: 'center' },

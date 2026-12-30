@@ -19,7 +19,7 @@ stubModules({
 const { ApiError, NetworkError } = await import('../lib/api-request.ts');
 const { resolveStartFailure, startWithVideo, startWithoutVideo } = await import('../lib/practice/start-session.ts');
 const { emptyBlockageDraft, emptySceneDraft } = await import('../lib/practice/start.ts');
-const { hasAgreedRights } = await import('../lib/practice/rights-memory.ts');
+const { hasAgreedRights, rememberAgreedRights } = await import('../lib/practice/rights-memory.ts');
 const { loadSceneTakes, resetSceneTakesForTest } = await import('../lib/practice/scene-takes.ts');
 const { getPractice } = await import('../lib/practice/session-state.ts');
 
@@ -44,6 +44,20 @@ test('새 연습은 새 묶음을, 이어하기는 그 회차에 잇는 회차�
     ['practice_start', { ordinal: 3, continued: true }],
   ]);
   assert.equal(await hasAgreedRights('u1'), true);
+});
+
+test('권리 동의는 계정별로만 남고 계정을 모르면 읽거나 적지 않는다', async () => {
+  await rememberAgreedRights('u1');
+  await rememberAgreedRights(null);
+  assert.deepEqual([...state.storage.values], [['acttub.practice.rightsAgreed:u1', '1']]);
+  assert.equal(await hasAgreedRights('u2'), false);
+  assert.equal(await hasAgreedRights(null), false);
+});
+
+test('기기 설정을 읽거나 적지 못해도 동의했다고 보지 않고 진행한다', async () => {
+  const broken = { getItem: () => { throw new Error('읽기'); }, setItem: async () => { throw new Error('저장'); } };
+  await rememberAgreedRights('u1', broken);
+  assert.equal(await hasAgreedRights('u1', broken), false);
 });
 
 test('대본에서 왔으면 시작한 뒤에만 「코칭 받음」으로 적는다', async () => {

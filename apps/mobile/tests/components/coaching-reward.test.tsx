@@ -145,3 +145,31 @@ test('지급이 확인되지 않으면 +1 도 진동도 없다', async () => {
   expect(screen.queryByText('+1')).not.toBeOnTheScreen();
   expect(Haptics.notificationAsync).not.toHaveBeenCalled();
 });
+
+test('지급 표시 중 화면이 바뀌면 마지막 처리만 부르고 닫았다 열면 지난 광고로 시작하지 않는다', async () => {
+  jest.useFakeTimers();
+  try {
+    const next = jest.fn();
+    const sheet = (visible: boolean) => (
+      <CoachingLimitSheet visible={visible} onClose={jest.fn()} from="upload" onRewarded={next} />
+    );
+    await earnReward();
+    expect(await screen.findByText('+1')).toBeOnTheScreen();
+    await screen.rerender(sheet(true));
+    await act(async () => jest.advanceTimersByTimeAsync(1500));
+    expect(onRewarded).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledTimes(1);
+
+    await screen.rerender(sheet(false));
+    await screen.rerender(sheet(true));
+    await fireEvent.press(await screen.findByText('광고 보고 1회 더'));
+    expect(await screen.findByText('+1')).toBeOnTheScreen();
+    await screen.rerender(sheet(false));
+    await screen.rerender(sheet(true));
+    await act(async () => jest.advanceTimersByTimeAsync(1500));
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('광고 보고 1회 더')).toBeOnTheScreen();
+  } finally {
+    jest.useRealTimers();
+  }
+});

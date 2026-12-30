@@ -12,25 +12,19 @@ import {
   recordEvent,
   type RatingEvent,
 } from '@/lib/app-rating';
+import { readSetting, saveSetting } from '@/lib/device-settings';
 import { translate as t } from '@/lib/i18n';
 import { openStoreReview } from '@/lib/store-review';
 
 const KEY = 'acttub.appRating';
 
 async function load() {
-  try {
-    return parseRatingState(await AsyncStorage.getItem(KEY));
-  } catch {
-    return parseRatingState(null);
-  }
+  return parseRatingState(await readSetting(KEY, AsyncStorage));
 }
 
-async function save(state: ReturnType<typeof parseRatingState>) {
-  try {
-    await AsyncStorage.setItem(KEY, JSON.stringify(state));
-  } catch {
-    // 못 적어도 흐름은 그대로 — 다음에 한 번 더 물을 뿐이다
-  }
+function save(state: ReturnType<typeof parseRatingState>) {
+  // 못 적어도 흐름은 그대로 — 다음에 한 번 더 물을 뿐이다.
+  return saveSetting(KEY, JSON.stringify(state), AsyncStorage);
 }
 
 /**

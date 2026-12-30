@@ -8,6 +8,8 @@ import { ApiError } from '@/lib/api-request';
 import { compressVideo } from '@/lib/compress';
 import { CompressFailedError } from '@/lib/compress-timeout';
 import { isVideoFileName } from '@/lib/device-files';
+import { parseStoredObject } from '@/lib/device-settings';
+import { createChangeListeners } from '@/lib/home-changes';
 import { DAY_MS } from '@/lib/kst';
 import { createUploadQueue, type QueuedVideo, type UploadQueue } from '@/lib/library/upload-queue';
 import { VIDEO_MAX_MS, checkVideoForUpload, type VideoRejectCode } from '@/lib/library/video-checks';
@@ -25,7 +27,7 @@ const LOCAL_COPIES_KEY = 'acttub.library.localCopies';
 const COPY_TTL_MS = 14 * DAY_MS;
 
 let queue: UploadQueue | null = null;
-const listeners = new Set<() => void>();
+const changes = createChangeListeners();
 
 function rejection(code: string): ApiError {
   return new ApiError(422, code, code, code, { detail: code });
@@ -56,10 +58,6 @@ async function measureDuration(uri: string): Promise<number | null> {
   } catch {
     return null;
   }
-}
-
-function notify(): void {
-  for (const fn of listeners) fn();
 }
 
 /** GA 에 남길 파일 크기 구간(MiB). 정확한 값 대신 구간만 보낸다. */
@@ -124,7 +122,7 @@ function instance(): UploadQueue {
       if (prepared.uri !== currentUri(entry.uri)) await deleteDeviceFile(prepared.uri).catch(() => undefined);
     },
     deleteFile: (uri) => deleteDeviceFile(currentUri(uri)),
-    onChange: notify,
+    onChange: changes.notify,
     onUploaded: async (entry, video) => {
       await changeCopies((copies) => ({ ...copies, [video.id]: entry.uri }));
     },
@@ -140,22 +138,14 @@ let copiesTail: Promise<unknown> = Promise.resolve();
  */
 function changeCopies(fn: (copies: Record<string, string>) => Record<string, string>): Promise<Record<string, string>> {
   const run = copiesTail.then(async () => {
-    const copies = parseCopies(await AsyncStorage.getItem(LOCAL_COPIES_KEY));
+    const raw = await AsyncStorage.getItem(LOCAL_COPIES_KEY);
+    const copies = (parseStoredObject(raw) ?? {}) as Record<string, string>;
     const next = fn(copies);
     if (next !== copies) await AsyncStorage.setItem(LOCAL_COPIES_KEY, JSON.stringify(next));
     return next;
   });
   copiesTail = run.catch(() => undefined);
   return run;
-}
-
-function parseCopies(raw: string | null): Record<string, string> {
-  try {
-    const parsed = raw ? (JSON.parse(raw) as unknown) : {};
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
 }
 
 const readCopies = () => changeCopies((copies) => copies).catch((): Record<string, string> => ({}));
@@ -233,10 +223,7 @@ export async function forgetRemovedVideos(): Promise<void> {
   }
 }
 
-export function onLibraryChange(fn: () => void): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
+export const onLibraryChange = changes.subscribe;
 
 export type SaveOutcome =
   | { kind: 'queued'; entry: QueuedVideo }

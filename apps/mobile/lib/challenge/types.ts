@@ -40,7 +40,7 @@ export type EntriesResponse = Schema<'ChallengeEntryPage'>;
 
 // ─── 참여작(challenge.entry) ─────────────────────────────────────────────────
 
-/** 공개 범위. 올리기 화면에서 명시적으로 고른다(미리 선택 없음). */
+/** 공개 범위. 올리기 화면의 기본값은 공개다. */
 export type EntryVisibility = 'public' | 'private';
 
 /** 신고 숨김은 작성자가 풀 수 없고, 삭제는 행을 남긴 채 표시만 바뀐다. */

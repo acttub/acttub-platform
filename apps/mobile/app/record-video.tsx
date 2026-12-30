@@ -1,6 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
-import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
@@ -12,6 +11,9 @@ import { useAppDialog } from '@/components/app-dialog';
 import { RecordAlbumButton } from '@/components/record-album-button';
 import { RecordModeSlider } from '@/components/record-mode-slider';
 import { Toast } from '@/components/ui/toast';
+import { useLoad } from '@/hooks/use-load';
+import { useOnMount } from '@/hooks/use-on-mount';
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
 import { preparePromptVoice, usePromptVoice } from '@/hooks/use-prompt-voice';
 import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
@@ -33,6 +35,8 @@ import {
   promptView,
   savePromptSize,
   savePromptVoice,
+  PROMPT_SIZE_KEY,
+  PROMPT_VOICE_KEY,
   type PromptSize,
 } from '@/lib/practice/scene-prompt';
 import { lineLanguage, speechLocaleFor } from '@/lib/reading/line-language';
@@ -40,12 +44,11 @@ import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 import { afterRecording } from '@/lib/practice/record-next';
 import { recordSceneTake } from '@/lib/practice/scene-takes';
 import { RECORD_MODES, SCENE_RECORD_MODES, recordModeAfterSwipe, type RecordMode } from '@/lib/record-modes';
-import { saveRecordingToLibrary } from '@/lib/library/library-runner';
-import { RECORD_VIDEO_BPS, RECORD_VIDEO_QUALITY, VIDEO_MAX_MS, videoRejectDialog } from '@/lib/library/video-checks';
-import { normalizeVideoDurationMs } from '@/lib/upload-input';
-import { peekRecordedVideo, setRecordedVideo, takeRecordedVideo } from '@/lib/recorded-video';
+import { pickGalleryVideo, savePickedVideo } from '@/lib/library/pick-video';
+import { RECORD_VIDEO_BPS, RECORD_VIDEO_QUALITY, VIDEO_MAX_MS } from '@/lib/library/video-checks';
+import { runTask } from '@/lib/run-task';
+import { setRecordedVideo, takeRecordedVideo, type RecordedVideo } from '@/lib/recorded-video';
 import { setPickedVideo } from '@/lib/practice/picked-video';
-import { VIDEO_PICKER_OPTIONS } from '@/lib/video-picker-options';
 import { getAppConfig } from '@/lib/app-config';
 
 const MAX_SEC = Math.floor(VIDEO_MAX_MS / 1000);
@@ -79,6 +82,17 @@ function remainingLabel(sec: number): string {
   if (sec < 60) return t('record.remaining', { sec });
   const min = Math.floor(sec / 60);
   return sec % 60 === 0 ? t('record.remainingWholeMin', { min }) : t('record.remainingMin', { min, sec: sec % 60 });
+}
+
+/** 표시가 바뀌면 이전 타이머를 버린다. 준비 신호가 오지 않는 기기는 시간이 지나면 준비된 것으로 본다. */
+function useTemporaryFlag(delay: number, fallback = false) {
+  const [value, setValue] = useState(false);
+  useEffect(() => {
+    if (value === fallback) return;
+    const timer = setTimeout(() => setValue(fallback), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay, fallback]);
+  return [value, setValue] as const;
 }
 
 export default function RecordVideoScreen() {
@@ -121,7 +135,8 @@ export default function RecordVideoScreen() {
   // maxSec 파라미터(올리기 망설임 「길게 찍기 부담돼요」의 10초)는 기본 길이보다 짧을 때만 따른다.
   const limitParam = Number(params.maxSec);
   // 챌린지(오늘의 대사) 촬영 상한은 참여 영상 상한과 같다 — 기본 60초(pen A18), 서버 설정(SOMA-939).
-  const baseMaxSec = isChallenge ? getAppConfig().challenge.entryMaxSeconds : MAX_SEC;
+  const config = useRenderSnapshot(getAppConfig);
+  const baseMaxSec = isChallenge ? config.challenge.entryMaxSeconds : MAX_SEC;
   const maxSec = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, baseMaxSec) : baseMaxSec;
   const cameraRef = useRef<CameraView>(null);
   const [camPerm, requestCam, readCam] = useCameraPermissions();
@@ -134,7 +149,7 @@ export default function RecordVideoScreen() {
   // iOS 는 카메라 세션이 준비되기 전(onCameraReady 전)에 녹화를 부르면 녹화가 시작되지도 끝나지도 않아 화면이 멈춘 듯 보이고,
   // 녹화 중엔 닫기 대신 시간이 떠서 나갈 수도 없었다(10/23 iOS 제보). 준비 신호를 받은 뒤에만 셔터를 받는다.
   // 일부 기기에서 신호가 안 오면 영영 못 찍으니 1.5초 뒤에는 준비된 것으로 본다.
-  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraReady, setCameraReady] = useTemporaryFlag(CAMERA_READY_FALLBACK_MS, true);
   const stopWatchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [lineHidden, setLineHidden] = useState(false);
   // 코칭 촬영에 대본을 띄운다(「내 대본으로 찍기」·대본 만들기 「지금 찍을래요」). 처음 그릴 때 꺼내며 비운다.
@@ -150,23 +165,13 @@ export default function RecordVideoScreen() {
   // 대본 보기 — 기본은 한 줄씩(프롬프터), 「대본 전체」를 누르면 예전 전체 카드. 글자 크기는 기기에 기억한다.
   const [promptAt, setPromptAt] = useState(0);
   const [fullScript, setFullScript] = useState(false);
-  const [promptSize, setPromptSize] = useState<PromptSize>('normal');
-  // 「말하면 넘기기」(기본 꺼짐, 기기에 기억) — 켜 두면 녹화 중에만 인식기가 듣는다(hooks/use-prompt-voice).
-  const [voiceOn, setVoiceOn] = useState(false);
-  const [voiceNotice, setVoiceNotice] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void loadPromptSize().then((size) => {
-      if (live) setPromptSize(size);
-    });
-    void loadPromptVoice().then((on) => {
-      if (live) setVoiceOn(on);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
-  const prompt = useMemo(() => (recordScript ? promptView(recordScript.lines, promptAt) : null), [promptAt, recordScript]);
+  const { data: savedSize, setData: setSize } = useLoad(PROMPT_SIZE_KEY, () => loadPromptSize());
+  const promptSize = savedSize ?? 'normal';
+  // 「말하면 넘기기」(기본 꺼짐, 기기에 기억) — 켜 두면 녹화 중에만 인식기가 듣는다.
+  const { data: savedVoice, setData: setVoiceOn } = useLoad(PROMPT_VOICE_KEY, () => loadPromptVoice());
+  const voiceOn = savedVoice ?? false;
+  const [voiceNotice, setVoiceNotice] = useTemporaryFlag(3500);
+  const prompt = recordScript ? promptView(recordScript.lines, promptAt) : null;
   // 줄이 바뀔 때 아래에서 짧게 밀려 올라온다. 「동작 줄이기」면 reanimated 가 바로 끝 상태로 둔다(constants/motion).
   const promptShift = useSharedValue(0);
   const promptAnim = useAnimatedStyle(() => ({ opacity: 1 - Math.abs(promptShift.value) / 24, transform: [{ translateY: promptShift.value }] }));
@@ -177,40 +182,29 @@ export default function RecordVideoScreen() {
       if (next === prompt.no - 1) return;
       if (delta > 0) logEvent('scene_prompt_next', { how });
       setPromptAt(next);
-      promptShift.value = delta > 0 ? 12 : -12;
-      promptShift.value = withTiming(0, { duration: motion.fast, easing: easing.enter });
+      promptShift.set(delta > 0 ? 12 : -12);
+      promptShift.set(withTiming(0, { duration: motion.fast, easing: easing.enter }));
     },
     [prompt, promptShift],
   );
   const changePromptSize = () => {
     const next = nextPromptSize(promptSize);
-    setPromptSize(next);
+    setSize(() => next);
     void savePromptSize(next);
   };
-  useEffect(() => {
-    if (!voiceNotice) return;
-    const timer = setTimeout(() => setVoiceNotice(false), 3500);
-    return () => clearTimeout(timer);
-  }, [voiceNotice]);
-  /** 인식이 안 되는 기기 — 스위치를 끄고(기억도) 한 줄 알린다. 누르기·버튼 넘기기는 그대로다. */
-  const voiceFailed = useCallback(() => {
-    setVoiceOn(false);
-    void savePromptVoice(false);
+  const setVoice = (on: boolean) => {
+    setVoiceOn(() => on);
+    void savePromptVoice(on);
+  };
+  const voiceFailed = () => {
+    setVoice(false);
     setVoiceNotice(true);
-  }, []);
-  // 켤 때 인식기를 쓸 수 있는지·권한을 녹화 전에 확인한다 — 녹화 중에는 OS 팝업을 띄우지 않는다.
+  };
+  // 녹화 중에는 OS 팝업을 띄우지 않는다. 인식이 안 돼도 누르기·버튼 넘기기는 된다.
   const toggleVoice = async () => {
-    if (voiceOn) {
-      setVoiceOn(false);
-      void savePromptVoice(false);
-      return;
-    }
-    if (!(await preparePromptVoice())) {
-      voiceFailed();
-      return;
-    }
-    setVoiceOn(true);
-    void savePromptVoice(true);
+    if (voiceOn) return setVoice(false);
+    if (await preparePromptVoice()) setVoice(true);
+    else voiceFailed();
   };
   // 종료 처리가 겹쳐 두 번 도는 것을 막는다(자동 정지 + 사용자 정지).
   const finishedRef = useRef(false);
@@ -234,18 +228,9 @@ export default function RecordVideoScreen() {
     return () => clearInterval(id);
   }, [recording]);
 
-  useEffect(() => {
-    if (cameraReady) return;
-    const timer = setTimeout(() => setCameraReady(true), CAMERA_READY_FALLBACK_MS);
-    return () => clearTimeout(timer);
-  }, [cameraReady]);
-
-  useEffect(
-    () => () => {
-      if (stopWatchRef.current) clearTimeout(stopWatchRef.current);
-    },
-    [],
-  );
+  useOnMount(() => () => {
+    if (stopWatchRef.current) clearTimeout(stopWatchRef.current);
+  });
 
   const ready = !!(camPerm?.granted && micPerm?.granted);
 
@@ -255,32 +240,24 @@ export default function RecordVideoScreen() {
   // OS 팝업이 떠 있는 동안은 안내 띠를 숨기고 돌아가는 표시만 둔다(pen P2.1·P2.2).
   // 「팝업이 떠 있다」는 앱이 잠깐 비활성(iOS inactive · 안드로이드 background)이 되는 것으로 안다. 요청 약속(promise)만
   // 믿으면 안 된다 — 안드로이드에서 「다시 묻지 않음」 뒤 요청이 끝나지 않아 돌아가는 표시에 갇혔다(10/24 폰 확인).
-  const [asking, setAsking] = useState(false);
+  // 요청 뒤 1초 안에 팝업이 안 뜨면(이미 거절 고정 등) 기다리지 않고 띠를 보인다.
+  const [asking, setAsking] = useTemporaryFlag(1000);
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => setAppActive(state !== 'background' && state !== 'inactive'));
-    return () => sub.remove();
-  }, []);
-  // 요청을 보낸 뒤 1초 안에 팝업이 안 뜨면(이미 거절 고정 등) 기다리지 않고 띠를 보인다.
-  useEffect(() => {
-    if (!asking) return;
-    const timer = setTimeout(() => setAsking(false), 1000);
-    return () => clearTimeout(timer);
-  }, [asking]);
-  const askPermissions = useCallback(async () => {
+  const askPermissions = useCallback(() => {
     setAsking(true);
-    try {
-      const cam = camPerm?.granted ? camPerm : await requestCam();
-      const mic = micPerm?.granted ? micPerm : await requestMic();
-      if (isChallenge) {
-        permLoggedRef.current = true;
-        logEvent(CHALLENGE_FUNNEL_EVENTS.permissionResult, permissionResultParams(cam, mic, true));
-      }
-      return cam.granted && mic.granted;
-    } finally {
-      setAsking(false);
-    }
-  }, [camPerm, isChallenge, micPerm, requestCam, requestMic]);
+    return runTask(
+      async () => {
+        const cam = camPerm?.granted ? camPerm : await requestCam();
+        const mic = micPerm?.granted ? micPerm : await requestMic();
+        if (isChallenge) {
+          permLoggedRef.current = true;
+          logEvent(CHALLENGE_FUNNEL_EVENTS.permissionResult, permissionResultParams(cam, mic, true));
+        }
+      },
+      (error) => { throw error; },
+      () => setAsking(false),
+    );
+  }, [camPerm, isChallenge, micPerm, requestCam, requestMic, setAsking]);
 
   // 권한이 이미 있어 팝업 없이 들어온 챌린지 촬영도 같은 단계로 센다.
   useEffect(() => {
@@ -302,57 +279,32 @@ export default function RecordVideoScreen() {
   // 다시 「묻지」 않고 「읽기」만 한다. 예전엔 돌아올 때마다 요청을 보내, 안드로이드에서 거절 팝업이 닫히자마자(앱이 다시
   // active) 같은 팝업이 또 떴다 — 거절 → 또 물음 → 거절이 이어졌다(10/24 폰 확인, 이전 빌드도 같음).
   useEffect(() => {
-    if (!blocked) return;
     const sub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
+      setAppActive(state !== 'background' && state !== 'inactive');
+      if (!blocked || state !== 'active') return;
       void readCam();
       void readMic();
     });
     return () => sub.remove();
   }, [blocked, readCam, readMic]);
 
-  /** 촬영·선택한 영상을 보관함(기기 저장 + 업로드 대기)에 넣는다. 너무 길면 안내하고 넣지 않는다. */
-  const saveToLibrary = useCallback(async (): Promise<{ id: string; uri: string } | null> => {
-    const video = peekRecordedVideo();
-    if (!video || !user?.id) return null;
-    const outcome = await saveRecordingToLibrary({ uri: video.uri, durationMs: video.durationMs, owner: user.id, faceMosaic });
-    if (outcome.kind === 'rejected') {
-      await alert(videoRejectDialog(outcome.code));
-      return null;
-    }
-    // 촬영은 코칭을 받지 않아도 영상 저장에 성공하면 첫 사용을 마친 것이다(SOMA-1292). 챌린지 촬영은 여기를 지나지 않는다.
-    void markFirstUseDone('shoot', user.id);
-    return { id: outcome.entry.id, uri: outcome.entry.uri };
-  }, [alert, faceMosaic, user?.id]);
-
-  /**
-   * 용도를 바꾼다. 오늘의 대사는 그날 선정된 챌린지를 불러와 대사 카드를 띄운다 — 없으면 안내만 하고
-   * 지금 용도에 머문다(챌린지 탭에서 대사를 고르면 된다).
-   */
-  const changeMode = useCallback(
-    async (next: RecordMode) => {
-      if (phase !== 'idle' || next === mode) return;
-      if (next !== 'challenge' || challengeId) {
-        setMode(next);
-        return;
-      }
-      setPhase('loadingToday');
-      try {
+  // 오늘의 대사가 없거나 받지 못하면 같은 안내를 띄우고 지금 용도에 머문다.
+  const changeMode = (next: RecordMode) => {
+    if (phase !== 'idle' || next === mode) return;
+    if (next !== 'challenge' || challengeId) return setMode(next);
+    setPhase('loadingToday');
+    const noToday = () => void alert({ title: t('recordMode.noTodayTitle'), message: t('recordMode.noToday') });
+    return runTask(
+      async () => {
         const { featured } = await api.listChallenges({ tab: 'popular' });
-        if (!featured) {
-          void alert({ title: t('recordMode.noTodayTitle'), message: t('recordMode.noToday') });
-          return;
-        }
+        if (!featured) return noToday();
         setChallengeParams({ challengeId: featured.id, line: featured.line, work: featured.work });
         setMode('challenge');
-      } catch {
-        void alert({ title: t('recordMode.noTodayTitle'), message: t('recordMode.noToday') });
-      } finally {
-        setPhase('idle');
-      }
-    },
-    [alert, challengeId, mode, phase],
-  );
+      },
+      noToday,
+      () => setPhase('idle'),
+    );
+  };
 
   // 화면을 옆으로 넘겨도 용도가 바뀐다(인스타처럼). 가로로 충분히 움직였을 때만 가로챈다 — 버튼 누르기는 그대로다.
   // 대본을 한 줄씩 보는 중이면 미리보기 아무 데나 누르면 다음 내 대사다(녹화 중에도).
@@ -385,38 +337,43 @@ export default function RecordVideoScreen() {
     onAdvance: () => movePrompt(1, 'voice'),
     onFail: voiceFailed,
   });
-  const goNext = useCallback(() => {
-    const next = afterRecording(mode, { challengeId, line, work, opensUpload: picker || toUpload, scriptId: sceneScript?.scriptId });
+  const finishWith = (video: RecordedVideo | null) => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    if (!video) {
+      leavingRef.current = true;
+      return router.back();
+    }
+    // 보관함으로 옮기기 전에 앱이 꺼지면 캐시에 남는다 — 다음에 켤 때 지우게 장부에 적는다.
+    void trackTemporaryDeviceFile(video.uri);
+    setRecordedVideo(video);
+    const next = afterRecording(mode, { ...challengeParams, opensUpload: picker || toUpload, scriptId: sceneScript?.scriptId });
     const go = (to: Href | null) => (to ? router.replace(to) : router.back());
     if (next.kind === 'leave') {
       leavingRef.current = true;
-      go(next.to);
-      return;
+      return go(next.to);
     }
-    // 기기에 저장하고 업로드 대기 큐에 넣은 뒤 떠난다 — 여기서 올리지 않는다.
-    void saveToLibrary().then((pending) => {
+    // 촬영은 코칭을 받지 않아도 보관함에 넣으면 첫 사용을 마친 것이다. 챌린지는 여기를 지나지 않는다.
+    const owner = user?.id;
+    const saved = owner ? savePickedVideo(video, owner, faceMosaic, alert) : Promise.resolve(null);
+    void saved.then((pending) => {
+      if (pending && owner) void markFirstUseDone('shoot', owner);
       const durationMs = takeRecordedVideo()?.durationMs ?? null;
       if (next.kind === 'coach') {
-        if (pending) setPickedVideo({ videoId: null, pendingId: pending.id, uri: pending.uri, playbackUrl: null, durationMs, source: 'record' });
-        go(next.to);
-        return;
+        if (pending) setPickedVideo({ ...pending, durationMs, source: 'record' });
+        return go(next.to);
       }
-      if (next.kind === 'plain') {
-        go(null);
-        return;
-      }
+      if (next.kind === 'plain') return go(null);
       leavingRef.current = true;
-      if (!pending) {
-        go(null);
-        return;
-      }
+      if (!pending) return go(null);
+      const { pendingId, uri } = pending;
       logEvent('scene_record_done', { seconds: Math.round((durationMs ?? 0) / 1000) });
-      void recordSceneTake(user?.id, next.scriptId, { pendingId: pending.id, durationMs });
-      // 결과 화면의 「다시 찍기」가 같은 대본으로 카메라를 다시 열 수 있게 대본을 한 번 더 얹는다.
+      void recordSceneTake(owner, next.scriptId, { pendingId, durationMs });
+      // 결과 화면의 「다시 찍기」가 같은 대본으로 카메라를 다시 열 수 있게 한다.
       if (sceneScript) setRecordScript(sceneScript);
-      go({ pathname: '/scene-take', params: { pendingId: pending.id, uri: pending.uri, durationMs: String(durationMs ?? '') } });
+      go({ pathname: '/scene-take', params: { pendingId, uri, durationMs: String(durationMs ?? '') } });
     });
-  }, [challengeId, line, mode, picker, router, saveToLibrary, sceneScript, toUpload, user?.id, work]);
+  };
 
   // 닫기는 녹화 중·멈춘 뒤에도 받는다 — 예전엔 녹화 중 막혀 있어, iOS 에서 멈춤 뒤 녹화가 늦게 끝나면 위쪽 닫기가 안 눌렸다(10/25 QA).
   // 찍던 것은 버린다. 먼저 끝남·떠남 표시를 해서 녹화가 끝나도 저장·이동하지 않게 한다.
@@ -427,54 +384,37 @@ export default function RecordVideoScreen() {
     router.back();
   }, [recording, router]);
 
-  const finishWith = useCallback(
-    (uri: string | null) => {
-      if (finishedRef.current) return;
-      finishedRef.current = true;
-      if (uri) {
-        // 보관함으로 옮기기 전에 앱이 꺼지면 캐시에 남는다 — 다음에 켤 때 지우게 장부에 적는다.
-        void trackTemporaryDeviceFile(uri);
-        setRecordedVideo({
-          uri,
-          // 카메라가 켜지는 지연만큼 길게 재므로 네이티브가 멈추는 상한을 넘기지 않는다.
-          durationMs: Math.min(Date.now() - startedAtRef.current, maxSec * 1000),
-          name: `recording-${Date.now()}.mov`,
-        });
-        goNext();
-        return;
-      }
-      leavingRef.current = true;
-      router.back();
-    },
-    [goNext, maxSec, router],
-  );
-
-  const startRecording = useCallback(async () => {
-    if (!cameraRef.current || phase !== 'idle' || !cameraReady) return;
+  const startRecording = () => {
+    const camera = cameraRef.current;
+    if (!camera || phase !== 'idle' || !cameraReady) return;
     setPhase('recording');
     setElapsed(0);
     startedAtRef.current = Date.now();
     if (mode === 'scene') logEvent('scene_record_start', { from: params.from ?? 'unknown' });
-    try {
-      // maxDuration 으로 상한에서 네이티브가 스스로 멈춘다 — resolve 되면 결과를 넘긴다.
-      // iOS 는 코덱을 정해야 videoBitrate 가 먹는다(H.264).
-      const result = await cameraRef.current.recordAsync(
-        Platform.OS === 'ios' ? { maxDuration: maxSec, codec: 'avc1' } : { maxDuration: maxSec },
-      );
+    const finish = (result?: { uri: string }) => {
       // 닫기로 버린 녹화는 고른 것도 실패도 아니다.
       if (isChallenge && !leavingRef.current) {
         logEvent(CHALLENGE_FUNNEL_EVENTS.videoSource, videoSourceParams('camera', result?.uri ? 'selected' : 'failed'));
       }
-      finishWith(result?.uri ?? null);
-    } catch {
-      // 촬영이 실패하면 화면만 되돌린다(업로드에서 다시 시도).
-      if (isChallenge && !leavingRef.current) logEvent(CHALLENGE_FUNNEL_EVENTS.videoSource, videoSourceParams('camera', 'failed'));
-      finishWith(null);
-    } finally {
-      // 곧바로 다른 화면으로 넘어갔으면 녹화 표시를 되돌리지 않는다 — 같은 순간에 바꾸면 안드로이드에서 꺼진다.
-      if (!leavingRef.current) setPhase('idle');
-    }
-  }, [phase, cameraReady, finishWith, isChallenge, maxSec, mode, params.from]);
+      finishWith(result?.uri ? {
+        uri: result.uri,
+        // 카메라가 켜지는 지연만큼 길게 재므로 네이티브가 멈추는 상한을 넘기지 않는다.
+        durationMs: Math.min(Date.now() - startedAtRef.current, maxSec * 1000),
+        name: `recording-${Date.now()}.mov`,
+      } : null);
+    };
+    return runTask(
+      async () => {
+        // 상한에서 네이티브가 멈춘다. iOS 는 코덱을 정해야 videoBitrate 가 먹는다(H.264).
+        finish(await camera.recordAsync(Platform.OS === 'ios' ? { maxDuration: maxSec, codec: 'avc1' } : { maxDuration: maxSec }));
+      },
+      () => finish(),
+      () => {
+        // 곧바로 다른 화면으로 넘어갔으면 같은 순간에 녹화 표시를 바꾸지 않는다(안드로이드 종료).
+        if (!leavingRef.current) setPhase('idle');
+      },
+    );
+  };
 
   const stopRecording = useCallback(() => {
     if (!cameraRef.current || !recording) return;
@@ -496,26 +436,12 @@ export default function RecordVideoScreen() {
   }, [recording, elapsed, maxSec, stopRecording]);
 
   // 챌린지 모드 "업로드" — 찍는 대신 갤러리에서 골라 그대로 올리기로 간다.
-  const pickFromGallery = useCallback(async () => {
+  const pickFromGallery = async () => {
     if (recording) return;
-    const result = await ImagePicker.launchImageLibraryAsync(VIDEO_PICKER_OPTIONS);
-    const picked = !result.canceled && !!result.assets[0];
+    const picked = await pickGalleryVideo();
     if (isChallenge) logEvent(CHALLENGE_FUNNEL_EVENTS.videoSource, videoSourceParams('gallery', picked ? 'selected' : 'cancelled'));
-    if (result.canceled || !result.assets[0]) return;
-    const asset = result.assets[0];
-    if (finishedRef.current) return;
-    finishedRef.current = true;
-    void trackTemporaryDeviceFile(asset.uri);
-    setRecordedVideo({
-      uri: asset.uri,
-      // 픽커의 duration 은 플랫폼마다 초/밀리초가 섞여 온다 — 업로드 화면과 같은 정규화를 쓴다.
-      durationMs: normalizeVideoDurationMs(asset.duration ?? null),
-      name: asset.fileName ?? `video-${Date.now()}.mp4`,
-      source: 'gallery',
-    });
-    goNext();
-  }, [goNext, isChallenge, recording]);
-
+    if (picked) finishWith(picked);
+  };
 
   const flip = () => setFacing((f) => (f === 'back' ? 'front' : 'back'));
 
@@ -558,7 +484,12 @@ export default function RecordVideoScreen() {
   // 리딩 녹음 코칭 끝에서 오면(next=upload + line, SOMA-791) 챌린지가 아니어도 찍을 한 줄을 띄운다.
   const coachLine = !isChallenge && !picker && toUpload && !!line;
   const cover = isChallenge ? (line ? 'line' : null) : coachLine ? 'line' : recordScript ? 'script' : null;
-  const coverHidden = cover === 'line' ? lineHidden : scriptHidden;
+  const scriptCover = cover === 'script';
+  const shownScript = scriptCover && !scriptHidden ? recordScript : null;
+  const coverLabel = scriptCover
+    ? t(scriptHidden ? 'record.showScript' : 'record.hideScript')
+    : t(lineHidden ? 'record.showLine' : 'record.hideLine');
+  const coverIcon = scriptCover ? (scriptHidden ? 'eye' : 'eye-off') : (lineHidden ? 'eye-off' : 'eye');
   const toggleCover = () => (cover === 'line' ? setLineHidden((v) => !v) : setScriptHidden((v) => !v));
   const showPill = recording || isChallenge || !!recordScript || coachLine;
   const hintText = recording
@@ -573,12 +504,7 @@ export default function RecordVideoScreen() {
           ? t('record.hintShort', { sec: maxSec })
           : t('record.hint');
   // 「오늘의 대사 불러오는 중」은 안내 자리에 둔다 — 셔터가 움직이지 않는다.
-  const hint =
-    phase === 'loadingToday' ? (
-      <Text style={styles.hint}>{t('recordMode.loadingToday')}</Text>
-    ) : (
-      <Text style={styles.hint}>{hintText}</Text>
-    );
+  const hint = <Text style={styles.hint}>{phase === 'loadingToday' ? t('recordMode.loadingToday') : hintText}</Text>;
 
   return (
     <View style={styles.root}>
@@ -609,26 +535,17 @@ export default function RecordVideoScreen() {
                 </Text>
               </View>
             )}
-            {cover === 'script' ? (
-              // SOMA-1188 6-3 — 대본(프롬프터)은 눈 아이콘만으로는 뜻을 모른다. 글자를 붙인 알약(시간 알약과 같은 반투명 바탕)으로 둔다.
+            {cover ? (
+              // 대본은 눈 아이콘만으로 뜻을 알기 어려워 시간 알약과 같은 반투명 바탕에 글자를 붙인다.
               <Pressable
-                style={styles.coverPill}
+                style={scriptCover ? styles.coverPill : styles.roundBtn}
                 onPress={toggleCover}
-                hitSlop={6}
+                hitSlop={scriptCover ? 6 : undefined}
                 accessibilityRole="button"
-                accessibilityLabel={t(coverHidden ? 'record.showScript' : 'record.hideScript')}
-                ph-label="record_toggle_script">
-                <Feather name={coverHidden ? 'eye' : 'eye-off'} size={16} color={palette.onAccent} />
-                <Text style={styles.coverPillText}>{t(coverHidden ? 'record.showScript' : 'record.hideScript')}</Text>
-              </Pressable>
-            ) : cover ? (
-              <Pressable
-                style={styles.roundBtn}
-                onPress={toggleCover}
-                accessibilityRole="button"
-                accessibilityLabel={t(coverHidden ? 'record.showLine' : 'record.hideLine')}
-                ph-label="record_toggle_line">
-                <Feather name={coverHidden ? 'eye-off' : 'eye'} size={22} color={palette.onAccent} />
+                accessibilityLabel={coverLabel}
+                ph-label={scriptCover ? 'record_toggle_script' : 'record_toggle_line'}>
+                <Feather name={coverIcon} size={scriptCover ? 16 : 22} color={palette.onAccent} />
+                {scriptCover && <Text style={styles.coverPillText}>{coverLabel}</Text>}
               </Pressable>
             ) : (
               <View style={styles.closeBtn} />
@@ -646,7 +563,7 @@ export default function RecordVideoScreen() {
               <Text style={styles.lineText}>{line}</Text>
             </View>
           )}
-          {cover === 'script' && recordScript && !scriptHidden && !fullScript && prompt && prompt.current && (
+          {shownScript && !fullScript && prompt?.current && (
             // 대본 보기(프롬프터) — 앞 줄(작게·흐리게) → 지금 내 대사(크게·굵게) → 다음 줄. 렌즈 가까이 위쪽에 둔다.
             <View style={styles.card} testID="record-prompter">
               <Text style={styles.cardLabel} numberOfLines={1}>
@@ -660,32 +577,32 @@ export default function RecordVideoScreen() {
                 {voiceActive && (
                   // 받아쓴 글은 보이지 않고 얼마나 말했는지만 — 넘김 기준(advanceCoverage)에 닿으면 꽉 찬다.
                   <View style={styles.voiceTrack} testID="record-voice-progress" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                    <View style={[styles.voiceFill, { width: `${Math.round(Math.min(1, voiceProgress / getAppConfig().reading.advanceCoverage) * 100)}%` }]} />
+                    <View style={[styles.voiceFill, { width: `${Math.round(Math.min(1, voiceProgress / config.reading.advanceCoverage) * 100)}%` }]} />
                   </View>
                 )}
                 {prompt.next && <PromptSideLine line={prompt.next} />}
               </Animated.View>
             </View>
           )}
-          {cover === 'script' && recordScript && !scriptHidden && (fullScript || !prompt?.current) && (
+          {shownScript && (fullScript || !prompt?.current) && (
             <View style={styles.card} testID="record-script-full">
-              <Text style={styles.cardLabel} numberOfLines={1}>{t('record.scriptLabel', { title: recordScript.title })}</Text>
+              <Text style={styles.cardLabel} numberOfLines={1}>{t('record.scriptLabel', { title: shownScript.title })}</Text>
               {/* 대본 카드는 화면 4분의 1 안쪽 — 대사가 많으면 안에서 넘긴다(작은 폰에서 얼굴 위치를 가리지 않게). */}
               <ScrollView style={{ maxHeight: Math.round(windowHeight * 0.24) }} contentContainerStyle={styles.scriptBody}>
-                {recordScript.lines.map((l, i) =>
+                {shownScript.lines.map((l, i) =>
                   l.kind === 'dialogue' ? (
                     <Text key={i} style={[styles.scriptLine, l.mine && styles.scriptLineMine]}>
                       {l.speaker ? <Text style={[styles.scriptSpeaker, l.mine && styles.scriptSpeakerMine]}>{`${l.speaker}  `}</Text> : null}
                       {l.text}
                     </Text>
                   ) : (
-                    <Text key={i} style={styles.scriptDirection}>{l.kind === 'scene' || l.text.trim().startsWith('(') ? l.text : `(${l.text})`}</Text>
+                    <Text key={i} style={styles.scriptDirection}>{l.kind === 'scene' ? l.text : directionText(l.text)}</Text>
                   ),
                 )}
               </ScrollView>
             </View>
           )}
-          {cover === 'script' && recordScript && !scriptHidden && !!prompt?.current && (
+          {shownScript && !!prompt?.current && (
             <View style={styles.promptBar} pointerEvents="box-none">
               {!fullScript && (
                 <>

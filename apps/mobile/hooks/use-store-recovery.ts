@@ -12,12 +12,12 @@ import { syncStore } from '@/hooks/use-store-purchase';
 import { api } from '@/lib/api';
 import { afterHomeReady } from '@/lib/launch-splash';
 import { useAuth } from '@/lib/auth';
-import { forget, identify, Purchases, revenueCatAvailable, storePlatform } from '@/lib/revenuecat';
-import { storeLive } from '@/lib/billing';
-import { needsRecovery, recoveryDue } from '@/lib/store-billing';
+import { forget, identify, Purchases, revenueCatAvailable } from '@/lib/revenuecat';
+import { billingSyncDue, purchaseOpen, storeLive } from '@/lib/billing';
+import { runTask } from '@/lib/run-task';
 
 /** RevenueCat entitlement ID(서버 REVENUECAT_ENTITLEMENT_ID 기본값과 같다). */
-export const ENTITLEMENT_ID = 'pro';
+const ENTITLEMENT_ID = 'pro';
 
 export function useStoreRecovery(active: boolean): void {
   const { user } = useAuth();
@@ -30,36 +30,34 @@ export function useStoreRecovery(active: boolean): void {
   }, [userId]);
 
   useEffect(() => {
-    if (!active || !userId || !storePlatform() || !revenueCatAvailable()) return undefined;
-    const run = async () => {
+    if (!active || !userId || !revenueCatAvailable()) return;
+    const run = () => {
       const now = Date.now();
-      if (running.current || !recoveryDue(lastRun.current, now)) return;
+      if (running.current || !billingSyncDue(lastRun.current, now)) return;
       running.current = true;
       lastRun.current = now;
-      try {
-        // 앱을 켤 때는 홈 첫 화면에 필요한 기록을 다 받은 뒤에 묻는다(lib/launch-splash afterHomeReady).
-        await afterHomeReady();
-        const me = await api.billingMe().catch(() => null);
-        // 스토어 구독이 이미 Pro 여도 앱을 켜거나 돌아올 때 한 번 서버에 다시 읽어 달라고 한다 — 해지 예약·만료는 알림이
-        // 늦거나 못 와도 여기서 따라잡는다(SOMA-851).
-        if (storeLive(me)) {
+      void runTask(
+        async () => {
+          // 앱을 켤 때는 홈 첫 화면에 필요한 기록을 다 받은 뒤에 묻는다.
+          await afterHomeReady();
+          const me = await api.billingMe().catch(() => null);
+          // 스토어 구독이 살아 있으면 해지 예약·만료를 다시 확인한다(SOMA-851).
+          // 그 밖에는 앱 결제가 열렸고 아직 Pro가 아닐 때만 SDK로 누락된 구매를 찾는다.
+          if (!storeLive(me)) {
+            if (!purchaseOpen(me)) return;
+            await identify(userId);
+            const info = await Purchases.getCustomerInfo();
+            if (!info.entitlements.active[ENTITLEMENT_ID]) return;
+          }
           await syncStore(false);
-          return;
-        }
-        if (!needsRecovery(me)) return;
-        await identify(userId);
-        const info = await Purchases.getCustomerInfo();
-        if (!info.entitlements.active[ENTITLEMENT_ID]) return;
-        await syncStore(false);
-      } catch {
-        // 다음에 앱을 켜거나 앞으로 가져올 때 다시 본다.
-      } finally {
-        running.current = false;
-      }
+        },
+        () => undefined, // 다음에 앱을 켜거나 앞으로 가져올 때 다시 본다.
+        () => { running.current = false; },
+      );
     };
-    void run();
+    run();
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void run();
+      if (state === 'active') run();
     });
     return () => subscription.remove();
   }, [active, userId]);

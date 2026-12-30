@@ -19,6 +19,7 @@ const STEPS: { key: PracticeStepKey; title: string; sub: string; art: ImageRequi
   { key: 'shoot', title: 'practiceTab.stepShoot', sub: 'practiceTab.stepShootSub', art: MASCOT.slate },
   { key: 'coach', title: 'practiceTab.stepCoach', sub: 'practiceTab.stepCoachSub', art: MASCOT.coach },
 ];
+export { STEPS as PRACTICE_STEPS };
 
 /** 권하는 걸음에 맞는 액티 — 읽기는 대본 든 액티, 찍기는 슬레이트, 코칭은 물음표. */
 const SUGGEST_ART: Record<SuggestKind, ImageRequireSource> = {

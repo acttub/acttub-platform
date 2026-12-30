@@ -1,11 +1,12 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { Linking, Platform, Share } from 'react-native';
+import { AppState, Linking, Platform, Share } from 'react-native';
 
 import ProScreen from '@/app/pro';
 import ProDoneScreen from '@/app/pro-done';
 import ProManageScreen from '@/app/pro-manage';
 import SettingsScreen from '@/app/settings';
+import { useStorePurchase } from '@/hooks/use-store-purchase';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 
@@ -126,6 +127,38 @@ test('스토어 구독(Android) — 요금제·현지화 가격·자동 갱신·
   expect(syncStorePurchases).toHaveBeenCalledTimes(1);
 });
 
+test('구매와 복원을 연달아 눌러도 하나만 시작하고 확인이 끝났을 때 화면에 있는 처리만 부른다', async () => {
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg }));
+  mockRc.purchasePackage.mockResolvedValue({ customerInfo: {} });
+  let confirm: (me: unknown) => void = () => undefined;
+  syncStorePurchases.mockImplementation(() => new Promise((resolve) => (confirm = resolve)));
+  const before = { onPurchased: jest.fn(), onConfirmed: jest.fn() };
+  const after = { onPurchased: jest.fn(), onConfirmed: jest.fn() };
+  const { result, rerender } = await renderHook(
+    (callbacks: typeof before) => useStorePurchase({ enabled: true, ...callbacks }),
+    { initialProps: before },
+  );
+  await waitFor(() => expect(result.current.prices.monthly).toBe('₩3,900'));
+  await act(async () => {
+    result.current.begin('monthly');
+    result.current.begin('monthly');
+    result.current.restore();
+  });
+  await waitFor(() => expect(syncStorePurchases).toHaveBeenCalledTimes(1));
+  expect(mockRc.purchasePackage).toHaveBeenCalledTimes(1);
+  expect(mockRc.restorePurchases).not.toHaveBeenCalled();
+  expect(result.current.busy).toBe(true);
+  await rerender(after);
+  const me = { ...active, provider: 'google' };
+  await act(async () => confirm(me));
+  expect(before.onPurchased).not.toHaveBeenCalled();
+  expect(before.onConfirmed).not.toHaveBeenCalled();
+  expect(after.onPurchased).toHaveBeenCalledWith('monthly');
+  expect(after.onConfirmed).toHaveBeenCalledWith(me);
+  expect(after.onPurchased.mock.invocationCallOrder[0]).toBeLessThan(after.onConfirmed.mock.invocationCallOrder[0]);
+  expect(result.current.busy).toBe(false);
+});
+
 test('결제를 확인하는 사이 화면을 떠났으면 열어 둔 화면을 완료 화면으로 바꾸지 않는다. 구매 기록은 남긴다', async () => {
   billingMe.mockResolvedValue({ ...none, app_enabled: true });
   mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg, annual: null, availablePackages: [monthlyPkg] }));
@@ -180,6 +213,20 @@ test('스토어 구독 — 사용자가 결제를 취소하면 오류 없이 버
   expect(syncStorePurchases).not.toHaveBeenCalled();
 });
 
+test.each(['1', '20'])('복원 실패는 결제 취소·대기 코드(%s)라도 스토어 오류를 보이고 다시 시도할 수 있다', async (code) => {
+  billingMe.mockResolvedValue({ ...none, app_enabled: true });
+  mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg }));
+  mockRc.restorePurchases.mockRejectedValueOnce(Object.assign(new Error('restore'), { code }));
+  await render(<ProScreen />);
+  await fireEvent.press(await screen.findByText('구매 복원'));
+  expect(await screen.findByText(/스토어에 연결하지 못했어요/)).toBeOnTheScreen();
+  expect(syncStorePurchases).not.toHaveBeenCalled();
+  syncStorePurchases.mockResolvedValueOnce({ ...active, provider: 'google' });
+  await fireEvent.press(screen.getByText('구매 복원'));
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/pro-done'));
+  expect(logged('pro_purchase_done')).toEqual([]);
+});
+
 test('구매 복원 — RevenueCat 복원 뒤 서버 동기화로 확인하고, 서버가 Pro 가 아니라고 하면 없다고 안내한다', async () => {
   billingMe.mockResolvedValue({ ...none, app_enabled: true });
   mockRc.getOfferings.mockResolvedValue(offerings({ monthly: monthlyPkg }));
@@ -216,6 +263,35 @@ test('이미 Pro(웹 결제 등)이면 요금제·구매 버튼 대신 상태 �
   expect(screen.queryByText('구매 복원')).not.toBeOnTheScreen();
   expect(mockRc.configure).not.toHaveBeenCalled();
   expect(logged('pro_view')).toEqual([]);
+});
+
+test('구독 관리에 돌아오면 해가 달라진 결제일을 갱신하고 스토어 동기화는 30초부터 다시 한다', async () => {
+  const start = Date.parse('2026-12-31T23:59:59+09:00');
+  const now = jest.spyOn(Date, 'now').mockReturnValue(start);
+  try {
+    const me = { ...active, provider: 'google', next_billing_at: '2027-01-23T01:00:00Z' };
+    billingMe.mockImplementation(async () => ({ ...me }));
+    syncStorePurchases.mockImplementation(async () => ({ ...me }));
+    await render(<ProManageScreen />);
+    expect(await screen.findByText('다음 결제 2027년 1월 23일')).toBeOnTheScreen();
+    expect(syncStorePurchases).toHaveBeenCalledTimes(1);
+    const resume = async (ms: number) => {
+      now.mockReturnValue(start + ms);
+      await act(async () => {
+        for (const [event, handle] of jest.mocked(AppState.addEventListener).mock.calls) {
+          if (event === 'change') handle('active');
+        }
+      });
+    };
+    await resume(29_999);
+    expect(screen.getByText('다음 결제 1월 23일')).toBeOnTheScreen();
+    expect(syncStorePurchases).toHaveBeenCalledTimes(1);
+    await resume(30_000);
+    expect(syncStorePurchases).toHaveBeenCalledTimes(2);
+    expect(billingMe).toHaveBeenCalledTimes(3);
+  } finally {
+    now.mockRestore();
+  }
 });
 
 test('구독 관리 — 이 기기 스토어 구독이면 PRO · 요금제 · 다음 결제와 스토어 구독 관리 줄이 스토어 화면을 연다(Android 는 이 앱의 정기 결제 목록)', async () => {

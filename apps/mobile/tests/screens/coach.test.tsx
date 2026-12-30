@@ -1,7 +1,7 @@
 import { expect as jestExpect, test } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { useVideoPlayer } from 'expo-video';
-import { ScrollView, TextInput } from 'react-native';
+import { DeviceEventEmitter, Platform, ScrollView, TextInput } from 'react-native';
 
 import CoachScreen from '@/app/coach';
 import { logEvent } from '@/lib/analytics';
@@ -10,7 +10,6 @@ import { clearPractice, getPractice, startPractice, takeContinueOrigin } from '@
 import type { CoachConversation, CoachMessage, CoachStreamCallbacks, CoachTurnResult, PracticeNote } from '@/lib/practice/types';
 
 const mockRouter = { replace: jest.fn(), dismissAll: jest.fn(), dismissTo: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
-let mockKeyboardHeight = 0;
 const mockLoop = {
   getPractice: jest.fn(),
   getConversation: jest.fn(),
@@ -60,7 +59,6 @@ jest.mock('@/lib/notifications', () => ({
   hideForegroundPush: () => () => undefined,
   onPushReceived: () => () => undefined,
 }));
-jest.mock('@/hooks/use-keyboard-height', () => ({ useKeyboardHeight: () => mockKeyboardHeight }));
 jest.mock('@/components/mic-button', () => {
   const { Pressable, Text } = require('react-native');
   return {
@@ -144,7 +142,6 @@ beforeEach(() => {
   jest.clearAllMocks();
   clearPractice();
   takeContinueOrigin();
-  mockKeyboardHeight = 0;
   mockLoop.getPractice.mockResolvedValue({ conversation_id: null });
   mockLoop.startConversation.mockResolvedValue({ conversation: conv(), message: '첫 대사 전에 무엇을 결심했나요?', note: null });
   mockLoop.replyToCoach.mockResolvedValue(turn(ANSWERED));
@@ -228,6 +225,30 @@ describe('대화 시작', () => {
 
     await act(async () => resolveStart(turn(conv())));
     expect(screen.getByText('첫 대사 전에 무엇을 결심했나요?')).toBeOnTheScreen();
+  });
+
+  test('쓰는 중과 확정한 뒤 모두 질문과 힌트를 한 말풍선에 두고 영상 시간만 누를 수 있다', async () => {
+    const text = '왜 멈췄나요?\n힌트: 0:12 눈길을 보세요.';
+    let finish!: (result: CoachTurnResult) => void;
+    mockLoop.startConversation.mockImplementationOnce((_id, _key, callbacks: CoachStreamCallbacks) => {
+      callbacks.onDelta?.('  왜 멈췄나요?\n');
+      callbacks.onDelta?.('힌트: 0:12 눈길을 보세요.  ');
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    begin();
+    await render(<CoachScreen />);
+    const checkText = () => {
+      expect(screen.getByText(text, { normalizer: (value) => value })).toBeOnTheScreen();
+      expect(screen.getAllByText('코치')).toHaveLength(1);
+      return screen.getByRole('button', { name: '0:12부터 영상 보기' });
+    };
+    await fireEvent.press(checkText());
+    expect(useVideoPlayer).toHaveBeenLastCalledWith('file:///take.mp4', expect.any(Function));
+    expect(screen.getByText('0:12부터')).toBeOnTheScreen();
+    await act(async () => finish(turn(conv({ messages: [msg(0, 'coach', `  ${text}  `)] }))));
+    expect(screen.getAllByTestId('coach-bubble-coach')).toHaveLength(1);
+    await fireEvent.press(checkText());
+    expect(logged('video_fold_open')).toEqual([{ screen: 'coach' }]);
   });
 
   test('대화가 먼저 열렸는데 액티 말이 없으면(미리 쓰기 중) 읽기만 하지 않고 시작 요청을 한 번 보낸다(SOMA-780)', async () => {
@@ -392,8 +413,10 @@ describe('답 보내기', () => {
     await fireEvent.changeText(input(), '한 번만');
     const send = screen.getByRole('button', { name: SEND });
     await act(async () => {
-      void fireEvent.press(send);
-      void fireEvent.press(send);
+      // 바깥 act가 화면 갱신을 묶는다. 두 번째 누름 전에도 같은 전송 버튼과 입력이 남아 있다.
+      await fireEvent.press(send);
+      expect(input()).toHaveDisplayValue('한 번만');
+      await fireEvent.press(send);
     });
     expect(mockLoop.replyToCoach).toHaveBeenCalledTimes(1);
   });
@@ -829,14 +852,15 @@ describe('스크롤', () => {
   test('새 질문이 오면 끝으로, 키보드가 뜨면 다시 끝으로 내린다', async () => {
     jest.useFakeTimers();
     begin();
-    const view = await render(<CoachScreen />);
+    await render(<CoachScreen />);
     await act(async () => jest.advanceTimersByTime(50));
     expect(screen.getByText('첫 대사 전에 무엇을 결심했나요?')).toBeOnTheScreen();
     expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: true });
 
     scrollToEnd.mockClear();
-    mockKeyboardHeight = 320;
-    await view.rerender(<CoachScreen />);
+    // 컴파일하면 부모를 다시 그려도 같은 자식은 건너뛴다. 실제로 키보드 높이를 바꾸는 신호를 보낸다.
+    const show = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    await act(async () => DeviceEventEmitter.emit(show, { endCoordinates: { height: 320 } }));
     await act(async () => jest.advanceTimersByTime(80));
     expect(scrollToEnd).toHaveBeenCalledWith({ animated: true });
   });

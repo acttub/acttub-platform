@@ -31,15 +31,14 @@ export function useSpotlightTarget(id: string) {
     });
   }, [id]);
 
-  useEffect(() => registerMeasure(id, measure), [id, measure]);
-
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const unregister = registerMeasure(id, measure);
+    return () => {
+      unregister();
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       clearTargetRect(id);
-    },
-    [id],
-  );
+    };
+  }, [id, measure]);
 
   return { ref, onLayout: measure };
 }

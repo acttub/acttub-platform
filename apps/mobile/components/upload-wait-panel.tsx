@@ -2,15 +2,12 @@ import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AdSlot } from '@/components/ad-slot';
-import { PrimaryButton, TextButton } from '@/components/ui/buttons';
-import { CtaBar } from '@/components/ui/cta-bar';
 import { InfoBanner } from '@/components/ui/info-banner';
 import { MASCOT, MASCOT_SIZE } from '@/components/ui/mascot';
-import { StatusScreen } from '@/components/ui/status-screen';
+import { UploadPrepareFailed } from '@/components/upload-prepare-failed';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
-import { videoErrorMessage } from '@/lib/library/video-checks';
 
 /**
  * 「새 연습 · 영상 올리는 중」(SOMA-817, pen upload.wait-panel) — 영상이 다 올라가기를 기다리는 한 장.
@@ -18,17 +15,7 @@ import { videoErrorMessage } from '@/lib/library/video-checks';
  * 실패하면 StatusScreen 오류 틀에 아래 바 「나중에 할게요」(뒤로 가기와 같은 길) 위 · 「다시 올리기」 아래.
  */
 export function UploadWaitPanel({ error, onLater, onRetry }: { error: string | null; onLater: () => void; onRetry: () => void }) {
-  if (error) {
-    return (
-      <View style={styles.root}>
-        <StatusScreen title={t('upload.waitFailedTitle')} body={videoErrorMessage(error)} />
-        <CtaBar safeBottom={false}>
-          <TextButton label={t('upload.waitLater')} phLabel="upload_wait_later" onPress={onLater} />
-          <PrimaryButton label={t('upload.waitRetry')} phLabel="upload_wait_retry" onPress={onRetry} />
-        </CtaBar>
-      </View>
-    );
-  }
+  if (error) return <UploadPrepareFailed error={error} onLater={onLater} onRetry={onRetry} />;
   return (
     <View style={styles.root}>
       <View style={styles.body}>

@@ -1,10 +1,12 @@
 import type { Schema } from '@/lib/api/schema';
-import type { components } from './api/v2-schema';
+import type { Practice } from '@/lib/practice/types';
 import { translateList } from './i18n.ts';
 
 /** 연습한 날(한국 시간)과 그날의 종류별 횟수 — GET /v2/practices/days. */
 export type PracticeDays = Schema<'PracticeDays'>;
-export type PracticeDayCount = components['schemas']['PracticeDayCount'];
+export type PracticeDayCount = Schema<'PracticeDayCount'>;
+
+export type PracticeTime = Pick<Practice, 'created_at'>;
 
 export type ActivityDay = {
   /** 로컬 자정 기준 날짜 키 (YYYY-M-D). */
@@ -16,19 +18,9 @@ export type ActivityDay = {
   isFuture: boolean;
 };
 
-export type WeekActivity = {
-  days: ActivityDay[];
-};
-
 /** 로컬 자정 기준 날짜 키. Date 객체 비교를 문자열 비교로 바꿔 타임존 흔들림을 없앤다. */
 export function dayKey(d: Date): string {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-}
-
-function startOfDay(d: Date): Date {
-  const copy = new Date(d.getTime());
-  copy.setHours(0, 0, 0, 0);
-  return copy;
 }
 
 /**
@@ -36,9 +28,9 @@ function startOfDay(d: Date): Date {
  * 요일이라 월~일 고정 순서가 아니다. 모두 오늘까지라 미래 칸은 없다.
  */
 export function buildRecentActivity(
-  records: readonly { created_at: string }[],
+  records: readonly PracticeTime[],
   now: Date = new Date(),
-): WeekActivity {
+) {
   const counts = new Map<string, number>();
   for (const record of records) {
     const at = new Date(record.created_at);
@@ -46,7 +38,8 @@ export function buildRecentActivity(
     const key = dayKey(at);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const today = startOfDay(now);
+  const today = new Date(now.getTime());
+  today.setHours(0, 0, 0, 0);
   const days: ActivityDay[] = [];
   for (let back = 6; back >= 0; back--) {
     // 날짜 빼기는 setDate 로 — 서머타임이 있는 곳에서도 하루씩 정확히 옮긴다.
@@ -68,11 +61,15 @@ export function kstNoon(day: string): string {
  * days 는 buildRecentActivity 결과(하루 하나로 합친 날짜라 0/1), counts 는 서버가 센 날마다의 종류별 횟수다.
  */
 export function withPracticeCounts(days: readonly ActivityDay[], counts: readonly PracticeDayCount[]): ActivityDay[] {
-  const byDay = new Map(counts.map((c) => [dayKey(new Date(kstNoon(c.day))), practiceTotal([c])]));
+  const byDay = new Map(counts.map((c) => [dayKey(new Date(kstNoon(c.day))), practiceCount(c)]));
   return days.map((d) => ({ ...d, count: Math.max(d.count > 0 ? 1 : 0, byDay.get(d.key) ?? 0) }));
+}
+
+export function practiceCount({ coaching, reading, challenge }: Omit<PracticeDayCount, 'day'>): number {
+  return coaching + reading + challenge;
 }
 
 /** 「연습 1회」를 모두 몇 번 했나. */
 export function practiceTotal(counts: readonly PracticeDayCount[]): number {
-  return counts.reduce((sum, c) => sum + c.coaching + c.reading + c.challenge, 0);
+  return counts.reduce((sum, c) => sum + practiceCount(c), 0);
 }

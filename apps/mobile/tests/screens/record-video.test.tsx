@@ -6,8 +6,10 @@ import { AppState, Linking, Platform } from 'react-native';
 import RecordVideoScreen from '@/app/record-video';
 import { trackTemporaryDeviceFile } from '@/lib/account-files';
 import { logEvent } from '@/lib/analytics';
+import { getAppConfig, setAppConfig } from '@/lib/app-config';
 import { api } from '@/lib/api';
 import { saveRecordingToLibrary } from '@/lib/library/library-runner';
+import { VIDEO_MAX_MS } from '@/lib/library/video-checks';
 import { takePickedVideo } from '@/lib/practice/picked-video';
 import { setRecordScript, takeRecordScript } from '@/lib/practice/record-script';
 import { peekRecordedVideo, takeRecordedVideo } from '@/lib/recorded-video';
@@ -379,6 +381,7 @@ describe('기본 촬영 화면', () => {
     expect(screen.getByText('quality:720p@2000000')).toBeOnTheScreen();
     await startRecording();
     // iOS 는 코덱을 정해야 비트레이트가 먹는다.
+    expect(VIDEO_MAX_MS).toBe(300_000);
     expect(mockCamera.recordAsync).toHaveBeenCalledWith({ maxDuration: 300, codec: 'avc1' });
     expect(screen.getByText('0:00 / 5:00')).toBeOnTheScreen();
     expect(screen.getByText('5분 남았어요')).toBeOnTheScreen();
@@ -721,6 +724,23 @@ describe('챌린지 촬영', () => {
     await render(<RecordVideoScreen />);
     expect(screen.queryByText('오늘의 대사')).not.toBeOnTheScreen();
     expect(screen.getByText('0:00 / 1:00')).toBeOnTheScreen();
+  });
+
+  test('챌린지 길이 설정이 늦게 오면 다시 그릴 때 표시와 카메라 상한에 함께 반영한다', async () => {
+    const before = getAppConfig();
+    mockParams = CHALLENGE;
+    await render(<RecordVideoScreen />);
+    expect(screen.getByText('0:00 / 1:00')).toBeOnTheScreen();
+    try {
+      setAppConfig({ ...before, challenge: { ...before.challenge, entryMaxSeconds: 45 } });
+      await fireEvent.press(screen.getByLabelText('카메라 전환'));
+      expect(screen.getByText('0:00 / 0:45')).toBeOnTheScreen();
+      await startRecording();
+      expect(mockCamera.recordAsync).toHaveBeenCalledWith({ maxDuration: 45, codec: 'avc1' });
+      await stopRecording();
+    } finally {
+      setAppConfig(before);
+    }
   });
 
   test('60초 상한으로 찍고 남은 초를 센 뒤, 챌린지 올리기로 간다', async () => {

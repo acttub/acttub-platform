@@ -13,15 +13,21 @@ import { videoErrorMessage } from '@/lib/library/video-checks';
  * 「다른 영상 고르기」는 이 영상을 버리고 고르기로 돌아간다.
  * StatusScreen 오류 틀 + 아래 바(보조 글자 버튼 위 · 주 버튼 아래).
  */
-export function UploadPrepareFailed({ error, onRetry, onOther }: { error: string; onRetry: () => void; onOther: () => void }) {
-  const retry = canRetryUpload(error);
+export function UploadPrepareFailed(props: { error: string; onRetry: () => void } & ({ onLater: () => void } | { onOther: () => void })) {
+  // 이미 기다리는 중이면 영상을 버리지 않고 홈으로 나가거나 올리기를 다시 민다.
+  const waiting = 'onLater' in props;
+  const retry = waiting || canRetryUpload(props.error);
+  const leave = waiting
+    ? { label: t('upload.waitLater'), phLabel: 'upload_wait_later', onPress: props.onLater }
+    : { label: t('uploadFlow.other'), phLabel: 'upload_prepare_other', onPress: props.onOther };
   return (
     <View style={styles.root}>
-      <StatusScreen title={t('uploadFlow.failTitle')} body={videoErrorMessage(error)} />
+      <StatusScreen title={t(waiting ? 'upload.waitFailedTitle' : 'uploadFlow.failTitle')} body={videoErrorMessage(props.error)} />
       <CtaBar safeBottom={false}>
-        {retry && <TextButton label={t('uploadFlow.other')} phLabel="upload_prepare_other" onPress={onOther} />}
-        {retry && <PrimaryButton label={t('uploadFlow.retry')} phLabel="upload_prepare_retry" onPress={onRetry} />}
-        {!retry && <PrimaryButton label={t('uploadFlow.other')} phLabel="upload_prepare_other" onPress={onOther} />}
+        {retry && <TextButton {...leave} />}
+        {retry ? (
+          <PrimaryButton label={t(waiting ? 'upload.waitRetry' : 'uploadFlow.retry')} phLabel={waiting ? 'upload_wait_retry' : 'upload_prepare_retry'} onPress={props.onRetry} />
+        ) : <PrimaryButton {...leave} />}
       </CtaBar>
     </View>
   );

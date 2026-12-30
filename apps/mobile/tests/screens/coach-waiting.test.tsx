@@ -4,6 +4,7 @@ import { useVideoPlayer } from 'expo-video';
 import { AppState, Platform } from 'react-native';
 
 import CoachScreen from '@/app/coach';
+import { CoachWaiting } from '@/components/coach-waiting';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
@@ -208,6 +209,19 @@ beforeEach(async () => {
 
 afterEach(() => {
   jest.useRealTimers();
+});
+
+test('분석 중 부모가 다시 그려져도 같은 조회를 이어서 마지막 콜백을 한 번 부른다', async () => {
+  let done!: (v: PracticeStatus) => void;
+  getStatus.mockReturnValueOnce(new Promise((resolve) => { done = resolve; }));
+  const first = jest.fn();
+  const last = jest.fn();
+  const view = await render(<CoachWaiting practiceId="p1" preview={false} onReady={first} />);
+  await view.rerender(<CoachWaiting practiceId="p1" preview={false} onReady={last} />);
+  expect(getStatus).toHaveBeenCalledTimes(1);
+  await act(async () => done(status({ stage: 'conversing', analysis_status: 'ready' })));
+  await waitFor(() => expect(last).toHaveBeenCalledTimes(1));
+  expect(first).not.toHaveBeenCalled();
 });
 
 describe('기다리는 동안', () => {

@@ -1,26 +1,27 @@
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { type VideoSource } from 'expo-video';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { AppState, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AdSlot } from '@/components/ad-slot';
 import { useAppDialog } from '@/components/app-dialog';
 import { CoachMessage } from '@/components/coach-message';
 import { CoachVideoRow } from '@/components/coach-video-row';
-import { logFoldOpen, SceneFoldBody } from '@/components/practice-chrome';
 import { CoachingLimitSheet } from '@/components/pro-ui';
 import { PrimaryButton, TextButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { InfoBanner } from '@/components/ui/info-banner';
 import { StatusScreen } from '@/components/ui/status-screen';
+import { Screen } from '@/components/ui/screen';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
+import { useLatestRef } from '@/hooks/use-latest-ref';
+import { useOnMount } from '@/hooks/use-on-mount';
 import { useWaitExit } from '@/hooks/use-wait-exit';
 import { logEvent } from '@/lib/analytics';
 import { pendingAnalysisStore } from '@/lib/analysis-storage';
 import { api } from '@/lib/api';
-import { errorStatus } from '@/lib/api-request';
+import { errorCode, errorStatus } from '@/lib/api-request';
 import { useAuth } from '@/lib/auth';
 import { translate as t, translateList } from '@/lib/i18n';
 import { localCopyFor } from '@/lib/library/library-runner';
@@ -36,10 +37,11 @@ import {
   watchAnalysis,
 } from '@/lib/practice/analysis-run';
 import { startPractice } from '@/lib/practice/session-state';
-import { resolveStartFailure } from '@/lib/practice/start-session';
+import { resolvePracticeRejection } from '@/lib/practice/start-session';
 import type { PracticeDetail, PracticeStatus } from '@/lib/practice/types';
 import { previewVideoSource } from '@/lib/preview-video';
 import { newRequestId } from '@/lib/request-id';
+import { runTask } from '@/lib/run-task';
 import { openAhead } from '@/lib/open-ahead';
 import { useFullScreenAd } from '@/lib/full-screen-ad';
 
@@ -77,11 +79,10 @@ export function CoachWaiting({
   const { user } = useAuth();
   const { confirm, alert, dialog } = useAppDialog();
   // 부모가 그릴 때마다 새 함수를 넘겨도 조회를 다시 시작하지 않게 ref 로 든다.
-  const onReadyRef = useRef(onReady);
-  onReadyRef.current = onReady;
+  const onReadyRef = useLatestRef(onReady);
 
   const [status, setStatus] = useState<PracticeStatus | null>(null);
-  const [detail, setDetail] = useState<PracticeDetail | null>(null);
+  const [rootId, setRootId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** 다시 시도하다 영상이 이미 지워진 것을 알았다 — 같은 영상으로는 더 할 수 없다. */
   const [videoGone, setVideoGone] = useState(false);
@@ -102,10 +103,7 @@ export function CoachWaiting({
 
   // 분석을 기다리기 시작할 때 전면 광고(SOMA-1085) — 들어올 때 한 번.
   const showFullScreenAd = useFullScreenAd();
-  useEffect(() => {
-    void showFullScreenAd('analyzing_wait_full');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useOnMount(() => void showFullScreenAd('analyzing_wait_full'));
   // 영상 보는 중에 뒤로 가면 코칭 탭 첫 화면으로 간다(10-27 정함). 분석은 서버에서 계속되고 끝나면 완료 푸시가 온다.
   // iOS 밀어서 나가기는 막지 않고 아래 화면으로 내려간다(SOMA-966). 화면 안 버튼은 그대로 코칭 탭으로 간다.
   // 프로필·홈에서 바로 연 하던 코칭이면 들어온 탭으로 돌아간다(SOMA-1002).
@@ -124,17 +122,13 @@ export function CoachWaiting({
       if (!practiceId || finishedRef.current) return;
       const opened = firstLook ? await openedRef.current : null;
       const loaded = opened && opened.stage !== 'analyzing' ? opened : await api.getPractice(practiceId, { signal }).catch(() => null);
-      if (!loaded || signal.aborted) {
-        if (!signal.aborted) setError(t('analyzing.statusUnavailable'));
-        return;
-      }
+      if (signal.aborted) return;
+      if (!loaded) return setError(t('analyzing.statusUnavailable'));
       if (loaded.conversation_id) openAhead.coach(practiceId, loaded.conversation_id, loaded.stage === 'closed');
       const [video] = await Promise.all([watchableVideo(loaded), forgetPending()]);
       const notice = analysis ? analysisPartialNotice(analysis) : null;
       if (notice) await alert({ title: t('analysis.partialTitle'), message: notice });
-      if (signal.aborted) {
-        return;
-      }
+      if (signal.aborted) return;
       finishedRef.current = true;
       startPractice({
         practiceId,
@@ -156,7 +150,7 @@ export function CoachWaiting({
       }
       onReadyRef.current();
     },
-    [alert, forgetPending, practiceId],
+    [alert, forgetPending, onReadyRef, practiceId],
   );
 
   /** 상태를 읽기 시작한다. 이미 읽고 있으면 그것을 멈추고 지금 상태부터 다시 읽는다. */
@@ -199,10 +193,11 @@ export function CoachWaiting({
     if (outcome.kind === 'error') setError(t('analyzing.statusUnavailable'));
   }, [enterCoach, practiceId, preview]);
 
-  useEffect(() => {
+  // 계정 정보나 콜백이 바뀌어도 같은 회차를 다시 열지 않는다.
+  const openPractice = useEffectEvent(() => {
     if (preview) {
       const seed = (require('@/lib/ui-preview') as typeof import('@/lib/ui-preview')).seedPreviewAnalyzing();
-      setDetail(seed.detail);
+      setRootId(seed.detail.root_id);
       setVideoUri(previewVideoSource());
       return;
     }
@@ -223,7 +218,7 @@ export function CoachWaiting({
     openedRef.current = opened.catch(() => null);
     void opened
       .then(async (loaded) => {
-        setDetail(loaded);
+        setRootId(loaded.root_id);
         const video = await watchableVideo(loaded);
         setVideoUri(video.videoUri || video.playbackUrl);
       })
@@ -235,24 +230,22 @@ export function CoachWaiting({
       controllerRef.current?.abort();
       controllerRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [practiceId]);
+  });
+  useEffect(() => openPractice(), [practiceId]);
 
   // 화면을 떠나면 조회만 멈춘다(작업은 서버에서 계속 돈다). 돌아오면 기다리지 않고 다시 읽는다.
   // 이 화면을 보는 동안에는 이 연습의 분석 완료 알림을 배너로 띄우지 않는다(화면이 바로 결과를
   // 읽는다). 다른 화면으로 가면 풀려서 알림이 뜬다.
+  const matchesPush = useCallback((data: unknown) => analysisPushTarget(data)?.practiceId === practiceId, [practiceId]);
   useFocusEffect(
     useCallback(() => {
       void run();
-      const showPushAgain =
-        practiceId && !preview
-          ? hideForegroundPush((data) => analysisPushTarget(data)?.practiceId === practiceId)
-          : undefined;
+      const showPushAgain = practiceId && !preview ? hideForegroundPush(matchesPush) : undefined;
       return () => {
         controllerRef.current?.abort();
         showPushAgain?.();
       };
-    }, [run, practiceId, preview]),
+    }, [run, practiceId, preview, matchesPush]),
   );
 
   // 배경에서 돌아온 직후에도 다음 조회를 기다리지 않는다.
@@ -267,10 +260,9 @@ export function CoachWaiting({
   useEffect(() => {
     if (!practiceId || preview) return;
     return onPushReceived((data) => {
-      const target = analysisPushTarget(data);
-      if (target?.practiceId === practiceId) void run();
+      if (matchesPush(data)) void run();
     });
-  }, [practiceId, preview, run]);
+  }, [practiceId, preview, run, matchesPush]);
 
   useEffect(() => {
     if (error) return;
@@ -279,7 +271,7 @@ export function CoachWaiting({
   }, [error]);
 
   /** "그만두기" — 작업을 취소로 끝낸다. 영상은 그대로 두고 연습을 숨기지 않는다. */
-  const stop = useCallback(async () => {
+  const stop = async () => {
     if (!practiceId || stopping) return;
     const ok = await confirm({
       title: t('analyzing.stopTitle'),
@@ -291,142 +283,121 @@ export function CoachWaiting({
     if (!ok) return;
     setStopping(true);
     controllerRef.current?.abort();
-    try {
-      await cancelAnalysis(practiceId, (id) => api.cancelPractice(id));
-      await forgetPending();
-      finishedRef.current = true;
-      logEvent('analysis_cancelled', {});
-      router.dismissTo('/(tabs)');
-    } catch {
-      setError(t('analyzing.stopFailed'));
-    } finally {
-      setStopping(false);
-    }
-  }, [confirm, forgetPending, practiceId, router, stopping]);
+    await runTask(
+      async () => {
+        await cancelAnalysis(practiceId, api.cancelPractice);
+        await forgetPending();
+        finishedRef.current = true;
+        logEvent('analysis_cancelled', {});
+        router.dismissTo('/(tabs)');
+      },
+      () => setError(t('analyzing.stopFailed')),
+      () => setStopping(false),
+    );
+  };
 
   /** 실패한 회차를 다시 시도한다 — 새 작업이 생기고 stage 가 analyzing 으로 돌아간다. */
-  const retry = useCallback(async () => {
+  const retry = () => {
     if (!practiceId || retrying) return;
-    if (analysisRecoveryAction(status) === 'reload') {
-      void run();
-      return;
-    }
+    if (analysisRecoveryAction(status) === 'reload') return void run();
     setRetrying(true);
-    try {
-      retryRequestId.current ??= newRequestId();
-      await api.retryPracticeAnalysis(practiceId, { requestId: retryRequestId.current });
-      retryRequestId.current = null;
-      setStatus(null);
-      void run();
-    } catch (e) {
-      const code = e !== null && typeof e === 'object' ? (e as { code?: string }).code : null;
-      if (code === 'analysis_not_failed') {
+    return runTask(
+      async () => {
+        const requestId = retryRequestId.current ?? newRequestId();
+        retryRequestId.current = requestId;
+        await api.retryPracticeAnalysis(practiceId, { requestId });
         retryRequestId.current = null;
+        setStatus(null);
         void run();
-      } else if (code === 'video_not_ready') {
-        setVideoGone(true);
-        setError(t('start.videoGone'));
-      } else if (code === 'practice_in_progress') {
-        const next = await resolveStartFailure(e, detail?.root_id ?? practiceId);
+      },
+      async (e) => {
+        const code = errorCode(e);
+        if (code === 'analysis_not_failed' || code === 'request_fingerprint_mismatch') {
+          retryRequestId.current = null;
+          if (code === 'analysis_not_failed') void run();
+          else setError(t('errors.requestChanged'));
+          return;
+        }
+        const next = await resolvePracticeRejection(code, rootId ?? practiceId);
+        if (!next) return setError(t('analyzing.retryFailed'));
+        if (code === 'video_not_ready') setVideoGone(true);
         if (next.go === 'coach') router.replace({ pathname: '/coach', params: { practiceId: next.practiceId } });
-        else setError(t('start.inProgressBody'));
-      } else if (code === 'guest_daily_analysis_limit') {
-        setError(t('start.dailyLimit'));
-      } else if (code === 'free_daily_coaching_limit') {
-        setLimited(true);
-      } else if (code === 'request_fingerprint_mismatch') {
-        retryRequestId.current = null;
-        setError(t('errors.requestChanged'));
-      } else {
-        setError(t('analyzing.retryFailed'));
-      }
-    } finally {
-      setRetrying(false);
-    }
-  }, [detail?.root_id, practiceId, retrying, router, run, status]);
+        else if (next.go === 'pro') setLimited(true);
+        else setError(next.text);
+      },
+      () => setRetrying(false),
+    );
+  };
 
   const jobStatus = status?.job?.status ?? 'pending';
   const stageText = jobStatus === 'pending' ? t('analyzing.queued') : translateList('analyzing.stages')[stage];
   const recovery = videoGone ? 'new_video' : analysisRecoveryAction(status);
 
-  // 실패는 말풍선 안 빨간 글 대신 StatusScreen/Error — 할 수 있는 행동 하나, 나가기는 머리의 뒤로.
-  if (error) {
-    return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <Stack.Screen options={{ title: t('coach.fallbackTitle'), headerShadowVisible: false }} />
-        <StatusScreen
-          title={t('analyzing.errorTitle')}
-          body={recovery === 'reload' || recovery === 'reanalyze' ? `${error} ${t('analyzing.errorBody')}` : error}
-          primary={
-            recovery === 'none'
-              ? { label: t('analyzing.leaveLater'), onPress: () => router.dismissTo('/(tabs)'), phLabel: 'analyzing_leave_later' }
-              : recovery === 'new_video'
-                ? { label: t('uploadFlow.other'), onPress: () => void forgetPending().then(() => router.replace('/upload')), phLabel: 'analyzing_new_video' }
-                : { label: t('common.retry'), onPress: () => void retry(), loading: retrying, phLabel: 'analyzing_retry' }
-          }
-        />
-        <CoachingLimitSheet
-          visible={limited}
-          onClose={() => setLimited(false)}
-          from="retry"
-          onRewarded={() => {
-            setLimited(false);
-            void retry();
-          }}
-        />
-        {dialog}
-      </SafeAreaView>
-    );
-  }
-
+  // 기다리는 동안 제목은 대화 화면의 대체 제목 그대로다. 실패하면 할 수 있는 행동 하나를 보인다.
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      {/* 기다리는 동안은 장면·묶음 제목을 보이지 않는다 — 대화 화면의 대체 제목 그대로다. */}
-      <Stack.Screen options={{ title: t('coach.fallbackTitle'), headerShadowVisible: false }} />
-      <ScrollView contentContainerStyle={styles.body}>
-        <CoachVideoRow
-          open={sceneOpen}
-          sub={t('coach.videoHint')}
-          onPress={() => {
-            if (!sceneOpen) logFoldOpen('analyzing');
-            setSceneOpen((was) => !was);
-          }}
-        />
-        <SceneFoldBody open={sceneOpen} videoUri={videoUri} track="analyzing" />
+    <Screen edges={['bottom']} header={<Stack.Screen options={{ title: t('coach.fallbackTitle'), headerShadowVisible: false }} />}>
+      {error ? (
+        <>
+          <StatusScreen
+            title={t('analyzing.errorTitle')}
+            body={recovery === 'reload' || recovery === 'reanalyze' ? `${error} ${t('analyzing.errorBody')}` : error}
+            primary={
+              recovery === 'none'
+                ? { label: t('analyzing.leaveLater'), onPress: () => router.dismissTo('/(tabs)'), phLabel: 'analyzing_leave_later' }
+                : recovery === 'new_video'
+                  ? { label: t('uploadFlow.other'), onPress: () => void forgetPending().then(() => router.replace('/upload')), phLabel: 'analyzing_new_video' }
+                  : { label: t('common.retry'), onPress: () => void retry(), loading: retrying, phLabel: 'analyzing_retry' }
+            }
+          />
+          <CoachingLimitSheet
+            visible={limited}
+            onClose={() => setLimited(false)}
+            from="retry"
+            onRewarded={() => {
+              setLimited(false);
+              void retry();
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <ScrollView contentContainerStyle={styles.body}>
+            <CoachVideoRow open={sceneOpen} videoUri={videoUri} track="analyzing" onPress={() => setSceneOpen((was) => !was)} />
 
-        {/* 코치 말풍선 자리에서 기다린다(pen 09 「질문 대화 · 영상 보는 중」). */}
-        <CoachMessage>
-          <View style={styles.watchingBox} accessibilityLiveRegion="polite">
-            <View style={styles.typingRow}>
-              <Text style={styles.watching}>{t('coach.watching')}</Text>
-            </View>
-            <Text style={styles.stageText}>{stageText}</Text>
-          </View>
-        </CoachMessage>
-      </ScrollView>
+            {/* 코치 말풍선 자리에서 기다린다(pen 09 「질문 대화 · 영상 보는 중」). */}
+            <CoachMessage>
+              <View style={styles.watchingBox} accessibilityLiveRegion="polite">
+                <View style={styles.typingRow}>
+                  <Text style={styles.watching}>{t('coach.watching')}</Text>
+                </View>
+                <Text style={styles.stageText}>{stageText}</Text>
+              </View>
+            </CoachMessage>
+          </ScrollView>
 
-      {/* 광고 칸(SOMA-876) — 연습 중 칸이라 무료 사용자 일부만 받는다. 아래 버튼 묶음 바로 위, 24 띄운다. */}
-      <AdSlot slot="analyzing_wait" style={styles.ad} />
+          {/* 광고 칸(SOMA-876) — 연습 중 칸이라 무료 사용자 일부만 받는다. 아래 버튼 묶음 바로 위, 24 띄운다. */}
+          <AdSlot slot="analyzing_wait" style={styles.ad} />
 
-      {/* 아래 바 — 안내 띠, 보조 글자 버튼 「그만두기」 위, 주 버튼 「끝나면 알려 주세요」 맨 아래. */}
-      <CtaBar safeBottom={false}>
-        <InfoBanner title={t('analyzing.leaveTitle')} body={t('analyzing.leaveBody')} style={styles.banner} />
-        <TextButton
-          label={stopping ? t('analyzing.cleaning') : t('analyzing.stopConfirm')}
-          phLabel="analyzing_stop"
-          disabled={stopping}
-          onPress={() => void stop()}
-        />
-        {/* 분석은 서버에서 계속 돌고 끝나면 완료 푸시가 온다(account.notification) — 뒤로 가기와 같은 코칭 탭으로 나간다. */}
-        <PrimaryButton label={t('analyzing.notifyMe')} phLabel="analyzing_notify_me" onPress={leave} />
-      </CtaBar>
+          {/* 아래 바 — 안내 띠, 보조 글자 버튼 「그만두기」 위, 주 버튼 「끝나면 알려 주세요」 맨 아래. */}
+          <CtaBar safeBottom={false}>
+            <InfoBanner title={t('analyzing.leaveTitle')} body={t('analyzing.leaveBody')} style={styles.banner} />
+            <TextButton
+              label={stopping ? t('analyzing.cleaning') : t('analyzing.stopConfirm')}
+              phLabel="analyzing_stop"
+              disabled={stopping}
+              onPress={() => void stop()}
+            />
+            {/* 분석은 서버에서 계속 돌고 끝나면 완료 푸시가 온다(account.notification) — 뒤로 가기와 같은 코칭 탭으로 나간다. */}
+            <PrimaryButton label={t('analyzing.notifyMe')} phLabel="analyzing_notify_me" onPress={leave} />
+          </CtaBar>
+        </>
+      )}
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { paddingTop: space[4], paddingHorizontal: space.gutter, paddingBottom: space[5], gap: space[3] },
   ad: { marginHorizontal: space.gutter, marginBottom: space[3] },
   banner: { marginBottom: space[2] },

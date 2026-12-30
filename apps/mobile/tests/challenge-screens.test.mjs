@@ -91,12 +91,7 @@ test('challenge.browse: 상세는 좋아요순·최신순을 고르고 종료·�
 });
 
 test('challenge.browse: 챌린지 탭은 앱 언어와 상관없이 회원에게 열리고 게스트는 안내를 본다', async () => {
-  const layout = read('app/(tabs)/_layout.tsx');
-  assert.doesNotMatch(layout, /isKorean/);
-  // 탭 제목·읽어 줄 이름은 tab() 묶음이 t(`tabs.<키>`)로 채운다(SOMA-770).
-  // SOMA-1120: 라우트는 challenges 그대로, 탭 이름은 다시 챌린지이고 누름 기록 이름도 예전(tab_challenge) 그대로다.
-  assert.match(layout, /name="challenges"\s*options=\{\{\s*\.\.\.tab\('challenge'\)/);
-  assert.match(layout, /title: t\(`tabs\.\$\{key\}`\)/);
+  // 두 언어의 탭 이름과 챌린지 누름 기록은 tabs-layout 화면 시험에서 확인한다.
   assert.match(read('app/(tabs)/challenges.tsx'), /browseFailureMessage/);
   const { default: ko } = await import('../locales/ko.ts');
   const { default: en } = await import('../locales/en.ts');

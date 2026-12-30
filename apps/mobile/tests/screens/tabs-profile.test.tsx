@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 
+import { palette } from '@/constants/palette';
 import ProfileScreen from '@/app/(tabs)/profile';
 import { setFirstTimeState } from '@/lib/practice/first-time';
 import { api } from '@/lib/api';
@@ -49,6 +50,7 @@ jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: mockUser, profile: { me
 jest.mock('@/lib/api', () => ({
   api: {
     listPracticeGroups: jest.fn(),
+    deletePracticeGroup: jest.fn(),
     listMyChallengeEntries: jest.fn(),
     practiceDays: jest.fn(),
     listSavedEntries: jest.fn(),
@@ -237,6 +239,25 @@ test('다 받은 뒤 바로 돌아오면 다시 받지 않고, 앱이 서버를 
   await refocus();
   expect(listGroups).toHaveBeenCalledTimes(2);
   expect(practiceDays).toHaveBeenCalledTimes(2);
+});
+
+test('연습 카드 메뉴에서 삭제를 확인할 때까지 묶음을 남긴다', async () => {
+  listGroups.mockResolvedValue({ groups: [group('g1', [thisMonth])] });
+  (api.deletePracticeGroup as jest.Mock).mockResolvedValue(undefined);
+  await render(<ProfileScreen />);
+  const menu = await screen.findByRole('button', { name: '기록 메뉴' });
+  expect(menu.props['ph-label']).toBe('profile_practice_menu');
+  await fireEvent.press(menu);
+  const actions = within(screen.getByTestId('anchored-menu'));
+  expect(actions.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual(['전체 보기', '기록에서 숨기기', '삭제']);
+  await fireEvent.press(actions.getByText('삭제'));
+  expect(screen.getByText('이 연습을 삭제할까요?')).toBeOnTheScreen();
+  expect(api.deletePracticeGroup).not.toHaveBeenCalled();
+  const confirm = screen.getByRole('button', { name: '삭제' });
+  expect(confirm).toHaveStyle({ backgroundColor: palette.danger });
+  await fireEvent.press(confirm);
+  expect(api.deletePracticeGroup).toHaveBeenCalledWith('g1');
+  expect(await screen.findByText('아직 연습 기록이 없어요')).toBeOnTheScreen();
 });
 
 test('설정·편집으로 보내고, 탭을 바꾸면 그 카드와 전체 보기로 간다', async () => {

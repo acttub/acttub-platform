@@ -6,7 +6,7 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
 
-// 설정 Pro 카드 왕관 타일과 같은 파랑→보라(settings-pro-card TILE_STOPS) — 홈에서도 같은 Pro 로 읽히게 한다.
+// 홈 배지와 설정의 왕관 타일, 구독 관리 화면이 같은 파랑→보라를 쓴다.
 export const PRO_STOPS = [
   [0, '#6F9CFA'],
   [1, '#7C6BEF'],
@@ -26,7 +26,7 @@ export function HomePlanBadge({ plan, onPress, style }: { plan: 'pro' | 'free'; 
       accessibilityRole="button"
       accessibilityLabel={pro ? t('home.planProA11y') : t('home.planFreeA11y')}
       ph-label={pro ? 'home_plan_pro' : 'home_plan_free'}
-      style={({ pressed }) => [styles.badge, pro ? styles.pro : styles.free, pressed && styles.pressed, style]}>
+      style={({ pressed }) => [styles.badge, !pro && styles.free, pressed && styles.pressed, style]}>
       {pro && <BandGradient stops={PRO_STOPS} horizontal />}
       {pro && <MaterialIcon name="crown-outline" size={14} color={palette.onAccent} />}
       <Text style={[styles.label, pro ? styles.proLabel : styles.freeLabel]}>{pro ? t('home.planPro') : t('home.planFree')}</Text>
@@ -44,7 +44,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     overflow: 'hidden',
   },
-  pro: {},
   free: { borderWidth: 1, borderColor: palette.border, backgroundColor: palette.bg },
   pressed: { opacity: 0.85 },
   label: { ...type.micro, letterSpacing: 0.6 },

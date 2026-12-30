@@ -199,3 +199,22 @@ test('당겨서 새로고침하면 다시 받는다', async () => {
   expect(getAuditions).toHaveBeenCalledTimes(2);
   expect(titles()).toEqual(['연극 앙상블']);
 });
+
+test('한국 시간 자정을 넘겨 다시 그리면 새 요청 없이 마감을 다시 계산한다', async () => {
+  jest.useFakeTimers({ now: new Date('2026-12-31T23:59:59+09:00') });
+  try {
+    getAuditions.mockResolvedValue({ items: [
+      posting({ id: 'first', title: '오늘까지', apply_end: '2026-12-31' }),
+      posting({ id: 'next', title: '내일까지', apply_end: '2027-01-01' }),
+    ] });
+    const view = await render(<AuditionBoard bottomSpace={0} />);
+    expect(await screen.findByText(/D-DAY/)).toBeOnTheScreen();
+    jest.setSystemTime(new Date('2027-01-01T00:00:01+09:00'));
+    await view.rerender(<AuditionBoard bottomSpace={0} />);
+    expect(titles()).toEqual(['내일까지']);
+    expect(screen.getByText('D-DAY')).toBeOnTheScreen();
+    expect(getAuditions).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});

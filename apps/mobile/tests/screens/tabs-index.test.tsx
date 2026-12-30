@@ -763,6 +763,26 @@ describe('마감 임박과 이번 주 연습', () => {
     expect(mockRouter.push).toHaveBeenLastCalledWith('/admissions');
   });
 
+  test('다시 그릴 때 한국 날짜로 마감된 입시 일정을 뺀다', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-31T23:59:59+09:00') });
+    try {
+      practiced();
+      mockAuth.profile = { me: { id: 'u1', profile: { experience: 'exam_prep', birth_date: null } } };
+      (api.admissions as jest.Mock).mockResolvedValue({
+        ...admissionsPayload,
+        notices: [{ ...admissionsPayload.notices[0], apply_end: '2026-12-31' }],
+      });
+      const view = await render(<HomeScreen />);
+      expect(await screen.findByText('한국예술종합학교')).toBeOnTheScreen();
+      jest.setSystemTime(new Date('2027-01-01T00:00:01+09:00'));
+      await view.rerender(<HomeScreen />);
+      expect(screen.queryByText('연기 입시')).not.toBeOnTheScreen();
+      expect(api.admissions).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('공고를 못 받으면 마감 구역은 그리지 않고 나머지 홈은 그대로다(pen P1.3)', async () => {
     practiced();
     (api.auditions as jest.Mock).mockRejectedValue(new Error('down'));

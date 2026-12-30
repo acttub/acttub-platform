@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEve
 
 import { useLoad } from '@/hooks/use-load';
 import { useKeptChange } from '@/hooks/use-focus-load';
-import { useAppDialog } from '@/components/app-dialog';
+import { useAppDialog, type DialogAction } from '@/components/app-dialog';
 import { pt } from '@/components/ui/anchored-menu';
 import { Button, PrimaryButton, TextButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
@@ -27,6 +27,7 @@ import { deleteVideo } from '@/lib/library/delete-video';
 import { translate as t } from '@/lib/i18n';
 import { groupTitle, roundSummary } from '@/lib/practice/groups';
 import { visibleMessages } from '@/lib/practice/coach';
+import { practiceGroupMenu } from '@/lib/practice-group-menu';
 import { practiceGroupActions } from '@/lib/practice/group-actions';
 import { continueActionFor, continueActionLabel } from '@/lib/practice/resume';
 import { setContinueOrigin } from '@/lib/practice/session-state';
@@ -59,7 +60,7 @@ const CONTINUE_STEPS: SpotlightStep[] = [{ target: TARGET.groupContinue, text: '
 export default function PracticeGroupScreen() {
   const router = useRouter();
   const { rootId } = useLocalSearchParams<{ rootId?: string }>();
-  const { confirm, alert, sheet, dialog } = useAppDialog();
+  const dialogs = useAppDialog();
   // 목록에서 이미 받은 묶음이 있으면 그것으로 먼저 그린다.
   const [cached] = useState(
     () => lastRead<{ groups: PracticeGroupDetail[] }>('practiceGroups')?.groups.find((g) => g.root_id === rootId) ?? null,
@@ -127,22 +128,9 @@ export default function PracticeGroupScreen() {
     router.push('/upload');
   };
 
-  const actions = practiceGroupActions({ confirm, alert });
-  /** 숨기거나 지우면 돌아갈 목록이 있을 때 그 목록으로 간다. */
-  const hideGroup = async () => {
-    const hidden = group && (await actions.hide(group));
-    if (!hidden) return;
-    if (router.canGoBack()) router.back();
-    else setGroup(hidden);
-  };
   const unhideGroup = async () => {
-    const next = group && (await actions.setHidden(group, false));
+    const next = group && (await practiceGroupActions(dialogs).setHidden(group, false));
     if (next) setGroup(next);
-  };
-  const deleteGroup = async () => {
-    if (!group || !(await actions.remove(group))) return;
-    if (router.canGoBack()) router.back();
-    else router.replace('/history');
   };
 
   const rename = async (title: string) => {
@@ -153,28 +141,31 @@ export default function PracticeGroupScreen() {
   /** 영상 지우기 — 회차·노트·대화는 남기고 영상 파일만 파기한다(practice.library 「파일만 파기」). */
   const purgeVideo = async () => {
     if (!group?.video_id) return;
-    if (!(await deleteVideo({ confirm, alert }, group.video_id, true))) return;
-    void alert({ title: t('history.purgeDone') });
+    if (!(await deleteVideo(dialogs, group.video_id, true))) return;
+    void dialogs.alert({ title: t('history.purgeDone') });
     void load();
   };
 
-  const openMenu = (e?: GestureResponderEvent) =>
-    void sheet({
-      anchor: pt(e),
-      title: t('history.menuTitle'),
-      actions: [
-        { label: t('history.menuRename'), icon: 'edit-2', afterClose: true, onPress: () => setRenameOpen(true) },
-        { label: t('history.menuHide'), icon: 'eye-off', onPress: () => void hideGroup() },
-        // 피드백 요청(SOMA-1307) — 이 묶음의 영상 하나만 들고 간다. 파일을 파기한 영상은 보낼 수 없다.
-        ...(group?.video_id && video && !video.purged
-          ? [{ label: t('feedbackRequest.menuFeedback'), icon: 'message-circle' as const, onPress: () => router.push({ pathname: '/feedback-request', params: { videoId: group.video_id } }) }]
-          : []),
-        ...(group?.video_id && !video?.purged
-          ? [{ label: t('history.menuPurge'), icon: 'video-off' as const, destructive: true, onPress: () => void purgeVideo() }]
-          : []),
-        { label: t('history.menuDelete'), icon: 'trash-2' as const, destructive: true, onPress: () => void deleteGroup() },
-      ],
+  const openMenu = (e?: GestureResponderEvent) => {
+    if (!group) return;
+    const videoActions: DialogAction[] = [];
+    const videoId = group.video_id;
+    // 피드백 요청은 영상이 있는지 확인한 뒤에만, 파일 파기는 확인 중에도 할 수 있다.
+    if (videoId && !video?.purged) {
+      if (video) videoActions.push({
+        label: t('feedbackRequest.menuFeedback'), icon: 'message-circle',
+        onPress: () => router.push({ pathname: '/feedback-request', params: { videoId } }),
+      });
+      videoActions.push({ label: t('history.menuPurge'), icon: 'video-off', destructive: true, onPress: () => void purgeVideo() });
+    }
+    practiceGroupMenu(dialogs, group, pt(e), {
+      rename: () => setRenameOpen(true),
+      videoActions,
+      // 돌아갈 목록이 없으면 숨긴 묶음은 그대로 보이고 삭제한 묶음은 기록으로 보낸다.
+      onHidden: (hidden) => router.canGoBack() ? router.back() : setGroup(hidden),
+      onDeleted: () => router.canGoBack() ? router.back() : router.replace('/history'),
     });
+  };
 
   /** 펼친 대화 — 코치는 왼쪽 bg-soft 말풍선(마스코트 머리), 나는 오른쪽 blue-deep 말풍선. 대화 줄 바로 아래에 붙는다. */
   const renderOpen = (id: string, slot: 'last' | 'round' = 'round') => {
@@ -330,7 +321,7 @@ export default function PracticeGroupScreen() {
         onClose={() => setRenameOpen(false)}
       />
       <PracticeVideoModal uri={playing ? video?.url ?? null : null} onClose={() => setPlaying(false)} />
-      {dialog}
+      {dialogs.dialog}
       <SpotlightGuide
         visible={guideOpen}
         topic="group"

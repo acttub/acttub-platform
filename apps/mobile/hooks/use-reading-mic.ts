@@ -79,6 +79,21 @@ export async function requestMicPermission(): Promise<'granted' | 'denied' | 'bl
   }
 }
 
+async function stopRecording(recorder: ReturnType<typeof useAudioRecorder>) {
+  let durationMs = 0;
+  try {
+    durationMs = recorder.getStatus().durationMillis ?? 0;
+  } catch {
+    durationMs = 0;
+  }
+  try {
+    await recorder.stop();
+    return { uri: recorder.uri ?? null, durationMs };
+  } catch {
+    return { uri: null, durationMs };
+  }
+}
+
 export function useReadingMic(): MicHandle {
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -89,24 +104,13 @@ export function useReadingMic(): MicHandle {
   /** 앞의 여닫기. 녹음기가 하나라 겹쳐 준비하면 안드로이드는 오류를 낸다. */
   const busy = useRef<Promise<unknown>>(Promise.resolve());
 
-  const close = useCallback(async (): Promise<{ uri: string | null; durationMs: number } | null> => {
+  const close = useCallback((): Promise<{ uri: string | null; durationMs: number } | null> => {
     if (timer.current) clearInterval(timer.current);
     timer.current = null;
     detector.current = null;
-    if (!active.current) return null;
+    if (!active.current) return Promise.resolve(null);
     active.current = false;
-    let durationMs = 0;
-    try {
-      durationMs = recorder.getStatus().durationMillis ?? 0;
-    } catch {
-      durationMs = 0;
-    }
-    try {
-      await recorder.stop();
-      return { uri: recorder.uri ?? null, durationMs };
-    } catch {
-      return { uri: null, durationMs };
-    }
+    return stopRecording(recorder);
   }, [recorder]);
 
   const stop = useCallback(() => {
@@ -123,7 +127,8 @@ export function useReadingMic(): MicHandle {
       let recording = false;
       try {
         const perm = await getRecordingPermissionsAsync();
-        if (!perm.granted || mine !== turn.current) return false;
+        if (!perm.granted) return false;
+        if (mine !== turn.current) return false;
         await recorder.prepareToRecordAsync({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
         if (mine === turn.current) {
           recorder.record();

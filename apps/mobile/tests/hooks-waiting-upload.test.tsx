@@ -79,6 +79,25 @@ test('다 올라가면 질문 받기로 새 연습을 시작한다', async () =>
   await waitFor(() => expect(result.current.card).toBeNull());
 });
 
+test('같은 순간 두 번 눌러도 한 번만 시작하고, 거절된 뒤에는 같은 번호로 다시 보낸다', async () => {
+  r.confirmedVideoFor.mockResolvedValue('v1');
+  a.createPractice.mockRejectedValueOnce({ status: 404, code: 'video_not_ready' }).mockResolvedValueOnce({ id: 'pr1' });
+  await rememberWaitingUpload(waiting);
+  const { result } = await renderHook(() => useWaitingUpload());
+  await waitFor(() => expect(result.current.card?.video.state).toBe('ready'));
+  await act(async () => {
+    await Promise.all([result.current.begin(), result.current.begin()]);
+  });
+  expect(a.createPractice).toHaveBeenCalledTimes(1);
+  expect(result.current.busy).toBe(false);
+  expect(result.current.error).toBeTruthy();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+  await act(async () => result.current.begin());
+  expect(a.createPractice.mock.calls[1]).toEqual(a.createPractice.mock.calls[0]);
+  expect(mockRouter.push).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(result.current.card).toBeNull());
+});
+
 test('새 연습 팝업에서 적은 제목은 홈에서 시작할 때도 싣는다', async () => {
   r.confirmedVideoFor.mockResolvedValue('v1');
   a.createPractice.mockResolvedValue({ id: 'pr1' });

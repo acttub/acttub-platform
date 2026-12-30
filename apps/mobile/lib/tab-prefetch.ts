@@ -13,18 +13,14 @@
  * 홈이 이미 받은 묶음·대본 목록·연습한 날은 다시 묻지 않는다. 계정이 바뀌면(로그아웃) 늦게 온 답은 남지 않는다.
  * 서버가 5개씩만 받는 안드로이드 줄을 고려해 호출 수는 적게 둔다: 평소 커뮤니티 2 + 회차 1 + 참여작 1개.
  */
+import type { api } from './api';
 import { lastRead, readGeneration, rememberReadIfCurrent } from './last-reads.ts';
 import type { ScriptCard } from './reading/types.ts';
 import { resumeCandidate, resumeSessionOf } from './reading/redesign-748.ts';
 
 type Script = Pick<ScriptCard, 'id' | 'status' | 'last_practiced_at'>;
 
-export type PrefetchApi = {
-  listChallenges: (params: { tab: 'popular' | 'ended' }) => Promise<unknown>;
-  listReadingScripts: () => Promise<{ scripts: Script[] }>;
-  listReadingSessions: (scriptId: string) => Promise<{ sessions: any[] }>;
-  listMyChallengeEntries: () => Promise<unknown>;
-};
+type PrefetchApi = Pick<typeof api, 'listChallenges' | 'listReadingScripts' | 'listReadingSessions' | 'listMyChallengeEntries'>;
 
 /** 커뮤니티 첫 화면의 인기 목록과 지난주 결과 띠. 받은 답은 api 가 lib/last-reads 에 남긴다. */
 export function prefetchCommunity(api: PrefetchApi): Promise<unknown> {

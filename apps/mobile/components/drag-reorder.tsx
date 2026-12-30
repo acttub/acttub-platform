@@ -1,12 +1,13 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { shadowOverlay } from '@/constants/tokens';
+import { useLatestRef } from '@/hooks/use-latest-ref';
 
 const LONG_PRESS_MS = 300;
 
-type Drag = { id: string; translation: number; shift: number };
+type Drag<T> = { id: string; translation: number; shift: number; order: readonly T[] };
 
 /**
  * 길게 눌러 끌어 순서를 바꾸는 목록(포트폴리오 경력·사진). 끄는 동안 이웃 칸을 절반 넘게 지나면 자리를 바꾸고,
@@ -30,56 +31,47 @@ export function DragReorderList<T extends { id: string }>({
   onReorder: (next: T[]) => void;
   onDragChange?: (dragging: boolean) => void;
 }) {
-  const [order, setOrder] = useState<readonly T[]>(items);
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const sizes = useRef(new Map<string, number>());
-  const live = useRef({ order, drag });
-  live.current = { order, drag };
-  // 끄는 동안만 자리를 바꾼 순서를 보이고, 그 밖에는 넘겨받은 순서(저장 결과·되돌림)를 그대로 그린다.
-  const shown = drag ? order : items;
+  const [drag, setDrag] = useState<Drag<T> | null>(null);
+  const dragRef = useLatestRef(drag);
+  // 끄는 동안만 자리를 바꾼 순서를 보이고, 그 밖에는 저장 결과나 되돌려 받은 순서를 보인다.
+  const shown = drag?.order ?? items;
+
+  // 한 프레임에 이동과 놓기가 이어져도 놓는 순간의 순서를 읽는다.
+  // 제스처가 쓰는 크기와 콜백은 한 번 만들고, 화면은 drag 상태만 그린다.
+  const [session] = useState(() => ({
+    sizes: new Map<string, number>(),
+    read: () => dragRef.current,
+    change(next: Drag<T> | null) {
+      dragRef.current = next;
+      setDrag(next);
+    },
+  }));
 
   const move = (id: string, translation: number) => {
-    const current = live.current.drag;
+    const current = session.read();
     if (!current || current.id !== id) return;
-    const next = [...live.current.order];
+    const next = [...current.order];
     let shift = current.shift;
     let index = next.findIndex((item) => item.id === id);
-    let swapped = true;
-    while (swapped) {
-      swapped = false;
-      const offset = translation - shift;
-      const after = next[index + 1];
-      const before = next[index - 1];
-      const afterSpan = after ? (sizes.current.get(after.id) ?? 0) + gap : 0;
-      const beforeSpan = before ? (sizes.current.get(before.id) ?? 0) + gap : 0;
-      if (after && afterSpan > gap && offset > afterSpan / 2) {
-        [next[index], next[index + 1]] = [next[index + 1], next[index]];
-        shift += afterSpan;
-        index += 1;
-        swapped = true;
-      } else if (before && beforeSpan > gap && offset < -beforeSpan / 2) {
-        [next[index], next[index - 1]] = [next[index - 1], next[index]];
-        shift -= beforeSpan;
-        index -= 1;
-        swapped = true;
-      }
+    // 이웃 칸의 절반을 넘을 때마다 한 칸씩 바꾼다. 크기를 모르는 칸은 건너뛰지 않는다.
+    const direction = translation > shift ? 1 : -1;
+    while (next[index + direction]) {
+      const neighbor = next[index + direction];
+      const span = (session.sizes.get(neighbor.id) ?? 0) + gap;
+      if (!(span > gap && direction * (translation - shift) > span / 2)) break;
+      [next[index], next[index + direction]] = [neighbor, next[index]];
+      shift += direction * span;
+      index += direction;
     }
-    if (shift !== current.shift) {
-      live.current.order = next;
-      setOrder(next);
-    }
-    live.current.drag = { id, translation, shift };
-    setDrag(live.current.drag);
+    session.change({ id, translation, shift, order: shift === current.shift ? current.order : next });
   };
 
   const drop = () => {
-    const { order: finalOrder, drag: current } = live.current;
+    const current = session.read();
     if (!current) return;
-    live.current.drag = null;
-    setDrag(null);
+    session.change(null);
     onDragChange?.(false);
-    const changed = finalOrder.some((item, i) => item.id !== items[i]?.id);
-    if (changed) onReorder([...finalOrder]);
+    if (current.order.some((item, i) => item.id !== items[i]?.id)) onReorder([...current.order]);
   };
 
   return (
@@ -92,9 +84,7 @@ export function DragReorderList<T extends { id: string }>({
           .withTestId(`drag-${item.id}`)
           .onStart(() => {
             onDragChange?.(true);
-            live.current = { order: items, drag: { id: item.id, translation: 0, shift: 0 } };
-            setOrder(items);
-            setDrag(live.current.drag);
+            session.change({ id: item.id, translation: 0, shift: 0, order: items });
           })
           .onUpdate((e) => move(item.id, axis === 'x' ? e.translationX : e.translationY))
           .onFinalize(drop);
@@ -105,7 +95,7 @@ export function DragReorderList<T extends { id: string }>({
             <View
               testID={`drag-item-${item.id}`}
               collapsable={false}
-              onLayout={(e) => sizes.current.set(item.id, axis === 'x' ? e.nativeEvent.layout.width : e.nativeEvent.layout.height)}
+              onLayout={(e) => session.sizes.set(item.id, axis === 'x' ? e.nativeEvent.layout.width : e.nativeEvent.layout.height)}
               style={
                 lifted
                   ? [styles.lifted, { transform: axis === 'x' ? [{ translateX: offset }, { scale: 1.03 }] : [{ translateY: offset }, { scale: 1.02 }] }]

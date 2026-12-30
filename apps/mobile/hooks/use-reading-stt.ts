@@ -1,6 +1,6 @@
 import { Paths } from 'expo-file-system';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { deleteDeviceFile } from '@/lib/account-files';
@@ -120,7 +120,7 @@ export function useReadingStt(): SttHandle {
       callbacks.current?.onEvent('speech_end');
     }, getAppConfig().reading.speechEndGraceMs);
   }, []);
-  const recordings = useRef(createRecordingTracker()).current;
+  const [recordings] = useState(() => createRecordingTracker());
   /** 이번 듣기에서 인식기가 오류를 냈는가 / 글 없이 끝났는가 / 계측을 이미 보냈는가. */
   const errored = useRef(false);
   const endedEmpty = useRef(false);

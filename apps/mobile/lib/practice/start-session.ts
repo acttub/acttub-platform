@@ -59,12 +59,8 @@ export type StartFailureNext =
   | { go: 'pro' }
   | { go: 'message'; text: string };
 
-/**
- * 시작이 실패한 뒤 할 일. rootId 는 이어하던 묶음이다 — 열린 회차는 묶음마다 하나라 새 시작은 409 를 받지 않는다.
- * fallback 은 까닭을 모를 때의 문구다. 없으면 영상 오류 문구를 쓴다.
- */
-export async function resolveStartFailure(error: unknown, rootId: string | null, fallback?: string): Promise<StartFailureNext> {
-  const code = errorCode(error);
+// 시작·재분석 모두 같은 안내를 하는 서버 거절만 여기서 고른다.
+export async function resolvePracticeRejection(code: string | null, rootId: string | null): Promise<StartFailureNext | null> {
   if (code === 'free_daily_coaching_limit') return { go: 'pro' };
   if (rootId && code === 'practice_in_progress') {
     // 409 의 본문은 코드뿐이라 회차 id 는 묶음에서 읽는다.
@@ -74,7 +70,18 @@ export async function resolveStartFailure(error: unknown, rootId: string | null,
   }
   // 시작은 늘 다 올라간 영상으로 한다 — 그 뒤에 지워진 영상이다.
   if (code === 'video_not_ready') return { go: 'message', text: t('start.videoGone') };
-  if (code === 'guest_daily_analysis_limit' || errorStatus(error) === 429) return { go: 'message', text: t('start.dailyLimit') };
+  if (code === 'guest_daily_analysis_limit') return { go: 'message', text: t('start.dailyLimit') };
+  return null;
+}
+
+/**
+ * 시작이 실패한 뒤 할 일. rootId 는 이어하던 묶음이다 — 열린 회차는 묶음마다 하나라 새 시작은 409 를 받지 않는다.
+ * fallback 은 까닭을 모를 때의 문구다. 없으면 영상 오류 문구를 쓴다.
+ */
+export async function resolveStartFailure(error: unknown, rootId: string | null, fallback?: string): Promise<StartFailureNext> {
+  const next = await resolvePracticeRejection(errorCode(error), rootId);
+  if (next) return next;
+  if (errorStatus(error) === 429) return { go: 'message', text: t('start.dailyLimit') };
   if (isOfflineError(error)) return { go: 'message', text: t('start.offline') };
   return { go: 'message', text: fallback ?? videoErrorMessage(error) };
 }

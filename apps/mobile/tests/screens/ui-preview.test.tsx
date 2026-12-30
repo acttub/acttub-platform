@@ -53,8 +53,22 @@ test('모르는 go 인자는 무시하고 목록만 보여 준다', async () => 
 
 test('배포 빌드에서는 열리지 않는다', async () => {
   (globalThis as unknown as { __DEV__: boolean }).__DEV__ = false;
+  mockParams = { go: 'coach' };
   await render(<UiPreviewScreen />);
 
   expect(screen.getByText('개발 빌드에서만 열려요.')).toBeOnTheScreen();
   expect(screen.queryByText('분석 진행')).not.toBeOnTheScreen();
+  expect(seedPractice).not.toHaveBeenCalled();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+});
+
+test('나중에 들어온 go도 처음 한 번만 연다', async () => {
+  const view = await render(<UiPreviewScreen />);
+  mockParams = { go: 'analyzing' };
+  await view.rerender(<UiPreviewScreen />);
+  mockParams = { go: 'coach' };
+  await view.rerender(<UiPreviewScreen />);
+
+  expect(seedPractice).toHaveBeenCalledTimes(1);
+  expect(mockRouter.push.mock.calls).toEqual([['/coach?preview=1']]);
 });

@@ -1,6 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Share, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 
@@ -12,12 +12,13 @@ import { DoneScreen } from '@/components/ui/done-screen';
 import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useLoad } from '@/hooks/use-load';
+import { useOnMount } from '@/hooks/use-on-mount';
 import { useAppRating } from '@/hooks/use-app-rating';
 import { api } from '@/lib/api';
 import { DEFAULT_NOTIFICATION_SETTINGS } from '@/lib/push-policy';
 import { translate as t } from '@/lib/i18n';
 import { readOptionalPracticeNote } from '@/lib/practice/note';
-import type { PracticeNote } from '@/lib/practice/types';
 import { currentFirstUseOwner, markFirstUseDone } from '@/lib/practice/first-use-graduation';
 import { rememberSessionPracticeDay } from '@/lib/practice-days';
 
@@ -32,49 +33,23 @@ export default function CoachingDoneScreen() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   // 코칭을 노트·일지·마무리까지 가 봤으면 첫 사용자 화면은 졸업이다(SOMA-827). 홈 첫 완료 안내는 코칭 뒤 문구다(SOMA-1292).
-  useEffect(() => {
-    void markFirstUseDone('coach');
-  }, []);
+  useOnMount(() => void markFirstUseDone('coach'));
   const params = useLocalSearchParams<{ practiceId?: string; startedAt?: string }>();
   const practiceId = params.practiceId?.trim() || null;
   const startedAt = params.startedAt?.trim() || null;
-  const [note, setNote] = useState<PracticeNote | null>(null);
   const { after: askRating, element: ratingCard } = useAppRating();
-  const [reminderOn, setReminderOn] = useState(DEFAULT_NOTIFICATION_SETTINGS.evening_reminder);
-
+  const session = useMemo(() => practiceId ? { practiceId, startedAt } : null, [practiceId, startedAt]);
+  const { data: note } = useLoad(session, ({ practiceId }) => readOptionalPracticeNote(api.getPracticeNote, practiceId));
   useEffect(() => {
-    if (!practiceId) return;
-    let alive = true;
-    readOptionalPracticeNote(api.getPracticeNote, practiceId)
-      .then((found) => {
-        // 노트가 있으면 서버도 이 회차를 연습 1회로 센다 — 시작한 날을 메모리에 적어 홈이 서버를 기다리지 않고 불꽃을 띄우게(SOMA-1075).
-        // 그만·영상 아님·생성 실패로 노트가 없거나 시작 시각을 모르면 적지 않는다. 읽기 전에 떠났으면 홈이 서버 기록으로 센다.
-        if (!alive) return;
-        if (found) {
-          rememberSessionPracticeDay(startedAt, currentFirstUseOwner());
-          void askRating({ kind: 'coach', practiceId });
-        }
-        setNote(found);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [askRating, practiceId, startedAt]);
+    // 노트가 있으면 시작한 날을 메모리에 적어 홈에 불꽃을 띄운다(SOMA-1075). 받기 전에 떠났으면 서버 기록으로 센다.
+    if (!note || !practiceId) return;
+    rememberSessionPracticeDay(startedAt, currentFirstUseOwner());
+    void askRating({ kind: 'coach', practiceId });
+  }, [askRating, note, practiceId, startedAt]);
 
-  // 저녁 알림 안내는 알림이 켜져 있을 때만 보인다(pen P16.2). 설정을 못 읽으면 기본값(켜짐)을 쓴다.
-  useEffect(() => {
-    let alive = true;
-    Promise.resolve()
-      .then(() => api.notificationSettings())
-      .then((s) => {
-        if (alive) setReminderOn(s.evening_reminder);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
+  // 저녁 알림 설정을 못 읽으면 기본값(켜짐)을 쓴다.
+  const { data: settings } = useLoad('reminder', () => Promise.resolve().then(() => api.notificationSettings()));
+  const reminderOn = (settings ?? DEFAULT_NOTIFICATION_SETTINGS).evening_reminder;
 
   // 평가 한 줄 칸을 누르면 키보드 위로 올린다.
   const scrollRef = useRef<ScrollViewInstance | null>(null);

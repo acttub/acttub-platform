@@ -1,12 +1,11 @@
+import type { useAppDialog } from '@/components/app-dialog';
 import { api } from '@/lib/api';
 import { translate as t } from '@/lib/i18n';
 import { forgetLocalCopy } from '@/lib/library/library-runner';
 import type { PracticeGroup, PracticeGroupDetail } from '@/lib/practice/types';
+import { runTask } from '@/lib/run-task';
 
-type Dialog = {
-  confirm: (options: { title: string; message: string; confirmLabel: string; destructive?: boolean }) => Promise<boolean>;
-  alert: (options: { title: string; message: string }) => Promise<unknown>;
-};
+type Dialog = Pick<ReturnType<typeof useAppDialog>, 'confirm' | 'alert'>;
 
 /** 연습 묶음 숨기기와 지우기 — 확인을 묻고, 실패하면 알린다. 기록·프로필·묶음 화면이 같이 쓴다. */
 export function practiceGroupActions({ confirm, alert }: Dialog) {
@@ -36,13 +35,14 @@ export function practiceGroupActions({ confirm, alert }: Dialog) {
       });
       if (!ok) return false;
       onConfirmed?.();
-      try {
-        await api.deletePracticeGroup(group.root_id);
-      } catch (e) {
-        onFailed?.();
-        failed('history.deleteGroupFailTitle', e);
-        return false;
-      }
+      const removed = await runTask(
+        () => api.deletePracticeGroup(group.root_id),
+        (error) => {
+          onFailed?.();
+          failed('history.deleteGroupFailTitle', error);
+        },
+      );
+      if (!removed) return false;
       for (const { video_id } of group.practices) if (video_id) await forgetLocalCopy(video_id);
       return true;
     },

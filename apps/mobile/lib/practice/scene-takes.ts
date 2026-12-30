@@ -10,9 +10,7 @@
  *
  * ⚠️ 네이티브 모듈이 없는 환경(Node 테스트)에서도 불러올 수 있게 저장소는 함수 안 require 로만 닿는다.
  */
-import { deviceStorage, type DeviceStorage } from '../device-storage.ts';
-
-type Storage = Pick<DeviceStorage, 'getItem' | 'setItem'>;
+import { parseStoredObject, settingsStore, type SettingsStore } from '../device-settings.ts';
 
 export const sceneTakesKey = (owner: string) => `acttub.sceneTakes.${owner}`;
 
@@ -30,14 +28,6 @@ export type SceneTake = {
 
 export type SceneTakes = Record<string, SceneTake>;
 
-function storage(): Storage | null {
-  try {
-    return deviceStorage() ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /** 이번 실행에서 읽거나 쓴 값(계정별). 화면이 기기를 다시 읽기 전에 바로 그린다. */
 const known = new Map<string, SceneTakes>();
 
@@ -45,23 +35,23 @@ export function knownSceneTakes(owner: string | null | undefined): SceneTakes | 
   return owner ? (known.get(owner) ?? null) : null;
 }
 
-export async function loadSceneTakes(owner: string | null | undefined, store: Storage | null = storage()): Promise<SceneTakes> {
+export async function loadSceneTakes(owner: string | null | undefined, store: SettingsStore | null = settingsStore()): Promise<SceneTakes> {
   if (!owner) return {};
   const cached = known.get(owner);
   if (cached) return cached;
-  let takes: SceneTakes = {};
+  // 읽기가 끝난 직후 다시 열린 화면도 보도록, 한 번만 기다리고 바로 known에 넣는다.
+  let raw: string | null = null;
   try {
-    const text = await store?.getItem(sceneTakesKey(owner));
-    const parsed: unknown = text ? JSON.parse(text) : null;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) takes = parsed as SceneTakes;
+    raw = await store?.getItem(sceneTakesKey(owner)) ?? null;
   } catch {
     // 못 읽으면 ②③을 모르는 채로 ①만 보인다.
   }
+  const takes = (parseStoredObject(raw) ?? {}) as SceneTakes;
   known.set(owner, takes);
   return takes;
 }
 
-async function update(owner: string | null | undefined, scriptId: string, change: (was: SceneTake | undefined) => SceneTake, store: Storage | null): Promise<SceneTakes> {
+async function update(owner: string | null | undefined, scriptId: string, change: (was: SceneTake | undefined) => SceneTake, store: SettingsStore | null): Promise<SceneTakes> {
   if (!owner || !scriptId) return {};
   const all = { ...(await loadSceneTakes(owner, store)) };
   all[scriptId] = change(all[scriptId]);
@@ -80,7 +70,7 @@ export function recordSceneTake(
   scriptId: string,
   take: { pendingId: string | null; durationMs: number | null },
   now = Date.now(),
-  store: Storage | null = storage(),
+  store: SettingsStore | null = settingsStore(),
 ): Promise<SceneTakes> {
   return update(owner, scriptId, () => ({ ...take, takenAt: now }), store);
 }
@@ -91,7 +81,7 @@ export function markSceneCoached(
   scriptId: string,
   coachRootId: string | null = null,
   now = Date.now(),
-  store: Storage | null = storage(),
+  store: SettingsStore | null = settingsStore(),
 ): Promise<SceneTakes> {
   return update(owner, scriptId, (was) => ({ ...was, coachedAt: now, coachRootId }), store);
 }

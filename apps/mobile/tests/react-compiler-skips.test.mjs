@@ -14,29 +14,6 @@ import { fileURLToPath } from 'node:url';
 // - 그리는 중에 ref 를 읽거나 쓰기: 상태로 옮기거나 효과 안에서 한다.
 // 줄었을 때는 아래 목록에서 그 이름을 지운다.
 const SKIPPED = {
-  'app/(tabs)/history.tsx': ['HistoryScreen'],
-  'app/record-video.tsx': ['RecordVideoScreen'],
-  'app/scene-take.tsx': ['SceneTakeScreen'],
-  'app/script-cocreate.tsx': ['ScriptCocreateScreen'],
-  'app/ui-preview.tsx': ['UiPreviewScreen'],
-  'app/upload.tsx': ['UploadScreen'],
-  'components/coach-waiting.tsx': ['CoachWaiting'],
-  'components/drag-reorder.tsx': ['DragReorderList'],
-  'components/home-hero-acty.tsx': ['HomeHeroActy'],
-  'components/invite-card.tsx': ['InviteLine'],
-  'components/practice-chrome.tsx': ['SceneFoldBody'],
-  'components/pro-ui.tsx': ['useRewardedCoaching'],
-  'components/reading/next-step.tsx': ['ReadingNextStep'],
-  'components/reading/play-done.tsx': ['ReadingDone'],
-  'components/spotlight-guide.tsx': ['SpotlightGuide', 'SpotlightHost'],
-  'hooks/use-cloud-voice.tsx': ['useCloudVoice'],
-  'hooks/use-prompt-voice.ts': ['usePromptVoice'],
-  'hooks/use-reading-mic.ts': ['useReadingMic'],
-  'hooks/use-reading-stt.ts': ['useReadingStt'],
-  'hooks/use-scene-start.ts': ['useSceneStart'],
-  'hooks/use-store-purchase.ts': ['useStorePurchase'],
-  'hooks/use-store-recovery.ts': ['useStoreRecovery'],
-  'hooks/use-waiting-upload.ts': ['useWaitingUpload'],
 };
 
 const require = createRequire(import.meta.url);

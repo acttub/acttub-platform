@@ -1,11 +1,10 @@
-import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 
 import { PRO_STOPS } from '@/components/home-plan-badge';
-import { InviteLine } from '@/components/invite-card';
+import { InviteLine, rewardHaptic } from '@/components/invite-card';
 import { BandGradient } from '@/components/ui/band-gradient';
 import { Button } from '@/components/ui/buttons';
 import { DialogButtons, DialogCard, DialogModal, useAfterDialog } from '@/components/ui/dialog';
@@ -13,6 +12,7 @@ import { MaterialIcon } from '@/components/ui/material-icon';
 import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { confirmReward, rewardedUnitFor } from '@/lib/ads';
 import { nonPersonalizedAdsOnly } from '@/lib/ads-native';
 import { logEvent } from '@/lib/analytics';
@@ -21,6 +21,7 @@ import { useAuth } from '@/lib/auth';
 import { showRewarded } from '@/lib/full-screen-ad';
 import { translate as t } from '@/lib/i18n';
 import { newRequestId } from '@/lib/request-id';
+import { runTask } from '@/lib/run-task';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 /** 지급 확인 뒤 「+1」을 보여 주는 시간 — 움직임(fast+standard)이 끝나고 잠깐 머문 뒤 코칭을 다시 시작한다(SOMA-1258). */
@@ -131,10 +132,7 @@ function RewardPlusOne() {
   const reduceMotion = useReducedMotion();
   const pop = useSharedValue(reduceMotion ? 1 : 0.6);
   useEffect(() => {
-    // 미지원 기기·햅틱 모듈 없음은 조용히 넘어간다. then 안에서 불러 동기 오류도 같은 catch 가 받는다.
-    void Promise.resolve()
-      .then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success))
-      .catch(() => {});
+    rewardHaptic();
     if (reduceMotion) return;
     pop.value = withSequence(
       withTiming(1.15, { duration: motion.fast, easing: easing.enter }),
@@ -172,8 +170,7 @@ function useRewardedCoaching(open: boolean, onRewarded: (() => void) | undefined
   const wanted = Boolean(onRewarded);
   const [phase, setPhase] = useState<RewardPhase>('hidden');
   const [note, setNote] = useState<string | null>(null);
-  const onRewardedRef = useRef(onRewarded);
-  useLayoutEffect(() => { onRewardedRef.current = onRewarded; }, [onRewarded]);
+  const onRewardedRef = useLatestRef(onRewarded);
   // 화면을 닫았다 다시 열거나 계정이 바뀌면 이전 광고의 응답을 무시한다.
   const eligibleUser = open && wanted && unit ? userId : null;
   const [owner, setOwner] = useState(eligibleUser);
@@ -213,7 +210,12 @@ function useRewardedCoaching(open: boolean, onRewarded: (() => void) | undefined
     const current = Symbol();
     attempt.current = current;
     const live = () => attempt.current === current;
-    try {
+    const fail = (reason: 'closed' | 'no_ad' | 'unconfirmed', key: string) => {
+      logEvent('coaching_reward_failed', { from, reason });
+      setNote(t(key));
+      setPhase('ready');
+    };
+    await runTask(async () => {
       logEvent('coaching_reward_click', { from });
       setNote(null);
       setPhase('loading');
@@ -234,32 +236,23 @@ function useRewardedCoaching(open: boolean, onRewarded: (() => void) | undefined
         onOpened: () => logEvent('coaching_reward_ad_shown', { from }),
       });
       if (!live()) return;
-      if (result !== 'earned') {
-        logEvent('coaching_reward_failed', { from, reason: result === 'closed' ? 'closed' : 'no_ad' });
-        setNote(t(result === 'closed' ? 'pro.rewardNotFinished' : 'pro.rewardNoAd'));
-        setPhase('ready');
-        return;
-      }
+      if (result === 'closed') return fail('closed', 'pro.rewardNotFinished');
+      if (result !== 'earned') return fail('no_ad', 'pro.rewardNoAd');
       logEvent('coaching_reward_earned', { from });
       setPhase('confirming');
       const granted = await confirmReward(() => api.coachingRewardGranted(requestId).then((answer) => answer.granted));
       if (!live()) return;
-      if (granted) {
-        logEvent('coaching_reward_confirmed', { from });
-        setPhase('granted');
-        await new Promise((resolve) => setTimeout(resolve, REWARD_SHOW_MS));
-        if (!live()) return;
-        setPhase('hidden');
-        onRewardedRef.current?.();
-        return;
-      }
-      logEvent('coaching_reward_failed', { from, reason: 'unconfirmed' });
-      setNote(t('pro.rewardUnconfirmed'));
-      setPhase('ready');
-    } finally {
+      if (!granted) return fail('unconfirmed', 'pro.rewardUnconfirmed');
+      logEvent('coaching_reward_confirmed', { from });
+      setPhase('granted');
+      await new Promise((resolve) => setTimeout(resolve, REWARD_SHOW_MS));
+      if (!live()) return;
+      setPhase('hidden');
+      onRewardedRef.current?.();
+    }, (error) => { throw error; }, () => {
       if (live()) attempt.current = null;
-    }
-  }, [unit, eligibleUser, phase, from, inDialog, closeThen]);
+    });
+  }, [unit, eligibleUser, phase, from, inDialog, closeThen, onRewardedRef]);
 
   return { phase, note, start, onDialogDismissed: onDismissed };
 }

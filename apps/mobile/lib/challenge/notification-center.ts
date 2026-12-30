@@ -1,5 +1,5 @@
 import { translate } from '../i18n.ts';
-import { pushId } from '../push-open.ts';
+import { isPushObject, pushId } from '../push-open.ts';
 import type { NotificationGroup } from './types.ts';
 
 /**
@@ -123,9 +123,8 @@ export type ChallengePushTarget = { groupKey: string } | { notificationId: strin
  * 푸시를 눌렀을 때 — 잠금 화면 문구에는 이름·본문이 없고 알림 식별자만 있다. 그 식별자로
  * 알림함을 열어 대상으로 간다.
  */
-export function challengePushTarget(data: unknown): ChallengePushTarget | null {
-  if (data === null || typeof data !== 'object') return null;
-  const payload = data as { kind?: unknown; type?: unknown; group_key?: unknown; notification_id?: unknown };
+export function challengePushTarget(payload: unknown): ChallengePushTarget | null {
+  if (!isPushObject(payload)) return null;
   // 서버는 type 에 challenge_notification 을, kind 에 사건 종류(entry_liked 등)를 싣는다.
   if (payload.type !== 'challenge_notification' && payload.kind !== 'challenge_notification') return null;
   if (typeof payload.group_key === 'string' && payload.group_key) return { groupKey: payload.group_key };
@@ -139,9 +138,8 @@ export function challengePushTarget(data: unknown): ChallengePushTarget | null {
  * 하루 조회 요약 푸시(SOMA-958, kind=entry_views_daily)를 눌렀을 때 열 화면 — 그날 가장 많은 사람이 본 참여작.
  * /entry/{id} 가 노출 조건을 다시 확인하고 그 참여작부터 피드를 연다. 참여작이 없으면 챌린지 탭이다. 다른 푸시는 null.
  */
-export function viewDigestTarget(data: unknown): string | null {
-  if (data === null || typeof data !== 'object') return null;
-  const payload = data as { kind?: unknown; type?: unknown; entry_id?: unknown };
+export function viewDigestTarget(payload: unknown): string | null {
+  if (!isPushObject(payload)) return null;
   const kind = typeof payload.kind === 'string' ? payload.kind : payload.type;
   if (kind !== 'entry_views_daily') return null;
   const entry = pushId(payload.entry_id);
@@ -152,9 +150,8 @@ export function viewDigestTarget(data: unknown): string | null {
  * 게시판 댓글·답글 푸시(SOMA-1304)를 눌렀을 때 열 화면 — 그 글을 열고 새 댓글로 간다. 글·댓글이 지워졌거나 가려졌으면 글 화면이 그렇게
  * 알린다(내용은 서버가 주지 않는다). 챌린지 푸시와 같은 type 으로 오므로 kind 로 가른다. 다른 푸시는 null.
  */
-export function communityPushPath(data: unknown): string | null {
-  if (data === null || typeof data !== 'object') return null;
-  const payload = data as { kind?: unknown; post_id?: unknown; community_comment_id?: unknown };
+export function communityPushPath(payload: unknown): string | null {
+  if (!isPushObject(payload)) return null;
   if (payload.kind !== 'post_commented' && payload.kind !== 'comment_replied') return null;
   const post = pushId(payload.post_id);
   if (!post) return null;

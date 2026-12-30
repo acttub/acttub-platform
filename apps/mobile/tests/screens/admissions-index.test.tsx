@@ -179,3 +179,21 @@ test('뒤로는 이전 화면으로 간다', async () => {
   await fireEvent.press(screen.getByRole('button', { name: '뒤로' }));
   expect(mockRouter.back).toHaveBeenCalledTimes(1);
 });
+
+test('한국 시간 자정을 넘겨 다시 그리면 새 요청 없이 마감을 다시 계산한다', async () => {
+  jest.useFakeTimers({ now: new Date('2026-12-31T23:59:59+09:00') });
+  try {
+    getAdmissions.mockResolvedValue(admissions({
+      universities: [university()],
+      notices: [notice({ apply_end: '2026-12-31' })],
+    }));
+    const view = await render(<AdmissionsScreen />);
+    expect(await screen.findByText(/D-DAY/)).toBeOnTheScreen();
+    jest.setSystemTime(new Date('2027-01-01T00:00:01+09:00'));
+    await view.rerender(<AdmissionsScreen />);
+    expect(screen.getByText('접수 마감')).toBeOnTheScreen();
+    expect(getAdmissions).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
