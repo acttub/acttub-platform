@@ -3,23 +3,20 @@
 //
 // 공고 제목·출연료 문구는 외부 원문이라 React 텍스트로만 넣는다(HTML로 풀지 않는다).
 
-import type { AuditionPosting } from "@/lib/api/v2/auditions";
-
 import {
-  AUDITION_GROUPS,
-  BUCKET_LABEL,
-  CATEGORY_LABEL,
+  EMPTY_AUDITION_FILTERS,
   auditionSections,
-  collectedAgo,
-  ddayLabel,
   filterAuditions,
   groupCounts,
   isNewPosting,
+  payText,
   shortDate,
-  EMPTY_AUDITION_FILTERS,
   type AuditionFilters,
-  type DdayTone,
-} from "./audition-list";
+} from "@acttub/shared/auditions";
+
+import type { AuditionPosting } from "@/lib/api/v2/auditions";
+
+import { BUCKET_LABEL, CATEGORY_LABEL, GROUP_LABEL, collectedAgo, ddayLabel, type DdayTone } from "./audition-list";
 
 export type AuditionsBodyProps = {
   status: "loading" | "failed" | "ready";
@@ -113,7 +110,7 @@ export function AuditionsBody(props: AuditionsBodyProps) {
                 on={filters.group === key}
                 onClick={() => onFilters((was) => ({ ...was, group: key }))}
               >
-                {AUDITION_GROUPS.find((group) => group.key === key)?.label}{" "}
+                {GROUP_LABEL[key]}{" "}
                 <span className="opacity-70">{count}</span>
               </Chip>
             ))}
@@ -232,6 +229,7 @@ function PostingCard({
 }) {
   const dday = ddayLabel(posting, today);
   const posted = shortDate(posting.posted_on);
+  const pay = payText(posting);
   return (
     <article className="flex items-stretch rounded-2xl border border-[#e5e8eb] bg-white hover:border-[#3182f6]">
       <a
@@ -269,7 +267,7 @@ function PostingCard({
             {posting.title}
           </p>
           <p className="mt-1 break-words text-[12px] font-semibold text-[#8b95a1]">
-            {[posting.pay_text ? `출연료 ${posting.pay_text}` : "", posted ? `${posted} 등록` : ""]
+            {[pay ? `출연료 ${pay}` : "", posted ? `${posted} 등록` : ""]
               .filter(Boolean)
               .join(" · ")}
           </p>

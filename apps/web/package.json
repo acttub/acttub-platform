@@ -12,9 +12,9 @@
     "start": "next start",
     "lint": "eslint",
     "pretest": "pnpm generate:app-download",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test tests/*.test.mjs ../../packages/shared/tests/*.test.mjs",
     "pretest:coverage": "pnpm generate:app-download",
-    "test:coverage": "mkdir -p coverage && node --enable-source-maps --test --experimental-test-coverage --test-coverage-include='src/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.mjs",
+    "test:coverage": "mkdir -p coverage && node --enable-source-maps --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-include='../../packages/shared/src/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.mjs ../../packages/shared/tests/*.test.mjs",
     "test:e2e": "node --test e2e/*.test.mjs",
     "pretypecheck": "pnpm generate:v2-schema && pnpm generate:app-download",
     "typecheck": "tsc --noEmit",
@@ -24,6 +24,7 @@
     "perf:healthcheck": "lhci healthcheck --fatal --config=lighthouserc.cjs"
   },
   "dependencies": {
+    "@acttub/shared": "workspace:*",
     "@sentry/nextjs": "10.78.0",
     "next": "16.4.6",
     "posthog-js": "1.434.14",

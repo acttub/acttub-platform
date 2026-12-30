@@ -14,7 +14,7 @@ process.env.NEXT_PUBLIC_API_BASE_URL = "";
 const { cleanup, render, screen, within } = await import("@testing-library/react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { UniversityDetailPage } = await import("../src/features/admissions/university-detail.tsx");
-const { normalizeAdmissions } = await import("../src/lib/api/v2/admissions.ts");
+const { normalizeAdmissions } = await import("@acttub/shared/admissions");
 
 const university = {
   id: "seoul-arts",

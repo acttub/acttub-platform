@@ -12,28 +12,21 @@ import {
   DISCIPLINE_LABEL,
   EMPTY_FILTERS,
   PRACTICAL_LABEL,
-  summaryLine,
+  TYPE_LABEL,
+  latestAdmissionYear,
   upcomingNotices,
   type AdmissionFilters,
   type AdmissionNotice,
   type AdmissionUniversity,
   type AdmissionsResponse,
-} from "@/lib/api/v2/admissions";
-import { SiteLayout } from "@/features/site/site-chrome";
+} from "@acttub/shared/admissions";
 
-import {
-  latestAdmissionYear,
-  resultYears,
-  yearResultRows,
-  type YearResultRow,
-} from "./by-year";
+import { SiteLayout } from "@/features/site/site-chrome";
+import { summaryLine } from "@/lib/api/v2/admissions";
+
+import { resultYears, yearResultRows, type YearResultRow } from "./by-year";
 import { PracticeCallout } from "./practice-callout";
 import { useToday } from "./use-today";
-
-const TYPE_LABEL: Record<string, string> = {
-  univ: "4년제",
-  college: "전문대",
-};
 
 export function AdmissionsPage({ payload }: { payload: AdmissionsResponse }) {
   const today = useToday();
@@ -410,9 +403,9 @@ function UniversityCard({
       {badge && (
         <span
           className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-black ${
-            badge.tone === "live"
-              ? "bg-[#191f28] text-white"
-              : "bg-[#f2f4f6] text-[#8b95a1]"
+            badge.tone === "muted"
+              ? "bg-[#f2f4f6] text-[#8b95a1]"
+              : "bg-[#191f28] text-white"
           }`}
         >
           {badge.label}

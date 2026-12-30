@@ -1,5 +1,5 @@
-// 동의 문서의 번호 목록은 화면에서도 원문과 같은 번호로 보인다. 목록 사이에 다른 줄이 끼면 브라우저가 번호를
-// 1부터 다시 세어 「3항」을 가리키는 문장이 어긋날 수 있어, 발행 중인 문서를 모두 그려 견준다.
+// 동의 문서의 번호 목록은 화면에서도 원문과 같은 번호로 보인다. 약관은 「제3항」처럼 번호로 다른 항을 가리키므로 브라우저가 다시 세지 않게
+// 항목마다 원문 번호를 달고, 발행 중인 문서를 모두 그려 견준다.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
@@ -23,8 +23,7 @@ function shown(source) {
   const { container } = render(react.createElement(ConsentMarkdown, { source }));
   return [...container.querySelectorAll("ol > li")].map((item) => {
     const own = [...item.childNodes].filter((node) => !["OL", "UL"].includes(node.nodeName));
-    const number = item.parentElement.start + [...item.parentElement.children].indexOf(item);
-    return `${number}. ${plain(own.map((node) => node.textContent).join(""))}`;
+    return `${item.value}. ${plain(own.map((node) => node.textContent).join(""))}`;
   });
 }
 

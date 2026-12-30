@@ -1,9 +1,9 @@
 import { getConsentEntry } from "@/lib/api/v2/consents";
-import { onGuestEnded } from "@/lib/auth/session-events";
 import {
-  REFRESH_KEY,
   getStoredUser,
   hasGuestSession,
+  sessionOwner,
+  subscribeAuthChange,
 } from "@/lib/auth/token-store";
 
 // 계측(GA4 쿠키·PostHog)을 켜도 되는지를 가리는 관문(SOMA-528 결정 I-6).
@@ -31,7 +31,7 @@ export type AnalyticsConsentGate = {
   check: () => Promise<boolean>;
   /**
    * 묻지 않고 즉시 끈다. 어떤 요청이든 403 consent_required 를 받아 시트가 열리는 순간,
-   * 게스트가 끝나거나 새로 시작되는 순간에 부른다. 진행 중이던 조회의 답은 버린다.
+   * 세션의 주인이 바뀌는 순간에 부른다. 진행 중이던 조회의 답은 버린다.
    */
   suspend: () => void;
 };
@@ -68,7 +68,7 @@ export function createAnalyticsConsentGate(
       }
       if (asked !== generation) return false;
 
-      const userId = hasGuestSession() ? (getStoredUser()?.id ?? null) : null;
+      const userId = hasGuestSession() ? getStoredUser()?.id || null : null;
       if (!granted || userId === null) return false;
       measurement.on(userId);
       return true;
@@ -81,33 +81,16 @@ export function createAnalyticsConsentGate(
 }
 
 /**
- * 다른 탭의 storage 이벤트가 게스트의 끝이나 시작인가. 게스트 토큰 키만 본다 — 다른 키는
- * 계측 조건과 무관한데 다른 탭의 SDK 가 이벤트마다 쓴다. 값이 값으로 바뀐 것은 같은 게스트의
- * 토큰 회전이라 끝도 시작도 아니다(게스트가 바뀔 때는 언제나 앞 토큰을 지운 뒤에 새 토큰을
- * 쓴다). key 가 없으면 저장소가 통째로 비워진 것이다.
+ * 세션의 주인이 바뀌면(게스트의 끝과 시작, 로그인·로그아웃·로그인 만료) 묻지 않고 끈다 — 앞사람의 켜짐을
+ * 물려주지 않는다. 화면 전환 없이도, 다른 탭에서도 일어나는 일이라 토큰이 바뀔 때마다 주인을 견준다. 같은 사람의
+ * 토큰 회전과 무관한 키의 쓰기는 주인이 그대로라 지나친다. 서버에 묻는 때는 아니다. 돌려주는 함수로 거둔다.
  */
-function isGuestBoundary(event: StorageEvent): boolean {
-  if (event.key === null) return true;
-  if (event.key !== REFRESH_KEY) return false;
-  return event.oldValue === null || event.newValue === null;
-}
-
-/**
- * 게스트의 끝(갱신 거절·닫힌 계정·앱으로 옮겨짐)과 새 게스트의 시작은 화면 전환 없이도
- * 일어난다. 그 순간 묻지 않고 끈다 — 앞 게스트의 켜짐을 물려주지 않는다. 새 게스트는 동의를
- * 제출한 뒤에야 다시 묻는다. 돌려주는 함수로 거둔다.
- *
- * 다른 탭에서 일어난 끝·시작은 세션 이벤트로 오지 않는다. storage 는 그 탭 밖에서 일어난 변화만 오므로 여기서 같이 듣고 같게
- * 다룬다 — 서버에 묻는 때가 아니다. 이 탭은 다시 보일 때 묻는다.
- */
-export function watchGuestSession(gate: AnalyticsConsentGate): () => void {
-  const unsubscribe = onGuestEnded(() => gate.suspend());
-  const onStorage = (event: StorageEvent) => {
-    if (isGuestBoundary(event)) gate.suspend();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    unsubscribe();
-    window.removeEventListener("storage", onStorage);
-  };
+export function watchSessionOwner(gate: AnalyticsConsentGate): () => void {
+  let owner = sessionOwner();
+  return subscribeAuthChange(() => {
+    const now = sessionOwner();
+    if (now === owner) return;
+    owner = now;
+    gate.suspend();
+  });
 }

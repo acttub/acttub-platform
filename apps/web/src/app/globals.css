@@ -38,3 +38,10 @@ body {
     font-size: max(16px, 1em);
   }
 }
+
+/* 약관·처리방침처럼 긴 글. 문단마다 가까이 스크롤할 때 배치해서, 안 보이는 글이 첫 화면을 늦추지 않는다.
+   한 번 그린 문단은 제 높이를 기억하고(auto), 아직 안 그린 문단은 120px 로 친다. */
+.lay-out-late > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}

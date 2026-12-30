@@ -29,6 +29,8 @@
  *    가드가 없으면 개발 트래픽이 실서비스 통계에 섞인다.
  */
 
+import { scrubUrl } from "../observability/sentry-shared";
+
 const MEASUREMENT_ID = "G-DRMEWBN9Y9";
 
 type GtagCommand = [command: string, ...args: unknown[]];
@@ -49,10 +51,9 @@ export function isMeasuredHost(hostname: string): boolean {
   return /(^|\.)acttub\.com$/.test(hostname);
 }
 
-/** 주소에서 쿼리·해시를 떼고 경로만 남긴다. 식별자는 전부 쿼리에 실려 오므로 이걸로 걸러진다. */
+/** 주소에서 쿼리·해시를 떼고, 경로에 든 식별자와 공개 포트폴리오의 이름을 가린다. 화면의 자리(`/p/<slug>`)는 남아 화면별로 셀 수 있다. */
 export function toTrackedPath(pathname: string): string {
-  const [withoutHash] = pathname.split("#");
-  const [path] = withoutHash.split("?");
+  const path = scrubUrl(pathname);
   return path.startsWith("/") ? path : `/${path}`;
 }
 
@@ -186,7 +187,7 @@ export function revokeAnalyticsConsent(): void {
 }
 
 /**
- * 우리 사이트에서 온 referrer 는 쿼리를 떼고 보낸다 — 세션 식별자가 실려 올 수 있다.
+ * 우리 사이트에서 온 referrer 는 화면 주소와 똑같이 씻는다 — 식별자가 실려 올 수 있다.
  * 외부에서 온 referrer 는 그대로 둔다. 어느 채널에서 왔는지가 이 값에 있고,
  * 그건 우리가 만든 식별자가 아니다.
  */
@@ -198,7 +199,7 @@ export function toTrackedReferrer(referrer: string, origin: string): string {
     // 유입 경로로서 의미가 없고 무엇이 실려 있을지 알 수 없다.
     if (url.protocol !== "https:" && url.protocol !== "http:") return "";
     if (url.origin !== origin) return referrer;
-    return `${url.origin}${url.pathname}`;
+    return `${url.origin}${toTrackedPath(url.pathname)}`;
   } catch {
     return "";
   }

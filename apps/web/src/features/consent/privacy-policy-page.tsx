@@ -56,7 +56,7 @@ export function PrivacyPolicyPage({ initial }: { initial: ConsentNotice | null }
 
   return (
     <PrivacyShell title={notice.title}>
-      <article className="rounded-3xl border border-[#e5e8eb] bg-white p-6 shadow-sm sm:p-8">
+      <article className="lay-out-late rounded-3xl border border-[#e5e8eb] bg-white p-6 shadow-sm sm:p-8">
         <ConsentMarkdown source={notice.body} />
       </article>
       <p className="mt-6 text-sm text-[#6b7684]">

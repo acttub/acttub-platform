@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import {
-  normalizeAdmissions,
-  type AdmissionsResponse,
-} from "@/lib/api/v2/admissions";
+import { normalizeAdmissions, type AdmissionsResponse } from "@acttub/shared/admissions";
 
 // 이 파일은 서버(빌드) 전용이다. 클라이언트 컴포넌트에서 import하면 안 된다.
 const NOTICES_PATH = join(
@@ -71,7 +68,6 @@ export function toAdmissionsListPayload(
         "screening",
         "apply_start",
         "apply_end",
-        "practical_date",
         "csat_minimum",
       ] as const),
       // 실기 종목 필터와 요약 줄은 category만 본다.

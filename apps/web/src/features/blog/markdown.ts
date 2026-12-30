@@ -61,7 +61,8 @@ export function parseInline(source: string): Inline[] {
 }
 
 export function parseMarkdown(source: string): MdBlock[] {
-  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  // U+2028·U+2029 도 줄바꿈이다. 정규식의 `.` 이 이 글자를 지나지 못해, 줄 안에 남기면 목록 줄을 끝내지 못한다.
+  const lines = source.replace(/\r\n?|[\u2028\u2029]/g, "\n").split("\n");
   const blocks: MdBlock[] = [];
   let i = 0;
   const startsBlock = (line: string) =>

@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import "./ts-module-loader.mjs";
-
-const { parseInline, parseMarkdown } = await import("../src/lib/markdown.ts");
+import { parseInline, parseMarkdown } from "../src/markdown.ts";
 
 /** 목록 항목은 대부분 자식이 없어서, 기대값을 짧게 쓰려고 감싼다. */
-function item(spans, children = []) {
-  return { spans, children };
+function item(spans, children = [], number = null) {
+  return { spans, number, children };
 }
 
 test("굵게·기울임·코드·링크를 스팬으로 쪼갠다", () => {
@@ -52,7 +50,7 @@ test("1. 로 시작하면 순서 있는 목록이다", () => {
     {
       type: "list",
       ordered: true,
-      items: [item([{ text: "하나" }]), item([{ text: "둘" }])],
+      items: [item([{ text: "하나" }], [], 1), item([{ text: "둘" }], [], 2)],
     },
   ]);
 });
@@ -74,7 +72,7 @@ test("들여쓴 목록은 위 항목의 자식이 된다", () => {
               item([{ text: "만 14세 미만인 경우" }]),
             ],
           },
-        ]),
+        ], 1),
       ],
     },
   ]);
@@ -189,7 +187,7 @@ test("탭으로 들여쓴 줄도 하위 목록이다", () => {
     {
       type: "list",
       ordered: true,
-      items: [item([{ text: "조항" }], [{ type: "list", ordered: false, items: [item([{ text: "세부" }])] }])],
+      items: [item([{ text: "조항" }], [{ type: "list", ordered: false, items: [item([{ text: "세부" }])] }], 1)],
     },
   ]);
 });
@@ -223,4 +221,14 @@ test("표 행 뒤에 구분선 모양 줄이 다시 오면 표는 거기서 끝�
     { type: "table", header: [[{ text: "a" }], [{ text: "b" }]], rows: [[[{ text: "1" }], [{ text: "2" }]]] },
     { type: "paragraph", spans: [{ text: "| --- | --- |" }] },
   ]);
+});
+
+test("번호 목록 사이에 하위 목록이 끼어도 번호가 이어진다", () => {
+  const [list] = parseMarkdown("1. 하나\n   - 가\n   - 나\n2. 둘");
+  assert.deepEqual(list.items.map(({ number, children }) => [number, children.length]), [[1, 1], [2, 0]]);
+});
+
+test("번호는 다시 세지 않고 원문에 적힌 대로 남긴다", () => {
+  const blocks = parseMarkdown("1. 하나\n\n설명\n\n2. 둘\n5) 다섯");
+  assert.deepEqual(blocks.filter(({ type }) => type === "list").map(({ items }) => items.map(({ number }) => number)), [[1], [2, 5]]);
 });

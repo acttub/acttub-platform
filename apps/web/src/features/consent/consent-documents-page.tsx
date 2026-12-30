@@ -6,18 +6,18 @@ import { ConsentMarkdown } from "@/features/consent/consent-markdown";
 import type { ConsentDocument, ConsentNotice } from "@/lib/api/v2/types";
 import { useResource } from "@/lib/react/use-resource";
 
-import { loadConsentDocumentsPage } from "./consent-documents";
+import { loadConsentDocumentsPage, type ConsentDocumentsPageData } from "./consent-documents";
 
 /**
  * 동의 문서 공개 페이지(/terms). 누구에게나 모든 동의 문서의 현재 판 전문과 개인정보
  * 처리방침(고지) 전문을 보여 주고 결정 버튼이 없다 — 게스트 토큰이 있든 없든 같다
  * (account.consent). 결정은 기능 안의 시트에서만 받는다(consent-sheet.tsx). 판은 API 가
- * 주는 것을 그대로 그린다.
+ * 주는 것을 그대로 그린다. 본문은 웹 서버가 받아 HTML 에 싣고(`initial`), 못 실었을 때만 브라우저가 묻는다.
  */
-export function ConsentDocumentsPage() {
+export function ConsentDocumentsPage({ initial }: { initial: ConsentDocumentsPageData | null }) {
   const [attempt, setAttempt] = useState(0);
   const documents = useResource(
-    `consent-documents:${attempt}`,
+    initial ? null : `consent-documents:${attempt}`,
     (_key, signal) => loadConsentDocumentsPage(signal),
     "잠시 뒤 다시 시도해 주세요.",
   );
@@ -42,7 +42,8 @@ export function ConsentDocumentsPage() {
     );
   }
 
-  if (documents.state !== "ready") {
+  const body = documents.state === "ready" ? documents.data : initial;
+  if (!body) {
     return (
       <TermsShell title="동의 문서를 불러오고 있어요">
         <p className="rounded-2xl bg-[#f2f4f6] p-4 text-sm text-[#4e5968]">
@@ -58,8 +59,8 @@ export function ConsentDocumentsPage() {
       description="지금 적용 중인 동의 문서와 개인정보 처리방침을 확인할 수 있어요."
     >
       <div className="space-y-5">
-        {documents.data.documents.length > 0 ? (
-          documents.data.documents.map((document) => (
+        {body.documents.length > 0 ? (
+          body.documents.map((document) => (
             <ConsentDocumentCard key={document.id} document={document} />
           ))
         ) : (
@@ -67,7 +68,7 @@ export function ConsentDocumentsPage() {
             현재 공개된 동의 문서가 없어요.
           </p>
         )}
-        {documents.data.notices.map((notice) => (
+        {body.notices.map((notice) => (
           <ConsentNoticeCard key={notice.type} notice={notice} />
         ))}
       </div>
@@ -108,7 +109,7 @@ function ConsentDocumentCard({ document }: { document: ConsentDocument }) {
         </h2>
         <div
           tabIndex={0}
-          className="mt-5 max-h-64 overflow-y-auto rounded-2xl bg-[#f9fafb] p-4 outline-none focus:ring-2 focus:ring-[#90c2ff]"
+          className="lay-out-late mt-5 max-h-64 overflow-y-auto rounded-2xl bg-[#f9fafb] p-4 outline-none focus:ring-2 focus:ring-[#90c2ff]"
         >
           <ConsentMarkdown source={document.body} />
         </div>
@@ -136,7 +137,7 @@ function ConsentNoticeCard({ notice }: { notice: ConsentNotice }) {
         </h2>
         <div
           tabIndex={0}
-          className="mt-5 max-h-64 overflow-y-auto rounded-2xl bg-[#f9fafb] p-4 outline-none focus:ring-2 focus:ring-[#90c2ff]"
+          className="lay-out-late mt-5 max-h-64 overflow-y-auto rounded-2xl bg-[#f9fafb] p-4 outline-none focus:ring-2 focus:ring-[#90c2ff]"
         >
           <ConsentMarkdown source={notice.body} />
         </div>

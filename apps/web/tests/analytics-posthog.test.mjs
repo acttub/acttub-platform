@@ -107,7 +107,15 @@ test("키가 있으면 계약된 옵션으로 한 번만 초기화하고 설치 
   });
 
   assert.deepEqual(delivered, []);
-  assert.deepEqual(callsOf("init"), [
+  const { before_send: beforeSend, ...options } = sdk.config;
+  const { maskCapturedNetworkRequestFn: maskRequest, ...recording } = options.session_recording;
+  assert.equal(typeof beforeSend, "function");
+  assert.deepEqual(maskRequest({ name: "https://acttub.com/v2/public/portfolios/kim?code=1", requestBody: "글", responseBody: "글" }), {
+    name: "https://acttub.com/v2/public/portfolios/<slug>",
+    requestBody: undefined,
+    responseBody: undefined,
+  });
+  assert.deepEqual(callsOf("init").map(([name, key]) => [name, key, { ...options, session_recording: recording }]), [
     [
       "init",
       "test-key",

@@ -73,6 +73,7 @@ test("account.guest: 화면을 연 것만으로는 코드를 받지 않고, 버�
 
   const code = await screen.findByLabelText("이관 코드 4 8 2 9 1 3");
   assert.equal(code.textContent, "482 913");
+  assert.ok(code.closest(".ph-no-capture"), "화면 녹화에 코드가 남지 않는다");
   assert.equal(screen.getByText(/^남은 시간 /).textContent, "남은 시간 10:00");
   assert.equal(screen.getByText("새 코드를 받으면 이 코드는 쓸 수 없어요.").tagName, "P");
   assert.deepEqual(calls, ["POST /v2/guest/transfer-code"]);

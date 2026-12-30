@@ -95,9 +95,11 @@ export function TransferCodePage() {
           {status === "active" && issued ? (
             <>
               <p className="text-[13px] font-bold text-[#8b95a1]">앱에 넣을 코드</p>
+              {/* 코드를 아는 사람이 연습을 가져갈 수 있어 화면 녹화에서 뺀다. */}
               <p
+                data-ph-no-capture
                 aria-label={`이관 코드 ${issued.code.split("").join(" ")}`}
-                className="mt-2 text-[44px] font-black leading-none tracking-[0.06em] tabular-nums sm:text-[52px]"
+                className="ph-no-capture mt-2 text-[44px] font-black leading-none tracking-[0.06em] tabular-nums sm:text-[52px]"
               >
                 {groupCode(issued.code)}
               </p>

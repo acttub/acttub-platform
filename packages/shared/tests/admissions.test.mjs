@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import "./ts-module-loader.mjs";
-
-const {
+import {
   groupByUniversity,
   isOpen,
   countdown,
@@ -17,10 +15,12 @@ const {
   hasNoCsatMinimum,
   cardBadge,
   upcomingNotices,
-  summaryLine,
   groupTips,
   EMPTY_FILTERS,
-} = await import("../src/lib/api/v2/admissions.ts");
+  formatSeconds,
+  latestAdmissionYear,
+  periodText,
+} from "../src/admissions.ts";
 
 const payload = {
   updated_at: "2026-07-31",
@@ -150,6 +150,12 @@ test("공고가 없는 대학도 이름으로 검색된다", () => {
   const uni = { id: "kbu", name: "경복대학교", region: "경기 남양주", admission_url: "x" };
   assert.equal(matchesQuery(uni, [], "경복"), true);
   assert.equal(matchesQuery(uni, [], "남양주"), true);
+});
+
+test("캠퍼스 이름으로도 검색된다", () => {
+  const uni = { id: "dk", name: "단국대학교", region: "경기 용인", campus: "죽전", admission_url: "x" };
+  assert.equal(matchesQuery(uni, [], "죽전"), true);
+  assert.equal(matchesQuery(uni, [], "천안"), false);
 });
 
 // ---- 필터 ----
@@ -504,13 +510,31 @@ test("꿀팁이 아예 없으면 묶음도 없고, 겹친 횟수를 모르는 �
 
 test("오늘이 접수 마감일이면 배지는 D-DAY 다", () => {
   const notices = [{ id: "a", university_id: "u", apply_start: "2026-09-08", apply_end: "2026-09-11" }];
-  assert.deepEqual(cardBadge(notices, "2026-09-11"), { label: "D-DAY", tone: "live" });
+  assert.deepEqual(cardBadge(notices, "2026-09-11"), { label: "D-DAY", tone: "today" });
 });
 
-test("요약 줄은 실기 항목이 없는 공고를 건너뛰고 모르는 종목은 받은 이름 그대로 쓴다", () => {
-  const line = summaryLine([
-    { id: "a", university_id: "u", track: " 정시 ", apply_end: "2026-12-30" },
-    { id: "b", university_id: "u", track: null, practical_items: [{ category: "mime" }, { category: "song" }] },
-  ]);
-  assert.equal(line, "정시 · mime·노래 · 접수 12월");
+test("임박 칸에는 남은 날을 셀 수 없는 공고를 넣지 않는다", () => {
+  const groups = [
+    { university: { id: "done", name: "끝난대", admission_url: "x" }, notices: [{ id: "d", university_id: "done", apply_end: "2026-06-25" }] },
+    { university: { id: "unknown", name: "미확인대", admission_url: "x" }, notices: [{ id: "u", university_id: "unknown" }] },
+  ];
+  assert.deepEqual(upcomingNotices(groups, "2026-08-01", 2), []);
+});
+
+test("가장 최근 학년도는 공고에 적힌 것 중 가장 큰 해이고, 없으면 null", () => {
+  assert.equal(latestAdmissionYear([{ admission_year: 2026 }, { admission_year: 2027 }, {}]), 2027);
+  assert.equal(latestAdmissionYear([{}]), null);
+});
+
+test("실기 제한시간은 분·초로 읽는다", () => {
+  assert.equal(formatSeconds(120), "2분");
+  assert.equal(formatSeconds(90), "1분 30초");
+  assert.equal(formatSeconds(45), "45초");
+});
+
+test("기간은 하루면 날짜 하나, 한쪽만 알면 아는 쪽, 모르면 null", () => {
+  assert.equal(periodText("2026-09-08", "2026-09-11"), "2026-09-08 ~ 2026-09-11");
+  assert.equal(periodText("2026-09-08", "2026-09-08"), "2026-09-08");
+  assert.equal(periodText(null, "2026-09-11"), "2026-09-11");
+  assert.equal(periodText(null, undefined), null);
 });

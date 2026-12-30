@@ -10,19 +10,62 @@
  *    확인한 뒤 startPostHog를 부르고, SDK 코드도 그때 내려받는다. 그 전에 생긴 이벤트는
  *    쌓지 않고 버린다.
  *
- * 2) **autocapture 와 화면 녹화는 켜져 있고 입력값을 가리지 않는다.** 그래서 전체 주소·
- *    클릭한 요소의 텍스트·입력값·화면 기록이 수탁사로 나간다. 무엇이 나가는지는 처리방침
- *    6항과 `ANALYTICS.md` §1(2)에 그대로 적혀 있다.
+ * 2) **autocapture 와 화면 녹화는 켜져 있고 입력값을 가리지 않는다.** 그래서 클릭한 요소의
+ *    텍스트·입력값·화면 기록이 수탁사로 나간다. 무엇이 나가는지는 처리방침 6항과
+ *    `ANALYTICS.md` §1(2)에 그대로 적혀 있다. SDK 가 스스로 싣는 주소는 나가기 직전에 씻는다(cleanEvent).
  *
  * 3) **속성은 아래 래퍼가 만든 화이트리스트만 보낸다.** 주소의 식별자나 사용자가 쓴 글을
  *    호출부에서 실수로 넘길 자리가 없도록 여기서 씻거나 정해 둔 값으로 바꾼다.
  */
 
-import type { PostHog } from "posthog-js";
+import type { CapturedNetworkRequest, CaptureResult, PostHog } from "posthog-js";
 import { scrubUrl } from "../observability/sentry-shared";
+import { toTrackedQuery } from "./ga";
 
 type EventProperties = Record<string, string | number | boolean>;
 type TrackedEvent = { name: string; properties: EventProperties };
+
+/** 경로의 식별자와 공개 포트폴리오의 이름을 가리고, 쿼리는 유입 값만 남긴다. */
+function cleanUrl(url: string): string {
+  const [beforeHash] = url.split("#");
+  const query = beforeHash.indexOf("?");
+  return scrubUrl(beforeHash) + (query < 0 ? "" : toTrackedQuery(beforeHash.slice(query)));
+}
+
+/**
+ * 값에 든 주소를 모두 씻는다. 칸 이름을 하나씩 적지 않고 주소 모양으로 찾는다 — SDK 는 같은 주소를 `$current_url`·
+ * `$referrer`·`$session_entry_url`·`$initial_current_url` 처럼 여러 칸에 싣고, 버전이 오르면 칸이 는다.
+ */
+function cleanValue(value: unknown, key = ""): unknown {
+  if (typeof value === "string") {
+    // 누른 요소들을 한 줄로 이은 값. 링크 주소가 따옴표 안에 있다.
+    if (key === "$elements_chain") {
+      return value.replace(/"((?:https?:\/\/|\/)(?:[^"\\]|\\.)*)"/g, (_, url: string) => `"${cleanUrl(url)}"`);
+    }
+    return /^(?:https?:\/\/|\/)/.test(value) ? cleanUrl(value) : value;
+  }
+  // 화면 녹화는 크고, 그 안의 주소는 cleanRecordedRequest 가 이미 씻었다.
+  if (key === "$snapshot_data") return value;
+  if (Array.isArray(value)) return value.map((item) => cleanValue(item));
+  if (value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, cleanValue(item, name)]));
+  }
+  return value;
+}
+
+/** SDK 가 무엇을 보내든(페이지뷰·클릭·신원) 나가기 직전에 지난다. */
+function cleanEvent(event: CaptureResult | null): CaptureResult | null {
+  if (!event) return event;
+  const cleaned = { ...event, properties: cleanValue(event.properties) as CaptureResult["properties"] };
+  if (event.$set) cleaned.$set = cleanValue(event.$set) as CaptureResult["$set"];
+  if (event.$set_once) cleaned.$set_once = cleanValue(event.$set_once) as CaptureResult["$set_once"];
+  return cleaned;
+}
+
+/** 화면 녹화가 싣는 화면 주소와 요청 주소를 씻는다. 이 함수를 주면 SDK 가 요청 본문을 가리지 않으므로 본문은 아예 뺀다. */
+function cleanRecordedRequest(request: CapturedNetworkRequest): CapturedNetworkRequest {
+  return { ...request, name: request.name && cleanUrl(request.name), requestBody: undefined, responseBody: undefined };
+}
 
 /** init 까지 마친 SDK. 켜 달라는 요청이 오기 전에는 내려받지도 않는다. */
 let sdk: PostHog | null = null;
@@ -97,10 +140,10 @@ export async function startPostHog(userId: string): Promise<void> {
       api_host: "https://us.i.posthog.com",
       ui_host: "https://us.posthog.com",
       autocapture: true,
-      // 전체 주소 페이지뷰. 씻긴 경로는 screen_viewed 로 따로 보낸다.
+      before_send: cleanEvent,
       capture_pageview: "history_change",
       // 입력값을 가리지 않는다는 결정(ANALYTICS.md §1(2)). 비밀번호 칸은 SDK 가 늘 가린다.
-      session_recording: { maskAllInputs: false },
+      session_recording: { maskAllInputs: false, maskCapturedNetworkRequestFn: cleanRecordedRequest },
       // 쓰지 않는 기능은 끈다. 처리방침에 고지한 수집 경로가 아니다. 오류는 Sentry 가 맡는다.
       // advanced_disable_flags 는 켜지 않는다 — 녹화를 켜는 원격 설정까지 막힌다.
       disable_surveys: true,

@@ -17,7 +17,7 @@ const { cleanup, fireEvent, render, screen, within } = await import(
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { AdmissionsPage } = await import("../src/features/admissions/admissions-page.tsx");
 const route = await import("../src/app/admissions/page.tsx");
-const { normalizeAdmissions } = await import("../src/lib/api/v2/admissions.ts");
+const { normalizeAdmissions } = await import("@acttub/shared/admissions");
 const { toAdmissionsListPayload } = await import("../src/features/admissions/admissions-static.ts");
 
 // 프리렌더 본문은 빌드 때 정적 자료를 normalizeAdmissions 로 채운 모양이다(admissions-static).

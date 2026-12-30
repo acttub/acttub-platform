@@ -21,6 +21,9 @@ const USER_KEY = "acttub.guest.user";
 // 지금 토큰이 회원의 것인지와 로그인한 제공자. 토큰과 같이 생기고 같이 지워진다(clearTokens).
 const MEMBER_KEY = "acttub.web.member_provider";
 
+// 로그인하면서 회원 계정으로 옮기지 못한 게스트의 토큰(features/auth/carry-guest). 로그아웃하면 지운다.
+export const GUEST_BACKUP_KEY = "acttub.web.guest_backup";
+
 // 0.1.0 이전 웹 로그인이 남긴 것. 배포 뒤 웹 세션은 끝나고 자료는 계정에 그대로 있다.
 const LEGACY_KEYS = [
   "acttub.access_token",
@@ -68,6 +71,22 @@ export function getRefreshToken(): string | null {
   return store().getItem(REFRESH_KEY);
 }
 
+/** 토큰의 계정 번호(JWT 의 sub). 못 읽으면 빈 문자열. 화면이 주인을 가릴 때만 쓰고, 믿을지는 서버가 정한다. */
+export function tokenOwner(token: string): string {
+  try {
+    const claims = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { sub?: unknown };
+    return typeof claims.sub === "string" ? claims.sub : "";
+  } catch {
+    return "";
+  }
+}
+
+/** 지금 세션의 계정 번호. 세션이 없으면 null. 토큰이 새것으로 바뀌어도 같고, 다른 사람이 로그인하면 달라진다. */
+export function sessionOwner(): string | null {
+  const refresh = getRefreshToken();
+  return refresh ? tokenOwner(refresh) : null;
+}
+
 export function getStoredUser(): AuthUser | null {
   const raw = store().getItem(USER_KEY);
   if (!raw) return null;
@@ -88,6 +107,12 @@ export function setTokens(pair: TokenPair, user?: AuthUser): void {
 export function clearTokens(): void {
   for (const key of [ACCESS_KEY, REFRESH_KEY, USER_KEY, MEMBER_KEY]) store().removeItem(key);
   announce();
+}
+
+/** 사람이 스스로 세션을 끝냈다(로그아웃·탈퇴). 다음 사람에게 앞사람의 게스트 연습이 옮겨지지 않게 보관본도 지운다. */
+export function forgetSession(): void {
+  store().removeItem(GUEST_BACKUP_KEY);
+  clearTokens();
 }
 
 /** 방금 로그인한 회원의 토큰을 게스트 자리에 넣는다. 게스트 토큰은 덮인다. */

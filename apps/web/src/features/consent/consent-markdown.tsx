@@ -1,7 +1,7 @@
-import { parseMarkdown, type MarkdownBlock, type MarkdownSpan } from "@/lib/markdown";
+import { parseMarkdown, type MarkdownBlock, type MarkdownSpan } from "@acttub/shared/markdown";
 
 /**
- * 동의 문서 본문을 그린다(파싱은 lib/markdown).
+ * 동의 문서 본문을 그린다(해석은 packages/shared 의 markdown).
  *
  * 서버가 내려주는 마크다운 원문을 렌더하되 raw HTML 은 다루지 않는다 — 파서가 텍스트 스팬만
  * 내놓으므로 dangerouslySetInnerHTML 이 필요 없고, 그래서 XSS 표면이 생기지 않는다.
@@ -66,7 +66,7 @@ function List({
     block.ordered ? "list-decimal" : "list-disc"
   }`;
   const items = block.items.map((item, index) => (
-    <li key={index} className="pl-1 marker:text-[#8b95a1]">
+    <li key={index} value={item.number ?? undefined} className="pl-1 marker:text-[#8b95a1]">
       <Spans spans={item.spans} />
       {item.children.length > 0 ? renderBlocks(item.children) : null}
     </li>

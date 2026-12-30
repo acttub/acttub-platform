@@ -42,7 +42,10 @@ async function refreshInsideLock(failedAccess?: string): Promise<string | null> 
   }
 
   if (!response.ok) {
-    throw responseError(response, payload);
+    const rejection = responseError(response, payload);
+    // 다른 기기에서 탈퇴한 계정이다. 저장한 이름과 이메일까지 지운다(client.ts 의 403 과 같다).
+    if (rejection.code === "account_deactivated" && getRefreshToken() === sentRefresh) endGuestSession();
+    throw rejection;
   }
 
   // 요청 도중 게스트가 끝났거나 다른 회전이 끝났다면 늦은 응답으로 최신 세션을 덮지 않는다.

@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 
-import { kstDate } from "@/lib/kst";
+import { kstDayKey } from "@acttub/shared/kst";
 
 const subscribe = () => () => {};
-const today = () => kstDate();
+const today = () => kstDayKey();
 const unknown = () => null;
 
 /**

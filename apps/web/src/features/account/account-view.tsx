@@ -7,7 +7,7 @@ import { SubscriptionCard } from "@/features/billing/subscription-card";
 import { fetchMe, logout, withdraw, type Me } from "@/lib/api/v2/auth";
 import { ApiError, errorMessage } from "@/lib/api/v2/errors";
 import { fetchMyInquiries, type MyInquiry } from "@/lib/api/v2/support";
-import { memberProvider, setMemberTokens, getAccessToken, getRefreshToken, subscribeAuthChange } from "@/lib/auth/token-store";
+import { memberProvider, sessionOwner, setMemberTokens, getAccessToken, getRefreshToken, subscribeAuthChange } from "@/lib/auth/token-store";
 
 import { PROVIDER_NAME, maskEmail } from "./account-format";
 import { InquiryList } from "./inquiry-list";
@@ -20,6 +20,12 @@ const SECTION = "border-t border-[#edf0f3] pt-10";
 
 /** 내 계정(SOMA-834). 로그인하지 않았으면 로그인 안내만 보이고, 아래 삭제 안내는 누구에게나 보인다. */
 export function AccountView() {
+  // 다른 탭에서 로그인한 사람이 바뀌면 앞사람의 정보를 버리고 처음부터 다시 그린다.
+  const owner = useSyncExternalStore(subscribeAuthChange, sessionOwner, () => null);
+  return <AccountOfSession key={owner} />;
+}
+
+function AccountOfSession() {
   // null = 아직 브라우저를 못 봤다(서버 그림), "" = 회원 아님, 그 밖 = 로그인한 제공자.
   const provider = useSyncExternalStore(subscribeAuthChange, () => memberProvider() ?? "", () => null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -34,9 +40,10 @@ export function AccountView() {
   useEffect(() => {
     if (!provider) return;
     let cancelled = false;
+    const asked = sessionOwner();
     fetchMe()
       .then((me) => {
-        if (cancelled) return;
+        if (cancelled || sessionOwner() !== asked) return;
         setLoaded({ kind: "member", me });
         // 상단 메뉴의 「<이름> 님」을 채운다(로그인 때 이름을 못 받았거나 앱에서 바꾼 경우).
         const access = getAccessToken();

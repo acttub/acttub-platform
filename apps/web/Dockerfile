@@ -27,6 +27,7 @@ RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
 # store 를 BuildKit 캐시 마운트에 두면 반복 빌드에서 패키지를 다시 받지 않는다. 마운트가 다른
 # 파일시스템이라 pnpm 이 하드링크 대신 복사하는 것은 의도된 동작이다.
 RUN --mount=type=cache,id=acttub-pnpm-store,target=/pnpm/store \
@@ -35,6 +36,8 @@ RUN --mount=type=cache,id=acttub-pnpm-store,target=/pnpm/store \
 # ── build: prebuild(Pretendard) → next build(standalone) ───────────────────────────────────────
 FROM deps AS build
 COPY apps/web apps/web
+# 앱과 함께 쓰는 규칙(입시·오디션·동의 문서 해석·한국 날짜).
+COPY packages/shared packages/shared
 # /admissions/[id] 의 정적 경로 목록은 빌드 때 모노레포의 원본을 직접 읽는다
 # (src/features/admissions/university-ids.ts → ../api/src/main/resources/admissions/notices.json).
 # API 타입은 prebuild 가 openapi.json 에서 만든다. 웹 빌드가 apps/api 에서 읽는 것은 이 둘뿐이다(루트 .dockerignore 의 예외와 짝).

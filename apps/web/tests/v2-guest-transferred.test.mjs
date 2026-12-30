@@ -11,7 +11,7 @@ process.env.NEXT_PUBLIC_API_BASE_URL = "";
 
 const { apiFetch } = await import("../src/lib/api/v2/client.ts");
 const { errorMessage } = await import("../src/lib/api/v2/errors.ts");
-const { createAnalyticsConsentGate, watchGuestSession } = await import(
+const { createAnalyticsConsentGate, watchSessionOwner } = await import(
   "../src/features/consent/analytics-consent.ts"
 );
 const { onGuestEnded } = await import("../src/lib/auth/session-events.ts");
@@ -152,7 +152,7 @@ test("계측 I-6: 켜져 있다가 어떤 요청이든 guest_transferred 를 받
     on: (userId) => log.push(`on:${userId}`),
     off: () => log.push("off"),
   });
-  const unwatch = watchGuestSession(gate);
+  const unwatch = watchSessionOwner(gate);
 
   try {
     recordFetch(() =>
@@ -181,7 +181,7 @@ test("계측 I-6: 옮겨지는 사이 늦게 온 granted 답으로 다시 켜지
     on: (userId) => log.push(`on:${userId}`),
     off: () => log.push("off"),
   });
-  const unwatch = watchGuestSession(gate);
+  const unwatch = watchSessionOwner(gate);
   let releaseEntry;
   const entryGate = new Promise((resolve) => {
     releaseEntry = resolve;

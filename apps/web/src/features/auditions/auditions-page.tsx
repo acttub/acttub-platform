@@ -5,12 +5,13 @@
 
 import { useState } from "react";
 
+import { EMPTY_AUDITION_FILTERS, type AuditionFilters } from "@acttub/shared/auditions";
+import { kstDayKey } from "@acttub/shared/kst";
+
 import { SiteLayout } from "@/features/site/site-chrome";
 import { getAuditions } from "@/lib/api/v2/auditions";
-import { kstDate } from "@/lib/kst";
 import { useResource } from "@/lib/react/use-resource";
 
-import { EMPTY_AUDITION_FILTERS, type AuditionFilters } from "./audition-list";
 import { AuditionsBody } from "./auditions-body";
 import { readMarks, writeMarks, type AuditionMark } from "./marks";
 
@@ -45,7 +46,7 @@ export function AuditionsPage() {
           status={auditions.state === "idle" ? "loading" : auditions.state}
           items={ready?.data.items ?? []}
           collectedAt={ready?.data.collected_at ?? null}
-          today={ready ? kstDate(new Date(ready.receivedAt)) : null}
+          today={ready ? kstDayKey(new Date(ready.receivedAt)) : null}
           now={ready?.receivedAt ?? 0}
           errorMessage={auditions.state === "failed" ? auditions.message : null}
           filters={filters}

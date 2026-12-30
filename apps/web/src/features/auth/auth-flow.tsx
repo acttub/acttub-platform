@@ -88,8 +88,9 @@ const COPY: Record<Mode, { title: string; lead: string; swap: string; swapHref: 
 
 const PROVIDER_NAME: Record<WebProvider, string> = { google: "구글", naver: "네이버" };
 
-export function AuthFlow({ mode, naverCallback = false }: { mode: Mode; naverCallback?: boolean }) {
-  const [step, setStep] = useState<Step>({ kind: "loading" });
+/** `known` 은 웹 서버가 미리 받은 로그인 방법이다. 없거나 처음부터 다시 할 때는 브라우저가 묻는다. */
+export function AuthFlow({ mode, naverCallback = false, known }: { mode: Mode; naverCallback?: boolean; known?: string[] }) {
+  const [step, setStep] = useState<Step>(known ? { kind: "choose", providers: webProviders(known) } : { kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [more, setMore] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -101,7 +102,7 @@ export function AuthFlow({ mode, naverCallback = false }: { mode: Mode; naverCal
   /** 토큰을 저장하고(앱 로그인과 같은 자리) 이름을 채운다. */
   const storeSession = useCallback(async (pair: TokenPair, provider: WebProvider) => {
     // 회원 토큰이 게스트 자리를 덮기 전에 게스트 토큰을 따로 둔다. 웹에서 체험한 연습은 로그인 뒤 회원 계정으로 옮긴다.
-    backupGuestBeforeLogin();
+    backupGuestBeforeLogin(pair);
     clearLoginExpired();
     setMemberTokens(pair, { id: "", email: null, status: "active" }, provider);
     const me = await fetchMe().catch(() => null);
@@ -146,6 +147,7 @@ export function AuthFlow({ mode, naverCallback = false }: { mode: Mode; naverCal
       return;
     }
     rememberNext(new URLSearchParams(window.location.search).get("next") ?? "/account");
+    if (known && attempt === 0) return;
     fetchProviders()
       .then((server) => {
         if (!cancelled) setStep({ kind: "choose", providers: webProviders(server) });
@@ -156,7 +158,7 @@ export function AuthFlow({ mode, naverCallback = false }: { mode: Mode; naverCal
     return () => {
       cancelled = true;
     };
-  }, [naverCallback, handle, attempt]);
+  }, [naverCallback, handle, attempt, known]);
 
   /** 처음 화면으로 되돌린다. 네이버에서 돌아온 화면이면 next 를 지키며 원래 화면으로 간다(문서를 새로 열지 않아 출처도 남는다). */
   function restart() {

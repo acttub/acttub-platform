@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import {
   createAnalyticsConsentGate,
-  watchGuestSession,
+  watchSessionOwner,
   type AnalyticsConsentGate,
 } from "@/features/consent/analytics-consent";
 import {
@@ -53,7 +53,7 @@ let firstCheck: Promise<boolean> | null = null;
  *
  * 서버에 묻는 때는 셋이다 — 앱을 시작할 때 한 번, 탭이 다시 보일 때, 동의 제출 직후(시트가
  * 부른다). 즉시 끄는 때는 403 consent_required 로 시트가 열리는 순간(시트가 부른다)과
- * 게스트가 끝나거나 새로 시작되는 순간이다(이 탭이든 다른 탭이든).
+ * 세션의 주인이 바뀌는 순간이다(이 탭이든 다른 탭이든).
  *
  * 게스트가 없는 방문자, 아직 동의 시트를 만나지 않은 게스트, 옛 판에만 동의한 게스트는
  * 모두 꺼진 채다. 익명 방문자는 consent 가 denied 인 채로 남아 쿠키 없이 집계된다.
@@ -80,12 +80,10 @@ export function Analytics() {
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") void analyticsConsentGate.check();
     };
-    // 게스트의 끝(앱으로 옮겨진 것 포함)과 새 게스트의 시작에는 묻지 않고 끈다. 다른 탭에서
-    // 일어난 것도 같다.
-    const unsubscribeGuest = watchGuestSession(analyticsConsentGate);
+    const unwatchOwner = watchSessionOwner(analyticsConsentGate);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
-      unsubscribeGuest();
+      unwatchOwner();
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);

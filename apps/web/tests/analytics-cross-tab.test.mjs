@@ -1,6 +1,6 @@
 // 계측이 서버에 다시 묻는 때는 셋뿐이다(ANALYTICS.md §1(1)) — 앱을 시작할 때 한 번, 탭이 다시
 // 보일 때, 동의 제출 직후. 다른 탭에서 일어난 일은 storage 이벤트로만 오는데, 그것은 묻는 때가
-// 아니다: 게스트의 끝·시작이면 묻지 않고 끄고, 같은 게스트의 토큰 회전과 무관한 키의 쓰기는
+// 아니다: 세션의 주인이 바뀌면 묻지 않고 끄고, 같은 사람의 토큰 회전과 무관한 키의 쓰기는
 // 지나친다. 루트에 놓이는 <Analytics /> 를 실제로 띄워 그 배선을 본다.
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -9,6 +9,7 @@ import { afterEach, before, beforeEach, test } from "node:test";
 import "./ts-module-loader.mjs";
 import { mountProbe as mount, react, window } from "./mount-probe.mjs";
 import { sdk } from "./fixtures/posthog-js.mjs";
+import { tokenPair } from "./fixtures/account-token.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
 process.env.NEXT_PUBLIC_POSTHOG_KEY = "test-posthog-key";
@@ -67,10 +68,7 @@ function serveGrantedEntry() {
 }
 
 function startGuest(id = "guest-1") {
-  setTokens(
-    { access_token: `${id}-access`, refresh_token: `${id}-refresh` },
-    { id, email: null, status: "active" },
-  );
+  setTokens(tokenPair(id), { id, email: null, status: "active" });
 }
 
 /**
@@ -143,7 +141,7 @@ test("계측 I-6: 다른 탭에서 같은 게스트의 토큰이 회전해도 �
   await mountMeasuring();
 
   await react.act(async () => {
-    fromAnotherTab(REFRESH_KEY, "guest-1-refresh", "guest-1-refresh-2");
+    fromAnotherTab(REFRESH_KEY, tokenPair("guest-1").refresh_token, tokenPair("guest-1", 2).refresh_token);
   });
 
   assert.deepEqual(entryCalls, []);
@@ -154,7 +152,7 @@ test("계측 I-6: 다른 탭에서 게스트가 끝나면 서버에 묻지 않�
   await mountMeasuring();
 
   await react.act(async () => {
-    fromAnotherTab(REFRESH_KEY, "guest-1-refresh", null);
+    fromAnotherTab(REFRESH_KEY, tokenPair("guest-1").refresh_token, null);
   });
 
   assert.equal(optedOut(), true);
@@ -165,11 +163,29 @@ test("계측 I-6: 다른 탭에서 새 게스트가 시작되면 앞 게스트�
   await mountMeasuring();
 
   await react.act(async () => {
-    fromAnotherTab(REFRESH_KEY, null, "guest-2-refresh");
+    fromAnotherTab(REFRESH_KEY, null, tokenPair("guest-2").refresh_token);
   });
 
   assert.equal(optedOut(), true);
   assert.deepEqual(entryCalls, []);
+});
+
+test("계측 I-6: 다른 회원이 로그인하면 이 탭이든 다른 탭이든 앞사람의 켜짐을 물려주지 않는다", async () => {
+  const signIns = [
+    () => fromAnotherTab(REFRESH_KEY, tokenPair("guest-1").refresh_token, tokenPair("member-2").refresh_token),
+    () => setTokens(tokenPair("member-2"), { id: "member-2", email: null, status: "active" }),
+  ];
+  for (const signIn of signIns) {
+    startGuest();
+    await mountMeasuring();
+
+    await react.act(async () => signIn());
+
+    assert.equal(optedOut(), true);
+    assert.deepEqual(entryCalls, []);
+    probe.unmount();
+    probe = undefined;
+  }
 });
 
 test("계측 I-6: 다른 탭이 저장소를 통째로 비우면(key 없음) 끈다", async () => {
@@ -199,7 +215,7 @@ test("계측 I-6: 화면을 떠나면 다른 탭의 변화를 더 듣지 않는�
   probe.unmount();
   probe = undefined;
 
-  fromAnotherTab(REFRESH_KEY, "guest-1-refresh", null);
+  fromAnotherTab(REFRESH_KEY, tokenPair("guest-1").refresh_token, null);
 
   assert.equal(optedOut(), false);
 });

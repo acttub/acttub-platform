@@ -38,6 +38,14 @@ test("주소에서 쿼리와 해시를 떼고 경로만 남긴다", () => {
   assert.equal(toTrackedPath("/login?next=/home#top"), "/login");
 });
 
+test("공개 포트폴리오의 이름과 경로의 식별자는 가리고 화면의 자리는 남긴다", () => {
+  const id = "1f0c8a2e-0000-4aaa-bbbb-cccccccccccc";
+  assert.equal(toTrackedPath("/p/kim-actor?x=1"), "/p/<slug>");
+  assert.equal(toTrackedPath(`/e/${id}`), "/e/<id>");
+  assert.equal(toTrackedLocation("https://acttub.com", "/p/kim-actor", "?utm_source=a&x=1"), "https://acttub.com/p/<slug>?utm_source=a");
+  assert.equal(toTrackedReferrer("https://acttub.com/p/kim-actor?x=1", "https://acttub.com"), "https://acttub.com/p/<slug>");
+});
+
 test("경로만 들어오면 그대로 두고, 앞의 슬래시는 보정한다", () => {
   assert.equal(toTrackedPath("/"), "/");
   assert.equal(toTrackedPath("/home"), "/home");

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import "./ts-module-loader.mjs";
 import { react, window } from "./mount-probe.mjs";
 import "./fixtures/features-next-shims.mjs";
+import { tokenPair } from "./fixtures/account-token.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
 
@@ -68,6 +69,36 @@ test("로그인이 풀린 401 이면 다시 로그인하러 보낸다", async ()
 
   assert.equal(screen.queryByRole("button", { name: "다시 시도하기" }), null);
   assert.ok(screen.getAllByRole("link", { name: /로그인/ }).length > 0);
+});
+
+/** 다른 탭에서 그 회원으로 로그인했다. */
+const signInElsewhere = (id) =>
+  act(() => setMemberTokens(tokenPair(id), { id, email: null, status: "active" }, "google"));
+
+test("다른 탭에서 다른 회원이 로그인하면 앞사람의 정보를 지우고 새로 읽는다", async () => {
+  setMemberTokens(tokenPair("member-1"), { id: "member-1", email: null, status: "active" }, "google");
+  serve({ "GET /v2/me": () => json(ME) });
+  await open();
+  assert.ok(screen.getByText("배우"));
+
+  serve({ "GET /v2/me": () => json({ ...ME, id: "member-2", profile: { name: "다음 사람" } }) });
+  await signInElsewhere("member-2");
+
+  assert.ok(!screen.queryByText("배우"));
+  assert.ok(screen.getByText("다음 사람"));
+});
+
+test("같은 회원의 토큰만 바뀌면 화면을 그대로 둔다", async () => {
+  setMemberTokens(tokenPair("member-1"), { id: "member-1", email: null, status: "active" }, "google");
+  let reads = 0;
+  serve({ "GET /v2/me": () => { reads += 1; return json(ME); } });
+  await open();
+  const before = reads;
+
+  await act(() => setMemberTokens(tokenPair("member-1", 2), { id: "member-1", email: null, status: "active" }, "google"));
+
+  assert.ok(screen.getByText("배우"));
+  assert.equal(reads, before);
 });
 
 test("탈퇴가 실패하면 화면을 지우지 않고 버튼 아래에 알리고, 바로 다시 누를 수 있다", async () => {

@@ -227,8 +227,8 @@ export function subscriptionViewOf(me: MeLike, yearly: boolean = WEB_YEARLY_ENAB
           title: "결제가 안 됐어요",
           badge: "웹에서 결제",
           summary: null,
-          // 서버는 past_due 를 Pro 로 보지 않는다(billing.subscription 「상태」). period_end 는 이미 지난 날짜다.
-          lines: ["카드 한도나 유효기간을 확인해 주세요. 정해진 날짜에 다시 결제를 시도해요.", "결제가 될 때까지 Pro를 쓸 수 없어요."],
+          // 서버는 재시도가 끝날 때까지 past_due 를 Pro 로 본다(billing.subscription 「상태」). period_end 는 이미 지난 날짜다.
+          lines: ["카드 한도나 유효기간을 확인해 주세요. 하루에 한 번씩 세 번까지 다시 결제를 시도해요.", "그동안은 Pro를 그대로 쓸 수 있고, 모두 실패하면 구독이 끝나요."],
           cancelable: true,
           showPricing: false,
         };

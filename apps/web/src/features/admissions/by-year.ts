@@ -1,11 +1,12 @@
 import {
   groupTips,
+  latestAdmissionYear,
   PRACTICAL_LABEL,
   type AdmissionGroup,
   type AdmissionNotice,
   type AdmissionTip,
   type AdmissionUniversity,
-} from "@/lib/api/v2/admissions";
+} from "@acttub/shared/admissions";
 
 /**
  * 입시 정보를 학년도 단위로 다시 세우는 순수 함수들.
@@ -26,14 +27,6 @@ export type YearSection = {
   standIn: boolean;
   notices: AdmissionNotice[];
 };
-
-/** 데이터에 있는 가장 최근 학년도. 공고가 없으면 null. */
-export function latestAdmissionYear(notices: AdmissionNotice[]): number | null {
-  const years = notices
-    .map(({ admission_year }) => admission_year)
-    .filter((year): year is number => typeof year === "number");
-  return years.length > 0 ? Math.max(...years) : null;
-}
 
 /**
  * 공고를 학년도 내림차순으로 묶는다. 학년도를 모르는 공고는 맨 뒤.

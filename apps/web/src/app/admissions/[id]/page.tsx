@@ -3,7 +3,7 @@ import {
   loadAdmissionsStatic,
   loadUniversityAdmissionsStatic,
 } from "@/features/admissions/admissions-static";
-import { latestAdmissionYear } from "@/features/admissions/by-year";
+import { latestAdmissionYear } from "@acttub/shared/admissions";
 import { universityIds } from "@/features/admissions/university-ids";
 import {
   buildAdmissionsBreadcrumbJsonLd,
@@ -26,8 +26,9 @@ export async function generateMetadata({
   return buildUniversityAdmissionsMetadata(payload);
 }
 
-// 정적 export라 빌드 시점에 경로를 전부 만들어 둔다. 목록에서 링크하는 id가
-// 여기 없으면 그 대학만 404가 된다.
+// 대학 목록은 빌드 때 정해진다. 경로를 전부 만들어 두고, 여기 없는 id 는 그리지 않고 404 로 답한다.
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return universityIds().map((id) => ({ id }));
 }

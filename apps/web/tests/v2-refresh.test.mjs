@@ -10,6 +10,9 @@ const {
   clearTokens,
   getAccessToken,
   getRefreshToken,
+  getStoredUser,
+  isMemberSession,
+  setMemberTokens,
   setTokens,
 } = await import("../src/lib/auth/token-store.ts");
 const { onGuestEnded } = await import("../src/lib/auth/session-events.ts");
@@ -107,6 +110,21 @@ test("account.guest: 동일한 refresh가 401이면 게스트 토큰을 지우�
   } finally {
     unsubscribe();
   }
+});
+
+test("탈퇴한 계정이라 갱신이 막히면 저장한 이름과 이메일까지 지운다", async () => {
+  setMemberTokens(
+    { access_token: "access-old", refresh_token: "refresh-old" },
+    { id: "member-1", email: "actor@example.com", status: "active", name: "배우" },
+    "google",
+  );
+  globalThis.fetch = async () => jsonResponse({ detail: "account_deactivated" }, 403);
+
+  await assert.rejects(refreshAccessToken(), (error) => error?.code === "account_deactivated");
+
+  assert.equal(getRefreshToken(), null);
+  assert.equal(getStoredUser(), null);
+  assert.equal(isMemberSession(), false);
 });
 
 test("실패한 access보다 이미 새 토큰이 저장돼 있으면 fetch 없이 재사용한다", async () => {

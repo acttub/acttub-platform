@@ -1,11 +1,8 @@
 import type { Metadata } from "next";
 import type { KeywordPageContent } from "@/features/keyword-pages/types";
 import { loadAdmissionsStatic } from "@/features/admissions/admissions-static";
-import {
-  latestAdmissionYear,
-  resultYears,
-} from "@/features/admissions/by-year";
-import type { AdmissionsResponse } from "@/lib/api/v2/admissions";
+import { resultYears } from "@/features/admissions/by-year";
+import { latestAdmissionYear, type AdmissionsResponse } from "@acttub/shared/admissions";
 
 const DEFAULT_SITE_URL = "https://acttub.com";
 /**

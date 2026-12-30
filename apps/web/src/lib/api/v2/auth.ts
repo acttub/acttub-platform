@@ -1,7 +1,7 @@
 import { ACTTUB_CLIENT, API_BASE_URL } from "../../config/env";
 import type { SignupUtm } from "../../analytics/signup-utm";
 import { postAuth } from "../../auth/auth-request";
-import { clearTokens, getRefreshToken, type AuthUser, type TokenPair } from "../../auth/token-store";
+import { forgetSession, getRefreshToken, type AuthUser, type TokenPair } from "../../auth/token-store";
 import { apiFetch } from "./client";
 import { responseError } from "./errors";
 import type { ConsentDocument } from "./types";
@@ -72,12 +72,12 @@ export async function logout(): Promise<void> {
       });
     }
   } finally {
-    clearTokens();
+    forgetSession();
   }
 }
 
 /** 회원 탈퇴(DELETE /v2/me). 다시 불러도 같은 응답이다. 끝나면 브라우저 토큰을 지운다. */
 export async function withdraw(): Promise<void> {
   await apiFetch<unknown>("/v2/me", { method: "DELETE", consentPrompt: false });
-  clearTokens();
+  forgetSession();
 }

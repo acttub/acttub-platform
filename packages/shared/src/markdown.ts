@@ -1,12 +1,9 @@
 /**
- * 동의 문서(약관·개인정보처리방침)에 쓰는 최소 마크다운 파서.
+ * 동의 문서(약관·개인정보 처리방침)에 쓰는 최소 마크다운 파서. 웹과 앱이 함께 쓴다.
  *
- * 서버가 마크다운 원문을 body로 내려주는데 웹은 whitespace-pre-wrap 으로 그대로 박고 있어서
- * `#`·`**`·표가 노출됐다(SOMA-391). 파서는 apps/mobile/lib/markdown.ts 에서 이식했고,
- * 실제 문서가 쓰는데 모바일이 못 다루던 두 가지를 더한다 — GFM 표와 중첩 목록.
- * 외부 라이브러리를 들이지 않는 이유는 모바일과 같다: 문서가 쓰는 문법이 좁아서 과하다.
+ * 문서가 쓰는 문법이 좁아 외부 라이브러리를 들이지 않고 필요한 문법만 푼다. 그리는 일은 각 앱이 한다.
  *
- * 지원: 제목(#~###) · 목록(-, *, 1.) 과 그 중첩 · 인용(>) · 구분선(---) · 표 · 문단,
+ * 지원: 제목(#~###) · 목록(-, *, 1.)과 그 하위 목록 · 인용(>) · 구분선(---) · 표 · 문단,
  *       인라인은 **굵게** · *기울임* · `코드` · [링크](url)
  */
 
@@ -20,13 +17,13 @@ export type MarkdownSpan = {
 
 export type MarkdownListItem = {
   spans: MarkdownSpan[];
+  /** 원문에 적힌 번호. 약관은 「제3항」처럼 번호로 다른 항을 가리키므로 다시 세지 않는다. 순서 없는 목록이면 null. */
+  number: number | null;
   /** 이 항목에 딸린 하위 목록. 없으면 빈 배열. */
   children: MarkdownBlock[];
 };
 
 export type MarkdownBlock =
-  // 제목 깊이는 depth 로 부른다. 모바일 파서는 다른 이름을 쓰지만, web 은 제품 언어 가드가
-  // 그 단어를 소스 전체에서 막는다(tests/product-language-guard.test.mjs).
   | { type: 'heading'; depth: 1 | 2 | 3; spans: MarkdownSpan[] }
   | { type: 'paragraph'; spans: MarkdownSpan[] }
   | { type: 'quote'; spans: MarkdownSpan[] }
@@ -36,11 +33,11 @@ export type MarkdownBlock =
 
 const HEADING = /^(#{1,3})\s+(.*)$/;
 const BULLET = /^[-*+]\s+(.*)$/;
-const ORDERED = /^\d+[.)]\s+(.*)$/;
+const ORDERED = /^(\d+)[.)]\s+(.*)$/;
 const QUOTE = /^>\s?(.*)$/;
 const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const TABLE_ROW = /^\|(.*)\|$/;
-/** 표의 두 번째 줄(`| --- | :--: |`). 이 줄이 있어야 앞줄을 헤더로 인정한다. */
+/** 표의 두 번째 줄(`| --- | :--: |`). 이 줄이 있어야 앞줄을 머리글로 인정한다. */
 const TABLE_DIVIDER = /^\|(?:\s*:?-+:?\s*\|)+$/;
 
 /** 인라인 마크업을 스팬 배열로 쪼갠다. 중첩(**_굵고 기울임_**)은 지원하지 않는다. */
@@ -67,73 +64,53 @@ export function parseInline(text: string): MarkdownSpan[] {
   return spans.length > 0 ? spans : [{ text }];
 }
 
-/** 선행 공백의 폭. 탭은 4칸으로 세어 목록 깊이를 재는 데만 쓴다. */
+/** 줄 앞 공백의 폭. 목록 깊이를 잴 때만 쓴다. 탭은 4칸으로 센다. */
 function indentWidth(line: string): number {
-  const match = /^[ \t]*/.exec(line);
-  return match ? match[0].replace(/\t/g, '    ').length : 0;
+  return (/^[ \t]*/.exec(line)?.[0] ?? '').replace(/\t/g, '    ').length;
 }
 
-type ListMarker = { ordered: boolean; content: string };
+type ListMarker = { number: number | null; content: string };
 
-/** 목록 항목이면 마커 종류와 내용을, 아니면 null. 구분선(---)은 목록으로 보지 않는다. */
+/** 목록 항목이면 번호와 내용을, 아니면 null. 구분선(---)은 목록으로 보지 않는다. */
 function listMarker(line: string): ListMarker | null {
   const trimmed = line.trim();
   if (RULE.test(trimmed)) return null;
   const bullet = BULLET.exec(trimmed);
-  if (bullet) return { ordered: false, content: bullet[1] };
+  if (bullet) return { number: null, content: bullet[1] };
   const ordered = ORDERED.exec(trimmed);
-  if (ordered) return { ordered: true, content: ordered[1] };
-  return null;
+  return ordered ? { number: Number(ordered[1]), content: ordered[2] } : null;
 }
 
-/** `| a | b |` 한 줄을 셀 단위로 쪼갠다. 양끝 파이프는 버린다. */
+/** `| a | b |` 한 줄을 칸으로 쪼갠다. 양끝 파이프는 버린다. */
 function parseTableRow(line: string): MarkdownSpan[][] {
-  const inner = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return inner.split('|').map((cell) => parseInline(cell.trim()));
+  return line
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => parseInline(cell.trim()));
 }
 
-/**
- * 같은 깊이의 목록 항목을 이어서 모은다. 더 깊이 들여쓴 줄은 그 항목의 children 으로 재귀한다.
- * 빈 줄을 만나면 목록을 끝낸다(모바일 파서와 같은 동작 — 문서가 목록 사이를 비우지 않는다).
- */
-function collectList(
-  lines: string[],
-  start: number,
-  depth: number,
-  ordered: boolean,
-): { items: MarkdownListItem[]; next: number } {
+/** 같은 깊이의 목록 항목을 이어서 모은다. 더 깊이 들여쓴 줄은 그 항목의 하위 목록이 된다. 빈 줄이나 다른 종류의 줄에서 끝난다. */
+function collectList(lines: string[], start: number, first: ListMarker): { block: MarkdownBlock; next: number } {
+  const depth = indentWidth(lines[start]);
+  const ordered = first.number !== null;
   const items: MarkdownListItem[] = [];
   let index = start;
-
-  while (index < lines.length) {
-    const line = lines[index];
-    if (line.trim() === '') break;
-
-    const width = indentWidth(line);
-    if (width < depth) break;
-
-    const marker = listMarker(line);
-    // 목록이 아니거나(설명 문단) 종류가 바뀌면(불릿 → 번호) 여기서 끊고 새 블록으로 넘긴다.
-    if (!marker || width > depth || marker.ordered !== ordered) break;
-
+  while (index < lines.length && indentWidth(lines[index]) === depth) {
+    const marker = listMarker(lines[index]);
+    if (!marker || (marker.number !== null) !== ordered) break;
     index += 1;
     const children: MarkdownBlock[] = [];
-    while (index < lines.length) {
-      const childLine = lines[index];
-      if (childLine.trim() === '') break;
-      const childWidth = indentWidth(childLine);
-      if (childWidth <= depth) break;
-      const childMarker = listMarker(childLine);
-      if (!childMarker) break;
-      const nested = collectList(lines, index, childWidth, childMarker.ordered);
-      children.push({ type: 'list', ordered: childMarker.ordered, items: nested.items });
+    while (index < lines.length && indentWidth(lines[index]) > depth) {
+      const child = listMarker(lines[index]);
+      if (!child) break;
+      const nested = collectList(lines, index, child);
+      children.push(nested.block);
       index = nested.next;
     }
-
-    items.push({ spans: parseInline(marker.content.trim()), children });
+    items.push({ spans: parseInline(marker.content.trim()), number: marker.number, children });
   }
-
-  return { items, next: index };
+  return { block: { type: 'list', ordered, items }, next: index };
 }
 
 /** 마크다운 원문을 블록 배열로 만든다. 빈 입력이면 빈 배열. */
@@ -178,23 +155,18 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
       continue;
     }
 
-    // 헤더 줄만으로는 표인지 알 수 없다 — 바로 다음 줄의 구분선까지 봐야 한다.
-    if (
-      TABLE_ROW.test(trimmed) &&
-      index + 1 < lines.length &&
-      TABLE_DIVIDER.test(lines[index + 1].trim())
-    ) {
+    // 머리글 줄만으로는 표인지 알 수 없어 바로 다음 줄의 구분선까지 본다.
+    if (TABLE_ROW.test(trimmed) && TABLE_DIVIDER.test(lines[index + 1]?.trim() ?? '')) {
       flushParagraph();
-      const header = parseTableRow(trimmed);
-      index += 2;
       const rows: MarkdownSpan[][][] = [];
+      index += 2;
       while (index < lines.length) {
-        const rowLine = lines[index].trim();
-        if (!TABLE_ROW.test(rowLine) || TABLE_DIVIDER.test(rowLine)) break;
-        rows.push(parseTableRow(rowLine));
+        const row = lines[index].trim();
+        if (!TABLE_ROW.test(row) || TABLE_DIVIDER.test(row)) break;
+        rows.push(parseTableRow(row));
         index += 1;
       }
-      blocks.push({ type: 'table', header, rows });
+      blocks.push({ type: 'table', header: parseTableRow(trimmed), rows });
       continue;
     }
 
@@ -216,9 +188,9 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
     const marker = listMarker(line);
     if (marker) {
       flushParagraph();
-      const collected = collectList(lines, index, indentWidth(line), marker.ordered);
-      blocks.push({ type: 'list', ordered: marker.ordered, items: collected.items });
-      index = collected.next;
+      const list = collectList(lines, index, marker);
+      blocks.push(list.block);
+      index = list.next;
       continue;
     }
 

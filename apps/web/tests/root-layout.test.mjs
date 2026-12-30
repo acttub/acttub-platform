@@ -8,10 +8,13 @@ import "./ts-module-loader.mjs";
 import { react, window } from "./mount-probe.mjs";
 import "./fixtures/features-next-shims.mjs";
 
+// 수집 도구는 이 주소가 있을 때만 받는다. 아래 대역이라 실제로 보내지는 않는다.
+process.env.NEXT_PUBLIC_SENTRY_DSN = "https://public@sentry.example/1";
 const captured = [];
 globalThis.__rootLayoutSentry = captured;
 const sentryModule = `data:text/javascript,${encodeURIComponent(
-  "export const captureException = (error) => globalThis.__rootLayoutSentry.push(error.message);",
+  "export const captureException = (error) => globalThis.__rootLayoutSentry.push(error.message);" +
+    "export const init = () => {}; export const captureRouterTransitionStart = () => {};",
 )}`;
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -27,7 +30,7 @@ registerHooks({
 });
 
 const { renderToStaticMarkup } = await import("react-dom/server");
-const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const { APP_DOWNLOAD_BOOTSTRAP } = await import("../src/lib/app-download/bootstrap.generated.ts");
 const { default: RootLayout, metadata: rootMetadata } = await import("../src/app/layout.tsx");
 const { default: GlobalError } = await import("../src/app/global-error.tsx");
@@ -109,7 +112,7 @@ test("앱 다운로드 링크 스크립트는 모든 화면의 <head> 에 한 �
   assert.ok(!body.includes(APP_DOWNLOAD_BOOTSTRAP));
 });
 
-test("마지막 오류 화면은 에러를 Sentry 에 보내고, 다시 열기를 누르면 reset 을 부른다", () => {
+test("마지막 오류 화면은 에러를 Sentry 에 보내고, 다시 열기를 누르면 reset 을 부른다", async () => {
   let resets = 0;
   const error = new Error("레이아웃이 깨졌다");
   // <html>·<body> 를 직접 그리는 화면이라 문서 자체에 그린다.
@@ -117,7 +120,8 @@ test("마지막 오류 화면은 에러를 Sentry 에 보내고, 다시 열기�
     container: window.document,
   });
 
-  assert.deepEqual(captured, ["레이아웃이 깨졌다"]);
+  // 수집 도구를 따로 받아서 보내므로 조금 뒤에 간다.
+  await waitFor(() => assert.deepEqual(captured, ["레이아웃이 깨졌다"]));
   assert.equal(screen.getByRole("heading", { level: 1 }).textContent, "화면을 불러오지 못했어요");
   fireEvent.click(screen.getByRole("button", { name: "다시 열기" }));
   assert.equal(resets, 1);

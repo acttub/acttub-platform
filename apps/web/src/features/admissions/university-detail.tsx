@@ -4,7 +4,9 @@ import Link from "next/link";
 
 import {
   countdown,
+  formatSeconds,
   groupTips,
+  periodText,
   weightBars,
   DISCIPLINE_LABEL,
   PRACTICAL_LABEL,
@@ -14,7 +16,7 @@ import {
   type AdmissionTip,
   type AdmissionUniversity,
   type AdmissionsResponse,
-} from "@/lib/api/v2/admissions";
+} from "@acttub/shared/admissions";
 import { SiteLayout } from "@/features/site/site-chrome";
 
 import { ADMISSIONS_GUIDE_LINKS } from "@/features/keyword-pages/guide-links";
@@ -326,10 +328,10 @@ function NoticeCard({
 /** 원서접수 → 실기 → 발표. 세로로 세워 순서가 눈에 들어오게 한다. */
 function Schedule({ notice }: { notice: AdmissionNotice }) {
   const steps = [
-    { label: "원서접수", value: period(notice.apply_start, notice.apply_end) },
+    { label: "원서접수", value: periodText(notice.apply_start, notice.apply_end) },
     {
       label: "실기고사",
-      value: period(notice.practical_date, notice.practical_date_end),
+      value: periodText(notice.practical_date, notice.practical_date_end),
     },
     { label: "합격발표", value: notice.announce_date ?? null },
   ].filter((step) => step.value);
@@ -814,19 +816,4 @@ function Block({ label, value }: { label: string; value: string | null | undefin
       <p className="mt-1 text-[13px] font-semibold leading-6 text-[#4e5968]">{value}</p>
     </div>
   );
-}
-
-/** 120 → "2분", 90 → "1분 30초". 원문이 "2분 이내"인데 "120초"로 보이면 어색하다. */
-function formatSeconds(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  const rest = seconds % 60;
-  if (minutes === 0) return `${rest}초`;
-  if (rest === 0) return `${minutes}분`;
-  return `${minutes}분 ${rest}초`;
-}
-
-function period(start?: string | null, end?: string | null): string | null {
-  if (!start && !end) return null;
-  if (start && end && start !== end) return `${start} ~ ${end}`;
-  return start ?? end ?? null;
 }

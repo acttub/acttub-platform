@@ -68,7 +68,7 @@ test("목록 API 실패(네트워크·404·500·모양 오류)는 내장 글만 
   assert.equal(ok.length, 1);
 });
 
-test("상세: API 우선, 404/실패면 내장 글, 둘 다 없으면 null", async () => {
+test("상세: API 우선, 404/실패면 내장 글, 둘 다 없고 404 면 null", async () => {
   const origin = "http://x";
   const full = { ...apiItem(), author_name: "우영", body_markdown: "본문", app_cta: "reading" };
   const fromApi = await loadBlogPost("hello", { fetcher: json(200, full), origin });
@@ -77,15 +77,32 @@ test("상세: API 우선, 404/실패면 내장 글, 둘 다 없으면 null", asy
   const builtin = posts.BUILTIN_POSTS[0].slug;
   assert.equal((await loadBlogPost(builtin, { fetcher: json(404, {}), origin })).body.kind, "guide");
   assert.equal(await loadBlogPost("nothing", { fetcher: json(404, {}), origin }), null);
-  assert.equal(await loadBlogPost("nothing", { fetcher: async () => { throw new Error("x"); }, origin }), null);
+  assert.equal((await loadBlogPost(builtin, { fetcher: json(500, {}), origin })).body.kind, "guide");
   const badCta = await loadBlogPost("hello", { fetcher: json(200, { ...full, app_cta: "zzz" }), origin });
   assert.equal(badCta.appCta, "none");
+});
+
+test("상세: 잠깐 못 읽은 글은 없는 글로 보지 않고 던진다", async () => {
+  const failures = [json(429, {}), json(500, {}), json(503, {}), json(200, { slug: "hello" }), async () => { throw new Error("x"); }];
+  for (const fetcher of failures) await assert.rejects(loadBlogPost("hello", { fetcher, origin: "http://api.test" }));
+});
+
+test("상세: 글 주소가 될 수 없는 값은 서버에 묻지 않고 없는 글로 본다", async () => {
+  const fetcher = async () => assert.fail("묻지 않아야 한다");
+  for (const slug of ["Hello", "a_b", "-a", "a/b", "%EA%B0%80"]) assert.equal(await loadBlogPost(slug, { fetcher, origin: "http://api.test" }), null);
 });
 
 test("마크다운: 기본 블록", () => {
   const blocks = parseMarkdown("# 제목\n\n문단 **굵게** 와 *기울임*\n이어짐\n\n- a\n- b\n\n1. x\n2. y\n\n> 인용\n\n---");
   assert.deepEqual(blocks.map((b) => b.t), ["heading", "p", "ul", "ol", "quote", "hr"]);
   assert.equal(blocks[0].depth, 2);
+});
+
+test("마크다운: 유니코드 줄바꿈도 줄바꿈으로 읽는다", () => {
+  for (const mark of ["\u2028", "\u2029"]) {
+    assert.deepEqual(parseMarkdown(`- a${mark}- b`), parseMarkdown("- a\n- b"));
+    assert.deepEqual(parseMarkdown(`1. a${mark}b`), parseMarkdown("1. a\nb"));
+  }
 });
 
 test("마크다운 안전: 원문 HTML·위험 주소는 실행되지 않는다", () => {

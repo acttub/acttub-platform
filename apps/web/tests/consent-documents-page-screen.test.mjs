@@ -13,6 +13,8 @@ const { act, cleanup, render, screen, within, fireEvent } = await import("@testi
 const { ConsentDocumentsPage } = await import(
   "../src/features/consent/consent-documents-page.tsx"
 );
+const { default: TermsRoute } = await import("../src/app/terms/page.tsx");
+const { renderToStaticMarkup } = await import("react-dom/server");
 const { clearTokens, hasGuestSession } = await import("../src/lib/auth/token-store.ts");
 
 const originalFetch = globalThis.fetch;
@@ -160,4 +162,42 @@ test("account.consent: 하나라도 못 받으면 반쪽 페이지 대신 오류
     ["서비스 이용약관", "개인정보 처리방침"],
   );
   assert.equal(calls.filter((call) => call === "GET /v2/consents/notices").length, 2);
+});
+
+test("account.consent: 웹 서버가 받은 본문을 HTML에 싣고, 브라우저는 다시 묻지 않는다", async () => {
+  const calls = serve({
+    "/v2/consents/documents": [() => jsonResponse({ documents: [terms] })],
+    "/v2/consents/notices": [() => jsonResponse({ notices: [privacyPolicy] })],
+  });
+
+  const page = await TermsRoute();
+  const html = renderToStaticMarkup(page);
+  assert.match(html, /<h1[^>]*>동의 문서<\/h1>/);
+  assert.ok(html.includes("제1조 목적"));
+  assert.ok(html.includes("수탁사와 위탁 업무를 적어요."));
+
+  render(page);
+  await settle();
+  assert.ok(screen.getByText("제1조 목적"));
+  assert.deepEqual(calls.sort(), ["GET /v2/consents/documents", "GET /v2/consents/notices"]);
+});
+
+test("account.consent: 웹 서버가 하나라도 못 받으면 이미지를 구울 때는 브라우저에 맡기고, 띄운 뒤에는 앞 페이지를 지키려 던진다", async () => {
+  serve({
+    "/v2/consents/documents": [() => jsonResponse({ documents: [terms] })],
+    "/v2/consents/notices": [() => jsonResponse({ detail: "internal_server_error" }, 500)],
+  });
+  const env = { NODE_ENV: process.env.NODE_ENV, NEXT_PHASE: process.env.NEXT_PHASE };
+  try {
+    process.env.NODE_ENV = "production";
+    process.env.NEXT_PHASE = "phase-production-build";
+    assert.equal((await TermsRoute()).props.initial, null);
+    delete process.env.NEXT_PHASE;
+    await assert.rejects(TermsRoute());
+  } finally {
+    for (const [key, value] of Object.entries(env)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });
