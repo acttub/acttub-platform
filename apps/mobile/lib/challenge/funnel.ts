@@ -1,3 +1,4 @@
+import type { VideoRejectCode } from '../library/video-checks.ts';
 import type { EntryFailure } from './entry.ts';
 import type { EntryVisibility } from './types.ts';
 
@@ -55,7 +56,7 @@ export function uploadParams(origin: UploadOrigin): EventParams {
   return { origin };
 }
 
-export type UploadFailureReason = 'video_too_long' | 'video_empty' | 'still_uploading';
+export type UploadFailureReason = VideoRejectCode | 'still_uploading';
 
 export function uploadFailedParams(reason: UploadFailureReason): EventParams {
   return { reason };

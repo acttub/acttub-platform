@@ -147,9 +147,6 @@ test('소스 계약: 홈은 AnnouncementPoster 를 쓰고 옛 홍보 컴포넌�
   assert.doesNotMatch(component, /cloud_voice_promo_/);
   assert.match(component, /enable\('promo'\)/);
   assert.match(component, /api\.getPosters\(/);
-  const api = read('../lib/api.ts');
-  assert.match(api, /getPosters\(/);
-  assert.match(api, /\/v2\/app\/posters/);
 });
 
  test('every 는 같은 날 재진입해도 표시하고 오늘 숨김만 현지 자정까지 유지한다', () => {

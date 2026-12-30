@@ -14,6 +14,7 @@ export function challengeCard(overrides: Partial<ChallengeCard> = {}): Challenge
     scene_note: null,
     origin: 'team',
     host_name: null,
+    is_host: false,
     starts_at: '2020-01-01T00:00:00Z',
     ends_at: ENDED_AT,
     featured_on: null,
@@ -22,6 +23,7 @@ export function challengeCard(overrides: Partial<ChallengeCard> = {}): Challenge
     like_sum: 10,
     participants: [],
     more_count: 0,
+    ranking_state: null,
     ...overrides,
   };
 }
@@ -30,7 +32,7 @@ export function entryCard(overrides: Partial<EntryCard> = {}): EntryCard {
   return {
     id: 'e1',
     challenge_id: 'c1',
-    author: { name: '윤서', user_id: 'u1' },
+    author: { name: '윤서', user_id: 'u1', photo_url: null },
     caption: null,
     like_count: 0,
     comment_count: 0,
@@ -39,6 +41,7 @@ export function entryCard(overrides: Partial<EntryCard> = {}): EntryCard {
     final_like_count: null,
     published_at: '2020-01-02T00:00:00Z',
     playback_url: null,
+    original_playback_url: null,
     liked: false,
     saved: false,
     is_mine: false,

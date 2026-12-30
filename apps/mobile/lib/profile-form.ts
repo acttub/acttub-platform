@@ -1,3 +1,4 @@
+import type { Schema } from '@/lib/api/schema';
 import { classifyUnprocessable } from './api-request.ts';
 import type { ProfileGateStatus } from './app-bootstrap.ts';
 import { translate } from './i18n.ts';
@@ -23,45 +24,21 @@ export const GOAL_VALUES = ['hobby', 'audition', 'professional'] as const;
 
 export type Gender = (typeof GENDER_VALUES)[number];
 export type Direction = (typeof DIRECTION_VALUES)[number];
-export type Experience = (typeof EXPERIENCE_VALUES)[number];
-export type Goal = (typeof GOAL_VALUES)[number];
 
 export const NAME_MAX_LENGTH = 20;
 /** 한 줄 소개. 선택 항목이며 설정에서만 받는다. */
 export const BIO_MAX_LENGTH = 80;
 
 /** GET /v2/me의 profile. 0.1.0 이전 회원은 name(옛 닉네임)만 있고 나머지는 null이다. */
-export type ServerProfile = {
-  name: string | null;
-  gender: Gender | null;
-  birth_date: string | null;
-  age?: number | null;
-  directions: Direction[];
-  experience: Experience | null;
-  goal: Goal | null;
-  photo_url?: string | null;
-  bio?: string | null;
-};
+export type ServerProfile = Schema<'Profile'>;
 
-export type ProfileFormState = {
+export type ProfileFormState = Pick<ServerProfile, 'gender' | 'directions' | 'experience' | 'goal'> & {
   name: string;
-  gender: Gender | null;
   /** 입력 중인 글자 그대로. 완성되면 YYYY-MM-DD다. */
   birthDate: string;
-  directions: Direction[];
-  experience: Experience | null;
-  goal: Goal | null;
 };
 
-export type ProfilePayload = {
-  name: string;
-  gender: Gender;
-  birth_date: string;
-  directions: Direction[];
-  experience: Experience;
-  goal: Goal;
-  bio?: string | null;
-};
+export type ProfilePayload = Schema<'ProfileRequest'>;
 
 /**
  * 이름 칸의 첫 값: 서버에 있는 이름(0.1.0 이전 회원의 옛 닉네임)이 먼저고, 없으면 제공자가
@@ -124,9 +101,19 @@ export function checkBirthDate(text: string, now: Date): BirthDateCheck {
   return { kind: 'ok', value: trimmed };
 }
 
-function trimmedName(form: ProfileFormState): string | null {
-  const name = form.name.trim();
-  return name.length >= 1 && [...name].length <= NAME_MAX_LENGTH ? name : null;
+export function nameProblem(text: string): 'name_empty' | 'name_too_long' | null {
+  const name = text.trim();
+  if (!name) return 'name_empty';
+  return [...name].length > NAME_MAX_LENGTH ? 'name_too_long' : null;
+}
+
+/** 계측에는 화면에서 선택한 차례를 남긴다. 요청 본문만 서버 순서로 정렬한다. */
+export function profileEventFields(form: ProfileFormState) {
+  return {
+    mediums: form.directions.join(',') || 'none',
+    career: form.experience ?? 'none',
+    goal: form.goal ?? 'none',
+  };
 }
 
 /** 앞뒤 공백을 떼고, 비었으면 null(소개 없음)이다. */
@@ -148,10 +135,10 @@ export function buildProfilePayload(
   now: Date,
   extras?: { bio: string | null },
 ): ProfilePayload {
-  const name = trimmedName(form);
+  const name = form.name.trim();
   const birthDate = checkBirthDate(form.birthDate, now);
   if (
-    name === null ||
+    nameProblem(name) ||
     birthDate.kind !== 'ok' ||
     form.gender === null ||
     form.directions.length === 0 ||

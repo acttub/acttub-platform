@@ -82,13 +82,7 @@ test('challenge.notification: 묶음을 누르면 대상으로 가고 볼 수 �
   assert.match(unavailableMessage(hidden), /운영 확인 중/);
   assert.doesNotMatch(unavailableMessage(), /운영 확인 중/);
   assert.match(unavailableMessage(), /볼 수 없는/);
-  // 없앤 AI 리포트 알림은 챌린지 화면으로, 챌린지를 모르면 홈으로 간다(SOMA-820).
-  assert.deepEqual(targetOf(group({ kind: 'entry_ai_report_ready', target_available: false })), {
-    kind: 'challenge',
-    challengeId: 'challenge-1',
-  });
-  assert.deepEqual(targetOf(group({ kind: 'entry_ai_report_ready', challenge_id: null })), { kind: 'home' });
-  // 목록에서는 보이지 않는다.
+  // 없앤 AI 리포트의 옛 알림은 목록에서 보이지 않는다(SOMA-820).
   assert.deepEqual(sortGroups([group({ kind: 'entry_ai_report_ready' })]), []);
 });
 
@@ -99,6 +93,8 @@ test('challenge.notification: 토글을 꺼도 알림함에는 쌓인다고 알�
 
 test('challenge.notification: 푸시에는 식별자만 있고 그것으로 알림함을 연다', () => {
   assert.deepEqual(challengePushTarget({ kind: 'challenge_notification', group_key: 'g1' }), { groupKey: 'g1' });
+  // 서버가 실제로 보내는 모양 — type 은 묶음 이름, kind 는 사건 종류다.
+  assert.deepEqual(challengePushTarget({ type: 'challenge_notification', kind: 'entry_liked', group_key: 'g1' }), { groupKey: 'g1' });
   assert.deepEqual(challengePushTarget({ type: 'challenge_notification', notification_id: 'n1' }), {
     notificationId: 'n1',
   });

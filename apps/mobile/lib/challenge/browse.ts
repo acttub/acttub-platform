@@ -1,4 +1,4 @@
-import { errorCode, errorStatus, isOfflineError } from '../api-request.ts';
+import { challengeFailures } from './failures.ts';
 import { translate } from '../i18n.ts';
 import { SEARCH_MIN_LENGTH, type ChallengeCard, type ChallengeDetail, type EntryCard, type EntrySort, type Participant } from './types.ts';
 import { kstDayIndex } from '../kst.ts';
@@ -26,8 +26,7 @@ export function participantsLabel(participants: readonly Participant[], moreCoun
 }
 
 export function isEnded(challenge: Pick<ChallengeCard, 'ends_at'>, now: number = Date.now()): boolean {
-  const ends = Date.parse(challenge.ends_at);
-  return Number.isNaN(ends) ? false : ends <= now;
+  return Date.parse(challenge.ends_at) <= now;
 }
 
 /** 참여(촬영)를 시작할 수 있나 — 종료된 챌린지는 서버가 422 challenge_closed 로 막으니 버튼도 길도 없앤다(SOMA-712). */
@@ -45,14 +44,12 @@ export function detailTitleKey(
 
 /**
  * 진행 중이면 "D-N", 끝났으면 종료다. N 은 한국 날짜로 센 마감일까지의 날 수이고, 마감 당일은 D-DAY 다.
- * 홈(lib/home-today challengeDaysLeft)과 같은 기준이라 같은 챌린지가 화면마다 다른 D-day 로 보이지 않는다.
  */
 export function dDayLabel(challenge: Pick<ChallengeCard, 'ends_at'>, now: number = Date.now()): string {
   if (isEnded(challenge, now)) return translate('challenges.ended');
   const days = Math.max(0, kstDayIndex(Date.parse(challenge.ends_at)) - kstDayIndex(now));
   return days === 0 ? translate('challenges.ddayToday') : translate('challenges.dday', { days });
 }
-
 
 /** 주최자 줄 — 기획팀 챌린지는 주최자가 없고, 탈퇴한 주최자는 그렇게 보인다. */
 export function hostLabel(challenge: Pick<ChallengeCard, 'origin' | 'host_name'>): string {
@@ -83,14 +80,12 @@ export type RankedEntry = EntryCard & {
  * 공동 순위이고(차단으로 빠진 참여작이 있어도 그대로), 좋아요가 모두 0이거나 집계 중이면 서버가 순위를 주지 않는다.
  */
 export function rankEntries(entries: readonly EntryCard[], sort: EntrySort): RankedEntry[] {
-  if (sort === 'latest') {
-    return entries.map((entry) => ({ ...entry, displayRank: null, showsFirstBadge: false, isNew: entry.is_new }));
-  }
+  const latest = sort === 'latest';
   return entries.map((entry) => ({
     ...entry,
-    displayRank: entry.rank,
-    showsFirstBadge: entry.rank === 1,
-    isNew: false,
+    displayRank: latest ? null : entry.rank,
+    showsFirstBadge: !latest && entry.rank === 1,
+    isNew: latest && entry.is_new,
   }));
 }
 
@@ -126,34 +121,17 @@ export function canDelete(challenge: Pick<ChallengeCard, 'is_host' | 'entry_coun
   return Boolean(challenge.is_host) && challenge.entry_count === 0;
 }
 
-export type BrowseFailure = { kind: 'member_only' } | { kind: 'cursor_expired' } | { kind: 'not_found' } | { kind: 'offline' } | { kind: 'other' };
+export const { classify: browseFailure, message: browseFailureMessage } = challengeFailures([
+  ['member_only', ['member_only', 403], 'challenges.memberOnly'],
+  ['cursor_expired', ['cursor_expired', 410], 'challenges.cursorExpired'],
+  ['not_found', [404], 'challenges.notFound'],
+], 'challenges.loadFail');
+export type BrowseFailure = ReturnType<typeof browseFailure>;
 
-export function browseFailure(error: unknown): BrowseFailure {
-  const code = errorCode(error);
-  const status = errorStatus(error);
-  if (code === 'member_only' || status === 403) return { kind: 'member_only' };
-  if (code === 'cursor_expired' || status === 410) return { kind: 'cursor_expired' };
-  if (status === 404) return { kind: 'not_found' };
-  if (isOfflineError(error)) return { kind: 'offline' };
-  return { kind: 'other' };
-}
+/** 순위가 바뀌어 다음 쪽을 이어 받을 수 없다(410). 처음부터 다시 받아야 한다. */
+export const isCursorExpired = (error: unknown): boolean => browseFailure(error).kind === 'cursor_expired';
 
 /** 다시 시도로 풀리는 실패인가 — 없는 챌린지·회원 전용은 다시 불러와도 같아 한 줄로만 알린다. */
 export function canRetryBrowse(failure: BrowseFailure): boolean {
   return failure.kind !== 'not_found' && failure.kind !== 'member_only';
-}
-
-export function browseFailureMessage(failure: BrowseFailure): string {
-  switch (failure.kind) {
-    case 'member_only':
-      return translate('challenges.memberOnly');
-    case 'cursor_expired':
-      return translate('challenges.cursorExpired');
-    case 'not_found':
-      return translate('challenges.notFound');
-    case 'offline':
-      return translate('challenges.offline');
-    default:
-      return translate('challenges.loadFail');
-  }
 }

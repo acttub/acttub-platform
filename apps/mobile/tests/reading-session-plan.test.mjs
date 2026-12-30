@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { sceneName } from '../lib/reading/scenes.ts';
+
 import {
   roleLabel,
   turnRoles,
@@ -11,11 +13,9 @@ import {
   isGroupCharacter,
   roleLineCount,
   rangeError,
-  rangeOfDialogueNos,
-  rangeOfLineIds,
+  indexDialogues,
   rangeTitle,
   recentRanges,
-  sceneTitle,
   snapRangeToDialogues,
   startGate,
 } from '../lib/reading/session-plan.ts';
@@ -37,8 +37,8 @@ test('reading.session: 구간 이름의 글 — 서버 range_name 을 처음부�
 });
 
 test('reading.session: 「장면으로 찾기」 줄 이름 — 서버 scenes 의 title, 없으면 번호', () => {
-  assert.equal(sceneTitle({ no: 1, title: '1막' }, t), '1막');
-  assert.equal(sceneTitle({ no: 2, title: null }, t), 'reading.rangeScene{"n":2}');
+  assert.equal(sceneName({ no: 1, title: '1막' }, t), '1막');
+  assert.equal(sceneName({ no: 2, title: null }, t), 'reading.rangeScene{"n":2}');
 });
 
 test('reading.session: 대사 번호는 대사 줄만 1부터 세고 지문·장면은 없다', () => {
@@ -132,18 +132,20 @@ test('SOMA-709 8번: 고른 배역(여럿이면 합쳐서)의 구간 안 대사�
 });
 
 test('reading.session: 대사 번호 구간을 줄 인덱스로 — 대본에 없는 번호는 null', () => {
-  assert.deepEqual(rangeOfDialogueNos(WITH_SCENES, 3, 5), { startIndex: 4, endIndex: 8 });
-  assert.deepEqual(rangeOfDialogueNos(WITH_SCENES, 2, 2), { startIndex: 2, endIndex: 2 });
-  assert.equal(rangeOfDialogueNos(WITH_SCENES, 4, 9), null);
-  assert.equal(rangeOfDialogueNos(WITH_SCENES, 4, 2), null);
+  const { rangeOfDialogueNos } = indexDialogues(WITH_SCENES, []);
+  assert.deepEqual(rangeOfDialogueNos(3, 5), { startIndex: 4, endIndex: 8 });
+  assert.deepEqual(rangeOfDialogueNos(2, 2), { startIndex: 2, endIndex: 2 });
+  assert.equal(rangeOfDialogueNos(4, 9), null);
+  assert.equal(rangeOfDialogueNos(4, 2), null);
 });
 
 test('reading.session: 회차 상세가 넘긴 시작·끝 줄 id를 줄 인덱스로', () => {
   const ids = ['l0', 'l1', 'l2', 'l3'];
-  assert.deepEqual(rangeOfLineIds(ids, 'l1', 'l3'), { startIndex: 1, endIndex: 3 });
-  assert.equal(rangeOfLineIds(ids, 'l3', 'l1'), null);
-  assert.equal(rangeOfLineIds(ids, undefined, 'l1'), null);
-  assert.equal(rangeOfLineIds(ids, 'l1', 'gone'), null);
+  const { rangeOfLineIds } = indexDialogues(WITH_SCENES, ids);
+  assert.deepEqual(rangeOfLineIds('l1', 'l3'), { startIndex: 1, endIndex: 3 });
+  assert.equal(rangeOfLineIds('l3', 'l1'), null);
+  assert.equal(rangeOfLineIds(undefined, 'l1'), null);
+  assert.equal(rangeOfLineIds('l1', 'gone'), null);
 });
 
 const card = (id, start, end, started_at) => ({ id, range: { start_dialogue_no: start, end_dialogue_no: end }, started_at });
@@ -199,4 +201,29 @@ test('리딩 3번: 서버 대사 수가 없으면 그 배역이 든 함께 말�
   assert.equal(fewLines(lines, turnRoles(characters, ['b']), 2, 5), 1, '묶음 줄만 있는 구간도 0줄이 아니다');
   assert.equal(fewLines(lines, turnRoles(characters, ['a', 'b']), 0, 2), null, '여럿 골라도 한 줄을 두 번 세지 않는다(3줄)');
   assert.equal(fewLines(lines, turnRoles(characters, ['a', 'b']), 4, 5), 2, '묶음 줄은 한 번');
+});
+
+test('대사 구간은 지문·장면을 건너뛰고 양끝을 포함한다. 빈 장면의 다음 대사를 가져오지 않는다', () => {
+  const lines = [S('무대'), D('가', '하나'), X('정적'), D('나', '둘'), X('끝')];
+  const index = indexDialogues(lines, ['z', 'a', 'gap', 'b', 'z']);
+  assert.deepEqual(index.whole, { startIndex: 1, endIndex: 3 });
+  assert.deepEqual(index.rangeOfLineIds('z', 'b'), { startIndex: 0, endIndex: 3 });
+  assert.deepEqual(lines.map((_, i) => index.dialogueNo(i)), [null, 1, null, 2, null]);
+  for (let startIndex = 0; startIndex < lines.length; startIndex++) {
+    for (let endIndex = startIndex; endIndex < lines.length; endIndex++) {
+      const part = lines.slice(startIndex, endIndex + 1).filter((line) => line.type === 'dialogue');
+      assert.equal(index.dialogueCountIn({ startIndex, endIndex }), part.length);
+      assert.equal(index.firstDialogueIn({ startIndex, endIndex }), part[0]);
+    }
+  }
+});
+
+test('대사가 없는 대본도 원래 전체 구간을 지키고 최근 구간은 고르지 않는다', () => {
+  for (const lines of [[], [X('암전'), X('조명')]]) {
+    const index = indexDialogues(lines, []);
+    assert.deepEqual(index.whole, { startIndex: 0, endIndex: Math.max(0, lines.length - 1) });
+    assert.equal(index.dialogueCountIn(index.whole), 0);
+    assert.equal(index.firstDialogueIn(index.whole), undefined);
+    assert.equal(index.rangeOfDialogueNos(1, 1), null);
+  }
 });

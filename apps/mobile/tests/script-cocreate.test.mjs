@@ -88,6 +88,13 @@ test('프로필 경력을 서버의 세 갈래로, 오류 코드를 문구 키�
   assert.equal(errorKey(undefined), 'scriptCocreate.errorGenerate');
 });
 
+test('고치다가 하루 한도에 걸리면 지금 대본을 쓸 수 있다고 말하고, 나머지는 만들 때와 같다', () => {
+  assert.equal(errorKey('sample_script_daily_limit', true), 'scriptCocreate.errorRevisionDailyLimit');
+  for (const code of ['sample_script_revision_limit', 'sample_script_busy', 'sample_script_revision_failed', undefined]) {
+    assert.equal(errorKey(code, true), errorKey(code), String(code));
+  }
+});
+
 test('무료 하루 한도(free_sample_script_daily_limit)는 Pro 안내 문구이고, 기다렸다 다시 묻지 않는다', () => {
   assert.equal(FREE_DAILY_LIMIT, 'free_sample_script_daily_limit');
   assert.equal(errorKey(FREE_DAILY_LIMIT), 'pro.sampleScriptLimitTitle');

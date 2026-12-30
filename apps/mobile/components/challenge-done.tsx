@@ -6,13 +6,21 @@ import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated'
 import { AdSlot } from '@/components/ad-slot';
 import { DoneScreen } from '@/components/ui/done-screen';
 import { MASCOT } from '@/components/ui/mascot';
+import { translate as t } from '@/lib/i18n';
 import { easing, motion } from '@/constants/motion';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 
-type FeatherName = React.ComponentProps<typeof Feather>['name'];
+const actions = {
+  share: ['share-2', 'challengeDone.share', 'challengeDone.shareSub'],
+  coach: ['video', 'challengeDone.coach', 'challengeDone.coachSub'],
+  others: ['play', 'challengeDone.others', 'challengeDone.othersSub'],
+  line: ['message-circle', 'communityLine.entry', 'communityLine.entrySub'],
+  partner: ['users', 'communityPrompt.partner', 'communityPrompt.partnerSub'],
+  question: ['help-circle', 'communityPrompt.question', 'communityPrompt.questionSub'],
+} as const;
 
-export type ChallengeDoneRow = { key: string; icon: FeatherName; title: string; sub: string; onPress: () => void };
+export type ChallengeDoneRow = { key: keyof typeof actions; onPress: () => void };
 
 /**
  * 챌린지 올리기 완료 — 디자인 시스템 「DoneScreen」 한 꼴. 첫 참여와 그 뒤가 같은 모양이고 제목(첫 참여는 축하 문구)만 다르다.
@@ -36,23 +44,27 @@ export function ChallengeDone({
       <DoneScreen mascot={MASCOT.cheer} title={title} scriptName={sub} onHome={onHome}>
         {/* 다음 행동 줄은 한 묶음으로 살짝 떠오른다(SOMA-1054). 동작 줄이기를 켰으면 그대로 놓인다. */}
         <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(motion.standard).easing(easing.enter)} style={styles.rows}>
-          {rows.map((row) => (
-            <Pressable
-              key={row.key}
-              style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-              onPress={row.onPress}
-              accessibilityRole="button"
-              accessibilityLabel={row.title}>
-              <View style={styles.rowIcon}>
-                <Feather name={row.icon} size={18} color={palette.blueDeep} />
-              </View>
-              <View style={styles.rowBody}>
-                <Text style={styles.rowTitle}>{row.title}</Text>
-                <Text style={styles.rowSub}>{row.sub}</Text>
-              </View>
-              <Feather name="chevron-right" size={20} color={palette.iconFaint} />
-            </Pressable>
-          ))}
+          {rows.map(({ key, onPress }) => {
+            const [icon, titleKey, subKey] = actions[key];
+            const label = t(titleKey);
+            return (
+              <Pressable
+                key={key}
+                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                onPress={onPress}
+                accessibilityRole="button"
+                accessibilityLabel={label}>
+                <View style={styles.rowIcon}>
+                  <Feather name={icon} size={18} color={palette.blueDeep} />
+                </View>
+                <View style={styles.rowBody}>
+                  <Text style={styles.rowTitle}>{label}</Text>
+                  <Text style={styles.rowSub}>{t(subKey)}</Text>
+                </View>
+                <Feather name="chevron-right" size={20} color={palette.iconFaint} />
+              </Pressable>
+            );
+          })}
         </Animated.View>
         {/* 광고 칸(SOMA-876) — 다음 행동 줄 아래, 아래 고정 버튼 위. */}
         <AdSlot slot="challenge_upload_done" style={styles.ad} />

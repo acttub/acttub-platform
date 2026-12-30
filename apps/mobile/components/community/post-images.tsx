@@ -10,6 +10,7 @@ import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
 import type { CommunityImage } from '@/lib/community';
 import { translate as t } from '@/lib/i18n';
+import { signedImage } from '@/lib/signed-image';
 
 /**
  * 글 상세 사진(SOMA-873) — 본문 아래에 화면 폭(좌우 20 여백)으로 세로로 차례대로, r12, 원본 비율.
@@ -45,12 +46,13 @@ function PostImage({ image, index, onPress }: { image: CommunityImage; index: nu
       accessibilityLabel={t('communityPost.imageA11y', { n: index + 1 })}
       ph-label="community_post_image">
       <Image
-        source={{ uri: image.url }}
+        source={signedImage(image.url)}
         style={[styles.image, { aspectRatio: ratio ?? 4 / 3 }, ratio === null && styles.placeholder]}
         contentFit="cover"
         onLoad={(e) => {
           const { width, height } = e.source;
-          if (width > 0 && height > 0) setRatio(width / height);
+          // 아주 길거나 넓은 사진이 글 화면을 다 차지하지 않게 자른다. 전체 모습은 눌러서 본다.
+          if (width > 0 && height > 0) setRatio(Math.min(3, Math.max(1 / 3, width / height)));
         }}
         testID="post-image"
       />
@@ -78,7 +80,7 @@ export function ImageViewer({ images, index, onClose }: { images: CommunityImage
             showsHorizontalScrollIndicator={false}
             onMomentumScrollEnd={(e) => setCurrent(Math.round(e.nativeEvent.contentOffset.x / width))}
             renderItem={({ item }) => (
-              <Image source={{ uri: item.url }} style={{ width, height }} contentFit="contain" testID="viewer-image" />
+              <Image source={signedImage(item.url)} style={{ width, height }} contentFit="contain" testID="viewer-image" />
             )}
           />
         ) : null}

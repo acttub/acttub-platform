@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import FeedbackScreen from '@/app/feedback';
 import { logEvent } from '@/lib/analytics';

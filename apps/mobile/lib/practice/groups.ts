@@ -1,6 +1,7 @@
 import { translate } from '../i18n.ts';
 import type { PracticeGroup, PracticeGroupDetail, PracticeGroupFilter, PracticeGroupResponse, PracticeRound } from './types.ts';
 import { DAY_MS, kstDayKey } from '../kst.ts';
+import { signedImage, type SignedImage } from '../signed-image.ts';
 
 /** 목록과 PATCH가 같은 서버 묶음 DTO를 준다. 화면에 필요한 요약은 회차에서 얻는다. */
 export function practiceGroupFromResponse(group: PracticeGroupResponse): PracticeGroupDetail {
@@ -16,7 +17,7 @@ export function practiceGroupFromResponse(group: PracticeGroupResponse): Practic
     poster_url: [...practices].reverse().find(p => p.poster_url)?.poster_url ?? null,
     last_conversation_id: [...practices].reverse().find(p => p.conversation_id)?.conversation_id ?? null,
     practices: practices.map(p => ({
-      id: p.id, ordinal: p.ordinal, created_at: p.created_at, stage: p.stage,
+      id: p.id, ordinal: p.ordinal, video_id: p.video_id, created_at: p.created_at, stage: p.stage,
       message_count: p.conversation_count,
       note: p.note_id && p.note_kind ? { id: p.note_id, title: p.note_title, kind: p.note_kind } : null,
       conversation_id: p.conversation_id,
@@ -59,12 +60,10 @@ export function lastNotePracticeId(group: Pick<PracticeGroup, 'practices'>): str
 }
 
 /**
- * 목록 줄의 첫 장면 사진(SOMA-671). 서명 주소는 10분마다 바뀌므로 보관함처럼 서명(쿼리)을 뗀 주소를 캐시 키로 쓴다.
+ * 목록 줄의 첫 장면 사진(SOMA-671).
  */
-export function groupPoster(group: Pick<PracticeGroup, 'poster_url'>): { uri: string; cacheKey: string } | null {
-  const uri = group.poster_url;
-  if (!uri) return null;
-  return { uri, cacheKey: uri.split('?')[0] };
+export function groupPoster(group: Pick<PracticeGroup, 'poster_url'>): SignedImage | null {
+  return group.poster_url ? signedImage(group.poster_url) : null;
 }
 
 /** 숨긴 묶음은 목록에서 빠진다. 필터는 전체·즐겨찾기·최근 30일이다. */

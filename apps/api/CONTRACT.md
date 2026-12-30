@@ -27,10 +27,10 @@ API의 요청·응답·오류·상태 전이를 바꿀 때 아래 순서를 따�
    운영 경로(`/v2/admin`)를 바꿨으면 `--tests '*AdminEndpointIT.adminPathsMatchTheInternalDocument'`로 내부 문서
    `spec/openapi-internal.json`도 다시 만든다.
 
-3. 웹은 `pnpm --filter web typecheck`를 돌려 드러난 소비자를 수정한다. 이 명령이 앞에서 `v2-schema.d.ts`를 만들며, 웹의 이 파일은
-   커밋하지 않는다. 앱은 `apps/mobile`에서 `npm run generate:v2-schema`로 `v2-schema.d.ts`를 다시 만들어 커밋한다. 앱은 손으로 쓴 타입이 남아 있어
+3. 웹은 `pnpm --filter web typecheck`, 앱은 `apps/mobile`에서 `npm run typecheck`를 돌려 드러난 소비자를 수정한다. 두 명령은
+   앞에서 `openapi.json`으로 `v2-schema.d.ts`를 만들며, 이 파일은 커밋하지 않는다. 앱은 손으로 쓴 타입이 남아 있어
    요청·응답 타입과 모든 호출부를 직접 검색해 호환성을 확인한다.
-4. 백엔드 코드 → OpenAPI → 앱 타입 → 웹 수정과 필요한 모바일 수정을 한 PR에 담는다.
+4. 백엔드 코드 → OpenAPI → 웹 수정과 필요한 모바일 수정을 한 PR에 담는다.
 
 **호환 배포:** 소비 중인 컬럼·필드를 한 배포에서 제거하지 않는다. 순서는
 [DB와 배포 안전성](../../docs/BRANCHING-STRATEGY.md#db와-배포-안전성)을 따른다.

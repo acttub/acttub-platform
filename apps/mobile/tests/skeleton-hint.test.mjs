@@ -14,13 +14,13 @@ const { SKELETON_HINT_KEY, getSkeletonHints, loadSkeletonHints, rememberSkeleton
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
 test('적어 둔 것이 없으면 비어 있다 — 화면은 첫 사용자 모양 뼈대를 그린다', async () => {
-  await loadSkeletonHints(storage);
+  await loadSkeletonHints();
   assert.deepEqual(getSkeletonHints(), {});
 });
 
 test('실제로 그린 모양을 기기에 적고, 다음에 켤 때 다시 읽는다', async () => {
-  rememberSkeletonHints({ home: 'returning', homeCardHeight: 167 }, storage);
-  rememberSkeletonHints({ reading: 'list', readingRows: 3 }, storage);
+  rememberSkeletonHints({ home: 'returning', homeCardHeight: 167 });
+  rememberSkeletonHints({ reading: 'list', readingRows: 3 });
   await new Promise((resolve) => setTimeout(resolve, 0)); // 저장은 화면을 막지 않도록 비동기로 쓴다.
   assert.deepEqual(JSON.parse(await storage.getItem(SKELETON_HINT_KEY)), {
     home: 'returning',
@@ -31,7 +31,7 @@ test('실제로 그린 모양을 기기에 적고, 다음에 켤 때 다시 읽�
   // 앱을 다시 켠 것처럼 메모리만 비우고 저장소에서 읽는다.
   resetSkeletonHints();
   assert.deepEqual(getSkeletonHints(), {});
-  await loadSkeletonHints(storage);
+  await loadSkeletonHints();
   assert.equal(getSkeletonHints().home, 'returning');
   assert.equal(getSkeletonHints().readingRows, 3);
 });
@@ -39,11 +39,11 @@ test('실제로 그린 모양을 기기에 적고, 다음에 켤 때 다시 읽�
 test('이상한 값은 버리고 범위를 넘는 수는 자른다', async () => {
   await storage.setItem(SKELETON_HINT_KEY, JSON.stringify({ home: 'x', reading: 'list', readingRows: 40, homeCardHeight: 5, coachingRows: 9 }));
   resetSkeletonHints();
-  await loadSkeletonHints(storage);
+  await loadSkeletonHints();
   assert.deepEqual(getSkeletonHints(), { reading: 'list', readingRows: 6, homeCardHeight: 80, coachingRows: 2 });
   await storage.setItem(SKELETON_HINT_KEY, 'not json');
   resetSkeletonHints();
-  await loadSkeletonHints(storage);
+  await loadSkeletonHints();
   assert.deepEqual(getSkeletonHints(), {});
 });
 
@@ -74,12 +74,12 @@ test('홈·리딩·코칭이 기억한 모양으로 받기 전 화면을 고르�
 test('홈 광고 칸이 지난번에 보였는지 적고 읽는다 — 참·거짓만 받는다', async () => {
   resetSkeletonHints();
   await storage.removeItem(SKELETON_HINT_KEY);
-  rememberSkeletonHints({ home: 'returning', homeAd: false }, storage);
+  rememberSkeletonHints({ home: 'returning', homeAd: false });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(JSON.parse(await storage.getItem(SKELETON_HINT_KEY)).homeAd, false);
   await storage.setItem(SKELETON_HINT_KEY, JSON.stringify({ home: 'returning', homeAd: 'yes' }));
   resetSkeletonHints();
-  await loadSkeletonHints(storage);
+  await loadSkeletonHints();
   assert.equal(getSkeletonHints().homeAd, undefined);
 });
 

@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -36,27 +36,24 @@ export function HomeHeroActy({ style, height }: { style: StyleProp<ViewStyle>; h
   const squash = useSharedValue(1);
   const breath = useSharedValue(0);
 
-  const hop = (delay = 0) => {
-    lift.value = withDelay(
-      delay,
-      withSequence(withTiming(-HOP, { duration: 170, easing: easing.enter }), withTiming(0, { duration: 170, easing: easing.exit })),
+  const hop = useCallback((delay = 0) => {
+    const jump = withSequence(
+      withTiming(-HOP, { duration: 170, easing: easing.enter }),
+      withTiming(0, { duration: 170, easing: easing.exit }),
     );
-    squash.value = withDelay(
-      delay + 340,
-      withSequence(withTiming(0.92, { duration: 70 }), withSpring(1, { damping: 8, stiffness: 300 })),
-    );
-  };
+    lift.set(withDelay(delay, jump));
+    const land = withSequence(withTiming(0.92, { duration: 70 }), withSpring(1, { damping: 8, stiffness: 300 }));
+    squash.set(withDelay(delay + 340, land));
+  }, [lift, squash]);
 
   useEffect(() => {
     if (reduceMotion) return;
     hop(ENTRY_DELAY);
-    breath.value = withDelay(ENTRY_DELAY + 700, withRepeat(withTiming(1, { duration: 1400, easing: easing.standard }), -1, true));
+    breath.set(withDelay(ENTRY_DELAY + 700, withRepeat(withTiming(1, { duration: 1400, easing: easing.standard }), -1, true)));
     return () => {
       [lift, squash, breath].forEach((v) => cancelAnimation(v));
     };
-    // 홈이 뜰 때 한 번만 — hop 은 shared value 만 바꾼다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reduceMotion]);
+  }, [reduceMotion, hop, lift, squash, breath]);
 
   const actyStyle = useAnimatedStyle(() => {
     const sy = squash.value * (1 + breath.value * 0.025);
@@ -65,6 +62,10 @@ export function HomeHeroActy({ style, height }: { style: StyleProp<ViewStyle>; h
     const pivot = (FEET - 0.5) * height;
     return { transform: [{ translateY: lift.value + pivot * (1 - sy) }, { scaleX: sx }, { scaleY: sy }] };
   });
+
+  const layer = (source: number) => (
+    <Image source={source} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
+  );
 
   return (
     <Pressable
@@ -75,9 +76,9 @@ export function HomeHeroActy({ style, height }: { style: StyleProp<ViewStyle>; h
       }}
       accessible={false}
     >
-      <Image source={BOOK} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
+      {layer(BOOK)}
       <Animated.View style={[StyleSheet.absoluteFill, actyStyle]} pointerEvents="none">
-        <Image source={ACTY} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
+        {layer(ACTY)}
       </Animated.View>
     </Pressable>
   );

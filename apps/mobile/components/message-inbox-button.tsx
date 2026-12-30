@@ -1,10 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
-import { NavIconButton } from '@/components/ui/nav-header';
-import { palette } from '@/constants/palette';
-import { radius } from '@/constants/tokens';
+import { NavDotButton } from '@/components/ui/nav-header';
 import { useFocusLoad } from '@/hooks/use-focus-load';
 import { api } from '@/lib/api';
 import { translate as t } from '@/lib/i18n';
@@ -23,28 +20,13 @@ export function MessageInboxButton({ phLabel }: { phLabel: string }) {
       .catch(() => undefined);
   }, []);
   return (
-    <View>
-      <NavIconButton
-        icon="send"
-        label={unread > 0 ? t('messages.inboxUnreadA11y') : t('messages.inboxA11y')}
-        phLabel={phLabel}
-        onPress={() => router.push('/messages')}
-      />
-      {unread > 0 && <View pointerEvents="none" style={styles.dot} testID="inbox-unread-dot" />}
-    </View>
+    <NavDotButton
+      icon="send"
+      label={t(unread > 0 ? 'messages.inboxUnreadA11y' : 'messages.inboxA11y')}
+      phLabel={phLabel}
+      onPress={() => router.push('/messages')}
+      dot={unread > 0}
+      testID="inbox-unread-dot"
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  dot: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 8,
-    height: 8,
-    borderRadius: radius.full,
-    backgroundColor: palette.danger,
-    borderWidth: 1.5,
-    borderColor: palette.bg,
-  },
-});

@@ -8,10 +8,12 @@
  * 가이드는 이름표로 꺼내 쓴다. 서로를 몰라도 되고, 아직 안 그려졌으면 없을 뿐이다.
  */
 
+import { createChangeListeners } from './home-changes.ts';
+
 export type TargetRect = { x: number; y: number; width: number; height: number };
 
 const rects = new Map<string, TargetRect>();
-const listeners = new Set<() => void>();
+const changes = createChangeListeners();
 const measurers = new Map<string, () => void>();
 
 /** 다 그려진 뒤 자기 자리를 적는다. 같은 자리면 알리지 않는다 — 다시 그릴 일이 없다. */
@@ -29,7 +31,7 @@ export function setTargetRect(id: string, raw: TargetRect): void {
     return;
   }
   rects.set(id, rect);
-  listeners.forEach((fn) => fn());
+  changes.notify();
 }
 
 /** 아직 안 그려졌으면 null — 가이드는 그 단계에서 화면 전체를 덮고 설명만 보여 준다. */
@@ -39,7 +41,7 @@ export function targetRect(id: string): TargetRect | null {
 
 export function clearTargetRect(id: string): void {
   if (!rects.delete(id)) return;
-  listeners.forEach((fn) => fn());
+  changes.notify();
 }
 
 /**
@@ -61,12 +63,7 @@ export function remeasureTargets(): void {
 }
 
 /** 자리가 바뀌면 알려 준다(화면 회전·탭 전환). 끊는 함수를 돌려준다. */
-export function onTargetsChanged(fn: () => void): () => void {
-  listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
-}
+export const onTargetsChanged = changes.subscribe;
 
 /** 가이드가 비출 자리들의 이름표. 적는 쪽과 꺼내는 쪽이 어긋나지 않게 한곳에 둔다. */
 export const TARGET = {

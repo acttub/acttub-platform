@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useLatestRef } from '@/hooks/use-latest-ref';
+import { runTask } from '@/lib/run-task';
 import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
 import { PageModal } from '@/components/ui/page-modal';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
@@ -14,7 +16,6 @@ import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import {
-  canPickFrame,
   canSaveVideo,
   DEFAULT_SHARE_FRAME,
   frameLabel,
@@ -30,7 +31,6 @@ import {
   shareTargets,
   storyRoute,
   threadsIntentUrl,
-  type FrameDeps,
   type ShareContext,
   type ShareFrame,
   type ShareTarget,
@@ -45,9 +45,8 @@ import {
   saveVideoToLibrary,
   shareKakaoFeed,
   shareVideoToInstagramStory,
-  videoDeps,
 } from '@/lib/challenge/share-native';
-import type { EntryCard } from '@/lib/challenge/types';
+import { removeShareFile } from '@/lib/challenge/share-files';
 import { translate as t } from '@/lib/i18n';
 
 /**
@@ -62,7 +61,7 @@ import { translate as t } from '@/lib/i18n';
  */
 export type ShareSheetEntry = ShareContext & { id: string; authorName: string };
 
-export function toShareEntry(card: Pick<EntryCard, 'id' | 'is_mine' | 'published_at' | 'playback_url'> & { author: { name: string } }): ShareSheetEntry {
+function toShareEntry(card: ShareContext & { id: string; author: { name: string } }): ShareSheetEntry {
   return {
     id: card.id,
     is_mine: card.is_mine,
@@ -74,9 +73,10 @@ export function toShareEntry(card: Pick<EntryCard, 'id' | 'is_mine' | 'published
 
 /**
  * 공유 시트를 여는 훅. 카드가 있으면 `open(card)`, 참여작 id 만 있으면 `openById(id)`(서버에서 받아 연다).
- * 공유할 길이 하나도 없거나 불러오지 못하면 `onUnavailable` 로 알린다.
+ * 공유할 길이 하나도 없거나 불러오지 못하면 안내한다.
  */
-export function useEntryShare(line: string, onUnavailable: () => void) {
+export function useEntryShare(line: string, alert: (options: { title: string; message: string }) => void) {
+  const onUnavailable = () => alert({ title: t('entryShare.title'), message: t('entryShare.none') });
   const [entry, setEntry] = useState<ShareSheetEntry | null>(null);
   const [visible, setVisible] = useState(false);
   const open = (card: Parameters<typeof toShareEntry>[0]) => {
@@ -125,9 +125,8 @@ export function EntryShareSheet({
   const insets = useSafeAreaInsets();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 페이지를 닫으면 기다리던 프레임 영상을 더 묻지 않고, 늦게 온 결과를 안내하지 않는다.
-  const open = useRef(visible);
-  open.current = visible;
-  const pickable = entry != null && canPickFrame(entry);
+  const open = useLatestRef(visible);
+  const pickable = entry != null && canSaveVideo(entry);
   const entryId = entry?.id;
 
   useEffect(() => {
@@ -164,17 +163,11 @@ export function EntryShareSheet({
 
   if (!entry) return null;
   const targets = shareTargets(entry);
-  const savable = canSaveVideo(entry);
   const chosen: ShareFrame = pickable ? frame : 'none';
-  const frameDeps: FrameDeps = {
-    ...videoDeps,
-    requestFrame: (id, option) => api.requestShareFrame(id, option),
-    wait: (ms) =>
-      new Promise((resolve, reject) =>
-        setTimeout(() => (open.current ? resolve() : reject(new Error('closed'))), ms),
-      ),
-    now: () => Date.now(),
-  };
+
+  const linkMessage = () => shareMessage(entry, entry.authorName, line);
+  const logShareError = (event: 'challenge_share_story_error' | 'challenge_share_kakao_error', e: unknown) =>
+    logEvent(event, { id: entry.id, reason: String((e as Error)?.message ?? e).slice(0, 80) });
 
   const toast = (text: string) => {
     setNotice({ text, kind: 'toast' });
@@ -189,7 +182,7 @@ export function EntryShareSheet({
   /** 인스타·영상 저장에 쓸 파일. 프레임을 골랐으면 서버 프레임 영상을 기다린다. */
   const prepareFile = (kind: 'prepare' | 'save') => {
     setBusy(chosen === 'none' ? kind : 'frame');
-    return prepareShareFile(entry, chosen, frameDeps);
+    return prepareShareFile(entry, chosen, () => open.current);
   };
 
   const postStory = async () => {
@@ -200,7 +193,7 @@ export function EntryShareSheet({
       return;
     }
     if (route === 'generic') {
-      void openSystemShare(shareMessage(entry, entry.authorName, line)).catch(() => {});
+      void openSystemShare(linkMessage()).catch(() => {});
       return;
     }
     let uri: string;
@@ -214,45 +207,49 @@ export function EntryShareSheet({
     setBusy(null);
     if (!open.current) return;
     // 받은 파일은 여기서 지우지 않는다. 안드로이드는 인스타를 열자마자 돌아오고 인스타가 그 뒤에 파일을 읽어서,
-    // 바로 지우면 스토리에 영상이 올라가지 않는다. 다음 공유 때 videoDeps.download 가 정리한다.
+    // 바로 지우면 스토리에 영상이 올라가지 않는다. 다음 공유 때 downloadShareVideo 가 정리한다.
     try {
       await shareVideoToInstagramStory(uri);
     } catch (e) {
       // 스토리 편집 화면을 닫은 경우라 안내하지 않는다. 다른 실패를 가려 내도록 이유만 남긴다.
-      logEvent('challenge_share_story_error', { id: entry.id, reason: String((e as Error)?.message ?? e).slice(0, 80) });
+      logShareError('challenge_share_story_error', e);
     }
   };
 
   // 카카오톡: 카카오톡 공유 카드(그림·제목·대사 + 「영상 보기」)로 보낸다. 카카오톡이 없거나 이 기능이 없는 빌드, 또는
   // 카카오 쪽 오류면 기기 공유 창으로 링크 문장을 보낸다. 영상 파일은 넘기지 않는다 — 카카오톡은 파일을 받으면 글을 버린다.
   const shareKakao = async () => {
-    const message = shareMessage(entry, entry.authorName, line);
+    const message = linkMessage();
     let sent = false;
     try {
       sent = await shareKakaoFeed(kakaoFeed(entry, entry.authorName, line));
     } catch (e) {
-      logEvent('challenge_share_kakao_error', { id: entry.id, reason: String((e as Error)?.message ?? e).slice(0, 80) });
+      logShareError('challenge_share_kakao_error', e);
     }
     if (!sent) await openSystemShare(message);
   };
 
-  // 카톡·더보기: 내 참여작은 영상 파일을 받아 글과 같이 넘긴다. 남의 참여작은 영상 저장처럼 파일을 넘기지 않고 링크만 보낸다.
-  // 영상을 못 받으면(영상 없음·너무 큼·받기 실패) 글과 링크만 보낸다.
+  // 더 보기에서는 내 참여작의 영상 파일을 받아 글과 같이 넘긴다. 남의 참여작은 영상 저장처럼 파일을 넘기지 않고 링크만 보낸다.
+  // 영상을 못 받으면(영상 없음·너무 큼·받기 실패) 글과 링크만 보낸다. 얼굴 가리기를 켰는데 가린 영상이 아직 없을 때도
+  // 같다 — 그때 재생 주소는 원본이다. 서버가 프레임 미리보기를 내주면 준비된 것이고, 그 뒤에 받은 주소가 가린 영상이다.
   const shareWithVideo = async () => {
-    const message = shareMessage(entry, entry.authorName, line);
+    const message = linkMessage();
     if (!entry.is_mine) {
       await openSystemShare(message);
       return;
     }
     setBusy('prepare');
     let uri: string | null = null;
-    try {
-      uri = await prepareVideoFile(entry, videoDeps);
-    } catch {
-      uri = null;
-    } finally {
-      setBusy(null);
-    }
+    await runTask(
+      async () => {
+        await api.getShareFramePreview(entry.id, DEFAULT_SHARE_FRAME);
+        uri = await prepareVideoFile(await api.getEntry(entry.id));
+      },
+      () => {
+        uri = null;
+      },
+      () => setBusy(null),
+    );
     if (uri) await openSystemShareWithVideo(uri, message);
     else await openSystemShare(message);
   };
@@ -266,7 +263,7 @@ export function EntryShareSheet({
       else if (target === 'more') await shareWithVideo();
       else if (target === 'threads') await openUrl(threadsIntentUrl(entry, entry.authorName, line));
       else {
-        await copyText(shareMessage(entry, entry.authorName, line));
+        await copyText(linkMessage());
         toast(t('entryShare.copied'));
       }
     } catch {
@@ -279,17 +276,19 @@ export function EntryShareSheet({
     logEvent('challenge_share_save', { id: entry.id, frame: chosen });
     setNotice(null);
     let uri: string | null = null;
-    try {
-      uri = await prepareFile('save');
-      setBusy('save');
-      await saveVideoToLibrary(uri);
-      toast(t('entryShare.saved'));
-    } catch (e) {
-      fail(e, () => void onSave());
-    } finally {
-      if (uri) videoDeps.remove?.(uri);
-      setBusy(null);
-    }
+    await runTask(
+      async () => {
+        uri = await prepareFile('save');
+        setBusy('save');
+        await saveVideoToLibrary(uri);
+        toast(t('entryShare.saved'));
+      },
+      (e) => fail(e, () => void onSave()),
+      () => {
+        if (uri) removeShareFile(uri);
+        setBusy(null);
+      },
+    );
   };
 
   return (
@@ -373,7 +372,7 @@ export function EntryShareSheet({
             );
           })}
         </View>
-        {savable ? (
+        {pickable ? (
           <Pressable
             style={styles.save}
             onPress={() => void onSave()}

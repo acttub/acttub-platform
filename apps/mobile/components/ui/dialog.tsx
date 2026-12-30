@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { KeyboardLift } from '@/components/keyboard-lift';
@@ -40,15 +40,7 @@ export function DialogModal({
   backdropTestID?: string;
   children: ReactNode;
 }) {
-  // RN Modal 의 onDismiss 는 iOS 에만 온다. 안드로이드는 visible 이 내려가면 창을 바로 떼므로 그 뒤에 알린다.
-  const shown = useRef(visible);
-  useEffect(() => {
-    const closed = shown.current && !visible;
-    shown.current = visible;
-    if (closed && Platform.OS !== 'ios') onDismissed?.();
-    // 닫힌 순간 한 번만.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible]);
+  useAndroidDismissed(visible, onDismissed);
   return (
     <Modal transparent statusBarTranslucent visible={visible} animationType="fade" onRequestClose={onRequestClose} onDismiss={onDismissed}>
       <KeyboardLift>
@@ -63,10 +55,21 @@ export function DialogModal({
   );
 }
 
+/** RN Modal 의 onDismiss 는 iOS 에만 온다. 안드로이드는 visible 이 내려가면 창을 바로 떼므로 그 뒤에 알린다. */
+export function useAndroidDismissed(visible: boolean, onDismissed?: () => void) {
+  const shown = useRef(visible);
+  const notifyDismissed = useEffectEvent(() => onDismissed?.());
+  useEffect(() => {
+    const closed = shown.current && !visible;
+    shown.current = visible;
+    if (closed && Platform.OS !== 'ios') notifyDismissed();
+  }, [visible]);
+}
+
 /**
- * 확인창을 닫고, 완전히 사라진 뒤에 할 일을 한 번 한다. 공유 시트·전면 광고처럼 OS 가 띄우는 창은 확인창 위에서 열지 않는다 — iOS 에서 그 창을
+ * 확인창이나 메뉴를 닫고, 완전히 사라진 뒤에 할 일을 한 번 한다. 공유 시트·전면 광고처럼 OS 가 띄우는 창은 확인창 위에서 열지 않는다 — iOS 에서 그 창을
  * 닫을 때 확인창까지 화면에서 사라지는데 앱은 열린 줄 알아, 화면이 터치를 받지 않게 된다(SOMA-1270).
- * `onDismissed`는 DialogModal 에 넘긴다.
+ * `onDismissed`는 DialogModal·AnchoredMenu 에 넘긴다.
  */
 export function useAfterDialog(close: () => void): { closeThen: (next: () => void) => void; onDismissed: () => void } {
   const pending = useRef<(() => void) | null>(null);

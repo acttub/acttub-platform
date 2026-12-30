@@ -32,6 +32,9 @@ function myEntry(overrides: Partial<MyEntryCard> = {}): MyEntryCard {
     status: 'visible',
     category: 'public',
     challenge_hidden: false,
+    face_mosaic: false,
+    mosaic_status: null,
+    poster_url: null,
     challenge: { id: 'c1', line: '사느냐 죽느냐', work: '햄릿', character: '햄릿', ends_at: RUNNING_ENDS_AT },
     created_at: '2026-03-05T03:00:00Z',
     ...overrides,
@@ -215,6 +218,25 @@ describe('공개 범위 바꾸기', () => {
     expect(updateEntry).toHaveBeenCalledWith('e2', { visibility: 'public' });
   });
 
+  test.each([
+    ['challenge_closed', '이 챌린지는 끝났어요. 영상은 그대로 있어요.'],
+    ['entry_hidden', '확인 중인 참여작이라 공개로 바꿀 수 없어요.'],
+  ])('공개 확인 뒤 422 %s 응답이 오면 해당 이유를 보이고 바뀐 것으로 기록하지 않는다', async (code, message) => {
+    updateEntry.mockRejectedValueOnce(httpError(422, code));
+    await render(<ChallengeEntriesScreen />);
+    await openMenuFor('“내일은 내일의 해가”');
+    await fireEvent.press(screen.getByText('공개로 바꾸기'));
+    const labels = await screen.findAllByText('공개로 바꾸기');
+    await fireEvent.press(labels[labels.length - 1]);
+    expect(updateEntry).not.toHaveBeenCalled();
+    await fireEvent.press(await screen.findByText('모자이크하고 공개'));
+    expect(updateEntry).toHaveBeenCalledWith('e2', { visibility: 'public', face_mosaic: true });
+    expect(await screen.findByText('공개 범위를 바꾸지 못했어요')).toBeOnTheScreen();
+    expect(screen.getByText(message)).toBeOnTheScreen();
+    expect(listMine).toHaveBeenCalledTimes(1);
+    expect(logEvent).not.toHaveBeenCalledWith('challenge_entry_visibility', expect.anything());
+  });
+
   test('다시 공개하면서 얼굴 모자이크를 켤 수 있다', async () => {
     await render(<ChallengeEntriesScreen />);
     await openMenuFor('“내일은 내일의 해가”');
@@ -243,6 +265,44 @@ describe('공개 범위 바꾸기', () => {
     await openMenuFor('“내일은 내일의 해가”');
     await fireEvent.press(screen.getByText('얼굴 모자이크 켜기'));
     expect(updateEntry).toHaveBeenCalledWith('e2', { face_mosaic: true });
+  });
+
+  describe('얼굴을 찾지 못해 멈춘 공개 참여작', () => {
+    const ASK = '얼굴을 찾지 못했어요. 원본으로 공개할까요?';
+    beforeEach(() => {
+      listMine.mockResolvedValue(page([{ ...pub, face_mosaic: true, mosaic_status: 'failed', mosaic_failure: 'no_face' }]));
+    });
+
+    test('줄에서 묻고, 그러겠다고 하면 가림을 꺼 원본으로 공개한다', async () => {
+      await render(<ChallengeEntriesScreen />);
+      await fireEvent.press(await screen.findByRole('button', { name: ASK }));
+      expect(updateEntry).not.toHaveBeenCalled();
+      expect(screen.getByText('얼굴을 가리지 않은 영상이 다른 사람에게 보여요.')).toBeOnTheScreen();
+      expect(mockRouter.push).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole('button', { name: '원본으로 공개하기' }));
+      expect(updateEntry).toHaveBeenCalledWith('e1', { face_mosaic: false });
+    });
+
+    test('답하지 않고 닫으면 그대로 두고, 메뉴에서도 같은 것을 고를 수 있다', async () => {
+      await render(<ChallengeEntriesScreen />);
+      await fireEvent.press(await screen.findByRole('button', { name: ASK }));
+      await fireEvent.press(screen.getByRole('button', { name: '취소' }));
+      expect(updateEntry).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: ASK })).toBeOnTheScreen();
+
+      await openMenuFor('“사느냐 죽느냐”');
+      expect(screen.queryByText('얼굴 모자이크 다시 만들기')).not.toBeOnTheScreen();
+      expect(screen.getByText('원본으로 공개하기')).toBeOnTheScreen();
+    });
+  });
+
+  test('모자이크를 만들다 실패한 참여작은 만들지 못했다고 말하고 다시 만들게 한다', async () => {
+    listMine.mockResolvedValue(page([{ ...pub, face_mosaic: true, mosaic_status: 'failed', mosaic_failure: null }]));
+    await render(<ChallengeEntriesScreen />);
+    expect(await screen.findByText('얼굴 모자이크를 만들지 못해 공개되지 않았어요')).toBeOnTheScreen();
+    await openMenuFor('“사느냐 죽느냐”');
+    await fireEvent.press(screen.getByText('얼굴 모자이크 다시 만들기'));
+    expect(updateEntry).toHaveBeenCalledWith('e1', { face_mosaic: true });
   });
 
   test('바꾸기가 실패하면 이유를 알린다', async () => {

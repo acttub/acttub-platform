@@ -4,10 +4,12 @@ import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import { AppState, Linking, Platform } from 'react-native';
 
 import RecordVideoScreen from '@/app/record-video';
-import { keepDeviceFile } from '@/lib/account-files';
+import { trackTemporaryDeviceFile } from '@/lib/account-files';
 import { logEvent } from '@/lib/analytics';
+import { getAppConfig, setAppConfig } from '@/lib/app-config';
 import { api } from '@/lib/api';
 import { saveRecordingToLibrary } from '@/lib/library/library-runner';
+import { VIDEO_MAX_MS } from '@/lib/library/video-checks';
 import { takePickedVideo } from '@/lib/practice/picked-video';
 import { setRecordScript, takeRecordScript } from '@/lib/practice/record-script';
 import { peekRecordedVideo, takeRecordedVideo } from '@/lib/recorded-video';
@@ -71,7 +73,7 @@ jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('@/lib/api', () => ({ api: { listChallenges: jest.fn(), listVideos: jest.fn(async () => ({ videos: [], next_cursor: null })) } }));
-jest.mock('@/lib/account-files', () => ({ keepDeviceFile: jest.fn(async () => undefined) }));
+jest.mock('@/lib/account-files', () => ({ trackTemporaryDeviceFile: jest.fn(async () => undefined) }));
 jest.mock('@/lib/library/library-runner', () => ({ saveRecordingToLibrary: jest.fn() }));
 jest.mock('@/lib/practice/scene-takes', () => ({ recordSceneTake: jest.fn(async () => ({})) }));
 // 촬영은 영상 저장에 성공하면 첫 사용을 마친 것이다(SOMA-1292).
@@ -379,6 +381,7 @@ describe('기본 촬영 화면', () => {
     expect(screen.getByText('quality:720p@2000000')).toBeOnTheScreen();
     await startRecording();
     // iOS 는 코덱을 정해야 비트레이트가 먹는다.
+    expect(VIDEO_MAX_MS).toBe(300_000);
     expect(mockCamera.recordAsync).toHaveBeenCalledWith({ maxDuration: 300, codec: 'avc1' });
     expect(screen.getByText('0:00 / 5:00')).toBeOnTheScreen();
     expect(screen.getByText('5분 남았어요')).toBeOnTheScreen();
@@ -462,13 +465,20 @@ describe('기본 촬영 화면', () => {
     await recordAndStop();
 
     await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
-    expect(keepDeviceFile).toHaveBeenCalledWith('file:///rec.mov');
+    expect(trackTemporaryDeviceFile).toHaveBeenCalledWith('file:///rec.mov');
     expect(saveToLibrary).toHaveBeenCalledWith(expect.objectContaining({ uri: 'file:///rec.mov', owner: 'u1' }));
     expect(takePickedVideo()).toEqual(
       expect.objectContaining({ videoId: null, pendingId: 'pend1', uri: 'file:///lib/pend1.mov', playbackUrl: null, source: 'record' }),
     );
     expect(peekRecordedVideo()).toBeNull();
     expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  test('새 연습에서 얼굴 가리기를 켜고 왔으면 올릴 때 함께 알린다', async () => {
+    mockParams = { mode: 'ai', faceMosaic: '1' };
+    await render(<RecordVideoScreen />);
+    await recordAndStop();
+    await waitFor(() => expect(saveToLibrary).toHaveBeenCalledWith(expect.objectContaining({ faceMosaic: true })));
   });
 
   test('하단 탭에서 곧장 왔으면 보관함에 넣고 새 준비 화면을 연다', async () => {
@@ -594,7 +604,7 @@ describe('기본 촬영 화면', () => {
       await Promise.resolve();
     });
 
-    expect(saveToLibrary).toHaveBeenCalledWith({ uri: 'file:///rec.mov', durationMs: 7_000, owner: 'u1' });
+    expect(saveToLibrary).toHaveBeenCalledWith({ uri: 'file:///rec.mov', durationMs: 7_000, owner: 'u1', faceMosaic: false });
   });
 });
 
@@ -607,7 +617,7 @@ describe('모든 촬영의 앨범 버튼', () => {
     await fireEvent.press(screen.getByLabelText('앨범에서 고르기'));
 
     await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
-    expect(saveToLibrary).toHaveBeenCalledWith({ uri: 'file:///clip.mp4', durationMs: 42_000, owner: 'u1' });
+    expect(saveToLibrary).toHaveBeenCalledWith({ uri: 'file:///clip.mp4', durationMs: 42_000, owner: 'u1', faceMosaic: false });
     expect(takePickedVideo()).toEqual(expect.objectContaining({ pendingId: 'pend1', uri: 'file:///lib/pend1.mov', durationMs: 42_000 }));
   });
 
@@ -714,6 +724,23 @@ describe('챌린지 촬영', () => {
     await render(<RecordVideoScreen />);
     expect(screen.queryByText('오늘의 대사')).not.toBeOnTheScreen();
     expect(screen.getByText('0:00 / 1:00')).toBeOnTheScreen();
+  });
+
+  test('챌린지 길이 설정이 늦게 오면 다시 그릴 때 표시와 카메라 상한에 함께 반영한다', async () => {
+    const before = getAppConfig();
+    mockParams = CHALLENGE;
+    await render(<RecordVideoScreen />);
+    expect(screen.getByText('0:00 / 1:00')).toBeOnTheScreen();
+    try {
+      setAppConfig({ ...before, challenge: { ...before.challenge, entryMaxSeconds: 45 } });
+      await fireEvent.press(screen.getByLabelText('카메라 전환'));
+      expect(screen.getByText('0:00 / 0:45')).toBeOnTheScreen();
+      await startRecording();
+      expect(mockCamera.recordAsync).toHaveBeenCalledWith({ maxDuration: 45, codec: 'avc1' });
+      await stopRecording();
+    } finally {
+      setAppConfig(before);
+    }
   });
 
   test('60초 상한으로 찍고 남은 초를 센 뒤, 챌린지 올리기로 간다', async () => {
@@ -829,7 +856,7 @@ describe('챌린지 촬영', () => {
     await fireEvent.press(screen.getByLabelText('앨범에서 고르기'));
 
     expect(logged('challenge_video_source')).toEqual([{ source: 'gallery', result: 'selected' }]);
-    expect(keepDeviceFile).toHaveBeenCalledWith('file:///clip.mp4');
+    expect(trackTemporaryDeviceFile).toHaveBeenCalledWith('file:///clip.mp4');
     expect(peekRecordedVideo()).toEqual({ uri: 'file:///clip.mp4', durationMs: 12_346, name: 'clip.mp4', source: 'gallery' });
     expect(mockRouter.replace).toHaveBeenCalledWith({
       pathname: '/challenge-upload',
@@ -860,7 +887,7 @@ describe('챌린지 촬영', () => {
 
     expect(peekRecordedVideo()?.uri).toBe('file:///clip.mp4');
     expect(mockRouter.replace).toHaveBeenCalledTimes(1);
-    expect(keepDeviceFile).toHaveBeenCalledTimes(1);
+    expect(trackTemporaryDeviceFile).toHaveBeenCalledTimes(1);
   });
 
   test('3초 미만 촬영본을 올리기 화면이 막을 수 있게 찍은 길이를 넘긴다', async () => {
@@ -1091,7 +1118,7 @@ describe('장면 촬영(연습 탭 「촬영하기」) — 대본 보기 프롬�
     await recordAndStop();
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
     expect(saveToLibrary).toHaveBeenCalledTimes(1);
-    expect(recordSceneTake).toHaveBeenCalledWith('u1', 's1', expect.objectContaining({ pendingId: 'pend1', uri: 'file:///lib/pend1.mov' }));
+    expect(recordSceneTake).toHaveBeenCalledWith('u1', 's1', { pendingId: 'pend1', durationMs: expect.any(Number) });
     expect(mockRouter.replace).toHaveBeenCalledWith({
       pathname: '/scene-take',
       params: expect.objectContaining({ pendingId: 'pend1', uri: 'file:///lib/pend1.mov' }),

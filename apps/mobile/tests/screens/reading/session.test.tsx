@@ -1,20 +1,19 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { createAudioPlayer } from 'expo-audio';
 
 import ReadingSession from '@/app/reading/session';
 import { ApiError } from '@/lib/api-request';
 import { getCurrentSession, resetReadingState } from '@/lib/reading/store';
 import type { SessionRecording } from '@/lib/reading/types';
 
-import { openFixtureScript, sessionDetail } from './fixtures';
+import { openFixtureScript, scriptDetail, sessionDetail } from './fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
-  const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
+  const storage = jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock');
   return { __esModule: true, default: storage };
 });
 const mockRouter = { dismissTo: jest.fn(), replace: jest.fn(), push: jest.fn(), back: jest.fn() };
 jest.mock('expo-router', () => {
-  const { useEffect } = require('react');
+  const { useEffect } = jest.requireActual('react');
   return {
     Stack: { Screen: ({ options }: { options: { headerRight?: () => unknown } }) => options.headerRight?.() ?? null },
     useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
@@ -61,6 +60,7 @@ function recording(over: Partial<SessionRecording>): SessionRecording {
     byte_size: 1000,
     transcript: null,
     transcript_source: 'none',
+    matched: null,
     playback_url: 'https://cdn.test/rec1.m4a',
     playback_expires_at: FUTURE,
     ...over,
@@ -123,6 +123,15 @@ test('진행 중 회차는 구간·배역·시간과 이어 할 줄을 보이고
   await fireEvent.press(screen.getByText('이어서 연습 · 1/3개'));
   expect(mockRouter.push).toHaveBeenCalledWith('/reading/play');
   expect(getCurrentSession()).toEqual(detail);
+});
+
+test('수백 줄 회차는 처음에 앞쪽만 그린다', async () => {
+  const { server } = await openFixtureScript(scriptDetail(Array.from({ length: 400 }, (_, i) => ['dialogue', i % 2 ? '서연' : '민재', `대사 ${i + 1}`] as const) as never));
+  server.getSession.mockResolvedValue(sessionDetail({ start_line_id: 'l1', end_line_id: 'l400' }));
+  await render(<ReadingSession />);
+
+  expect(await screen.findByText('대사 1')).toBeOnTheScreen();
+  expect(screen.getAllByText(/^대사 \d+$/).length).toBeLessThan(100);
 });
 
 test('끝난 회차는 같은 배역·구간으로 새 연습을 연다', async () => {
@@ -216,7 +225,9 @@ test('주소를 다시 받는 사이 다른 줄을 틀면 앞 줄은 틀지 않�
   server.getSession.mockImplementation(() => new Promise((resolve) => (reload = () => resolve(sessionDetail({ recordings: [recording({})] })))));
 
   await fireEvent.press(screen.getAllByLabelText('전체 듣기')[0]);
-  await fireEvent.press(screen.getAllByLabelText('전체 듣기')[1]);
+  // 누른 줄은 주소를 받는 동안에도 재생 중으로 보인다.
+  expect(screen.getByLabelText('재생 중')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByLabelText('전체 듣기'));
   await act(async () => reload());
 
   expect(mockPlayers.map((p) => p.uri)).toEqual(['https://cdn.test/rec5.m4a']);

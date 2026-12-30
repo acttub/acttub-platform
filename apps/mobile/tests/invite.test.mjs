@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
-import { memoryStorage } from './helpers/stub-modules.mjs';
+import { memoryStorage, stubModules } from './helpers/stub-modules.mjs';
 
 const storage = memoryStorage();
-globalThis.require = () => ({ default: storage });
+globalThis.__inviteStore = storage;
+stubModules({ './device-storage.ts': 'export const deviceStorage = () => globalThis.__inviteStore;' });
 const invite = await import('../lib/invite.ts');
 const { ApiError } = await import('../lib/api-request.ts');
 
@@ -43,6 +44,7 @@ test('코드 넣기 실패는 서버 사유 코드마다 하나의 사유로, �
   const failed = (status, code) => new ApiError(status, code, code);
   assert.equal(invite.redeemFailReason(failed(404, 'invite_code_not_found')), 'not_found');
   assert.equal(invite.redeemFailReason(failed(409, 'own_invite_code')), 'own_code');
+  assert.equal(invite.redeemFailReason(failed(429, 'own_invite_code')), 'own_code');
   assert.equal(invite.redeemFailReason(failed(409, 'invite_already_redeemed')), 'already');
   assert.equal(invite.redeemFailReason(failed(409, 'invite_window_closed')), 'window_closed');
   assert.equal(invite.redeemFailReason({ status: 429, code: 'rate limit exceeded' }), 'rate_limited');
@@ -53,6 +55,7 @@ test('코드 넣기 실패는 서버 사유 코드마다 하나의 사유로, �
 
 test('딥링크로 받은 코드는 한 번만 꺼내지고, 코드 모양이 아니면 버린다', async () => {
   await invite.rememberPendingInviteCode('ABC234');
+  assert.equal(storage.values.get('acttub.invite.pendingCode'), 'ABC234');
   assert.equal(await invite.takePendingInviteCode(), 'ABC234');
   assert.equal(await invite.takePendingInviteCode(), null);
 
@@ -71,12 +74,21 @@ test('보상 수가 늘어난 만큼만 센다 — 처음 본 계정은 0에서 
 
 test('기기 저장소를 못 쓰면 조용히 넘어간다', async () => {
   const broken = { getItem: async () => { throw new Error('x'); }, setItem: async () => { throw new Error('x'); }, removeItem: async () => {} };
-  globalThis.require = () => ({ default: broken });
+  globalThis.__inviteStore = broken;
   try {
     await invite.rememberPendingInviteCode('ABC234');
     assert.equal(await invite.takePendingInviteCode(), null);
     assert.equal(await invite.newRewardsSinceSeen('u1', 1), 0);
   } finally {
-    globalThis.require = () => ({ default: storage });
+    globalThis.__inviteStore = storage;
   }
+});
+
+test('기록을 쓸 수 없을 때 보상을 새로 세지 않고, 코드를 지울 수 없으면 내주지 않는다', async (t) => {
+  const broken = async () => { throw new Error('disk'); };
+  t.mock.method(storage, 'setItem', broken);
+  t.mock.method(storage, 'removeItem', broken);
+  storage.values.set('acttub.invite.pendingCode', 'ABC234');
+  assert.equal(await invite.takePendingInviteCode(), null);
+  assert.equal(await invite.newRewardsSinceSeen('u1', 2), 0);
 });

@@ -1,30 +1,6 @@
-export type CredentialUser = {
-  id: string;
-  email: string | null;
-  status: 'active' | 'deactivated';
-};
-
-export type CredentialRecord = {
-  schemaVersion: number;
-  accessToken: string;
-  refreshToken: string;
-  user: CredentialUser;
-};
-
-export type CredentialPersistence = {
-  load: () => Promise<CredentialRecord | null>;
-  save: (
-    accessToken: string,
-    refreshToken: string,
-    user: CredentialUser,
-  ) => Promise<CredentialRecord>;
-  saveRefreshed: (
-    accessToken: string,
-    refreshToken: string,
-    currentUser: CredentialUser,
-  ) => Promise<CredentialRecord>;
-  clear: () => Promise<void>;
-};
+import { createAccountEvents } from './account-events.ts';
+import type { AuthUser } from './api.ts';
+import type { AuthCredentialRecord, createAuthCredentialStore } from './auth-credentials.ts';
 
 export type CredentialExpectation = {
   authSessionEpoch: number;
@@ -36,25 +12,22 @@ export type RefreshCommitResult =
   | 'principal_changed'
   | 'stale';
 
-type Listener = () => void;
-type UserListener = (user: CredentialUser) => void;
-
 /**
  * 인증 credential의 메모리 공개와 persistence 변경을 하나의 FIFO queue로 직렬화한다.
  * login·clear는 호출 시점에 session boundary를 예약해 실행 중인 refresh도 즉시 stale로 만든다.
  */
 export function createCredentialMutationQueue(
-  persistence: CredentialPersistence,
+  persistence: ReturnType<typeof createAuthCredentialStore>,
 ) {
-  let credential: CredentialRecord | null = null;
+  let credential: AuthCredentialRecord | null = null;
   let loaded = false;
   let authSessionEpoch = 0;
   let requestedGeneration = 0;
   let committedGeneration = 0;
   let mutationTail: Promise<void> = Promise.resolve();
 
-  const clearedListeners = new Set<Listener>();
-  const storedUserChangedListeners = new Set<UserListener>();
+  const cleared = createAccountEvents();
+  const storedUserChanged = createAccountEvents<[AuthUser]>();
 
   function enqueue<T>(mutation: () => Promise<T>): Promise<T> {
     const queued = mutationTail.then(mutation, mutation);
@@ -65,7 +38,7 @@ export function createCredentialMutationQueue(
     return queued;
   }
 
-  function visibleCredential(): CredentialRecord | null {
+  function visibleCredential(): AuthCredentialRecord | null {
     return requestedGeneration === committedGeneration ? credential : null;
   }
 
@@ -87,7 +60,7 @@ export function createCredentialMutationQueue(
     const expectedGeneration = requestedGeneration;
     return enqueue(async () => {
       if (loaded) return visibleCredential() !== null;
-      let restored: CredentialRecord | null;
+      let restored: AuthCredentialRecord | null;
       try {
         restored = await persistence.load();
       } catch {
@@ -105,36 +78,10 @@ export function createCredentialMutationQueue(
     while (!loaded) await loadTokens();
   }
 
-  function getAccessToken(): string | null {
-    return visibleCredential()?.accessToken ?? null;
-  }
-
-  function getRefreshToken(): string | null {
-    return visibleCredential()?.refreshToken ?? null;
-  }
-
-  function getStoredUser(): CredentialUser | null {
-    return visibleCredential()?.user ?? null;
-  }
-
-  function getAuthSessionEpoch(): number {
-    return authSessionEpoch;
-  }
-
-  function onTokensCleared(listener: Listener): () => void {
-    clearedListeners.add(listener);
-    return () => clearedListeners.delete(listener);
-  }
-
-  function onStoredUserChanged(listener: UserListener): () => void {
-    storedUserChangedListeners.add(listener);
-    return () => storedUserChangedListeners.delete(listener);
-  }
-
   function setLoginTokens(
     accessToken: string,
     refreshToken: string,
-    user: CredentialUser,
+    user: AuthUser,
   ): Promise<boolean> {
     const generation = reserveAuthSessionBoundary();
     return enqueue(async () => {
@@ -181,7 +128,7 @@ export function createCredentialMutationQueue(
       loaded = true;
 
       if (principalChanged) {
-        for (const listener of storedUserChangedListeners) listener(saved.user);
+        storedUserChanged.emit(saved.user);
         return 'principal_changed';
       }
       return 'refreshed';
@@ -200,7 +147,7 @@ export function createCredentialMutationQueue(
       credential = null;
       committedGeneration = generation;
       loaded = true;
-      for (const listener of clearedListeners) listener();
+      cleared.emit();
       return true;
     });
   }
@@ -215,12 +162,13 @@ export function createCredentialMutationQueue(
   return {
     loadTokens,
     waitForCredentialReady,
-    getAccessToken,
-    getRefreshToken,
-    getStoredUser,
-    getAuthSessionEpoch,
-    onTokensCleared,
-    onStoredUserChanged,
+    getAccessToken: () => visibleCredential()?.accessToken ?? null,
+    getRefreshToken: () => visibleCredential()?.refreshToken ?? null,
+    getStoredUser: () => visibleCredential()?.user ?? null,
+    // 로그인·로그아웃 경계. 같은 사람의 토큰만 갱신할 때는 바뀌지 않는다.
+    getAuthSessionEpoch: () => authSessionEpoch,
+    onTokensCleared: cleared.subscribe,
+    onStoredUserChanged: storedUserChanged.subscribe,
     setLoginTokens,
     commitRefresh,
     clearTokens,

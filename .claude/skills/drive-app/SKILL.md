@@ -81,7 +81,7 @@ V=.claude/skills/drive-app/scripts/drive.sh   # 저장소 루트에서
 - `$V mobile-down`은 모바일만 내린다. Metro를 끄고, 조작용 앱을 지우고, 복제 기기면 기기째 지우고, 비계를 걷는다.
 - `$V down`은 이 실행이 띄운 웹·Metro·API 프로세스 트리를 끈다. 이어서 조작용 앱을 지우고, 복제 기기를 지우고, 비계를 지우고, 전용 DB를 지운다. 증거는 지우지 않는다. 마지막에 남은 증거 파일 목록을 찍는다. 프로세스 이름으로 찾아 끄지 않는다.
 - `$V mobile-clean`은 `mobile-build`가 만든 `apps/mobile/ios/`(만들 때 남긴 표식이 있을 때만), 가짜 `GoogleService-Info.plist`, 빌드 로그를 지운다. 다음 모바일 조작까지 시간이 길면 돌린다.
-- 끝나면 `apps/mobile/.drive-scaffold/`(비계)가 없어야 한다. 이 폴더는 `.gitignore`·`.easignore`에 있어 `git status`에 보이지 않으므로 `ls`로 본다.
+- 끝나면 `apps/mobile/.drive-scaffold/`(비계)가 없어야 한다. 이 폴더는 `.gitignore`에 있어 `git status`에 보이지 않으므로 `ls`로 본다.
 
 ## Helpers
 

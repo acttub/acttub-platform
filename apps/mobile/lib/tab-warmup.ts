@@ -7,10 +7,9 @@
  *
  * 챌린지 탭은 홈이 받지 않는 챌린지 목록을 먼저 받아 둔 뒤 만든다 — 그래야 만들 때 받아 둔 목록으로 그린다(lib/last-reads).
  */
-export type WarmTab = 'practice' | 'challenges' | 'community' | 'profile';
-
 /** 하단 바 순서대로 만든다. 연습 탭은 리딩·코칭 중 보일 쪽 하나만 그린다(app/(tabs)/practice). 게시판(community)은 SOMA-1121. */
-export const WARM_ORDER: readonly WarmTab[] = ['practice', 'challenges', 'community', 'profile'];
+export const WARM_ORDER = ['practice', 'challenges', 'community', 'profile'] as const;
+export type WarmTab = (typeof WARM_ORDER)[number];
 /** 홈이 뜬 뒤 첫 탭을 만들기까지, 그리고 탭 사이의 간격. 홈 첫 화면의 움직임·누름과 겹치지 않게 둔다. */
 export const WARM_START_DELAY_MS = 600;
 export const WARM_STEP_MS = 350;

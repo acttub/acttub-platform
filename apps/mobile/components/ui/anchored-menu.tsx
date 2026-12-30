@@ -3,6 +3,7 @@ import { type ComponentProps, type ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAndroidDismissed } from '@/components/ui/dialog';
 import { palette } from '@/constants/palette';
 import { radius, shadowOverlay, space, type } from '@/constants/tokens';
 
@@ -43,25 +44,31 @@ export const MENU_PAD = space[1.5];
  * ⋯ 동작 목록 — 디자인 시스템 pen 「Menu」. 누른 자리 바로 아래에 뜨고 덮개가 없다(투명 오버레이, 바깥을 누르면 닫힌다).
  * 폭 200, 1px `border`, r-md, 안쪽 위아래 6, shadow-overlay, clip 없음. 항목은 MenuItem 으로 그리고 삭제는 맨 아래에 둔다.
  * 높이는 항목 수로 어림해 자리를 잡는다(estimatedHeight).
+ * 메뉴에서 OS 창이나 다른 모달을 열려면 `visible`을 내리고 `onDismissed`(완전히 사라진 뒤)에서 연다(useAfterDialog).
  */
 export function AnchoredMenu({
   anchor,
   width = 200,
   estimatedHeight,
   onClose,
+  visible = true,
+  onDismissed,
   children,
 }: {
+  visible?: boolean;
+  onDismissed?: () => void;
   anchor?: MenuAnchor;
   width?: number;
   estimatedHeight: number;
   onClose: () => void;
   children: ReactNode;
 }) {
+  useAndroidDismissed(visible, onDismissed);
   const screen = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const pos = placeMenu(anchor, { width, height: estimatedHeight }, screen, insets);
   return (
-    <Modal transparent statusBarTranslucent visible animationType="fade" onRequestClose={onClose}>
+    <Modal transparent statusBarTranslucent visible={visible} animationType="fade" onRequestClose={onClose} onDismiss={onDismissed}>
       {/* 덮개·카드가 접근성 요소가 되면 메뉴 항목이 하나로 묶여 따로 누를 수 없다. 닫기는 스크린리더 닫기 동작으로. */}
       <Pressable style={styles.overlay} onPress={onClose} accessible={false}>
         <Pressable

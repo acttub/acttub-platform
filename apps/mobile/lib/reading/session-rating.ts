@@ -1,8 +1,5 @@
-import {
-  createNoteRatingQueue,
-  noteRatingCommentText,
-  type NoteRatingStorage,
-} from '../practice/note-rating.ts';
+import type { Schema } from '@/lib/api/schema';
+import { createNoteRatingQueue, noteRatingCommentText, type NoteRatingQueueDeps } from '../practice/note-rating.ts';
 
 /**
  * 리딩 평가(reading.session, SOMA-661) — 리딩이 끝난 화면의 "이번 리딩 어땠나요?". 노트 평가(practice.note)와
@@ -25,10 +22,10 @@ export const READING_BAD_REASONS = [
   ['slow', 'rateReasonSlow'],
 ] as const;
 
-export type ReadingRatingBody = { request_id: string; rating: ReadingRatingValue; comment?: string };
+export type ReadingRatingBody = Schema<'ReadingSessionRatingRequest'>;
 
 /** PUT /v2/reading/sessions/{id}/rating 의 답이자 회차 조회의 my_rating. */
-export type ReadingRating = { rating: ReadingRatingValue; comment: string | null; updated_at: string };
+export type ReadingRating = Schema<'ReadingSessionRating'>;
 
 export function buildReadingRatingBody(input: {
   requestId: string;
@@ -42,9 +39,6 @@ export function buildReadingRatingBody(input: {
   return body;
 }
 
-export function createReadingRatingQueue(dependencies: {
-  storage: NoteRatingStorage;
-  submit: (sessionId: string, body: ReadingRatingBody) => Promise<unknown>;
-}) {
+export function createReadingRatingQueue(dependencies: Omit<NoteRatingQueueDeps<ReadingRatingBody>, 'pendingKey'>) {
   return createNoteRatingQueue<ReadingRatingBody>({ ...dependencies, pendingKey: READING_RATING_PENDING_KEY });
 }

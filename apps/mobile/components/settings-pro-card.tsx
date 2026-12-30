@@ -1,22 +1,19 @@
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { PRO_STOPS } from '@/components/home-plan-badge';
 import { BandGradient } from '@/components/ui/band-gradient';
+import { MaterialIcon } from '@/components/ui/material-icon';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
 
-type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+type IconName = React.ComponentProps<typeof MaterialIcon>['name'];
 
 // pen S15.3 의 그라데이션 색 — 색 토큰에 없는 값이라 이 카드에만 둔다(디자인 시스템 「의도된 차이」).
 const CARD_STOPS = [
   [0, '#EAF2FF'],
   [0.55, '#DDE8FF'],
   [1, '#D9D3FB'],
-] as const;
-const TILE_STOPS = [
-  [0, '#6F9CFA'],
-  [1, '#7C6BEF'],
 ] as const;
 
 /**
@@ -37,20 +34,20 @@ export function SettingsProCard({ sub, free = false, onPress }: { sub: string; f
       style={({ pressed }) => [styles.card, free && styles.cardFree, pressed && styles.pressed]}>
       {!free && (
         <>
-          <BandGradient stops={CARD_STOPS} horizontal bands={36} />
-          <MaterialCommunityIcons name="star-four-points" size={26} color={palette.onAccent} style={styles.sparkleBig} />
-          <MaterialCommunityIcons name="star-four-points" size={12} color={palette.onAccent} style={styles.sparkleSmall} />
+          <BandGradient stops={CARD_STOPS} horizontal />
+          <MaterialIcon name="star-four-points" size={26} color={palette.onAccent} style={styles.sparkleBig} />
+          <MaterialIcon name="star-four-points" size={12} color={palette.onAccent} style={styles.sparkleSmall} />
         </>
       )}
       <View style={styles.top}>
         {free ? (
           <View style={[styles.tile, styles.tileFree]}>
-            <MaterialCommunityIcons name="account-outline" size={30} color={palette.textMeta} />
+            <MaterialIcon name="account-outline" size={30} color={palette.textMeta} />
           </View>
         ) : (
           <View style={styles.tile}>
-            <BandGradient stops={TILE_STOPS} bands={20} />
-            <MaterialCommunityIcons name="crown-outline" size={30} color={palette.onAccent} />
+            <BandGradient stops={PRO_STOPS} />
+            <MaterialIcon name="crown-outline" size={30} color={palette.onAccent} />
           </View>
         )}
         <View style={styles.text}>
@@ -59,7 +56,7 @@ export function SettingsProCard({ sub, free = false, onPress }: { sub: string; f
             {sub}
           </Text>
         </View>
-        <MaterialCommunityIcons name="chevron-right" size={24} color={palette.textMeta} />
+        <MaterialIcon name="chevron-right" size={24} color={palette.textMeta} />
       </View>
       <View style={styles.chips}>
         <Chip free={free} icon="crown-outline" label={t('pro.settingsChipScripts')} />
@@ -73,7 +70,7 @@ export function SettingsProCard({ sub, free = false, onPress }: { sub: string; f
 function Chip({ icon, label, free }: { icon: IconName; label: string; free: boolean }) {
   return (
     <View style={[styles.chip, free && styles.chipFree]}>
-      <MaterialCommunityIcons name={icon} size={15} color={free ? palette.textMeta : palette.blueDeep} />
+      <MaterialIcon name={icon} size={15} color={free ? palette.textMeta : palette.blueDeep} />
       <Text style={[styles.chipText, free && styles.chipTextFree]}>{label}</Text>
     </View>
   );

@@ -1,9 +1,19 @@
 import Feather from '@expo/vector-icons/Feather';
 import type { Ref } from 'react';
-import { Pressable, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View, type TextInputInstance, type ViewStyle } from 'react-native';
 
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+
+/** 입력칸을 화면 맨 아래에 붙이는 줄(위 테두리와 여백). */
+export const composerBar = {
+  borderTopWidth: 1,
+  borderTopColor: palette.border,
+  backgroundColor: palette.bg,
+  paddingVertical: space[3],
+  paddingHorizontal: space.gutter,
+  gap: space[2],
+} satisfies ViewStyle;
 
 /**
  * 디자인 시스템 pen 「Chat/Composer」 — bg-soft, r-xl, 테두리 없음, 최소 높이 44, body1. 보내기는 칸 안 오른쪽 아래 36 동그라미(누르는 영역 44).
@@ -16,7 +26,7 @@ export function ChatComposer({
   canSend,
   sendLabel,
   placeholder,
-  label,
+  label = placeholder,
   maxLength,
   editable,
   inputRef,
@@ -29,7 +39,8 @@ export function ChatComposer({
   canSend: boolean;
   sendLabel: string;
   placeholder: string;
-  label: string;
+  /** 화면 낭독기가 읽는 이름. 없으면 `placeholder` 다. */
+  label?: string;
   maxLength: number;
   editable?: boolean;
   inputRef?: Ref<TextInputInstance>;

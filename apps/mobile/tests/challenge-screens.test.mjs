@@ -22,8 +22,8 @@ test('challenge.browse: 목업과 예시 데이터를 걷어내고 서버에서 
   ]) {
     assert.doesNotMatch(read(screen), /challenge-mock/, `${screen} 가 아직 목업을 읽는다`);
   }
-  assert.match(read('app/(tabs)/challenges.tsx'), /api\.listChallenges/);
-  assert.match(read('app/challenge-detail.tsx'), /api\.listChallengeEntries/);
+  assert.match(read('app/(tabs)/challenges.tsx'), /screenApi\.listChallenges/);
+  assert.match(read('app/challenge-detail.tsx'), /screenApi\.listChallengeEntries/);
 });
 
 test('challenge.browse: 칩 없이 인기 목록을 세 구역으로 나누고 지난 챌린지는 종료 탭으로 받으며, 오늘의 챌린지를 고정한다(SOMA-1122)', () => {
@@ -31,7 +31,6 @@ test('challenge.browse: 칩 없이 인기 목록을 세 구역으로 나누고 �
 
   assert.doesNotMatch(list, /challenge_tab_|challenges\.tabLatest|challenges\.tabMineShort/);
   assert.match(list, /useState<ChallengeTab>\('popular'\)/);
-  assert.match(list, /switchList\('ended'\)/);
   assert.match(list, /c\.origin === 'team'/);
   assert.match(list, /officialPick \?\? previous/);
   assert.match(list, /pinFeatured\(result, featuredRef\.current\)/);
@@ -57,20 +56,6 @@ test('challenge.browse: 검색은 두 글자 이상이고 결과가 없으면 �
   assert.match(search, /pathname: '\/line-new', params: \{ line: query\.trim\(\) \}/);
 });
 
-test('challenge.create: 등록은 세 단계이고 기간은 7·14일, 요청 id 로 멱등하다', () => {
-  const create = read('app/line-new.tsx');
-
-  // 기간 선택지는 서버 설정(기본 7·14일, SOMA-939)을 읽는다.
-  assert.match(create, /getAppConfig\(\)\.challenge\.durationsDays/);
-  assert.match(create, /attemptFor/);
-  assert.match(create, /api\.createChallenge/);
-  assert.match(create, /newRequestId/);
-  // pen C4.x: 세 단계(대사 → 작품·인물·메모 → 기간), 서버 필드 work·character·scene_note.
-  assert.match(create, /lineNew\.workLabel/);
-  assert.match(create, /lineNew\.noteLabel/);
-  assert.match(create, /KeyboardLift/);
-});
-
 test('challenge.create: 중복·기간·하루 한도 오류를 각각 문구로 알린다', () => {
   assert.match(read('app/line-new.tsx'), /createFailureMessage/);
   for (const key of ['errDuplicate', 'errDuration', 'errDailyLimit']) {
@@ -92,12 +77,7 @@ test('challenge.browse: 상세는 좋아요순·최신순을 고르고 종료·�
 });
 
 test('challenge.browse: 챌린지 탭은 앱 언어와 상관없이 회원에게 열리고 게스트는 안내를 본다', async () => {
-  const layout = read('app/(tabs)/_layout.tsx');
-  assert.doesNotMatch(layout, /isKorean/);
-  // 탭 제목·읽어 줄 이름은 tab() 묶음이 t(`tabs.<키>`)로 채운다(SOMA-770).
-  // SOMA-1120: 라우트는 challenges 그대로, 탭 이름은 다시 챌린지이고 누름 기록 이름도 예전(tab_challenge) 그대로다.
-  assert.match(layout, /name="challenges"\s*options=\{\{\s*\.\.\.tab\('challenge'\)/);
-  assert.match(layout, /title: t\(`tabs\.\$\{key\}`\)/);
+  // 두 언어의 탭 이름과 챌린지 누름 기록은 tabs-layout 화면 시험에서 확인한다.
   assert.match(read('app/(tabs)/challenges.tsx'), /browseFailureMessage/);
   const { default: ko } = await import('../locales/ko.ts');
   const { default: en } = await import('../locales/en.ts');

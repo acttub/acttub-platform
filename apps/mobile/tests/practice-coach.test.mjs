@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { fingerprintOf } from '../lib/practice/start.ts';
 import { attemptFor } from '../lib/request-id.ts';
 import {
   answerChoices,
@@ -16,6 +15,7 @@ import {
   nextReplyWraps,
   orderedMessages,
   remainingCoachReplies,
+  visibleMessages,
 } from '../lib/practice/coach.ts';
 import { COACH_ANSWER_MAX } from '../lib/practice/types.ts';
 
@@ -66,7 +66,6 @@ test('practice.coach: 같은 답을 다시 보내면 같은 요청 id 다 — �
   // 본문을 고쳐 보내면 새 요청 id 다(같은 id·다른 본문은 422 request_fingerprint_mismatch).
   const edited = attemptFor(again, '다른 답', makeId);
   assert.notEqual(edited.requestId, first.requestId);
-  assert.equal(typeof fingerprintOf, 'function');
 });
 
 test('practice.coach: 기존 갈래는 액티 응답 8개, 신형은 10개가 상한이고 마무리를 미리 안다', () => {
@@ -115,15 +114,11 @@ test('practice.coach: 화면은 turn_index 순서로 그린다', () => {
   assert.equal(messages[0].text, '첫 질문');
 });
 
-test('coach 화면: 액티의 마지막 말을 질문·힌트로 나누지 않고 원문 그대로 한 칸에 보인다(SOMA-634)', async () => {
-  const { readFileSync } = await import('node:fs');
-  const coachLib = readFileSync(new URL('../lib/practice/coach.ts', import.meta.url), 'utf8');
-  const screen = readFileSync(new URL('../app/coach.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(coachLib, /splitCoachQuestion/);
-  assert.doesNotMatch(screen, /splitCoachQuestion|latest\.hint|styles\.hint/);
-  // 원문 한 칸 그대로 — 「0:12」 같은 시간만 누를 수 있게 칠한다(SOMA-748). 글을 나누거나 빼지 않는다.
-  assert.match(screen, /<Text style=\{styles\.question\}>\{withTimestamps\(message\.text\.trim\(\)\)\}<\/Text>/);
-  assert.match(screen, /<Text style=\{styles\.question\}>\{withTimestamps\(streamText\.trim\(\)\)\}<\/Text>/);
+test('서버가 글자 수 말고 거절 사유를 알려 주면 422와 연결 실패보다 그 사유가 먼저다', () => {
+  assert.deepEqual(coachFailure(apiError(422, 'unreadable_text')), { kind: 'unreadable' });
+  assert.deepEqual(coachFailure(apiError(422, 'unknown')), { kind: 'too_long' });
+  assert.deepEqual(coachFailure(apiError(503, 'conversation_conflict')), { kind: 'conflict' });
+  assert.deepEqual(coachFailure(apiError(503, 'unknown')), { kind: 'offline' });
 });
 
 test('대화 이어하기(SOMA-782): 닫힌 대화일 때만 보인다', () => {
@@ -160,7 +155,7 @@ test('허용 범위 밖 글자(결합 기호를 쌓은 글·보이지 않는 글
   for (const ok of ['옆 사람이 웃는지 궁금해서 봤어요', 'ㅋㅋㅋ 모르겠어요ㅠㅠ...', 'I see!', '「그만」… “진짜”요? ※ →', '좋아요 👍🏻😂 ❤️‍🔥 👨‍👩‍👧 🇰🇷 1️⃣', 'cafe\u0301 ₩3,900']) {
     assert.equal(readableText(ok), true, ok);
   }
-  for (const bad of ['Z\u0325\u031c\u0318\u0316a\u031clgo...', '안녕\u0301', '\u200B', '네\u200B', '\u202Eabc', '\u200D', 'a\uFE0F\uFE0F', '漢字', 'こんにちは', '   ']) {
+  for (const bad of ['Z\u0325\u031c\u0318\u0316a\u031clgo...', '안녕\u0301', '\u200B', '네\u200B', '\u202Eabc', '\u200D', 'a\uFE0F\uFE0F', '漢字', 'こんにちは', '   ', '\u3164', '\u115F\u1160', '안녕\u302A']) {
     assert.equal(readableText(bad), false, JSON.stringify(bad));
   }
   assert.equal(hasUnreadableText(''), false);
@@ -191,7 +186,19 @@ test('SOMA-922 공용 입력 규칙: strict 는 코칭 규칙 그대로, loose �
   assert.equal(sanitizeInput(script, 'loose'), script);
   assert.equal(stripStacked('e\u0301 a\u0301\u0302'), 'e\u0301 a\u0301\u0302');
   assert.equal(stripStacked(`x${stacked}`), 'xZ\u0325\u031c\u0318\u0316a');
+  assert.equal(stripStacked(`가${'\u302e\u302f'.repeat(9)}나`), `가${'\u302e\u302f'.repeat(8)}나`);
+  const scripts = 'हिन्दी ภาษาไทยที่นี่ မြန်မာနိုင်ငံ བོད་སྐད། ខ្មែរ tiếng Việt';
+  assert.equal(stripStacked(scripts), scripts);
   assert.equal(stripStacked('a\u0007b'), 'ab');
   const same = '그대로';
   assert.equal(stripStacked(same), same);
+});
+
+test('practice.coach: 「마치기」가 보낸 끝 신호는 배우의 말로 그리지 않는다 — 코치가 같은 말을 하면 그린다', () => {
+  const messages = [
+    { id: 'c', role: 'coach', text: COACH_END_WORD, turn_index: 3 },
+    { id: 'b', role: 'actor', text: ` ${COACH_END_WORD} `, turn_index: 2 },
+    { id: 'a', role: 'actor', text: '여기서 그만 울어 버려요', turn_index: 1 },
+  ];
+  assert.deepEqual(visibleMessages({ messages }).map((m) => m.id), ['a', 'c']);
 });

@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createUploadQueue, LIBRARY_QUEUE_TTL_MS } from '../lib/library/upload-queue.ts';
-import { createRecordingQueue, RECORDING_QUEUE_TTL_MS } from '../lib/reading/recording-queue.ts';
 import { dropStale, storedList } from '../lib/stored-queue.ts';
-
-const NOW = 10_000_000_000;
 
 function memory() {
   const items = new Map();
@@ -40,56 +36,41 @@ test('storedList: 깨진 값은 빈 목록이고, 비면 칸을 지운다', asyn
   const q = storedList(storage, 'k', () => (changes += 1));
   storage.items.set('k', '{not json');
   assert.deepEqual(await q.read(), []);
-  await q.write([{ a: 1 }]);
+  await q.change(() => [{ a: 1 }]);
   assert.equal(storage.items.get('k'), '[{"a":1}]');
-  await q.write([]);
+  await q.change(() => []);
   assert.equal(storage.items.has('k'), false);
   assert.equal(changes, 2);
 });
 
-test('녹음 큐: 7일이 막 지난 녹음만 지우고, 딱 7일 된 것은 올린다', async () => {
-  const storage = memory();
-  const deleted = [];
-  const sent = [];
-  const queue = createRecordingQueue({
-    storage,
-    now: () => NOW,
-    upload: async (e) => void sent.push(e.uri),
-    deleteFile: async (uri) => void deleted.push(uri),
-  });
-  const entry = (uri, createdAt) => ({ requestId: uri, sessionId: 's', lineId: uri, attemptNo: 1, uri, contentType: 'audio/m4a', durationMs: 1, transcript: null, transcriptSource: 'none', createdAt });
-  await queue.enqueue(entry('stale', NOW - RECORDING_QUEUE_TTL_MS - 1));
-  await queue.enqueue(entry('edge', NOW - RECORDING_QUEUE_TTL_MS));
-  assert.deepEqual(await queue.flush(), { sent: 1, dropped: 1, failed: 0 });
-  assert.deepEqual(sent, ['edge']);
-  // 버린 녹음과 올린 녹음의 기기 파일이 지워진다.
-  assert.deepEqual(deleted, ['stale', 'edge']);
+test('storedList: 겹쳐 부른 바꾸기 50개가 하나도 사라지지 않는다', async () => {
+  const items = new Map();
+  const later = () => new Promise((resolve) => setTimeout(resolve, 1));
+  const storage = {
+    getItem: async (k) => (await later(), items.get(k) ?? null),
+    setItem: async (k, v) => (await later(), void items.set(k, v)),
+    removeItem: async (k) => (await later(), void items.delete(k)),
+  };
+  const q = storedList(storage, 'k');
+  await Promise.all(Array.from({ length: 50 }, (_, n) => q.change((list) => [...list, n])));
+  assert.deepEqual(await q.read(), Array.from({ length: 50 }, (_, n) => n));
+  // 넣기와 빼기가 겹쳐도 각자 고른 것만 바뀐다.
+  await Promise.all([q.change((list) => list.filter((n) => n > 0)), q.change((list) => [...list, 50])]);
+  assert.deepEqual(await q.read(), Array.from({ length: 50 }, (_, n) => n + 1));
 });
 
-test('보관함 큐: 7일 지난 영상은 그 계정 것만 지우고, 다른 계정 것은 건드리지 않는다', async () => {
+test('storedList: 그대로 돌려주면 쓰지 않고, 저장소가 실패하면 목록을 덮지 않고 던지며 다음 바꾸기는 이어진다', async () => {
   const storage = memory();
-  const deleted = [];
-  const discarded = [];
-  const queue = createUploadQueue({
-    storage,
-    now: () => NOW,
-    prepare: async () => {
-      throw Object.assign(new Error('offline'), { retryable: true });
-    },
-    intent: async () => assert.fail('올리지 않는다'),
-    put: async () => 'uploaded',
-    complete: async () => assert.fail('올리지 않는다'),
-    deleteFile: async (uri) => void deleted.push(uri),
-    onDiscarded: (entries) => discarded.push(...entries.map((e) => e.uri)),
-  });
-  const entry = (id, owner, createdAt) => ({ id, owner, requestId: id, uri: id, contentType: 'video/mp4', durationMs: 1, createdAt });
-  await queue.enqueue(entry('mine-old', 'u1', NOW - LIBRARY_QUEUE_TTL_MS - 1));
-  await queue.enqueue(entry('mine-edge', 'u1', NOW - LIBRARY_QUEUE_TTL_MS));
-  await queue.enqueue(entry('theirs-old', 'u2', NOW - LIBRARY_QUEUE_TTL_MS - 1));
-  const result = await queue.flush('u1');
-  assert.equal(result.discarded, 1);
-  assert.deepEqual(discarded, ['mine-old']);
-  assert.deepEqual(deleted, ['mine-old']);
-  assert.deepEqual((await queue.pending('u1')).map((e) => e.id), ['mine-edge']);
-  assert.deepEqual((await queue.pending('u2')).map((e) => e.id), ['theirs-old']);
+  let changes = 0;
+  const q = storedList(storage, 'k', () => (changes += 1));
+  await q.change((list) => [...list, 'a']);
+  assert.deepEqual(await q.change((list) => list), ['a']);
+  assert.equal(changes, 1);
+
+  const getItem = storage.getItem;
+  storage.getItem = async () => { throw new Error('io'); };
+  await assert.rejects(q.change((list) => [...list, 'b']), /io/);
+  assert.deepEqual(await q.read(), []);
+  storage.getItem = getItem;
+  assert.deepEqual(await q.change((list) => [...list, 'c']), ['a', 'c']);
 });

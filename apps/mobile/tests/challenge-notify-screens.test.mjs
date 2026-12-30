@@ -21,7 +21,7 @@ test('SOMA-820: AI 리포트 화면과 진입이 앱에 없다', () => {
 test('challenge.notification: 알림함은 묶음 목록과 읽음 처리를 한다', () => {
   const screen = read('app/notifications.tsx');
 
-  assert.match(screen, /api\.listNotifications/);
+  assert.match(screen, /screenApi\.listNotifications/);
   assert.match(screen, /api\.readNotifications/);
   assert.match(screen, /group_keys: \[group\.group_key\]/);
   assert.match(screen, /all_before/);

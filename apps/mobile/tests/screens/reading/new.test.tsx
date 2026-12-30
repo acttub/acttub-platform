@@ -1,16 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Platform, Share } from 'react-native';
+import { Share } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import { deleteAsync } from 'expo-file-system/legacy';
 
 import ReadingNew from '@/app/reading/new';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
 import { SAMPLE_SCRIPT } from '@/lib/reading/sample';
-import { readSplitJobs } from '@/lib/reading/split-jobs';
 import { resetReadingState } from '@/lib/reading/store';
+import { DEVICE_FILES_KEY } from '@/lib/device-files';
 import { setFirstUseOwner } from '@/lib/practice/first-use-graduation';
 import type { ScriptImport } from '@/lib/reading/types';
 
@@ -37,6 +38,7 @@ jest.mock('expo-file-system', () => ({
   },
 }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
+jest.mock('expo-file-system/legacy', () => ({ deleteAsync: jest.fn(async () => undefined) }));
 jest.mock('@/lib/api', () => ({
   api: {
     importScript: jest.fn(),
@@ -53,8 +55,13 @@ jest.mock('@/lib/api', () => ({
 const PASTED = '민재: 오늘 왔구나.\n서연: 응, 늦어서 미안해.\n민재: 괜찮아.';
 
 function job(over: Partial<ScriptImport> = {}): ScriptImport {
-  return { id: 'i1', status: 'succeeded', progress: { done_lines: 3, total_lines: 3 }, script_id: 's1', failure: null, ...over };
+  return { id: 'i1', status: 'succeeded', progress: { done_lines: 0, total_lines: 0, percent: 0 }, script_id: 's1', failure: null, ...over };
 }
+
+type Ticket = Awaited<ReturnType<typeof api.importScript>>;
+/** 나눈 결과 없이 접수만 한 답 — 화면이 작업을 묻는다. */
+const ACCEPTED: Ticket = { import_id: 'i1', duplicate_script_id: null, status: null, script_id: null, failure: null };
+const duplicateOf = (scriptId: string): Ticket => ({ ...ACCEPTED, import_id: null, duplicate_script_id: scriptId });
 
 let server: ReturnType<typeof fakeServer>;
 
@@ -64,10 +71,10 @@ beforeEach(async () => {
   resetReadingState();
   await AsyncStorage.clear();
   server = fakeServer(scriptDetail(TWO_ROLE_LINES));
-  jest.mocked(api.importScript).mockResolvedValue({ import_id: 'i1', duplicate_script_id: null });
+  jest.mocked(api.importScript).mockResolvedValue(ACCEPTED);
   jest.mocked(api.getScriptImport).mockResolvedValue(job());
   jest.mocked(api.createScriptUpload).mockResolvedValue({ upload_id: 'u1', upload_url: 'https://upload.test/u1', content_type: 'text/plain', expires_at: '2026-10-20T00:15:00Z' });
-  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: Promise.resolve({ kind: 'uploaded' }), cancel: jest.fn() });
+  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: Promise.resolve({ kind: 'uploaded' }) });
   jest.mocked(api.completeScriptUpload).mockResolvedValue(undefined);
   jest.mocked(DocumentPicker.getDocumentAsync).mockResolvedValue({
     canceled: false,
@@ -239,83 +246,22 @@ test('iOS 밀어서 나가기는 읽는 중·붙여넣던 대본이 있을 때 �
   expect(mockScreenOptions[mockScreenOptions.length - 1]?.gestureEnabled).toBe(false);
 });
 
-test('iOS 는 나누는 중에도 뒤로 가기를 막지 않아 밀어서 나가기가 끊기지 않는다', async () => {
-  jest.mocked(api.getScriptImport)
-    .mockResolvedValueOnce(job({ status: 'running', progress: { done_lines: 3, total_lines: 10 }, script_id: null }))
-    .mockResolvedValue(job());
+test('나누는 동안은 뒤로 가기를 막지 않는다', async () => {
+  const post = held<Ticket>();
+  jest.mocked(api.importScript).mockReturnValue(post.promise);
   await render(<ReadingNew />);
   await paste();
   // 붙여넣은 뒤에는 나가기 확인(11/2 QA)으로 막혀 있다 — 나누기를 시작한 뒤의 호출만 본다.
   const before = jest.mocked(usePreventRemove).mock.calls.length;
 
-  const pressing = fireEvent.press(screen.getByText('다음'));
-  expect(await screen.findByText('배역과 대사를 찾고 있어요')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByText('다음'));
+  expect(screen.getByText(CHECKING)).toBeOnTheScreen();
   expect(jest.mocked(usePreventRemove).mock.calls.slice(before + 1).filter(([on]) => on)).toEqual([]);
-  await act(async () => pressing);
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled(), { timeout: 3000 });
-});
-
-test('안드로이드는 나누는 동안 서버가 알려 주는 줄 수와 나가도 계속된다는 안내를 보이고, 뒤로 가면 리딩 탭 첫 화면으로 간다', async () => {
-  const os = jest.replaceProperty(Platform, 'OS', 'android');
-  jest.mocked(api.getScriptImport)
-    .mockResolvedValueOnce(job({ status: 'running', progress: { done_lines: 3, total_lines: 10 }, script_id: null }))
-    .mockResolvedValue(job());
-  await render(<ReadingNew />);
-  await paste();
-
-  const pressing = fireEvent.press(screen.getByText('다음'));
-  expect(await screen.findByText('배역과 대사를 찾고 있어요')).toBeOnTheScreen();
-  expect(await screen.findByText('30% · 3 / 10개')).toBeOnTheScreen();
-  expect(screen.getByText('대본 길이에 따라 1분쯤 걸려요.')).toBeOnTheScreen();
-  expect(screen.getByText('화면을 나가도 나누기는 계속돼요')).toBeOnTheScreen();
-  expect(screen.getByText('연습 탭에서 진행 상황을 볼 수 있고, 다 되면 알림으로 알려 드릴게요.')).toBeOnTheScreen();
-  const back = jest.mocked(usePreventRemove).mock.calls.filter(([on]) => on).at(-1)![1]!;
-  await act(async () => back({ data: { action: { type: 'GO_BACK' } } } as never));
-  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
-  await act(async () => pressing);
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled(), { timeout: 3000 });
-  os.restore();
-});
-
-test('접수하면 기기에 기록하고 나누는 중 화면에서 끝을 보면 지운다', async () => {
-  let finish = (_: ScriptImport) => undefined as void;
-  jest.mocked(api.getScriptImport).mockReturnValue(new Promise((resolve) => (finish = resolve)));
-  await render(<ReadingNew />);
-  await paste();
-  await fireEvent.changeText(screen.getByLabelText('제목 (선택)'), '봄날의 대화');
-
-  await fireEvent.press(screen.getByText('다음'));
-  await waitFor(async () => expect(await readSplitJobs()).toEqual([{ importId: 'i1', title: '봄날의 대화' }]));
-
-  await act(async () => finish(job()));
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
-  await waitFor(async () => expect(await readSplitJobs()).toEqual([]));
-});
-
-test('나누기가 실패해 이 화면에서 알렸으면 기록을 남기지 않는다', async () => {
-  jest.mocked(api.getScriptImport).mockResolvedValue(job({ status: 'failed', script_id: null, failure: 'no_characters' }));
-  await render(<ReadingNew />);
-  await paste();
-
-  await fireEvent.press(screen.getByText('다음'));
-  expect(await screen.findByText('대본을 못 나눴어요')).toBeOnTheScreen();
-  await waitFor(async () => expect(await readSplitJobs()).toEqual([]));
-});
-
-test('나누는 중에 화면을 떠나면 기록이 남는다', async () => {
-  jest.mocked(api.getScriptImport).mockResolvedValue(job({ status: 'running', progress: { done_lines: 1, total_lines: 4 }, script_id: null }));
-  const { unmount } = await render(<ReadingNew />);
-  await paste();
-
-  await fireEvent.press(screen.getByText('다음'));
-  await screen.findByText('25% · 1 / 4개');
-  await unmount();
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 1100)));
-  expect(await readSplitJobs()).toEqual([{ importId: 'i1', title: expect.any(String) }]);
+  await act(async () => post.resolve(ACCEPTED));
 });
 
 test('같은 글의 대본이 있으면 그 대본을 열거나 새로 넣을 수 있다', async () => {
-  jest.mocked(api.importScript).mockResolvedValueOnce({ import_id: null, duplicate_script_id: 's1' });
+  jest.mocked(api.importScript).mockResolvedValueOnce(duplicateOf('s1'));
   await render(<ReadingNew />);
   await paste();
 
@@ -329,7 +275,7 @@ test('같은 글의 대본이 있으면 그 대본을 열거나 새로 넣을 �
 });
 
 test('같은 글의 대본 열기를 고르면 그 대본 상세로 간다', async () => {
-  jest.mocked(api.importScript).mockResolvedValueOnce({ import_id: null, duplicate_script_id: 's1' });
+  jest.mocked(api.importScript).mockResolvedValueOnce(duplicateOf('s1'));
   await render(<ReadingNew />);
   await paste();
   await fireEvent.press(screen.getByText('다음'));
@@ -340,7 +286,7 @@ test('같은 글의 대본 열기를 고르면 그 대본 상세로 간다', asy
 });
 
 test('같은 글의 대본을 불러오지 못하면 연결 문구를 띄운다', async () => {
-  jest.mocked(api.importScript).mockResolvedValueOnce({ import_id: null, duplicate_script_id: 'gone' });
+  jest.mocked(api.importScript).mockResolvedValueOnce(duplicateOf('gone'));
   server.get.mockRejectedValue(new ApiError(404, 'gone', 'script_not_found'));
   await render(<ReadingNew />);
   await paste();
@@ -439,7 +385,7 @@ test('알림은 뒤로 가기로도 닫힌다', async () => {
 
 test('파일을 고르면 올려 두고 이름과 크기를 보인 뒤, 다음을 누르면 그 파일로 나눈다', async () => {
   let uploaded: (v: { kind: 'uploaded' }) => void = () => undefined;
-  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: new Promise((resolve) => (uploaded = resolve)), cancel: jest.fn() });
+  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: new Promise((resolve) => (uploaded = resolve)) });
   await render(<ReadingNew />);
 
   const picking = fireEvent.press(screen.getByText('대본 파일 첨부'));
@@ -471,6 +417,22 @@ test('파일을 고르면 올려 두고 이름과 크기를 보인 뒤, 다음�
   await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
   expect(jest.mocked(api.importScript).mock.calls[0][0]).toEqual(expect.objectContaining({ source: 'file', upload_id: 'u1', title: '대본' }));
   expect(jest.mocked(api.completeScriptUpload).mock.calls).toEqual([['u1'], ['u1']]);
+});
+
+test('고른 파일의 복사본은 화면에 있는 동안 장부에 적어 두고, 다른 파일로 바꾼 것까지 떠날 때 지운다', async () => {
+  const { unmount } = await render(<ReadingNew />);
+  await fireEvent.press(screen.getByText('대본 파일 첨부'));
+  expect(await screen.findByText('다른 파일')).toBeOnTheScreen();
+  await waitFor(async () => expect(await AsyncStorage.getItem(DEVICE_FILES_KEY)).toContain('file:///cache/대본.txt'));
+
+  jest.mocked(DocumentPicker.getDocumentAsync).mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///cache/둘째.txt', name: '둘째.txt', size: 10 }] } as never);
+  await fireEvent.press(screen.getByText('다른 파일'));
+  expect(await screen.findByText('둘째.txt')).toBeOnTheScreen();
+  expect(deleteAsync).not.toHaveBeenCalled();
+
+  await unmount();
+  await waitFor(async () => expect(await AsyncStorage.getItem(DEVICE_FILES_KEY)).toBeNull());
+  expect(jest.mocked(deleteAsync).mock.calls.map(([uri]) => uri)).toEqual(['file:///cache/대본.txt', 'file:///cache/둘째.txt']);
 });
 
 test('파일 이름으로 채운 제목을 고치면 고친 제목으로 나누고, 제목 팝업은 띄우지 않는다', async () => {
@@ -547,7 +509,7 @@ test('서버의 읽기 자리가 없으면 올린 파일은 두고 잠시 뒤 �
 });
 
 test('올리는 중에 끊기면 연결 문구를 띄우고 파일을 비운다', async () => {
-  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: Promise.resolve({ kind: 'cancelled' }), cancel: jest.fn() });
+  jest.mocked(api.startUploadToUrl).mockReturnValue({ result: Promise.resolve({ kind: 'cancelled' }) });
   await render(<ReadingNew />);
 
   await fireEvent.press(screen.getByText('대본 파일 첨부'));
@@ -589,7 +551,7 @@ test('나누는 중에 화면을 떠나면 끝나도 다른 화면으로 옮기�
   await paste();
 
   const pressing = fireEvent.press(screen.getByText('다음'));
-  await screen.findByText('배역과 대사를 찾고 있어요');
+  await screen.findByText(CHECKING);
   await act(async () => new Promise((resolve) => setTimeout(resolve, 1100)));
   await screen.unmount();
   finish(job());
@@ -612,7 +574,7 @@ test('탭마다 넣은 것을 따로 들고, 보고 있는 탭의 것을 보낸�
 test('무료 대본 한도(free_script_limit)에서 보관 대본이 하나면 「무료는 대본 3개까지 보관해요」, 바꾸기를 확인하면 지우고 같은 글로 다시 나눈다 (SOMA-818)', async () => {
   jest.mocked(api.importScript)
     .mockRejectedValueOnce(new ApiError(403, 'limit', 'free_script_limit'))
-    .mockResolvedValueOnce({ import_id: 'i1', duplicate_script_id: null });
+    .mockResolvedValueOnce(ACCEPTED);
   server.list.mockResolvedValue({
     scripts: [{ id: 'old', title: '옥상, 밤' }],
     total_count: 1,
@@ -649,7 +611,7 @@ test('바꾸려던 대본을 지우지 못하면 「지우지 못했어요」로
 test('무료 대본 3개가 차 있으면 지울 대본을 고르고, 고른 대본만 지운 뒤 다시 나눈다 (SOMA-818)', async () => {
   jest.mocked(api.importScript)
     .mockRejectedValueOnce(new ApiError(403, 'limit', 'free_script_limit'))
-    .mockResolvedValueOnce({ import_id: 'i1', duplicate_script_id: null });
+    .mockResolvedValueOnce(ACCEPTED);
   server.list.mockResolvedValue({
     scripts: [{ id: 'a', title: '옥상, 밤' }, { id: 'b', title: '갈매기' }, { id: 'c', title: '세 자매' }],
     total_count: 3,
@@ -720,8 +682,7 @@ test('무료 대본 팝업은 지울 대본을 읽느라 다시 그려져도 뜬
   ]);
 });
 
-// ── 대기 화면 전 확인(SOMA-996) ─────────────────────────────────────────────────────────
-const WAITING = '배역과 대사를 찾고 있어요';
+// ── 나누기를 기다리는 동안(SOMA-996) ─────────────────────────────────────────────────────
 const CHECKING = '확인하는 중…';
 
 function held<T>() {
@@ -740,10 +701,7 @@ function modalOpen(node: Tree = screen.root as never): boolean {
   return node.type === 'Modal' || node.children.some((child) => typeof child !== 'string' && modalOpen(child));
 }
 
-const ACCEPTED = { import_id: 'i1', duplicate_script_id: null };
-type Ticket = Awaited<ReturnType<typeof api.importScript>>;
-
-test('다음을 누르면 대기 화면 없이 버튼이 「확인하는 중…」이고 다시 눌리지 않으며, 탭도 바꿀 수 없다', async () => {
+test('다음을 누르면 버튼이 「확인하는 중…」이고 다시 눌리지 않으며, 탭도 바꿀 수 없다', async () => {
   const post = held<Ticket>();
   jest.mocked(api.importScript).mockReturnValue(post.promise);
   await render(<ReadingNew />);
@@ -752,7 +710,6 @@ test('다음을 누르면 대기 화면 없이 버튼이 「확인하는 중…�
   await fireEvent.press(screen.getByText('다음'));
   expect(screen.getByText(CHECKING)).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '다음' })).toBeDisabled();
-  expect(screen.queryByText(WAITING)).not.toBeOnTheScreen();
   expect(modalOpen()).toBe(false);
 
   await fireEvent.press(screen.getByText(CHECKING));
@@ -774,39 +731,13 @@ test('파일은 원본을 다시 읽는 동안에도 「확인하는 중…」�
   await fireEvent.press(screen.getByText('다음'));
   expect(screen.getByText(CHECKING)).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '다음' })).toBeDisabled();
-  expect(screen.queryByText(WAITING)).not.toBeOnTheScreen();
   expect(api.importScript).not.toHaveBeenCalled();
 
   await act(async () => complete.resolve());
   await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
 });
 
-test('접수 뒤 첫 물음이 끝나지 않았으면 대기 화면으로 간다 — 같은 글을 이미 나누는 중이라 같은 작업을 돌려받아도 같다', async () => {
-  const get = held<ScriptImport>();
-  jest.mocked(api.getScriptImport).mockReturnValueOnce(get.promise);
-  await render(<ReadingNew />);
-  await paste();
-
-  await fireEvent.press(screen.getByText('다음'));
-  await waitFor(() => expect(api.getScriptImport).toHaveBeenCalledWith('i1'));
-  expect(screen.getByText(CHECKING)).toBeOnTheScreen();
-  expect(screen.queryByText(WAITING)).not.toBeOnTheScreen();
-
-  await act(async () => get.resolve(job({ status: 'running', progress: { done_lines: 0, total_lines: 0 }, script_id: null })));
-  expect(screen.getByText(WAITING)).toBeOnTheScreen();
-});
-
-test('접수 뒤 첫 물음이 일시 오류면 버튼에 멈추지 않고 대기 화면에서 계속 묻는다', async () => {
-  jest.mocked(api.getScriptImport).mockRejectedValueOnce(new ApiError(503, 'down'));
-  await render(<ReadingNew />);
-  await paste();
-
-  await fireEvent.press(screen.getByText('다음'));
-  expect(await screen.findByText(WAITING)).toBeOnTheScreen();
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled(), { timeout: 3000 });
-});
-
-test('예시 대본은 대기 화면 없이 대본을 불러온 뒤 다음 화면으로 간다', async () => {
+test('대본을 불러오는 동안에도 「확인하는 중…」이고, 불러온 뒤 다음 화면으로 간다', async () => {
   mockParams = { sample: '1' };
   const load = held<ReturnType<typeof scriptDetail>>();
   server.get.mockReturnValue(load.promise);
@@ -815,19 +746,17 @@ test('예시 대본은 대기 화면 없이 대본을 불러온 뒤 다음 화�
   await fireEvent.press(screen.getByText('다음'));
   await waitFor(() => expect(server.get).toHaveBeenCalledWith('s1'));
   expect(screen.getByText(CHECKING)).toBeOnTheScreen();
-  expect(screen.queryByText(WAITING)).not.toBeOnTheScreen();
 
   await act(async () => load.resolve(scriptDetail(TWO_ROLE_LINES)));
   expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/reading/roles', params: { from: 'new' } });
-  expect(screen.queryByText(WAITING)).not.toBeOnTheScreen();
 });
 
 test.each<[string, (post: ReturnType<typeof held<Ticket>>) => void, string]>([
-  ['같은 글', (post) => post.resolve({ import_id: null, duplicate_script_id: 's1' }), '이미 넣은 대본이에요'],
+  ['같은 글', (post) => post.resolve(duplicateOf('s1')), '이미 넣은 대본이에요'],
   ['하루 한도', (post) => post.reject(new ApiError(429, 'limit', 'script_split_daily_limit')), '오늘은 대본을 더 넣을 수 없어요'],
   ['무료 대본 한도', (post) => post.reject(new ApiError(403, 'limit', 'free_script_limit')), '무료는 대본 3개까지 보관해요'],
   ['동의 없음', (post) => post.reject(new ApiError(403, 'consent', 'script_split_consent_required')), '대본을 넣지 못했어요'],
-])('%s은 대기 화면 없이 입력 화면 위 팝업으로 보인다', async (_name, answer, title) => {
+])('%s은 입력 화면 위 팝업으로 보인다', async (_name, answer, title) => {
   const post = held<Ticket>();
   jest.mocked(api.importScript).mockReturnValueOnce(post.promise);
   await render(<ReadingNew />);
@@ -838,13 +767,12 @@ test.each<[string, (post: ReturnType<typeof held<Ticket>>) => void, string]>([
 
   await act(async () => answer(post));
   expect(await screen.findByText(title)).toBeOnTheScreen();
-  expect(screen.queryByText(WAITING)).not.toBeOnTheScreen();
   expect(api.getScriptImport).not.toHaveBeenCalled();
   expect(screen.getByDisplayValue(PASTED)).toBeOnTheScreen();
 });
 
 test('「그래도 넣기」는 팝업을 지우고 모달을 연 채 확인 중으로 돌아간다(iOS 는 닫히는 모달을 곧바로 다시 못 띄운다)', async () => {
-  jest.mocked(api.importScript).mockResolvedValueOnce({ import_id: null, duplicate_script_id: 's1' });
+  jest.mocked(api.importScript).mockResolvedValueOnce(duplicateOf('s1'));
   await render(<ReadingNew />);
   await paste();
   await fireEvent.press(screen.getByText('다음'));
@@ -855,31 +783,51 @@ test('「그래도 넣기」는 팝업을 지우고 모달을 연 채 확인 중
   await fireEvent.press(screen.getByText('그래도 넣기'));
   expect(screen.queryByText('이미 넣은 대본이에요')).not.toBeOnTheScreen();
   expect(screen.getByText(CHECKING)).toBeOnTheScreen();
-  expect(screen.queryByText(WAITING)).not.toBeOnTheScreen();
   expect(modalOpen()).toBe(true);
 
-  // 다시 보낸 요청이 한도에 걸려도 대기 화면 없이 같은 모달에 알림이 뜬다.
+  // 다시 보낸 요청이 한도에 걸려도 같은 모달에 알림이 뜬다.
   await act(async () => post.reject(new ApiError(429, 'limit', 'script_split_daily_limit')));
   expect(await screen.findByText('오늘은 대본을 더 넣을 수 없어요')).toBeOnTheScreen();
-  expect(screen.queryByText(WAITING)).not.toBeOnTheScreen();
 });
 
-test('「그래도 나누기」도 확인 중을 거쳐 첫 물음이 끝나지 않았을 때만 대기 화면으로 간다', async () => {
-  jest.mocked(api.getScriptImport).mockResolvedValueOnce(job({ status: 'failed', failure: 'not_script', script_id: null }));
+test('「그래도 나누기」도 확인 중을 거쳐 다음 화면으로 간다', async () => {
+  jest.mocked(api.importScript).mockResolvedValueOnce({ ...ACCEPTED, status: 'failed', script_id: null, failure: 'not_script' });
   await render(<ReadingNew />);
   await paste();
   await fireEvent.press(screen.getByText('다음'));
   await screen.findByText('대본이 아닌 것 같아요');
   const post = held<Ticket>();
   jest.mocked(api.importScript).mockReturnValueOnce(post.promise);
-  jest.mocked(api.getScriptImport).mockResolvedValueOnce(job({ status: 'running', script_id: null }));
 
   await fireEvent.press(screen.getByText('그래도 나누기'));
   expect(screen.getByText(CHECKING)).toBeOnTheScreen();
-  expect(screen.queryByText(WAITING)).not.toBeOnTheScreen();
 
   await act(async () => post.resolve(ACCEPTED));
-  expect(await screen.findByText(WAITING)).toBeOnTheScreen();
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
+});
+
+test('서버가 접수 답에 끝난 결과를 실어 주면 다시 묻지 않고 다음 화면으로 간다', async () => {
+  jest.mocked(api.importScript).mockResolvedValue({ ...ACCEPTED, status: 'succeeded', script_id: 's1', failure: null });
+  await render(<ReadingNew />);
+  await paste();
+
+  await fireEvent.press(screen.getByText('다음'));
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/reading/roles', params: { from: 'new' } }));
+  expect(api.getScriptImport).not.toHaveBeenCalled();
+});
+
+test('접수만 하는 서버면 「확인하는 중…」인 채로 끝날 때까지 묻는다', async () => {
+  jest.mocked(api.getScriptImport)
+    .mockResolvedValueOnce(job({ status: 'running', script_id: null }))
+    .mockRejectedValueOnce(new ApiError(503, 'down'));
+  await render(<ReadingNew />);
+  await paste();
+
+  await fireEvent.press(screen.getByText('다음'));
+  await waitFor(() => expect(api.getScriptImport).toHaveBeenCalledTimes(2), { timeout: 3000 });
+  expect(screen.getByText(CHECKING)).toBeOnTheScreen();
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled(), { timeout: 3000 });
+  expect(api.getScriptImport).toHaveBeenCalledTimes(3);
 });
 
 test('실패 화면에서 「다시 시도」를 누르면 입력 화면의 확인 중으로 돌아온다', async () => {
@@ -916,27 +864,7 @@ test('「대본 지우고 넣기」도 지운 뒤 확인 중으로 돌아간다'
   await waitFor(() => expect(api.importScript).toHaveBeenCalledTimes(2));
   expect(screen.getByText(CHECKING)).toBeOnTheScreen();
   expect(screen.queryByText('『옥상, 밤』을 지울까요?')).not.toBeOnTheScreen();
-  expect(screen.queryByText(WAITING)).not.toBeOnTheScreen();
   await act(async () => post.resolve(ACCEPTED));
-});
-
-test('확인 중에는 뒤로 가기를 막지 않고, 떠난 뒤 접수되면 기기에 기록이 남아 리딩 탭에 보인다', async () => {
-  const post = held<Ticket>();
-  jest.mocked(api.importScript).mockReturnValue(post.promise);
-  const { unmount } = await render(<ReadingNew />);
-  await paste();
-  await fireEvent.changeText(screen.getByLabelText('제목 (선택)'), '봄날의 대화');
-
-  await fireEvent.press(screen.getByText('다음'));
-  expect(screen.getByText(CHECKING)).toBeOnTheScreen();
-  expect(jest.mocked(usePreventRemove).mock.calls.slice(-2).map(([on]) => on)).toEqual([false, false]);
-
-  await unmount();
-  await act(async () => post.resolve(ACCEPTED));
-  await waitFor(async () => expect(await readSplitJobs()).toEqual([{ importId: 'i1', title: '봄날의 대화' }]));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-  expect(mockRouter.replace).not.toHaveBeenCalled();
-  expect(await readSplitJobs()).toEqual([{ importId: 'i1', title: '봄날의 대화' }]);
 });
 
 // ── 첫 리딩(10/29) ─────────────────────────────────────────────────────────────────────
@@ -983,7 +911,7 @@ test('붙여넣은 대본이 있으면 뒤로 가기 전에 묻고, 나가기를
 // SOMA-1270 — 무료 대본 3개 팝업 버튼 아래 친구 초대 한 줄.
 test('무료 대본 팝업 버튼 아래 친구 초대 줄이 있고, 누르면 공유를 열어 script_limit 으로 남긴다', async () => {
   jest.mocked(api.importScript).mockRejectedValueOnce(new ApiError(403, 'limit', 'free_script_limit'));
-  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0 });
+  jest.mocked(api.inviteMe).mockResolvedValue({ code: 'ABC234', can_redeem: false, redeem_until: null, redeemed: false, rewarded: false, reward_count: 0, pro_until: null });
   jest.mocked(api.billingMe).mockResolvedValue({ status: 'none', pro: false } as never);
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   await render(<ReadingNew />);

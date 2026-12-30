@@ -5,6 +5,8 @@ import { AppState, type AppStateStatus } from 'react-native';
 import ScriptCocreateScreen from '@/app/script-cocreate';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { getAppConfig, setAppConfig } from '@/lib/app-config';
+import { setFirstUseOwner } from '@/lib/practice/first-use-graduation';
 import { ApiError } from '@/lib/api-request';
 import { setContinueOrigin } from '@/lib/practice/session-state';
 import type { SampleScript } from '@/lib/script-cocreate';
@@ -32,6 +34,7 @@ jest.mock('@/lib/auth', () => ({
 }));
 jest.mock('@/lib/api', () => ({
   api: {
+    listReadingScripts: jest.fn(),
     createSampleScript: jest.fn(),
     getSampleScript: jest.fn(),
     reviseSampleScript: jest.fn(),
@@ -81,6 +84,8 @@ const appListeners: Array<(state: AppStateStatus) => void> = [];
 
 beforeEach(() => {
   jest.clearAllMocks();
+  setFirstUseOwner('script-user');
+  (api.listReadingScripts as jest.Mock).mockResolvedValue({ scripts: [{ status: 'completed' }] });
   appListeners.length = 0;
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
     appListeners.push(listener);
@@ -90,6 +95,8 @@ beforeEach(() => {
   delete mockParams.start;
   (api.getSampleScript as jest.Mock).mockResolvedValue(sample());
 });
+
+afterEach(() => setFirstUseOwner(null));
 
 async function reachDirection(rendered = false) {
   if (!rendered) await render(<ScriptCocreateScreen />);
@@ -104,6 +111,38 @@ async function reachDirection(rendered = false) {
   await fireEvent.press(screen.getByRole('button', { name: '다음' }));
   expect(screen.getByText('몇 명이 나오고,\n어떤 대본이면 좋겠어요?')).toBeOnTheScreen();
 }
+
+test('뒤늦게 받은 감정·상황 설정을 다시 그릴 때 읽는다', async () => {
+  const before = getAppConfig();
+  try {
+    await render(<ScriptCocreateScreen />);
+    setAppConfig({ ...before, cocreate: { emotions: ['기다림'], situations: ['두 번째 만남'] } });
+    await fireEvent.press(screen.getByText('분노'));
+    expect(screen.getByRole('radio', { name: '기다림' })).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: '다음' }));
+    expect(screen.getByRole('radio', { name: '두 번째 만남' })).toBeOnTheScreen();
+    setAppConfig(before);
+    await fireEvent.changeText(screen.getByLabelText('어떤 상황이면 좋겠어요?'), '재회');
+    expect(screen.getByRole('radio', { name: '오랜만의 재회' })).toBeOnTheScreen();
+  } finally {
+    setAppConfig(before);
+  }
+});
+
+test('상황 입력칸에 초점이 있는 동안 다음을 누르면 방향 입력칸이 그 초점을 잇는다', async () => {
+  await render(<ScriptCocreateScreen />);
+  await fireEvent.press(screen.getByText('서운함'));
+  await fireEvent.press(screen.getByRole('button', { name: '다음' }));
+  const situation = screen.getByLabelText('어떤 상황이면 좋겠어요?');
+  await fireEvent(situation, 'focus');
+  await fireEvent.changeText(situation, '대본 연습 중');
+  expect(situation).toHaveStyle({ borderWidth: 1.5 });
+  await fireEvent.press(screen.getByRole('button', { name: '다음' }));
+  const direction = screen.getByLabelText('몇 명이 나오고,\n어떤 대본이면 좋겠어요?');
+  expect(direction).toHaveStyle({ borderWidth: 1.5 });
+  await fireEvent(direction, 'blur');
+  expect(direction).toHaveStyle({ borderWidth: 1 });
+});
 
 test('pen P14.1·P14.2 — 감정은 서운함부터, 상황은 오랜만의 재회·이별·오디션 직전·가족 다툼·고백·사과, 방향 단계는 인원 먼저와 고른 것 알약', async () => {
   await render(<ScriptCocreateScreen />);
@@ -229,6 +268,18 @@ test('수정이 실패하면 수정 화면에 남아 이유를 보이고, 무료
   await fireEvent.press(screen.getByRole('button', { name: '수정 적용' }));
   expect(await screen.findByText('무료 수정 3번을 다 썼어요. 이 대본으로 확정하거나 새로 만들어 주세요.')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: '수정하기' })).toBeDisabled();
+});
+
+test('오늘 더 고칠 수 없으면 지금 대본으로 확정할 수 있다고 알린다', async () => {
+  createSampleScript.mockResolvedValue(sample());
+  reviseSampleScript.mockRejectedValueOnce(new ApiError(429, 'limited', 'sample_script_daily_limit'));
+  await reachDirection();
+  await fireEvent.press(screen.getByRole('button', { name: '대본 만들기' }));
+  await fireEvent.press(await screen.findByRole('button', { name: '수정하기' }));
+  await fireEvent.changeText(screen.getByLabelText('어떻게 고칠까요?'), '더 짧게');
+  await fireEvent.press(screen.getByRole('button', { name: '수정 적용' }));
+
+  expect(await screen.findByText('오늘은 더 고칠 수 없어요. 이 대본으로 확정하거나 내일 다시 고쳐 주세요.')).toBeOnTheScreen();
 });
 
 test('확정하면 내 대본에 저장하고, 지금 찍을래요는 장면 칸을 채워 찍는 법으로, 나중에 찍을게요는 돌아간다', async () => {
@@ -359,6 +410,25 @@ async function reachResult(overrides: Partial<SampleScript> = {}) {
   await fireEvent.press(screen.getByRole('button', { name: '대본 만들기' }));
   await screen.findByText('잠긴 서랍');
 }
+
+test('저장하는 동안 첫 리딩임을 알게 되면 확인한 값으로 배역 고르기를 연다', async () => {
+  setFirstUseOwner('new-reader');
+  mockParams.mode = 'reading';
+  mockParams.start = 'make';
+  let finishLookup!: (value: unknown) => void;
+  let finishSave!: (value: unknown) => void;
+  (api.listReadingScripts as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { finishLookup = resolve; }));
+  saveSampleScript.mockReturnValueOnce(new Promise((resolve) => { finishSave = resolve; }));
+  require('@/lib/reading/store').loadIntoCurrent.mockResolvedValueOnce({ id: 'r1' });
+  await reachResult();
+  void fireEvent.press(screen.getByRole('button', { name: '이 대본으로 확정' }));
+  await waitFor(() => expect(saveSampleScript).toHaveBeenCalled());
+  await act(async () => finishLookup({ scripts: [] }));
+  await act(async () => finishSave({ script_id: 'r1' }));
+  await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/reading/range', params: { first: '1' } }));
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith('/practice?mode=reading');
+  expect(mockRouter.push).toHaveBeenCalledTimes(1);
+});
 
 test('다시 만들기가 무료 하루 한도에 막히면 만든 대본을 그대로 두고 한도와 Pro 길을 보이며, 고치기와 확정은 된다(SOMA-1412)', async () => {
   await reachResult();

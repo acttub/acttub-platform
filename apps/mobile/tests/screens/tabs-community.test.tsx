@@ -5,7 +5,7 @@ import { Keyboard } from 'react-native';
 import CommunityScreen from '@/app/(tabs)/community';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
-import { kstDate } from '@/lib/auditions';
+import { kstDayKey } from '@/lib/kst';
 
 /**
  * 커뮤니티 탭(SOMA-1268) — 머리 아래 큰 분류 「게시판·오디션·입시」, 고른 분류의 세부 칩과 목록. 처음은 게시판이다.
@@ -41,7 +41,7 @@ jest.mock('@/lib/api', () => ({
 jest.mock('@/hooks/use-unread-notifications', () => ({ useUnreadNotifications: () => ({ count: 0, badge: null }) }));
 
 const DAY = 24 * 60 * 60 * 1000;
-const kstDaysFromNow = (n: number) => kstDate(new Date(Date.now() + n * DAY));
+const kstDaysFromNow = (n: number) => kstDayKey(new Date(Date.now() + n * DAY));
 
 const auditionsPayload = {
   collected_at: '2026-10-01T00:00:00Z',

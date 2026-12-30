@@ -5,7 +5,6 @@ import { entryFailure, entryFailureMessage } from '../../lib/challenge/entry.ts'
 import { blockFailureMessage, reportFailure, reportFailureMessage } from '../../lib/challenge/moderation.ts';
 import { reactFailure, reactFailureMessage } from '../../lib/challenge/react.ts';
 import { coachFailure, coachFailureMessage } from '../../lib/practice/coach.ts';
-import { startFailure } from '../../lib/practice/start.ts';
 
 // 서버·기기가 낼 수 있는 오류 모양 — 상태만, 코드만, 둘 다, 모양이 틀린 것, 요청 계층의 오류 클래스.
 const CODES = [
@@ -31,7 +30,7 @@ export const FAILURE_INPUTS = {
   ...Object.fromEntries(CODES.map(c => [`${c} · 없음`, { code: c }])),
 };
 
-// 분류 → 화면 문구까지 한 번에 본다. 문구 함수가 없는 것(startFailure)은 분류만, blockFailureMessage 는 문구만 낸다.
+// 분류 → 화면 문구까지 한 번에 본다. blockFailureMessage 는 문구만 낸다.
 const pair = (classify, message) => input => {
   const failure = classify(input);
   return { ...failure, message: message(failure) };
@@ -44,7 +43,6 @@ export const CLASSIFIERS = {
   blockFailureMessage,
   reactFailure: pair(reactFailure, reactFailureMessage),
   coachFailure: pair(coachFailure, coachFailureMessage),
-  startFailure,
 };
 
 export function classifyAll() {

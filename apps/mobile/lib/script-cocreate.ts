@@ -3,64 +3,21 @@
  *
  * 분량은 서버가 대사 5자 = 1초로 어림한 추정치다. 실제 낭독 시간으로 보정한 값이 아니므로 「약 1분」처럼만 보인다.
  */
-import type { components } from './api/v2-schema';
+import type { Filled, Schema } from '@/lib/api/schema';
+import { errorCode, errorStatus, failures } from './api-request.ts';
 import { translate as t } from './i18n.ts';
+import { SCENE_MAX, type SceneDraft } from './practice/start.ts';
+import type { LineKind } from './reading/types.ts';
 
-export type SampleScriptExperience = 'beginner' | 'exam' | 'experienced';
-
-export type SampleScriptCharacter = { name: string; gender: string | null; age_band: string | null; mine: boolean };
-export type SampleScriptLine = { kind: 'scene' | 'direction' | 'dialogue'; character: string | null; text: string };
-
-export type SampleScript = {
-  id: string;
-  version: number;
-  version_count: number;
-  title: string;
-  scene: string;
-  characters: SampleScriptCharacter[];
-  lines: SampleScriptLine[];
-  design: {
-    relation: string;
-    incident: string;
-    prop: string;
-    my_objective: string;
-    other_reason: string;
-    turn_action: string;
-  };
-  emotion: string;
-  situation: string;
-  character_count: number;
-  length_minutes: number;
-  estimated_seconds: number;
-  revisions_used: number;
-  revisions_left: number;
-  note: string | null;
-  script_id: string | null;
-  created_at: string;
-} & SampleScriptDaily;
+export type SampleScriptExperience = Schema<'SampleScriptExperience'>;
 
 /** 오늘(한국 시간) 더 만들 수 있는 수와 그것이 무료 한도인지(SOMA-1412). 이 칸을 모르는 옛 서버의 응답에는 없다. */
-export type SampleScriptDaily = Pick<components['schemas']['SampleScript'], 'daily_left' | 'free_limited'>;
+export type SampleScriptDaily = Pick<Schema<'SampleScript'>, 'daily_left' | 'free_limited'>;
+export type SampleScriptLine = { kind: LineKind; character: string | null; text: string };
+export type SampleScript = Filled<Omit<Schema<'SampleScript'>, 'lines' | keyof SampleScriptDaily>> &
+  SampleScriptDaily & { lines: SampleScriptLine[] };
 
-export type CreateSampleScriptBody = {
-  request_id: string;
-  experience?: SampleScriptExperience | null;
-  age?: number | null;
-  gender?: 'female' | 'male' | 'unspecified' | null;
-  goal?: 'hobby' | 'audition' | 'professional' | null;
-  emotion?: string | null;
-  situation?: string | null;
-  direction?: string | null;
-  character_count: number;
-  length_minutes: number;
-};
-
-export type ReviseSampleScriptBody = {
-  base_version: number;
-  text?: string | null;
-  character_count?: number | null;
-  length_minutes?: number | null;
-};
+export type ReviseSampleScriptBody = Schema<'SampleScriptRevisionRequest'>;
 
 /**
  * 감정 칩(서버의 고정 목록과 같다) + 「잘 모르겠어요」. 보이는 순서는 pen P14.1(서운함부터).
@@ -106,17 +63,11 @@ export function myRole(script: Pick<SampleScript, 'characters'>): string {
   return script.characters.find((c) => c.mine)?.name ?? script.characters[0]?.name ?? '';
 }
 
-const SCENE_MAX = 300;
-
 /**
  * 「지금 찍을래요」 — 새 연습의 장면 칸(상황·인물·원하는 것)에 생성 대본의 장면 정보를 채운다. 코치는 이 장면 칸을 읽는다.
  * 상황은 제목·장소와 직전 사건, 인물은 내 배역과 관계, 원하는 것은 설계도의 목표다.
  */
-export function coachSceneFor(script: Pick<SampleScript, 'title' | 'scene' | 'characters' | 'design'>): {
-  situation: string;
-  character: string;
-  goal: string;
-} {
+export function coachSceneFor(script: Pick<SampleScript, 'title' | 'scene' | 'characters' | 'design'>): SceneDraft {
   const situation = [script.title, script.scene, script.design.incident].filter((s) => s && s.trim()).join(' · ');
   const role = myRole(script);
   const character = script.design.relation ? `${role} (${script.design.relation})` : role;
@@ -127,24 +78,25 @@ export function coachSceneFor(script: Pick<SampleScript, 'title' | 'scene' | 'ch
   };
 }
 
-/** 수정 화면의 「수정 적용」을 누를 수 있는가 — 무엇이든 바뀌어야 한다. 고르기만으로는 부르지 않는다. */
-export function revisionChanged(
-  script: Pick<SampleScript, 'character_count' | 'length_minutes'>,
-  draft: { text: string; characterCount: number; minutes: number },
-): boolean {
-  return draft.text.trim().length > 0 || draft.characterCount !== script.character_count || draft.minutes !== script.length_minutes;
+type ScriptSize = Pick<SampleScript, 'character_count' | 'length_minutes'>;
+type RevisionDraft = { text: string; characterCount: number; minutes: number };
+
+/** 바뀐 칸만 보내고, 보내는 칸이 있을 때만 「수정 적용」을 켠다. */
+function revisionChanges(script: ScriptSize, draft: RevisionDraft) {
+  const text = draft.text.trim();
+  return {
+    ...(text && { text }),
+    ...(draft.characterCount !== script.character_count && { character_count: draft.characterCount }),
+    ...(draft.minutes !== script.length_minutes && { length_minutes: draft.minutes }),
+  };
 }
 
-export function revisionBody(
-  script: Pick<SampleScript, 'version' | 'character_count' | 'length_minutes'>,
-  draft: { text: string; characterCount: number; minutes: number },
-): ReviseSampleScriptBody {
-  const body: ReviseSampleScriptBody = { base_version: script.version };
-  const text = draft.text.trim();
-  if (text) body.text = text;
-  if (draft.characterCount !== script.character_count) body.character_count = draft.characterCount;
-  if (draft.minutes !== script.length_minutes) body.length_minutes = draft.minutes;
-  return body;
+export function revisionChanged(script: ScriptSize, draft: RevisionDraft): boolean {
+  return Object.keys(revisionChanges(script, draft)).length > 0;
+}
+
+export function revisionBody(script: ScriptSize & Pick<SampleScript, 'version'>, draft: RevisionDraft): ReviseSampleScriptBody {
+  return { base_version: script.version, ...revisionChanges(script, draft) };
 }
 
 /**
@@ -167,30 +119,24 @@ export function regenerateLabel(daily: SampleScriptDaily): string {
     : t('scriptCocreate.regenerate');
 }
 
-/** 서버 오류 코드 → 화면 문구 키. 모르는 오류는 일반 실패. */
-export function errorKey(code: string | undefined): string {
-  switch (code) {
-    case 'sample_script_revision_limit':
-      return 'scriptCocreate.errorRevisionLimit';
-    case 'sample_script_daily_limit':
-      return 'scriptCocreate.errorDailyLimit';
-    case 'sample_script_in_progress':
-    case 'sample_script_busy':
-      return 'scriptCocreate.errorBusy';
-    case 'sample_script_version_conflict':
-      return 'scriptCocreate.errorConflict';
-    case 'sample_script_revision_failed':
-      return 'scriptCocreate.errorRevision';
-    case 'script_limit':
-      return 'scriptCocreate.errorScriptLimit';
-    // 무료 대본 3개(SOMA-818) — 서버 무료 한도 플래그가 켜졌을 때만 온다.
-    case 'free_script_limit':
-      return 'pro.scriptLimitTitle';
-    case FREE_DAILY_LIMIT:
-      return 'pro.sampleScriptLimitTitle';
-    default:
-      return 'scriptCocreate.errorGenerate';
-  }
+const scriptError = failures({
+  sample_script_revision_limit: 'scriptCocreate.errorRevisionLimit',
+  sample_script_daily_limit: 'scriptCocreate.errorDailyLimit',
+  sample_script_in_progress: 'scriptCocreate.errorBusy',
+  sample_script_busy: 'scriptCocreate.errorBusy',
+  sample_script_version_conflict: 'scriptCocreate.errorConflict',
+  sample_script_revision_failed: 'scriptCocreate.errorRevision',
+  script_limit: 'scriptCocreate.errorScriptLimit',
+  // 무료 대본 3개(SOMA-818) — 서버 무료 한도 플래그가 켜졌을 때만 온다.
+  free_script_limit: 'pro.scriptLimitTitle',
+  [FREE_DAILY_LIMIT]: 'pro.sampleScriptLimitTitle',
+});
+
+/** 이미 만든 대본을 고치다 일일 한도에 걸리면 지금 대본은 쓸 수 있다고 말한다. */
+export function errorKey(code: string | undefined, revising = false): string {
+  if (revising && code === 'sample_script_daily_limit') return 'scriptCocreate.errorRevisionDailyLimit';
+  const key = scriptError({ code });
+  return key === 'other' ? 'scriptCocreate.errorGenerate' : key;
 }
 
 /** 결과 화면의 수정 칩 — 누르면 이 지시로 고친다. */
@@ -203,11 +149,8 @@ export type RevisionChip = (typeof REVISION_CHIPS)[number];
  * 그래서 이런 실패는 실패 화면을 띄우지 않고 기다렸다 다시 묻는다. 입력이 틀렸거나(4xx) 시간이 다 되면 그대로 던진다.
  */
 export function shouldWaitForGeneration(error: unknown): boolean {
-  const e = error as { status?: unknown; code?: unknown } | null;
-  if (!e || typeof e !== 'object') return false;
-  if (e.code === 'sample_script_in_progress') return true;
-  if (e.code === 'network_error') return true;
-  return typeof e.status === 'number' && e.status >= 500;
+  const code = errorCode(error);
+  return code === 'sample_script_in_progress' || code === 'network_error' || (errorStatus(error) ?? 0) >= 500;
 }
 
 export async function generateWithWait<T>(

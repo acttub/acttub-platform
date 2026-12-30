@@ -12,7 +12,6 @@ import {
   settingsTarget,
   won,
 } from '../lib/billing.ts';
-import { startFailure } from '../lib/practice/start.ts';
 
 const me = (over = {}) => ({
   status: 'active',
@@ -68,11 +67,6 @@ test('billing: 탈퇴 화면의 스토어 링크는 스토어 구독이 돌고 �
   assert.equal(storeSubscribed(me({ provider: 'toss', status: 'active' })), false);
   assert.equal(storeSubscribed(me({ provider: null, status: 'none' })), false);
   assert.equal(storeSubscribed(null), false);
-});
-
-test('billing: 코칭 시작이 무료 한도에 걸리면 free_limit — 게스트 하루 한도와 가른다', () => {
-  assert.deepEqual(startFailure({ status: 429, code: 'free_daily_coaching_limit' }), { kind: 'free_limit' });
-  assert.deepEqual(startFailure({ status: 429, code: 'guest_daily_analysis_limit' }), { kind: 'daily_limit' });
 });
 
 test('해지 예약한 스토어 구독은 설정에 「해지 예정」으로 보인다(SOMA-851)', async () => {

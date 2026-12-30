@@ -1,20 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { sttPolicy } from '../lib/reading/stt-policy.ts';
-import { modelDownloadPrompt } from '../lib/reading/voice-policy.ts';
+import { memoryStorage as deviceMemory, stubModules } from './helpers/stub-modules.mjs';
+
 import { AUTO_ADVANCE_TIP_KEY, hideAutoAdvanceTip, isAutoAdvanceTipHidden } from '../lib/reading/guide-flag.ts';
-import {
+stubModules({ '../device-storage.ts': 'export const deviceStorage = () => globalThis.voiceStorage;' });
+globalThis.require = (id) => {
+  assert.equal(id, 'expo-constants');
+  return { default: { expoConfig: { version: '1.2.2' } } };
+};
+const {
   APP_VOICE_UNSUPPORTED_KEY,
   MODEL_LOAD_STARTED_KEY,
   choosePartnerVoice,
   markAppVoiceNoticed,
-  markAppVoiceUnsupported,
   markModelLoadEnded,
   markModelLoadStarted,
   readAppVoiceSupport,
   voiceSupportsLocale,
-} from '../lib/reading/voice-capability.ts';
+} = await import('../lib/reading/voice-capability.ts');
 
 function memoryStorage() {
   const items = new Map();
@@ -26,20 +30,6 @@ function memoryStorage() {
   };
 }
 
-test('reading.session: 플랫폼 STT는 쓸 수 있고 권한이 있으면 켠다 — 기기 안 인식만 요구하지 않는다(SOMA-741)', () => {
-  assert.deepEqual(sttPolicy({ available: true, permission: 'granted' }), { kind: 'stt' });
-  assert.deepEqual(sttPolicy({ available: true, permission: 'denied' }), { kind: 'typing', reason: 'denied' });
-  assert.deepEqual(sttPolicy({ available: false, permission: 'granted' }), { kind: 'typing', reason: 'unavailable' });
-});
-
-test('reading.cast: 이동통신으로 처음 시작하면 용량 확인 팝업이 뜨고 Wi-Fi 나 이미 받은 모델이면 뜨지 않는다', () => {
-  const bytes = 398_075_273;
-  assert.deepEqual(modelDownloadPrompt({ assetsPresent: false, networkType: 'cellular', bytes }), { ask: true, sizeLabel: '379.6MB' });
-  assert.deepEqual(modelDownloadPrompt({ assetsPresent: false, networkType: 'unknown', bytes }), { ask: true, sizeLabel: '379.6MB' });
-  assert.deepEqual(modelDownloadPrompt({ assetsPresent: false, networkType: 'wifi', bytes }), { ask: false });
-  assert.deepEqual(modelDownloadPrompt({ assetsPresent: true, networkType: 'cellular', bytes }), { ask: false });
-});
-
 test('reading.session: 자동 넘김 안내 팝업(R9.8)은 「다시 보지 않기」 전까지 회차마다 뜬다', async () => {
   const storage = memoryStorage();
   assert.equal(await isAutoAdvanceTipHidden(storage), false);
@@ -50,25 +40,46 @@ test('reading.session: 자동 넘김 안내 팝업(R9.8)은 「다시 보지 않
   assert.ok(AUTO_ADVANCE_TIP_KEY.startsWith('acttub.'));
 });
 
-test('reading.cast: 앱 목소리를 못 쓰는 기기 — 불러오기 실패를 기억하고 안내는 한 번만', async () => {
-  const storage = memoryStorage();
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: false });
-  await markAppVoiceUnsupported(storage);
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: true, noticed: false });
-  await markAppVoiceNoticed(storage);
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: true, noticed: true });
-  assert.equal(storage.items.get(APP_VOICE_UNSUPPORTED_KEY), 'noticed');
+test('reading.cast: 모델을 두 번 이어서 못 올려야 못 쓰는 기기로 굳히고, 안내는 한 번만', async () => {
+  globalThis.voiceStorage = deviceMemory();
+  assert.equal(await markModelLoadEnded('broken'), false);
+  assert.deepEqual(await readAppVoiceSupport(), { unsupported: false });
+  assert.equal(await markModelLoadEnded('broken'), true);
+  assert.deepEqual(await readAppVoiceSupport(), { unsupported: true, noticed: false });
+  await markAppVoiceNoticed();
+  assert.deepEqual(await readAppVoiceSupport(), { unsupported: true, noticed: true });
 });
 
-test('reading.cast: 불러오기 시작 표시만 남은 채 앱이 다시 켜지면 꺼진 것으로 보고 못 쓰는 기기로 굳힌다', async () => {
-  const storage = memoryStorage();
-  await markModelLoadStarted(storage);
-  await markModelLoadEnded(storage);
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: false }, '끝 표시까지 났으면 멀쩡하다');
-  await markModelLoadStarted(storage);
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: true, noticed: false });
-  assert.equal(storage.items.has(MODEL_LOAD_STARTED_KEY), false, '시작 표시는 굳히며 지운다');
-  assert.deepEqual(await readAppVoiceSupport(storage), { unsupported: true, noticed: false }, '그 뒤로는 표시만 읽는다');
+test('reading.cast: 불러오는 중에 앱이 꺼진 것도 어긋난 것으로 세고, 그사이 한 번이라도 다 올리면 처음부터 센다', async () => {
+  const storage = globalThis.voiceStorage = deviceMemory();
+  storage.values.set(MODEL_LOAD_STARTED_KEY, '1');
+  assert.deepEqual(await readAppVoiceSupport(), { unsupported: false });
+  assert.equal(storage.values.has(MODEL_LOAD_STARTED_KEY), false, '센 표시는 지운다');
+  await markModelLoadStarted();
+  await markModelLoadEnded('ready');
+  storage.values.set(MODEL_LOAD_STARTED_KEY, '1');
+  assert.deepEqual(await readAppVoiceSupport(), { unsupported: false });
+  storage.values.set(MODEL_LOAD_STARTED_KEY, '1');
+  assert.deepEqual(await readAppVoiceSupport(), { unsupported: true, noticed: false });
+});
+
+test('reading.cast: 네트워크·저장 공간으로 그만둔 불러오기는 세지 않는다', async () => {
+  globalThis.voiceStorage = deviceMemory();
+  for (let i = 0; i < 3; i++) {
+    await markModelLoadStarted();
+    assert.equal(await markModelLoadEnded('stopped'), false);
+    assert.deepEqual(await readAppVoiceSupport(), { unsupported: false });
+  }
+});
+
+test('reading.cast: 앱 버전이 바뀌면(버전 없이 남은 옛 표시도) 한 번 다시 해 보고, 또 어긋나면 바로 굳힌다', async () => {
+  const storage = globalThis.voiceStorage = deviceMemory();
+  for (const old of ['1', 'noticed', '1@1.2.1', 'noticed@1.2.1']) {
+    storage.values.set(APP_VOICE_UNSUPPORTED_KEY, old);
+    assert.deepEqual(await readAppVoiceSupport(), { unsupported: false }, old);
+    assert.equal(await markModelLoadEnded('broken'), true, old);
+    assert.deepEqual(await readAppVoiceSupport(), { unsupported: true, noticed: false }, old);
+  }
 });
 
 test('reading.cast: 상대 목소리는 고품질 → 앱 목소리 → 기기 기본 목소리 → 글로 보기 순이다', () => {

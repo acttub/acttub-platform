@@ -19,6 +19,10 @@ jest.mock('expo-speech-recognition', () => ({
     start: jest.fn(),
     stop: jest.fn(),
     abort: jest.fn(),
+    addListener: jest.fn((name: string, handler: Handler) => {
+      mockHandlers[name] = handler;
+      return { remove: () => delete mockHandlers[name] };
+    }),
   },
   useSpeechRecognitionEvent: (name: string, handler: Handler) => {
     mockHandlers[name] = handler;
@@ -88,6 +92,15 @@ describe('detectSttPolicy', () => {
 
     await expect(detectSttPolicy()).resolves.toEqual({ kind: 'typing', reason: 'denied' });
     expect(recognizer.requestPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  test('인식기가 없으면 권한 요청 결과와 관계없이 사용 불가를 돌려준다', async () => {
+    recognizer.isRecognitionAvailable.mockReturnValueOnce(false);
+    recognizer.getPermissionsAsync.mockResolvedValueOnce(permission(false));
+    recognizer.requestPermissionsAsync.mockResolvedValueOnce(permission(false));
+
+    await expect(detectSttPolicy()).resolves.toEqual({ kind: 'typing', reason: 'unavailable' });
+    expect(recognizer.requestPermissionsAsync).toHaveBeenCalledTimes(1);
   });
 
   test('인식기가 없거나 확인이 실패하면 쓸 수 없다고 본다', async () => {
@@ -441,12 +454,25 @@ describe('useReadingStt', () => {
     expect(uri).toBe('file:///cache/reading-line-1.wav');
   });
 
-  test('끝나지 않고 닫힌 줄의 조각 파일을 넘겨 지우게 한다', async () => {
+  test('끊은 줄의 조각 파일은 끊은 뒤에 온 audioend 로 떼어 내고, 바로 이어 들은 줄의 녹음과 섞이지 않는다', async () => {
     const { stt } = await listen({ persist: true });
+    stt.abort();
+    const dropped = stt.detachRecording();
+    await act(async () => void stt.start({ onEvent: () => undefined, onInterim: () => undefined }, { persist: true }));
     await emit('audioend', { uri: 'file:///cache/partial.wav' });
+    await expect(dropped).resolves.toBe('file:///cache/partial.wav');
 
-    expect(stt.takeRecordingUri()).toBe('file:///cache/partial.wav');
-    expect(stt.takeRecordingUri()).toBeNull();
+    await emit('audioend', { uri: 'file:///cache/next.wav' });
+    await expect(stt.detachRecording()).resolves.toBe('file:///cache/next.wav');
+  });
+
+  test('화면이 내려간 뒤에 온 audioend 로도 떼어 낸 녹음을 받는다', async () => {
+    const { stt, hook } = await listen({ persist: true });
+    void stt.finish();
+    const detached = stt.detachRecording();
+    await hook.unmount();
+    await emit('audioend', { uri: 'file:///cache/last.wav' });
+    await expect(detached).resolves.toBe('file:///cache/last.wav');
   });
 
   test('녹음을 남기지 않은 줄은 떼어 낼 녹음이 없다', async () => {

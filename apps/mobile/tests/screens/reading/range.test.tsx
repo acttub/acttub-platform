@@ -4,9 +4,11 @@ import { AppState, Dimensions, Keyboard, Linking, Platform, ScrollView, TextInpu
 import ReadingRange from '@/app/reading/range';
 import { micPermissionState, requestMicPermission } from '@/hooks/use-reading-mic';
 import { ApiError } from '@/lib/api-request';
+import * as requestIds from '@/lib/request-id';
 import { getCurrent, getCurrentSession, resetReadingState, updateCurrent } from '@/lib/reading/store';
 import { isFirstReadingSession } from '@/lib/reading/first-reading';
 import * as engine from '@/lib/reading/tts/engine';
+import { voiceEngineFor } from '@/lib/reading/voice-engine';
 import { logEvent } from '@/lib/analytics';
 
 import { openFixtureScript, scriptDetail, sessionCard, TWO_ROLE_LINES } from './fixtures';
@@ -21,7 +23,9 @@ jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useLocalSearchPar
 jest.mock('@/hooks/use-reading-mic', () => ({ micPermissionState: jest.fn(), requestMicPermission: jest.fn() }));
 const mockAskFirstReading = jest.fn(async (_scriptId: string) => undefined);
 jest.mock('@/hooks/use-cloud-voice', () => ({ useCloudVoice: () => ({ askFirstReading: mockAskFirstReading, consentSheet: null }) }));
-jest.mock('@/lib/reading/tts/engine', () => ({ prepareInBackground: jest.fn(async () => undefined) }));
+const mockLetGo = jest.fn();
+jest.mock('@/lib/reading/tts/engine', () => ({ prepareInBackground: jest.fn(async () => undefined), hold: jest.fn(() => mockLetGo) }));
+jest.mock('@/lib/reading/voice-engine', () => ({ voiceEngineFor: jest.fn(async () => 'device') }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 
 const TWO_SCENES = scriptDetail(
@@ -268,6 +272,21 @@ test('연습한 적이 있으면 최근 구간을 먼저 보이고 가장 최근
   await waitFor(() => expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ my_character_ids: ['c1'], start_line_id: 'l7', end_line_id: 'l8' })));
 });
 
+test('최근 구간을 띄운 채로 날짜가 바뀌면 다시 그릴 때 오늘이 어제로 바뀐다', async () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 25, 23, 59) });
+  try {
+    const { server } = await openFixtureScript({ ...TWO_SCENES, last_session: LAST_SESSION });
+    server.listSessions.mockResolvedValue({ sessions: [sessionCard({ started_at: new Date().toISOString() })] });
+    await render(<ReadingRange />);
+    expect(await screen.findByText(/회차 · 오늘/)).toBeOnTheScreen();
+    jest.setSystemTime(new Date(2026, 11, 26, 0, 1));
+    await screen.rerender(<ReadingRange />);
+    expect(screen.getByText(/회차 · 어제/)).toBeOnTheScreen();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('최근 연습 탭에 처음부터 끝까지를 고르면 그 구간으로 바꾼다', async () => {
   const startedAt = new Date().toISOString();
   const { server } = await openFixtureScript({ ...TWO_SCENES, last_session: LAST_SESSION });
@@ -350,6 +369,16 @@ test('다시 물을 수 없게 거절돼 있으면 시작을 누를 때 설정�
   await waitFor(() => expect(server.startSession).toHaveBeenCalledTimes(1));
 });
 
+test('마이크를 쓰지 않는 전체 듣기에는 마이크 안내를 보이지 않는다', async () => {
+  jest.mocked(micPermissionState).mockResolvedValue('blocked');
+  await show();
+  const role = () => screen.getByRole('checkbox', { name: /^민재 / });
+  await fireEvent.press(role());
+  expect(await screen.findByText('마이크 권한이 필요해요')).toBeOnTheScreen();
+  await fireEvent.press(role());
+  expect(screen.queryByText('마이크 권한이 필요해요')).not.toBeOnTheScreen();
+});
+
 test('구간 안에 내 대사가 없으면 서버에 보내지 않고 알린다', async () => {
   const server = await show(scriptDetail([['dialogue', '민재', '오늘 왔구나.'], ['dialogue', '서연', '응.']], {
     scenes: [
@@ -367,10 +396,11 @@ test('구간 안에 내 대사가 없으면 서버에 보내지 않고 알린다
 test.each([
   ['empty_range', '구간 안에 내 대사가 없어요. 구간이나 배역을 바꿔 주세요.'],
   ['invalid_characters', '내 배역을 하나 이상 골라 주세요.'],
+  ['session_limit', '한 대본에 연습 기록을 1,000개까지 둘 수 있어요. 지난 기록을 지우면 다시 시작할 수 있어요.'],
   ['script_not_found', 'gone'],
 ])('서버가 %s 로 거절하면 이유를 알리고 머문다', async (code, message) => {
   const server = await show();
-  server.startSession.mockRejectedValue(new ApiError(422, 'gone', code));
+  server.startSession.mockRejectedValue(new ApiError(422, 'gone', code, code));
   await fireEvent.press(screen.getByText('민재'));
 
   await fireEvent.press(startButton(5));
@@ -378,6 +408,27 @@ test.each([
   expect(screen.getByText(message)).toBeOnTheScreen();
   expect(mockRouter.replace).not.toHaveBeenCalled();
   expect(startButton(5)).toBeOnTheScreen();
+});
+
+test('배역을 고르고 회차 시작을 재시도해도 요청 번호는 처음 한 번만 만든다', async () => {
+  const makeId = jest.spyOn(requestIds, 'newRequestId');
+  try {
+    const server = await show();
+    server.startSession.mockRejectedValueOnce(new ApiError(503, '잠시 뒤 다시 시도해 주세요.'));
+    await fireEvent.press(screen.getByText('민재'));
+    await fireEvent.press(startButton(5));
+    await fireEvent.press(await screen.findByText('확인'));
+    await fireEvent.press(startButton(5));
+
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/reading/play'));
+    expect(makeId).toHaveBeenCalledTimes(1);
+    const body = expect.objectContaining({ request_id: makeId.mock.results[0].value });
+    expect(server.startSession).toHaveBeenCalledTimes(2);
+    expect(server.startSession).toHaveBeenNthCalledWith(1, 's1', body);
+    expect(server.startSession).toHaveBeenNthCalledWith(2, 's1', body);
+  } finally {
+    makeId.mockRestore();
+  }
 });
 
 test('시작 요청 중에는 「시작하는 중」으로 바꾸고 다시 누를 수 없다', async () => {
@@ -475,6 +526,33 @@ test('pen R8.4·R8.5: 대사로 찾기 탭에서 시작 대사 다음 끝 대사
   await waitFor(() => expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ start_line_id: 'l7', end_line_id: 'l8' })));
 });
 
+const LONG = scriptDetail(Array.from({ length: 400 }, (_, i) => ['dialogue', i % 2 ? '서연' : '민재', `대사 ${i + 1}`] as const) as never);
+const drawnLines = () => screen.getAllByText(/^대사 \d+$/).length;
+
+test('수백 줄 대본의 「대사로 찾기」는 앞쪽만 그리고, 시작·끝 대사를 그대로 고른다', async () => {
+  await show(LONG);
+  await fireEvent.press(screen.getByText('대사로 찾기'));
+  expect(drawnLines()).toBeLessThan(100);
+
+  await fireEvent.press(screen.getByText('대사 2'));
+  await fireEvent.press(screen.getByText('대사 5'));
+  expect(screen.getByText('전체 듣기 · 대사 4개')).toBeOnTheScreen();
+});
+
+test('첫 리딩의 대본 미리 보기는 앞쪽만 그리고, 끝에 가까워지면 다음 줄을 더 그린다', async () => {
+  mockParams = { first: '1' };
+  await show(LONG);
+  const before = drawnLines();
+  expect(before).toBeLessThan(100);
+
+  const preview = screen.getByLabelText('대본 미리 보기').children[0] as Parameters<typeof fireEvent.scroll>[0];
+  const at = (y: number) => ({ nativeEvent: { contentOffset: { y }, contentSize: { height: 2000 }, layoutMeasurement: { height: 320 } } });
+  await fireEvent.scroll(preview, at(100));
+  expect(drawnLines()).toBe(before);
+  await fireEvent.scroll(preview, at(1500));
+  expect(drawnLines()).toBeGreaterThan(before);
+});
+
 test('pen R8.5: 끝 대사를 시작보다 앞에서 누르면 두 대사를 뒤바꾸고, 전체 선택은 대본 전체로 돌린다', async () => {
   await show();
   await fireEvent.press(screen.getByText('민재'));
@@ -486,6 +564,18 @@ test('pen R8.5: 끝 대사를 시작보다 앞에서 누르면 두 대사를 뒤
 
   await fireEvent.press(screen.getByText('전체 선택'));
   expect(startButton(5)).toBeOnTheScreen();
+});
+
+test('고품질 목소리로 읽을 대본이면 기기 목소리 모델을 새로 받지 않게 알리고, 화면을 떠나면 모델을 놓는다', async () => {
+  await show();
+  await expect(jest.mocked(engine.prepareInBackground).mock.calls[0][0]).resolves.toBe(true);
+  expect(mockLetGo).not.toHaveBeenCalled();
+  await screen.unmount();
+  expect(mockLetGo).toHaveBeenCalledTimes(1);
+
+  jest.mocked(voiceEngineFor).mockResolvedValueOnce('cloud');
+  await show();
+  await expect(jest.mocked(engine.prepareInBackground).mock.calls[1][0]).resolves.toBe(false);
 });
 
 test('예시에서 온 대본(sample)은 목소리 모델을 미리 받지 않는다 — 미리 만든 음성으로 읽는다', async () => {
@@ -644,6 +734,24 @@ test('첫 리딩이면 배역만 묻고 대사 보기·구간은 보이지 않�
   await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/reading/play'));
   expect(server.startSession).toHaveBeenCalledWith('s1', expect.objectContaining({ my_character_ids: ['c1'], start_line_id: 'l2', end_line_id: 'l8' }));
   expect(isFirstReadingSession(getCurrentSession()?.id)).toBe(true);
+});
+
+test('첫 리딩은 목소리 정하기를 거치지 않으므로 배역을 고르는 동안 늦게 채워진 성별의 목소리를 받아 둔다', async () => {
+  const filled = { ...TWO_SCENES, characters: TWO_SCENES.characters.map((c, i) => ({ ...c, gender: 'f' as const, voice: `F${i + 1}` })) };
+  jest.useFakeTimers();
+  try {
+    for (const [params, voices] of [[{ first: '1' }, ['F1', 'F2']], [{}, ['M1', 'F1']]] as const) {
+      mockParams = params;
+      const { server } = await openFixtureScript(TWO_SCENES);
+      server.get.mockResolvedValue(filled);
+      const { unmount } = await render(<ReadingRange />);
+      await act(() => jest.advanceTimersByTimeAsync(2_000));
+      expect(getCurrent()?.characters.map((c) => c.voice)).toEqual(voices);
+      await unmount();
+    }
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('첫 리딩이 아니면 시작한 회차를 첫 리딩으로 적지 않는다', async () => {

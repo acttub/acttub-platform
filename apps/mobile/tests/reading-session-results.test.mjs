@@ -42,6 +42,12 @@ test('reading.session: 완료 저장 응답의 different_lines 가 완료 화면
   assert.deepEqual(views, [{ kind: 'ready', lines: [L4] }]);
 });
 
+test('reading.session: 서버가 더 큰 순번을 알아 완료 저장을 무시했으면 완료 화면 칸을 채우지 않는다', async () => {
+  const { save, views } = harness(async () => ({ ...SAVED, progress_seq: 9, status: 'in_progress', different_lines: [] }));
+  await save(COMPLETE);
+  assert.deepEqual(views, []);
+});
+
 test('reading.session: 완료 저장이 끊기면 later 로 알리고 오류를 그대로 던져 큐가 다시 보낸다', async () => {
   const offline = new NetworkError();
   const { save, views } = harness(async () => {

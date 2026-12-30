@@ -3,13 +3,11 @@
  * (notifications.ts 가 expo-notifications 와 함께 이것을 소비한다. node 테스트는
  * RN 모듈을 로드할 수 없어 이 파일만 검사한다.)
  */
+import type { Schema } from '@/lib/api/schema';
+
 
 /** 알림 토글 셋. 서버의 프로필에 저장돼 폰을 바꿔도 유지된다. */
-export type NotificationSettings = {
-  analysis_done: boolean;
-  challenge: boolean;
-  evening_reminder: boolean;
-};
+export type NotificationSettings = Schema<'NotificationSettings'>;
 
 /** 기본값은 모두 켜짐이다. 알림 권한을 허용한 사람은 설정을 건드리지 않아도 바로 받는다. */
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {

@@ -1,6 +1,5 @@
 import { Fragment, useMemo } from 'react';
 import {
-  Linking,
   Platform,
   StyleSheet,
   Text,
@@ -8,11 +7,12 @@ import {
   type TextStyle,
 } from 'react-native';
 
-import { parseMarkdown, type MarkdownSpan } from '@/lib/markdown';
+import { parseMarkdown, type MarkdownBlock, type MarkdownSpan } from '@/lib/markdown';
+import { openExternal } from '@/lib/open-external';
 import { palette } from '@/constants/palette';
 
 /**
- * 마크다운 원문을 RN 텍스트로 그린다(파싱은 lib/markdown). 쓰는 곳이 동의 문서 본문(동의·설정
+ * 마크다운 원문을 RN 텍스트로 그린다(해석은 packages/shared 의 markdown). 쓰는 곳이 동의 문서 본문(동의·설정
  * 화면, 고품질 목소리 동의 시트)뿐이라 빽빽한 작은 글자 크기 하나만 둔다.
  */
 export function Markdown({ source }: { source: string }) {
@@ -35,65 +35,81 @@ export function Markdown({ source }: { source: string }) {
           span.code && styles.code,
           span.href && styles.link,
         ]}
-        onPress={span.href ? () => void Linking.openURL(span.href!) : undefined}>
+        onPress={span.href ? () => void openExternal(span.href) : undefined}>
         {span.text}
       </Text>
     ));
 
-  return (
-    <View>
-      {blocks.map((block, index) => {
-        switch (block.type) {
-          case 'heading':
-            return (
-              <Text
-                key={index}
-                style={[
-                  styles.heading,
-                  size.heading[block.level - 1],
-                  { color: baseColor },
-                  index > 0 && styles.headingSpaced,
-                ]}>
-                {renderSpans(block.spans, '800')}
+  const renderBlocks = (list: MarkdownBlock[]) =>
+    list.map((block, index) => {
+      switch (block.type) {
+        case 'heading':
+          return (
+            <Text
+              key={index}
+              style={[
+                styles.heading,
+                size.heading[block.depth - 1],
+                { color: baseColor },
+                index > 0 && styles.headingSpaced,
+              ]}>
+              {renderSpans(block.spans, '800')}
+            </Text>
+          );
+        case 'quote':
+          return (
+            <View key={index} style={styles.quote}>
+              <Text style={[size.text, styles.quoteText]}>
+                {renderSpans(block.spans)}
               </Text>
-            );
-          case 'quote':
-            return (
-              <View key={index} style={styles.quote}>
-                <Text style={[size.text, styles.quoteText]}>
-                  {renderSpans(block.spans)}
+            </View>
+          );
+        case 'rule':
+          return <View key={index} style={styles.rule} />;
+        // 지금 문서는 표를 쓰지 않는다(ConsentDocumentWordingTest). 예전 버전에 든 표는 한 행을 한 줄로 편다.
+        case 'table':
+          return (
+            <View key={index} style={styles.list}>
+              {[block.header, ...block.rows].map((row, i) => (
+                <Text key={i} style={[size.text, { color: baseColor }]}>
+                  {row.map((cell, j) => (
+                    <Fragment key={j}>
+                      {j > 0 ? ' · ' : null}
+                      {renderSpans(cell, i === 0 ? '800' : undefined)}
+                    </Fragment>
+                  ))}
                 </Text>
-              </View>
-            );
-          case 'rule':
-            return <View key={index} style={styles.rule} />;
-          case 'list':
-            return (
-              <View key={index} style={styles.list}>
-                {block.items.map((item, i) => (
-                  <View key={i} style={styles.listItem}>
-                    <Text style={[size.text, { color: baseColor }, styles.bullet]}>
-                      {block.ordered ? `${i + 1}.` : '•'}
-                    </Text>
-                    <Text style={[size.text, { color: baseColor }, styles.listText]}>
-                      {renderSpans(item)}
-                    </Text>
+              ))}
+            </View>
+          );
+        case 'list':
+          return (
+            <View key={index} style={styles.list}>
+              {block.items.map((item, i) => (
+                <View key={i} style={styles.listItem}>
+                  <Text style={[size.text, { color: baseColor }, styles.bullet]}>
+                    {item.number === null ? '•' : `${item.number}.`}
+                  </Text>
+                  <View style={styles.listText}>
+                    <Text style={[size.text, { color: baseColor }]}>{renderSpans(item.spans)}</Text>
+                    {renderBlocks(item.children)}
                   </View>
-                ))}
-              </View>
-            );
-          default:
-            return (
-              <Fragment key={index}>
-                <Text style={[size.text, { color: baseColor }, styles.paragraph]}>
-                  {renderSpans(block.spans)}
-                </Text>
-              </Fragment>
-            );
-        }
-      })}
-    </View>
-  );
+                </View>
+              ))}
+            </View>
+          );
+        default:
+          return (
+            <Fragment key={index}>
+              <Text style={[size.text, { color: baseColor }, styles.paragraph]}>
+                {renderSpans(block.spans)}
+              </Text>
+            </Fragment>
+          );
+      }
+    });
+
+  return <View>{renderBlocks(blocks)}</View>;
 }
 
 const compactSizes = {
@@ -127,6 +143,6 @@ const styles = StyleSheet.create({
   rule: { height: 1, backgroundColor: palette.border, marginVertical: 14 },
   list: { marginTop: 8, gap: 4 },
   listItem: { flexDirection: 'row', gap: 8 },
-  bullet: { width: 16 },
+  bullet: { minWidth: 16 },
   listText: { flex: 1 },
 });

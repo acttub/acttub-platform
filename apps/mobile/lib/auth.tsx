@@ -1,9 +1,9 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -17,13 +17,16 @@ import {
   type MeResponse,
   type TokenPair,
 } from '@/lib/api';
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { ApiError, type MaintenanceNotice } from '@/lib/api-request';
 import type { ProfileGateStatus } from '@/lib/app-bootstrap';
+import { forgetPassedGate, readPassedGate, rememberPassedGate } from '@/lib/passed-gate';
 import { runLegacyScriptMigrationOnce } from '@/lib/reading/legacy-migration-runner';
-import { flushPracticeFeedback } from '@/lib/exit-review';
 import { flushNoteRatings } from '@/lib/note-rating';
 import { flushReadingRatings } from '@/lib/reading-rating';
-import { flushLibraryUploads } from '@/lib/library/library-runner';
+import { flushLibraryUploads, forgetRemovedVideos, resumeLibraryUploads } from '@/lib/library/library-runner';
+import { keepOldPurgePromises } from '@/lib/practice/old-purge-promises';
+import { flushCompletionSaves } from '@/lib/reading/completion-saves';
 import { flushRecordingUploads } from '@/lib/reading/recording-runner';
 import {
   signOutBestEffort,
@@ -123,11 +126,9 @@ function authErrorCode(error: unknown): string {
 export type ConsentEntryState =
   | { status: 'checking'; entry: null; error: null }
   | { status: 'error'; entry: null; error: unknown }
-  | {
-      status: 'allowed' | 'decision_required';
-      entry: ConsentEntryResponse;
-      error: null;
-    };
+  /** 지난번에 통과한 것으로 먼저 연 동안에는 entry 가 비어 있고, 서버가 확인하면 채운다(lib/passed-gate). */
+  | { status: 'allowed'; entry: ConsentEntryResponse | null; error: null }
+  | { status: 'decision_required'; entry: ConsentEntryResponse; error: null };
 
 /** 서버에서 읽은 내 계정과 프로필. status가 프로필 게이트를 정한다. */
 export type ProfileState = {
@@ -205,6 +206,20 @@ const CLOSED_ACCOUNT_STEPS: ClosedAccountDependencies = {
   clearLocalSession: clearTokens,
 };
 
+/**
+ * 이 기기에서 계정의 흔적을 비운다. 로그아웃, 탈퇴, 서버가 세션을 끊었을 때, 저장된 계정이 다른 계정으로 바뀌었을 때가
+ * 모두 여기를 지난다 — 한 길만 빠져도 다음 사람에게 앞사람의 것이 보인다.
+ */
+function forgetAccount(): void {
+  identifySignupAttributionAccount(null);
+  void setAnalyticsUserId(null);
+  setFirstUseOwner(null);
+  void clearAccountCache().catch(() => undefined);
+}
+
+/** 옛 앱이 약속한 파기를 지킨 뒤, 서버에서 지운 영상의 기기 사본을 지운다. 못 하면 다음에 앱을 열 때 다시 한다. */
+const removeOldVideos = () => keepOldPurgePromises().catch(() => undefined).then(forgetRemovedVideos);
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -219,11 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [updateRequired, setUpdateRequired] = useState(false);
   const [maintenance, setMaintenance] = useState<MaintenanceNotice | null>(null);
   const [loginNotice, setLoginNotice] = useState<LoginNotice | null>(null);
-  const [consentEntrySession] = useState(() =>
-    createConsentEntrySession({
-      readEntry: () => api.consentEntry(),
-    }),
-  );
+  const [consentEntrySession] = useState(() => createConsentEntrySession(api));
   const consentLoadGeneration = useRef(0);
   const profileLoadGeneration = useRef(0);
 
@@ -238,9 +249,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const generation = ++consentLoadGeneration.current;
       setConsentEntry({ status: 'checking', entry: null, error: null });
       try {
-        const entry = refresh
-          ? await consentEntrySession.refresh()
-          : await consentEntrySession.readOnce();
+        let entry: ConsentEntryResponse;
+        if (refresh) entry = await consentEntrySession.refresh();
+        else entry = await consentEntrySession.readOnce();
         if (generation === consentLoadGeneration.current) {
           // allowed 가 되는 순간 붙잡은 요청을 바로 보낸다(SOMA-1155). '동의 필요'라고 닫지는 않는다 — 묻기 시작부터 막기
           // 시작까지는 서버가 요청을 통과시킨다. 닫는 것은 팝업이 떠 있을 때(app/_layout)와 요청이 막혔을 때다(SOMA-1194).
@@ -300,22 +311,78 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 오프라인으로 앱을 켜면 동의와 프로필을 둘 다 못 읽는다. 동의 팝업에서 다시 시도해 통과하면 프로필도 함께
   // 다시 읽는다 — 전에는 「프로필을 불러오지 못했어요」에서 한 번 더 눌러야 했다(11/2 폰 QA).
-  const profileStatusRef = useRef(profile.status);
-  profileStatusRef.current = profile.status;
+  const profileStatusRef = useLatestRef(profile.status);
   const refreshConsentEntry = useCallback(async () => {
     const entry = await loadConsentEntry({ refresh: true });
     if (profileStatusRef.current === 'error') void reloadProfile();
     return entry;
-  }, [loadConsentEntry, reloadProfile]);
+  }, [loadConsentEntry, profileStatusRef, reloadProfile]);
 
   const resetProfile = useCallback(() => {
     profileLoadGeneration.current += 1;
     setProfile(PROFILE_CHECKING);
   }, []);
 
+  // 동의 현황을 조용히 다시 읽는다 — 지난번에 통과한 것으로 홈을 먼저 연 뒤와 배경에서 돌아왔을 때. 앱을 켜 둔 채 새 버전을 묻기
+  // 시작한 시각을 넘긴 회원에게도 묻는다(SOMA-1194). 본문(약 70KB)은 판정이 바뀌었을 때만 받는다. 'checking' 을 거치지 않고 판정이
+  // 바뀔 때만 반영한다. 거치면 게이트 세대·복구(app/_layout)와 게이트 통과 효과(알림 동기화·업로드 비우기 등)가 돌아올 때마다 다시
+  // 돈다. 실패하면 아무것도 바꾸지 않는다. 다만 그사이 요청이 막혀 게이트가 닫혔는데 allowed 로 알아 팝업도 없으면 붙잡힌 요청이 풀릴
+  // 길이 없으니, 보이는 길로 다시 읽어 팝업을 띄운다.
+  const consentStatusRef = useLatestRef(consentEntry.status);
+  const recheckConsentEntryQuietly = useCallback(async () => {
+    const generation = consentLoadGeneration.current;
+    try {
+      const now = await consentEntrySession.recheck();
+      if (generation !== consentLoadGeneration.current) return;
+      if (now.entry_status === 'allowed') openConsentGate();
+      if (now.entry_status === consentStatusRef.current) {
+        setConsentEntry((known) => (known.status === 'allowed' && !known.entry ? { ...known, entry: now } : known));
+        return;
+      }
+      const entry = await consentEntrySession.refresh();
+      if (generation !== consentLoadGeneration.current) return;
+      setConsentEntry({ status: entry.entry_status, entry, error: null });
+    } catch {
+      if (
+        generation === consentLoadGeneration.current &&
+        consentGate.isClosed() &&
+        consentStatusRef.current === 'allowed'
+      ) {
+        void loadConsentEntry({ refresh: true }).catch(() => undefined);
+      }
+    }
+  }, [consentEntrySession, consentStatusRef, loadConsentEntry, openConsentGate]);
+
+  /** 홈을 먼저 그린 뒤 내 정보를 확인한다. 같으면 아무것도 바꾸지 않는다. */
+  const recheckMeQuietly = useCallback(async (shown: MeResponse) => {
+    const generation = profileLoadGeneration.current;
+    const me = await api.me().catch(() => null);
+    if (me && generation === profileLoadGeneration.current && JSON.stringify(me) !== JSON.stringify(shown)) applyMe(me);
+  }, [applyMe]);
+
+  const enterAccount = useCallback(
+    (stored: AuthUser | null, passed?: MeResponse | null) => {
+      setUser(stored);
+      setStatus('signedIn');
+      if (passed && passed.id === stored?.id) {
+        // 지난번에 통과한 사람은 홈부터 그리고, 확인은 뒤에서 한다(lib/passed-gate).
+        openConsentGate();
+        setConsentEntry({ status: 'allowed', entry: null, error: null });
+        applyMe(passed);
+        void recheckConsentEntryQuietly();
+        void recheckMeQuietly(passed);
+        return;
+      }
+      // 갱신 응답에는 동의 목록이 없으므로 앱을 열 때 미결정 동의와 프로필을 직접 읽는다.
+      void loadConsentEntry().catch(() => undefined);
+      void reloadProfile();
+    },
+    [applyMe, loadConsentEntry, openConsentGate, recheckConsentEntryQuietly, recheckMeQuietly, reloadProfile],
+  );
+
   useEffect(() => {
     let active = true;
-    void loadTokens().then((hasToken) => {
+    void Promise.all([loadTokens(), readPassedGate()]).then(([hasToken, passed]) => {
       if (!active) return;
       if (!hasToken) {
         // 로그아웃한 폰에는 리마인드 알람이 없어야 한다. 옛 빌드가 로그인 없이 맞춰 둔 것도 걷는다.
@@ -324,15 +391,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('signedOut');
         return;
       }
-      setUser(getStoredUser());
-      setStatus('signedIn');
-      // 갱신 응답에는 동의 목록이 없으므로 앱을 열 때 미결정 동의와 프로필을 직접 읽는다.
-      void loadConsentEntry().catch(() => undefined);
-      void reloadProfile();
+      enterAccount(getStoredUser(), passed);
     });
     const unsubTokens = onTokensCleared(() => {
-      // 세션이 끊겨 나가는 폰에도 리마인드 알람이 없어야 한다. 진행 중이던 알림 동기화도 여기서 멈춘다.
+      // 로그아웃과 탈퇴도 여기로 온다. 서버가 세션을 끊어 나가는 폰에도 푸시 토큰과 리마인드 알람이 없어야 한다.
+      void detachPushToken().catch(() => undefined);
       void cancelReminders().catch(() => undefined);
+      forgetAccount();
       resetConsentEntry();
       resetProfile();
       setUser(null);
@@ -360,11 +425,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void wipeClosedAccount(CLOSED_ACCOUNT_STEPS);
     });
     const unsubStoredUser = onStoredUserChanged((nextUser) => {
+      forgetAccount();
       resetConsentEntry();
-      setUser(nextUser);
-      setStatus('signedIn');
-      void loadConsentEntry().catch(() => undefined);
-      void reloadProfile();
+      enterAccount(nextUser);
     });
     return () => {
       active = false;
@@ -378,7 +441,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubDeactivated();
       unsubStoredUser();
     };
-  }, [loadConsentEntry, reloadProfile, resetConsentEntry, resetProfile]);
+  }, [consentEntrySession, enterAccount, loadConsentEntry, profileStatusRef, reloadProfile, resetConsentEntry, resetProfile]);
 
   // 푸시 토큰 등록은 보호 기능이다. 동의와 프로필이 끝난 뒤에만 서버가 받으므로, 게이트를
   // 통과한 순간과 (게이트가 이미 끝난 회원은) 앱을 열 때 등록한다. 서버의 알림 토글을 읽어
@@ -387,8 +450,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     status === 'signedIn' && consentEntry.status === 'allowed' && profile.status === 'complete';
   useEffect(() => {
     // 앱을 켤 때는 홈 첫 화면에 필요한 기록을 다 받은 뒤에 맞춘다(lib/launch-splash afterHomeReady).
-    if (gatePassed) void afterHomeReady().then(syncNotificationsAfterGate).catch(() => undefined);
+    if (gatePassed) void syncNotificationsAfterGate(afterHomeReady()).catch(() => undefined);
   }, [gatePassed, user?.id]);
+  // 다음에 켤 때 홈부터 열 사람(lib/passed-gate). 서버가 동의를 확인한 뒤에만 적고, 물을 것이 생기면 지운다.
+  const passedMe = gatePassed && consentEntry.entry ? profile.me : null;
+  const hasToAsk = consentEntry.status === 'decision_required' || profile.status === 'required';
+  useEffect(() => {
+    if (passedMe) void rememberPassedGate(passedMe).catch(() => undefined);
+    else if (hasToAsk) void forgetPassedGate().catch(() => undefined);
+  }, [passedMe, hasToAsk]);
 
   // 0.1.0 이전 앱이 기기에 남긴 대본은 게이트를 지난 뒤 한 번 서버로 옮긴다(reading.script). 보호 기능이라
   // 그 전에는 서버가 받지 않는다. 실패한 대본은 기기에 남아 다음 실행에 다시 한다. 기다리지 않는다.
@@ -396,16 +466,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (gatePassed) void runLegacyScriptMigrationOnce();
   }, [gatePassed]);
 
-  // 올리지 못한 줄 단위 녹음은 앱을 다시 열어도 큐에 남는다 — 게이트를 지나면 이어서 올린다(reading.recording).
+  // 올리지 못한 줄 단위 녹음과 완료 저장은 앱을 다시 열어도 기기에 남는다 — 게이트를 지나면 이어서 보낸다(reading.recording·session).
   useEffect(() => {
-    if (gatePassed) void flushRecordingUploads().catch(() => undefined);
+    if (!gatePassed) return;
+    void flushRecordingUploads().catch(() => undefined);
+    void flushCompletionSaves().catch(() => undefined);
   }, [gatePassed]);
 
-  // 촬영 뒤 올리지 못한 보관함 영상도 큐에 남아 게이트를 지나면 이어서 올린다(practice.record). 큐는 계정별이다.
-  // 오프라인에서 밀린 이탈 설문 접수를 보낸다(practice.feedback) — 같은 요청 id 라 행은 하나다.
+  // 없앤 이탈 설문이 못 보내고 기기에 남긴 답을 지운다. 연락처가 들어 있을 수 있다.
   useEffect(() => {
-    if (gatePassed) void flushPracticeFeedback();
-  }, [gatePassed]);
+    void AsyncStorage.removeItem('acttub.feedback.pending').catch(() => undefined);
+  }, []);
 
   // 못 보낸 노트·리딩 평가도 같은 요청 id 로 다시 보낸다(practice.note·reading.session) — 노트·회차마다 마지막 평가 하나다.
   useEffect(() => {
@@ -415,35 +486,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [gatePassed]);
 
+  // 보관함 영상(practice.record) — 게이트를 지나면 밀린 것을 모두 이어 올리고, 서버에서 지운 영상의 기기 사본을 지운다.
+  // 앱으로 돌아왔을 때도 아래 AppState 구독이 다시 한다.
+  const videoOwner = gatePassed ? (user?.id ?? null) : null;
   useEffect(() => {
-    if (gatePassed && user?.id) void flushLibraryUploads(user.id).catch(() => undefined);
-  }, [gatePassed, user?.id]);
-
-  // 배경에서 돌아오면 동의 현황을 조용히 다시 읽는다 — 앱을 켜 둔 채 새 버전을 묻기 시작한 시각을 넘긴 회원에게도 묻는다
-  // (SOMA-1194). 'checking' 을 거치지 않고 판정이 바뀔 때만 반영한다. 거치면 게이트 세대·복구(app/_layout)와 게이트 통과
-  // 효과(알림 동기화·업로드 비우기 등)가 돌아올 때마다 다시 돈다. 실패하면 아무것도 바꾸지 않는다. 다만 그사이 요청이 막혀
-  // 게이트가 닫혔는데 allowed 로 알아 팝업도 없으면 붙잡힌 요청이 풀릴 길이 없으니, 보이는 길로 다시 읽어 팝업을 띄운다.
-  const consentStatusRef = useRef(consentEntry.status);
-  consentStatusRef.current = consentEntry.status;
-  const recheckConsentEntryQuietly = useCallback(async () => {
-    const generation = consentLoadGeneration.current;
-    try {
-      const entry = await consentEntrySession.refresh();
-      if (generation !== consentLoadGeneration.current) return;
-      if (entry.entry_status === 'allowed') openConsentGate();
-      setConsentEntry((current) =>
-        current.status === entry.entry_status ? current : { status: entry.entry_status, entry, error: null },
-      );
-    } catch {
-      if (
-        generation === consentLoadGeneration.current &&
-        consentGate.isClosed() &&
-        consentStatusRef.current === 'allowed'
-      ) {
-        void loadConsentEntry({ refresh: true }).catch(() => undefined);
-      }
-    }
-  }, [consentEntrySession, loadConsentEntry, openConsentGate]);
+    if (!videoOwner) return;
+    void flushLibraryUploads(videoOwner);
+    void removeOldVideos();
+  }, [videoOwner]);
 
   // 점검 동안 동의·프로필 읽기가 실패해 있다. 풀린 뒤 그대로 두면 홈에 「불러오지 못했어요」가 뜬다.
   const recheckMaintenance = useCallback(async () => {
@@ -451,16 +501,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMaintenance(null);
     if (consentStatusRef.current === 'error') void refreshConsentEntry().catch(() => undefined);
     else if (profileStatusRef.current === 'error') void reloadProfile();
-  }, [refreshConsentEntry, reloadProfile]);
+  }, [consentStatusRef, profileStatusRef, refreshConsentEntry, reloadProfile]);
 
   // "앱을 열 때"는 새로 켤 때만이 아니다. 배경에서 돌아올 때도 밀린 토큰 삭제를 다시 보내고,
   // 게이트를 통과한 계정이면 알림 설정·토큰 등록을 다시 맞춘다. 다른 기기에서
   // 푸시 토글 둘을 껐다 켜면 이 폰의 토큰도 지워져 있다. 너무 잦지 않게 최소 간격을 둔다
   // (notification-sync). 동의 현황은 알림 센터를 내렸다 올린 것(inactive → active)으로는 다시 읽지 않는다.
-  const gatePassedRef = useRef(gatePassed);
-  gatePassedRef.current = gatePassed;
-  const signedInRef = useRef(status === 'signedIn');
-  signedInRef.current = status === 'signedIn';
+  const gatePassedRef = useLatestRef(gatePassed);
+  const signedInRef = useLatestRef(status === 'signedIn');
+  const videoOwnerRef = useLatestRef(videoOwner);
   useEffect(() => {
     let previous = AppState.currentState;
     const subscription = AppState.addEventListener('change', (next) => {
@@ -468,12 +517,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       previous = next;
       if (next !== 'active') return;
       void syncNotificationsOnForeground(gatePassedRef.current).catch(() => undefined);
+      if (videoOwnerRef.current) {
+        void resumeLibraryUploads(videoOwnerRef.current);
+        void removeOldVideos();
+      }
       if (fromBackground && signedInRef.current && consentStatusRef.current !== 'checking') {
         void recheckConsentEntryQuietly();
       }
     });
     return () => subscription.remove();
-  }, [recheckConsentEntryQuietly]);
+  }, [consentStatusRef, gatePassedRef, recheckConsentEntryQuietly, signedInRef, videoOwnerRef]);
 
   const finishLogin = useCallback(
     async (pair: TokenPair, provider: LoginProvider, providerName: string | null) => {
@@ -489,13 +542,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resetConsentEntry();
       setSignup(null);
       setLoginNotice(null);
-      setUser(pair.user);
-      setStatus('signedIn');
-      void loadConsentEntry().catch(() => undefined);
-      void reloadProfile();
+      enterAccount(pair.user);
       return true;
     },
-    [loadConsentEntry, reloadProfile, resetConsentEntry],
+    [enterAccount, resetConsentEntry],
   );
 
   const signInWith = useCallback(
@@ -507,15 +557,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         const response = await api.login(loginRequestBody(credential));
+        let displayName = credential.displayName;
+        if (displayName === undefined) displayName = null;
         const outcome = resolveLoginOutcome(response, {
           provider,
-          displayName: credential.displayName ?? null,
+          displayName,
           now: Date.now(),
         });
         if (outcome.kind === 'signed_in') {
-          const committed = await finishLogin(outcome.pair, provider, credential.displayName ?? null);
+          const committed = await finishLogin(outcome.pair, provider, displayName);
           // committed=false는 사용자 취소가 아니라 동시에 일어난 로그인·로그아웃이 토큰 세대를 바꾼 경우다.
-          logEvent('login_result', { provider, result: committed ? 'success' : 'superseded', new_identity: false });
+          let result: 'success' | 'superseded' = 'superseded';
+          if (committed) result = 'success';
+          logEvent('login_result', { provider, result, new_identity: false });
           return;
         }
         // 처음 온 신원. 서버에는 아직 아무 행도 없고 앱은 가입 토큰만 들고 동의 화면으로 간다.
@@ -589,9 +643,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 서버가 계정을 행째 지웠고 토큰도 죽었다. 기기의 계정 자료를 지우고 로그인으로 보낸다.
     setLoginNotice({ kind: 'notice', message: t('profileName.under14Closed') });
     await wipeClosedAccount(CLOSED_ACCOUNT_STEPS);
-    identifySignupAttributionAccount(null);
-    void setAnalyticsUserId(null);
-    setFirstUseOwner(null);
   }, []);
 
   const signOut = useCallback(async () => {
@@ -607,17 +658,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       providerLogout: signOutProviders,
       cancelReminders,
-      // 토큰과 계정 캐시(이름, 동의 상태)를 지운다. 마지막 로그인 제공자 기억은 남긴다.
-      clearLocalSession: async () => {
-        await clearAccountCache().catch(() => undefined);
-        await clearTokens();
-      },
+      // 토큰이 지워지면 onTokensCleared 가 계정 캐시를 비우고 로그인 화면으로 보낸다. 마지막 로그인 제공자 기억은 남긴다.
+      clearLocalSession: clearTokens,
     });
-    identifySignupAttributionAccount(null);
-    void setAnalyticsUserId(null);
-    setFirstUseOwner(null);
-    setUser(null);
-    setStatus('signedOut');
   }, []);
 
   const deleteAccount = useCallback(async () => {
@@ -633,65 +676,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       ...CLOSED_ACCOUNT_STEPS,
     });
-    identifySignupAttributionAccount(null);
-    void setAnalyticsUserId(null);
-    setFirstUseOwner(null);
-    setUser(null);
-    setStatus('signedOut');
   }, []);
 
   const clearLoginNotice = useCallback(() => setLoginNotice(null), []);
 
-  const value = useMemo(
-    () => ({
-      status,
-      user,
-      consentEntry,
-      consentBlocked,
-      profile,
-      signup,
-      updateRequired,
-      maintenance,
-      recheckMaintenance,
-      loginNotice,
-      clearLoginNotice,
-      signInWith,
-      submitSignup,
-      reloadSignupDocuments,
-      cancelSignup,
-      signOut,
-      deleteAccount,
-      refreshConsentEntry,
-      reloadProfile,
-      saveProfile,
-      setMe: applyMe,
-      closeAccountUnder14,
-    }),
-    [
-      status,
-      user,
-      consentEntry,
-      consentBlocked,
-      profile,
-      signup,
-      updateRequired,
-      maintenance,
-      recheckMaintenance,
-      loginNotice,
-      clearLoginNotice,
-      signInWith,
-      submitSignup,
-      reloadSignupDocuments,
-      cancelSignup,
-      signOut,
-      deleteAccount,
-      refreshConsentEntry,
-      reloadProfile,
-      saveProfile,
-      applyMe,
-      closeAccountUnder14,
-    ],
-  );
+  const value: AuthContextValue = {
+    status,
+    user,
+    consentEntry,
+    consentBlocked,
+    profile,
+    signup,
+    updateRequired,
+    maintenance,
+    recheckMaintenance,
+    loginNotice,
+    clearLoginNotice,
+    signInWith,
+    submitSignup,
+    reloadSignupDocuments,
+    cancelSignup,
+    signOut,
+    deleteAccount,
+    refreshConsentEntry,
+    reloadProfile,
+    saveProfile,
+    setMe: applyMe,
+    closeAccountUnder14,
+  };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

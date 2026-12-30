@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { halfToFloatBytes, FP16_UNPACK_CHUNK } from '../lib/reading/tts/half-float.ts';
-
-const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 /** fp16 비트 하나를 little-endian 2바이트로. */
 const half = (...bits) => new Uint8Array(new Uint16Array(bits).buffer);
@@ -33,23 +30,4 @@ test('아주 작은 수(subnormal)·무한·NaN 도 그대로 옮긴다', () => 
 test('조각 크기는 짝수 바이트여서 fp16 값이 조각 경계에서 갈리지 않는다', () => {
   assert.equal(FP16_UNPACK_CHUNK % 2, 0);
   assert.throws(() => halfToFloatBytes(new Uint8Array(3)), /even/);
-});
-
-test('fp16 묶음은 그래프를 받아 두고 가중치를 폰에서 fp32 로 풀어 쓴다', () => {
-  const assets = src('lib/reading/tts/assets.ts');
-  assert.match(assets, /\.graph\.onnx/);
-  assert.match(assets, /\.weights\.f16/);
-  assert.match(assets, /\.weights\.f32/);
-  assert.match(assets, /halfToFloatBytes\(/);
-  // 받을 주소는 서버가 준다(GET /v2/reading/voice-model). 못 받으면 지금처럼 원본 fp32 를 받는다.
-  assert.match(assets, /export function setVoiceModelSource\(/);
-  assert.match(assets, /return downloadAssets\('fp32', preset, onProgress\)/);
-  assert.doesNotMatch(assets, /EXPO_PUBLIC_READING_FP16_URLS/);
-  const api = src('lib/api.ts');
-  assert.match(api, /'\/v2\/reading\/voice-model'/);
-  const layout = src('app/_layout.tsx');
-  assert.match(layout, /setVoiceModelSource\(\(\) => api\.getVoiceModel\(\)\)/);
-  const engine = src('lib/reading/tts/engine.ts');
-  assert.match(engine, /downloadAssets\(activeVariant\(\)/);
-  assert.match(assets, /if \(assetsPresent\('fp32', 'M1'\)\) return 'fp32';/);
 });

@@ -30,9 +30,7 @@ test('SOMA-672: 홈 「최근 연습」과 연습 기록 줄에 「대화 중」
   assert.match(history, /router\.push\(groupRowTarget\(group\)\)/);
   assert.match(history, /talking: Boolean\(group\.in_progress_practice_id\)/);
   assert.match(history, /row\.talking && [\s\S]{0,200}t\('history\.inConversation'\)/);
-  // 길게 눌러 「전체 보기」는 대화 중이어도 묶음 상세로 간다.
-  assert.match(history, /label: t\('history\.fullView'\), onPress: \(\) => openGroup\(group\.root_id\)/);
-
+  // 대화 중의 「전체 보기」는 tabs-history 화면 시험에서 메뉴를 눌러 이동을 확인한다.
   assert.match(read('locales/ko.ts'), /inConversation: '대화 중'/);
 });
 
@@ -50,7 +48,6 @@ test('SOMA-672: 준비 화면에는 같은 영상 길이 없고 다시 고르기
   assert.doesNotMatch(upload, /kind === 'same'|kind !== 'same'|start\.sameVideo|continueVideoId|localCopyFor/);
   assert.match(upload, /initialPickedVideo\(Boolean\(plan\.continueFrom\)\)/);
   assert.doesNotMatch(upload, /peekPickedVideo/);
-  assert.match(upload, /buildContinueBody\(\{ requestId: 'pending', videoId: resolvedVideoId, scene, blockage \}\)/);
   assert.match(upload, /<Pressable style=\{styles\.repick\}/);
 
   for (const file of ['locales/ko.ts', 'locales/en.ts']) {

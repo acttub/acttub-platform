@@ -6,6 +6,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { palette } from '@/constants/palette';
 import { seedPractice } from '@/lib/ui-preview';
 
+const ITEMS = [
+  { key: 'analyzing', path: '/coach?preview=1', label: '분석 진행', hint: '코치 화면 안의 영상 보는 중 · 영상 보기' },
+  { key: 'coach', path: '/coach', label: '질문 대화', hint: '질문 하나 + 지난 문답 접기' },
+] as const;
+
 /**
  * 화면만 보는 통로 — 개발 빌드 전용.
  *
@@ -20,6 +25,20 @@ export default function UiPreviewScreen() {
   const params = useLocalSearchParams();
   const jumped = useRef(false);
 
+  const open = (item: (typeof ITEMS)[number]) => {
+    seedPractice();
+    router.push(item.path);
+  };
+
+  // actingapp://ui-preview?go=coach로 바로 들어와도 손으로 누를 때와 똑같이 한 번만 심는다.
+  useEffect(() => {
+    if (!__DEV__ || jumped.current) return;
+    const target = ITEMS.find((item) => item.key === params.go);
+    if (!target) return;
+    jumped.current = true;
+    open(target);
+  });
+
   if (!__DEV__) {
     return (
       <SafeAreaView style={styles.safe}>
@@ -31,38 +50,6 @@ export default function UiPreviewScreen() {
     );
   }
 
-  const items: { key: string; label: string; hint: string; go: () => void }[] = [
-    {
-      key: 'analyzing',
-      label: '분석 진행',
-      hint: '코치 화면 안의 영상 보는 중 · 영상 보기',
-      go: () => {
-        seedPractice();
-        router.push('/coach?preview=1');
-      },
-    },
-    {
-      key: 'coach',
-      label: '질문 대화',
-      hint: '질문 하나 + 지난 문답 접기',
-      go: () => {
-        seedPractice();
-        router.push('/coach');
-      },
-    },
-  ];
-
-  // `actingapp://ui-preview?go=coach` 처럼 곧장 한 화면으로 뛴다. 손으로 눌러
-  // 들어가는 것과 같은 경로를 타므로 가짜 데이터도 똑같이 심긴다.
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- 위 __DEV__ 분기는 빌드마다 고정이다
-  useEffect(() => {
-    if (jumped.current) return;
-    const target = items.find((item) => item.key === params.go);
-    if (!target) return;
-    jumped.current = true;
-    target.go();
-  });
-
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <Stack.Screen options={{ title: 'UI 미리보기', headerShadowVisible: false }} />
@@ -70,8 +57,8 @@ export default function UiPreviewScreen() {
         <Text style={styles.notice}>
           가짜 장면과 가짜 카드로 화면만 띄워요. 서버에는 아무것도 보내지 않아요.
         </Text>
-        {items.map((item) => (
-          <Pressable key={item.label} style={styles.row} onPress={item.go}>
+        {ITEMS.map((item) => (
+          <Pressable key={item.label} style={styles.row} onPress={() => open(item)}>
             <View style={styles.rowText}>
               <Text style={styles.rowLabel}>{item.label}</Text>
               <Text style={styles.rowHint}>{item.hint}</Text>

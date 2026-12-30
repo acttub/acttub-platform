@@ -8,9 +8,8 @@ import type { VideoSource } from 'expo-video';
  * 대신 그린다. 실제 테이크로 착각하지 않도록 일부러 색 막대 패턴을 쓴다.
  *
  * `__DEV__` 를 여기서 한 번만 확인한다 — 화면마다 따로 가드를 두면 한 군데를 빼먹었을 때
- * 배포 빌드에서 가짜 영상이 뜬다.
+ * 배포 빌드에서 가짜 영상이 뜬다. `return` 뒤에 `require` 를 두면 배포 번들에도 파일이 실려, 조건식 안에 둔다.
  */
 export function previewVideoSource(): VideoSource | null {
-  if (!__DEV__) return null;
-  return require('@/assets/dev/sample-take.mp4');
+  return __DEV__ ? require('@/assets/dev/sample-take.mp4') : null;
 }

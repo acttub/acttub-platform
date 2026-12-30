@@ -62,7 +62,8 @@ test('액티 시작·답장·재조회는 messages와 revision·close_reason을 
 test('조회 오류는 재조회하고 실패한 분석만 새 작업으로 재시도한다', () => {
   assert.equal(analysisRecoveryAction(null), 'reload');
   assert.equal(analysisRecoveryAction({ stage: 'analyzing', job: { status: 'running' }, analysis_status: null }), 'reload');
-  assert.equal(analysisRecoveryAction({ stage: 'closed', job: { status: 'failed', failure_reason: 'timeout' }, analysis_status: null }), 'reanalyze');
+  assert.equal(analysisRecoveryAction({ stage: 'closed', job: { status: 'failed', failure_reason: 'gemini_timeout' }, analysis_status: null }), 'reanalyze');
+  assert.equal(analysisRecoveryAction({ stage: 'closed', job: { status: 'failed', failure_reason: 'unsupported_media' }, analysis_status: null }), 'new_video');
   assert.equal(analysisRecoveryAction({ stage: 'closed', job: { status: 'failed', failure_reason: 'cancelled' }, analysis_status: null }), 'none');
 });
 
@@ -90,7 +91,6 @@ test('보관함 다음 쪽은 서버의 불투명 커서를 그대로 보내고 
 test('앱 재진입 때 닫힌 대화는 다시 시작하지 않고 마지막 메시지와 종료 사유를 읽는다', async t => {
   httpResponses(t, [
     { body: practice({ stage: 'closed', conversation_id: id(5), conversation_status: 'closed' }) },
-    { body: video({ purged_at: '2026-09-22T02:00:00Z', playback_url: null }) },
     { body: { id: id(5), practice_id: id(1), status: 'closed', close_reason: 'system_failure', revision: 4, coach_reply_count: 2, reply_limit: 10, answer_examples: [],
       messages: [{ turn_index: 1, role: 'coach', text: '오늘은 여기까지예요', created_at: null }], created_at: null } },
     { status: 404, body: { detail: 'note_not_found' } },
@@ -150,14 +150,15 @@ test('서버 노트의 quote·kind·source_ref와 공개 촬영 제안을 표시
   assert.equal(cheer.text, '오늘 촬영도 수고했어요. 다음 촬영도 응원할게요.');
 });
 
-test('묶음 상세는 실제 목록 계약으로 제목·회차·이전 대화를 구성한다', async t => {
-  httpResponses(t, [{ path: '/v2/practices', body: { groups: [{
+test('묶음 하나만 받아 제목·회차·이전 대화를 구성한다', async t => {
+  const calls = httpResponses(t, [{ body: {
     root_id: id(1), title: null, ordinal_count: 2, last_conversation_at: null,
     tags: ['시선'], favorite: false, hidden_at: null, in_progress_practice_id: null,
     practices: [practice({ id: id(4), ordinal: 2, note_id: id(6), note_title: '시선을 들기', note_kind: 'action', conversation_count: 5, created_at: '2026-09-22T02:00:00Z' }),
       practice({ previous_conversations: [{ id: id(8), status: 'closed', created_at: '2026-09-21T02:00:00Z' }] })],
-  }] } }]);
+  } }]);
   const group = await api.getPracticeGroup(id(1));
+  assert.deepEqual(calls.map(c => c.path), [`/v2/practices/${id(1)}/group`]);
   assert.equal(groupTitle(group), '시선을 들기');
   assert.equal(group.last_practiced_at, '2026-09-22T02:00:00Z');
   assert.deepEqual(group.practices.map(p => p.ordinal), [1, 2]);
@@ -166,12 +167,11 @@ test('묶음 상세는 실제 목록 계약으로 제목·회차·이전 대화�
   assert.equal(group.video_id, id(2));
 });
 
-test('회차 상세의 평평한 장면과 보관함 재생 주소가 대화 화면으로 이어진다', async t => {
-  httpResponses(t, [{ body: practice() }, { body: video() }]);
+test('회차 상세의 평평한 장면이 대화 화면으로 이어진다', async t => {
+  httpResponses(t, [{ body: practice() }]);
   const detail = await api.getPractice(id(1));
   assert.deepEqual(detail.scene, { situation: '이별 직후', character: '친구', goal: '붙잡기' });
   assert.deepEqual(detail.blockage, { category: '그 외', detail: '그 외', note: null });
-  assert.equal(detail.playback_url, 'https://storage.test/signed.mp4');
 });
 
 test('분석 재시도는 서버 필수 본문과 헤더에 같은 request_id를 보낸다', async t => {

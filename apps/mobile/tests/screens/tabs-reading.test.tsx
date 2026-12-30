@@ -1,29 +1,28 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import ReadingList from '@/components/practice/reading-pane';
 import { setFirstTimeState } from '@/lib/practice/first-time';
 import { SpotlightHost } from '@/components/spotlight-guide';
 import { useCloudVoice } from '@/hooks/use-cloud-voice';
 import { ApiError } from '@/lib/api-request';
+import { rememberRead, resetLastReads } from '@/lib/last-reads';
 import { hasSeenReadingTutorial, hasSeenSpotlight, markReadingTutorialSeen, markSpotlightSeen } from '@/lib/guide-state';
 import { deleteScript, listScripts, listSessions, loadIntoCurrent, updateScriptMeta } from '@/lib/reading/store';
 import type { ScriptCard } from '@/lib/reading/types';
+import { rememberSkeletonHints } from '@/lib/skeleton-hint';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn() };
-let mockFocusEffect: () => void | (() => void) = () => undefined;
 
 jest.mock('expo-router', () => {
   const { useEffect } = require('react');
   return {
     useRouter: () => mockRouter,
-    useFocusEffect: (effect: () => void | (() => void)) => {
-      mockFocusEffect = effect;
-      useEffect(effect, [effect]);
-    },
+    useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
   };
 });
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
-jest.mock('@/lib/api', () => ({ api: { getScriptImport: jest.fn(), listPracticeGroups: jest.fn(() => new Promise(() => undefined)) } }));
+jest.mock('@/lib/api', () => ({ api: { listPracticeGroups: jest.fn(() => new Promise(() => undefined)) } }));
 // 연습 탭 한 페이지의 코칭 구역·단계 동작은 tests/screens/practice-page.test.tsx 가 본다.
 jest.mock('@/components/practice/coaching-pane', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/hooks/scene-coaching', () => ({ startSceneCoaching: jest.fn() }));
@@ -114,6 +113,23 @@ test('대본 카드마다 배역·대사 수·상태를 보여 준다', async ()
   expect(screen.queryByText('고품질 AI 목소리로 리딩해요')).not.toBeOnTheScreen();
   // 연습 탭 한 페이지 — 큰 제목은 「연습」
   expect(screen.getByRole('header', { name: '연습' })).toBeOnTheScreen();
+});
+
+test('상세에서 돌아온 첫 화면은 목록을 다시 받기 전에도 방금 읽은 줄과 끝낸 회차 수를 보여 준다', async () => {
+  await render(<ReadingList />);
+  expect(await screen.findByTestId('practice-row-status-s1')).toHaveTextContent(/^대사 익히는 중$/);
+  expect(screen.getByTestId('practice-row-status-s3')).toHaveTextContent('리딩 끝 · 찍을 차례');
+
+  try {
+    rememberRead('readingSessions:s1', { sessions: [{ status: 'in_progress', progress: { done: 0, total: 22 } }] });
+    rememberRead('readingSessions:s3', { sessions: [{ status: 'completed' }, { status: 'in_progress' }, { status: 'completed' }] });
+    await screen.rerender(<ReadingList />);
+    expect(listScripts).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('practice-row-status-s1')).toHaveTextContent('대사 익히는 중 · 22줄 중 0줄');
+    expect(screen.getByTestId('practice-row-status-s3')).toHaveTextContent('리딩 2번 · 찍을 차례');
+  } finally {
+    resetLastReads();
+  }
 });
 
 test('이어 읽을 회차가 있어도 카드는 없고(12/8), 그 대본 줄에 「연습하기」 하나 — 이어 읽기는 맨 위 액티 권유 한 줄이 맡는다(SOMA-1299)', async () => {
@@ -269,22 +285,12 @@ test('화면을 떠나면 진행 중이던 응답을 버린다', async () => {
 });
 
 describe('카드 누르기', () => {
-  test('대본을 불러오면 상세로 간다', async () => {
-    (loadIntoCurrent as jest.Mock).mockResolvedValue(true);
+  test('대본을 받기 전에 상세 화면부터 연다', async () => {
     await render(<ReadingList />);
     await fireEvent.press(await screen.findByText('옥상 장면'));
 
-    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/reading/detail'));
-    expect(loadIntoCurrent).toHaveBeenCalledWith('s1');
-  });
-
-  test('대본이 사라졌으면 목록을 다시 읽는다', async () => {
-    (loadIntoCurrent as jest.Mock).mockResolvedValue(false);
-    await render(<ReadingList />);
-    await fireEvent.press(await screen.findByText('옥상 장면'));
-
-    await waitFor(() => expect(listScripts).toHaveBeenCalledTimes(2));
-    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/reading/detail', params: { id: 's1' } });
+    expect(loadIntoCurrent).not.toHaveBeenCalled();
   });
 });
 
@@ -506,4 +512,31 @@ test('빈 목록에서도 대본 같이 만들기는 리딩 모드로 열린다'
   await render(<ReadingList />);
   await fireEvent.press(await screen.findByText('대본 만들기'));
   expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/script-cocreate', params: { mode: 'reading' } });
+});
+
+/** 구분선에는 testID 가 없어 그려진 트리에서 모양(높이 1, 아이콘 24 + 간격 12 만큼 들여쓰기)으로 찾는다. */
+type Tree = { props: { style?: unknown }; children: readonly (Tree | string)[] };
+function dividerCount(node: Tree = screen.root as never): number {
+  const style = StyleSheet.flatten(node.props.style as never) as { height?: number; marginLeft?: number } | undefined;
+  const self = style?.height === 1 && style.marginLeft === 36 ? 1 : 0;
+  return node.children.reduce((sum, child) => sum + (typeof child === 'string' ? 0 : dividerCount(child)), self);
+}
+
+test.each([
+  ['하나뿐이면 구분선이 없다', 1, 0],
+  ['셋이면 행 사이에만 구분선이 있다', 3, 2],
+])('대본이 %s', async (_name, count, dividers) => {
+  const scripts = Array.from({ length: count }, (_, i) => card({ id: `s${i}`, title: `장면 ${i}` }));
+  (listScripts as jest.Mock).mockResolvedValue({ scripts, total_count: count, in_progress_count: 0 });
+  await render(<ReadingList />);
+  await screen.findByText(`장면 ${count - 1}`);
+  expect(dividerCount()).toBe(dividers);
+});
+
+test('받기 전 뼈대도 줄 사이에 같은 구분선이 있다', async () => {
+  rememberSkeletonHints({ reading: 'list', readingRows: 3 });
+  (listScripts as jest.Mock).mockReturnValue(new Promise(() => undefined));
+  await render(<ReadingList />);
+  expect(screen.getByText('업로드한 대본')).toBeOnTheScreen();
+  expect(dividerCount()).toBe(2);
 });

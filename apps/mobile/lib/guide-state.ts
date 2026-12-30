@@ -9,6 +9,7 @@
 
 import { spotlightKey, type SpotlightTopic } from './guide-spotlight';
 import { currentFirstUseOwner, firstUseOwnerReady } from './practice/first-use-graduation';
+import { saveSetting } from './device-settings';
 import { deviceStorage as storage } from './device-storage';
 
 /** 홈의 첫 사용자 표시를 한 번 띄웠는지. 키 이름은 SOMA-494 연습 튜토리얼 때 것을 그대로 쓴다. */
@@ -24,12 +25,8 @@ async function seen(key: string): Promise<boolean> {
   }
 }
 
-async function mark(key: string): Promise<void> {
-  try {
-    await storage().setItem(key, '1');
-  } catch {
-    // no-op
-  }
+function mark(key: string): Promise<void> {
+  return saveSetting(key, '1');
 }
 
 /**

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
+import { runTask } from '@/lib/run-task';
 import { DialogButtons, DialogCard, DialogModal } from '@/components/ui/dialog';
 import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
@@ -48,14 +49,14 @@ export function RenameDialog({
   const save = async () => {
     setBusy(true);
     setFailed(false);
-    try {
-      await onSave(value.trim());
-      onClose();
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
+    await runTask(
+      async () => {
+        await onSave(value.trim());
+        onClose();
+      },
+      () => setFailed(true),
+      () => setBusy(false),
+    );
   };
 
   return (

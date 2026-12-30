@@ -1,19 +1,23 @@
 import Feather from '@expo/vector-icons/Feather';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
   SectionList,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
-import { sanitizeInput } from '@/lib/practice/readable-text';
+import { useKeptChange } from '@/hooks/use-focus-load';
+import { dropKept } from '@/lib/kept-reads';
+import { openExternal } from '@/lib/open-external';
+import { BoardSearch } from '@/components/announcement-search';
+import { BADGE_TONE, boardStyles, ddayTone } from '@/components/announcement-styles';
+import { useLoad } from '@/hooks/use-load';
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
 import { AdSlot } from '@/components/ad-slot';
 import { NativeListAd, useNativeListAds } from '@/components/native-list-ad';
 import { InlineEmpty } from '@/components/ui/inline-empty';
@@ -23,8 +27,8 @@ import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { nativeAdOrdinalAfter } from '@/lib/ads';
-import { api } from '@/lib/api';
-import { readAuditionMarks, writeAuditionMarks } from '@/lib/audition-marks';
+import { screenApi } from '@/lib/screen-api';
+import { readAuditionMarks, writeAuditionMarks, type AuditionMark } from '@/lib/audition-marks';
 import {
   auditionSections,
   categoryKey,
@@ -33,16 +37,32 @@ import {
   filterAuditions,
   groupCounts,
   isNewPosting,
-  kstDate,
   payText,
   shortDate,
   type AuditionFilters,
   type AuditionPosting,
-  type AuditionPostingList,
 } from '@/lib/auditions';
 import { translate as t } from '@/lib/i18n';
+import { kstDayKey } from '@/lib/kst';
 
-type Toggle = 'week' | 'paid' | 'starred';
+function useAuditionMarks(mark: AuditionMark) {
+  const [ids, setIds] = useState(() => new Set<string>());
+  useEffect(() => {
+    void readAuditionMarks(mark).then(setIds);
+  }, [mark]);
+
+  const press = (id: string) =>
+    setIds((was) => {
+      // 본 공고는 처음 한 번만 남기고, 별은 다시 누르면 해제한다.
+      if (mark === 'seen' && was.has(id)) return was;
+      const next = new Set(was);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      void writeAuditionMarks(mark, next);
+      return next;
+    });
+  return [ids, press] as const;
+}
 
 /**
  * 오디션 공고 모아보기(app.audition) — 커뮤니티 탭 「오디션」 분류(SOMA-1268). 로그인 없이 열린다.
@@ -50,35 +70,21 @@ type Toggle = 'week' | 'paid' | 'starred';
  * `bottomSpace`는 목록 끝이 떠 있는 탭바에 가리지 않게 더 띄울 높이다.
  */
 export function AuditionBoard({ bottomSpace }: { bottomSpace: number }) {
-  const [payload, setPayload] = useState<AuditionPostingList | null>(null);
-  const [error, setError] = useState(false);
+  const { data: payload, error, reload } = useLoad('auditions', () => screenApi.auditions());
+  useKeptChange(reload);
   const [refreshing, setRefreshing] = useState(false);
   const [filters, setFilters] = useState<AuditionFilters>(EMPTY_AUDITION_FILTERS);
-  const [starred, setStarred] = useState<Set<string>>(() => new Set());
-  const [seen, setSeen] = useState<Set<string>>(() => new Set());
+  const [starred, toggleStar] = useAuditionMarks('starred');
+  const [seen, markSeen] = useAuditionMarks('seen');
 
-  const load = useCallback(async () => {
-    try {
-      setPayload(await api.auditions());
-      setError(false);
-    } catch {
-      setError(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-    void readAuditionMarks('starred').then(setStarred);
-    void readAuditionMarks('seen').then(setSeen);
-  }, [load]);
-
-  const refresh = useCallback(async () => {
+  const refresh = async () => {
     setRefreshing(true);
-    await load();
+    dropKept();
+    await reload();
     setRefreshing(false);
-  }, [load]);
+  };
 
-  const today = kstDate();
+  const today = useRenderSnapshot(kstDayKey);
   const items = useMemo(() => payload?.items ?? [], [payload]);
   // 칩 건수는 분야만 뺀 나머지 조건(검색·토글)을 반영한다 — 누르면 그 숫자만큼 나온다.
   const chips = useMemo(
@@ -104,37 +110,30 @@ export function AuditionBoard({ bottomSpace }: { bottomSpace: number }) {
   const dirty =
     filters.group !== 'all' || filters.week || filters.paid || filters.starred || filters.query !== '';
 
-  const toggle = (key: Toggle) => setFilters((was) => ({ ...was, [key]: !was[key] }));
-
-  const toggleStar = (id: string) =>
-    setStarred((was) => {
-      const next = new Set(was);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      void writeAuditionMarks('starred', next);
-      return next;
-    });
+  const toggle = (key: 'week' | 'paid' | 'starred', label: string) => (
+    <Chip
+      label={label}
+      role="checkbox"
+      selected={filters[key]}
+      onPress={() => setFilters((was) => ({ ...was, [key]: !was[key] }))}
+    />
+  );
 
   const open = (posting: AuditionPosting) => {
-    setSeen((was) => {
-      if (was.has(posting.id)) return was;
-      const next = new Set(was);
-      next.add(posting.id);
-      void writeAuditionMarks('seen', next);
-      return next;
-    });
-    void Linking.openURL(posting.source_url).catch(() => undefined);
+    markSeen(posting.id);
+    void openExternal(posting.source_url);
   };
 
   const filtered = !filters.starred && items.length > 0;
   const emptyText = filters.starred ? t('auditions.emptyStarred') : t('auditions.empty');
 
-  if (!payload && error) {
+  // 처음 받다 실패했으면 다시 받을 때도 안내와 재시도 버튼을 남긴다.
+  if (!payload && (error || refreshing)) {
     return (
       <StatusScreen
         title={t('auditions.loadError')}
         body={t('auditions.loadErrorBody')}
-        primary={{ label: t('auditions.retry'), onPress: () => void load() }}
+        primary={{ label: t('auditions.retry'), onPress: refresh }}
       />
     );
   }
@@ -166,26 +165,15 @@ export function AuditionBoard({ bottomSpace }: { bottomSpace: number }) {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.row}
           keyboardShouldPersistTaps="handled">
-          <View style={styles.searchBox}>
-            <Feather name="search" size={15} color={palette.iconFaint} />
-            <TextInput
-              style={styles.search}
-              value={filters.query}
-              onChangeText={(query) => setFilters((was) => ({ ...was, query: sanitizeInput(query) }))}
-              placeholder={t('auditions.searchPh')}
-              placeholderTextColor={palette.textMeta}
-              returnKeyType="search"
-              clearButtonMode="while-editing"
-            />
-          </View>
-          <Chip label={t('auditions.filterWeek')} role="checkbox" selected={filters.week} onPress={() => toggle('week')} />
-          <Chip label={t('auditions.filterPaid')} role="checkbox" selected={filters.paid} onPress={() => toggle('paid')} />
-          <Chip
-            label={t('auditions.filterStarred')}
-            role="checkbox"
-            selected={filters.starred}
-            onPress={() => toggle('starred')}
+          <BoardSearch
+            inline
+            value={filters.query}
+            onChange={(query) => setFilters((was) => ({ ...was, query }))}
+            placeholder={t('auditions.searchPh')}
           />
+          {toggle('week', t('auditions.filterWeek'))}
+          {toggle('paid', t('auditions.filterPaid'))}
+          {toggle('starred', t('auditions.filterStarred'))}
           {dirty && (
             <Pressable
               onPress={() => setFilters(EMPTY_AUDITION_FILTERS)}
@@ -256,16 +244,16 @@ function DdayBadge({ posting, today }: { posting: AuditionPosting; today: string
   const days = daysUntil(posting.apply_end, today);
   if (days === null) {
     return (
-      <View style={[styles.dday, styles.ddayNone]}>
+      <View style={[styles.dday, BADGE_TONE.muted.box]}>
         <Text style={[styles.ddayText, styles.ddayTextNone]}>{t('auditions.noDeadline')}</Text>
         <Text style={styles.ddaySub}>{t('auditions.checkSource')}</Text>
       </View>
     );
   }
-  const urgent = days <= 3;
+  const tone = ddayTone(days);
   return (
-    <View style={[styles.dday, urgent ? styles.ddayUrgent : styles.ddayOk]}>
-      <Text style={[styles.ddayText, urgent ? styles.ddayTextUrgent : styles.ddayTextOk]}>
+    <View style={[styles.dday, tone.box]}>
+      <Text style={[styles.ddayText, tone.text]}>
         {days === 0 ? t('auditions.ddayToday') : t('auditions.dday', { n: days })}
       </Text>
       <Text style={styles.ddaySub}>{t('auditions.deadlineOn', { date: shortDate(posting.apply_end) })}</Text>
@@ -273,14 +261,7 @@ function DdayBadge({ posting, today }: { posting: AuditionPosting; today: string
   );
 }
 
-function AuditionCard({
-  posting,
-  today,
-  starred,
-  seen,
-  onOpen,
-  onStar,
-}: {
+function AuditionCard({ posting, today, starred, seen, onOpen, onStar }: {
   posting: AuditionPosting;
   today: string;
   starred: boolean;
@@ -289,8 +270,9 @@ function AuditionCard({
   onStar: () => void;
 }) {
   const posted = shortDate(posting.posted_on);
+  const pay = payText(posting);
   const meta = [
-    payText(posting) ? t('auditions.pay', { pay: payText(posting) }) : null,
+    pay ? t('auditions.pay', { pay }) : null,
     posted ? t('auditions.postedOn', { date: posted }) : null,
   ]
     .filter(Boolean)
@@ -298,6 +280,7 @@ function AuditionCard({
 
   return (
     <Pressable
+      ph-label="auditions_row"
       onPress={onOpen}
       accessibilityRole="link"
       accessibilityLabel={t('auditions.openA11y', { title: posting.title })}
@@ -305,8 +288,8 @@ function AuditionCard({
       <DdayBadge posting={posting} today={today} />
       <View style={styles.body}>
         <View style={styles.tags}>
-          {isNewPosting(posting, today) && <Text style={[styles.tag, styles.tagNew]}>{t('auditions.isNew')}</Text>}
-          <Text style={[styles.tag, styles.tagCategory]}>
+          {isNewPosting(posting, today) && <Text style={[boardStyles.tag, styles.tagNew]}>{t('auditions.isNew')}</Text>}
+          <Text style={boardStyles.tag}>
             {t(`auditions.categories.${categoryKey(posting.category)}`)}
           </Text>
           <Text style={styles.source} numberOfLines={1}>
@@ -336,8 +319,6 @@ function AuditionCard({
   );
 }
 
-const SEARCH_WIDTH = 216;
-
 const styles = StyleSheet.create({
   wrap: { flex: 1 },
   link: { ...type.body2Bold, color: palette.blueDeep },
@@ -346,20 +327,6 @@ const styles = StyleSheet.create({
   controls: { gap: space[3], paddingTop: space[3], paddingBottom: space[1.5] },
   // 분야 칩 줄과 검색·토글 줄은 화면 끝까지 옆으로 밀리고, 처음과 끝만 좌우 여백을 둔다.
   row: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingHorizontal: space.gutter },
-  // 칩과 한 줄이라 높이는 칩(40)과 맞추고, 폭은 자리표시 글자(「제목·출연료·출처 검색」)가 다 보이는 만큼이다.
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[2],
-    paddingHorizontal: space[4],
-    width: SEARCH_WIDTH,
-    height: 40,
-    borderRadius: radius.md,
-    backgroundColor: palette.bg,
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  search: { flex: 1, ...type.body1, lineHeight: undefined, color: palette.text },
   reset: { paddingHorizontal: space[1.5], height: 32, justifyContent: 'center' },
 
   list: { paddingHorizontal: space.gutter, paddingTop: space[1] },
@@ -368,6 +335,7 @@ const styles = StyleSheet.create({
   footerText: { ...type.caption, color: palette.textMeta },
 
   card: {
+    ...boardStyles.card,
     marginBottom: space[3],
     flexDirection: 'row',
     alignItems: 'center',
@@ -375,37 +343,19 @@ const styles = StyleSheet.create({
     paddingVertical: space[4],
     paddingLeft: space[4],
     paddingRight: space[3],
-    borderRadius: radius.lg,
-    backgroundColor: palette.bg,
-    borderWidth: 1,
-    borderColor: palette.border,
   },
   cardSeen: { opacity: 0.5 },
   cardPressed: { opacity: 0.7 },
   body: { flex: 1, gap: space[1] },
   tags: { flexDirection: 'row', alignItems: 'center', gap: space[1.5] },
-  tag: {
-    paddingHorizontal: space[1.5],
-    ...type.micro,
-    height: 20,
-    lineHeight: 20,
-    borderRadius: radius.full,
-    overflow: 'hidden',
-  },
   tagNew: { backgroundColor: palette.blueSoft, color: palette.blueDeep },
-  tagCategory: { backgroundColor: palette.bgSoft, color: palette.textSub },
   source: { flexShrink: 1, ...type.micro, color: palette.textMeta },
   title: { ...type.body2Bold, color: palette.text },
   meta: { ...type.caption, color: palette.textMeta },
   star: { padding: space[1] },
 
   dday: { width: 60, paddingVertical: space[2], borderRadius: radius.md, alignItems: 'center', gap: 2 },
-  ddayUrgent: { backgroundColor: palette.dangerSoft },
-  ddayOk: { backgroundColor: palette.blueSoft },
-  ddayNone: { backgroundColor: palette.bgSoft },
   ddayText: { ...type.body2Bold },
-  ddayTextUrgent: { color: palette.danger },
-  ddayTextOk: { color: palette.blueDeep },
   ddayTextNone: { ...type.captionBold, color: palette.textSub },
   ddaySub: { ...type.micro, fontWeight: '400', color: palette.textMeta },
 });

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { BackHandler, Linking } from 'react-native';
+import { Linking } from 'react-native';
 
 import CommunityNewScreen from '@/app/community-new';
 import { logEvent } from '@/lib/analytics';
@@ -12,6 +12,8 @@ jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
 }));
+const mockNavigation = { setOptions: jest.fn() };
+jest.mock('expo-router/react-navigation', () => ({ useNavigation: () => mockNavigation, usePreventRemove: jest.fn() }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/api', () => ({
   api: {
@@ -49,6 +51,13 @@ beforeEach(() => {
   (api.communityCategories as jest.Mock).mockResolvedValue({ categories: CATEGORIES });
 });
 
+/** 지금 화면이 나가기를 막고 있는가와, 막혔을 때 불리는 콜백(뒤로 버튼·안드로이드 뒤로 키가 같은 길로 온다). */
+const preventRemove = () => (jest.requireMock('expo-router/react-navigation').usePreventRemove as jest.Mock).mock.lastCall as [boolean, (event: { repeat: () => void }) => void];
+const leave = async () => {
+  const repeat = jest.fn();
+  await act(async () => preventRemove()[1]({ repeat }));
+  return repeat;
+};
 const submit = () => screen.getByRole('button', { name: '올리기' });
 const fill = async (body = '입시 독백 시간이 애매해서 질문드려요.') => {
   await fireEvent.press(await screen.findByRole('radio', { name: '질문' }));
@@ -76,6 +85,7 @@ test('분류·제목·내용을 다 채워야 올리기가 켜지고, 올리면 
 
   await waitFor(() =>
     expect(createPost).toHaveBeenCalledWith({
+      request_id: expect.any(String),
       category_slug: 'question',
       title: '독백 2분 넘으면 감점인가요?',
       body: '입시 독백 시간이 애매해서 질문드려요.',
@@ -114,6 +124,7 @@ test('연습 완료에서 온 상대역 글은 미리 채워져 열리고, 메�
   await fireEvent.press(submit());
   await waitFor(() =>
     expect(createRecruit).toHaveBeenCalledWith({
+      request_id: expect.any(String),
       title: '[상대역 구함] 갈매기 · 니나',
       body: '같이 리딩할 상대역을 구해요.\n작품: 갈매기\n제 배역: 니나\n주말 저녁 영상통화',
       roles: '니나 상대역(트레플레프)',
@@ -317,25 +328,45 @@ test('고치는 글은 기존 사진을 보여 주고, 빼면 남은 사진 id �
   );
 });
 
-// 11/2 폰 QA — 안드로이드 뒤로 키는 묻지 않고 쓰던 글을 버렸다. 위 뒤로 버튼처럼 버릴지 묻는다.
-test('쓰던 글이 있으면 안드로이드 뒤로 키도 버릴지 묻고, 취소하면 남는다', async () => {
-  const handlers: (() => boolean)[] = [];
-  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event: unknown, h: unknown) => {
-    handlers.push(h as () => boolean);
-    return { remove: () => handlers.splice(handlers.indexOf(h as () => boolean), 1) } as never;
-  });
+// 뒤로 버튼, 안드로이드 뒤로 키, iOS 밀어서 나가기를 같은 규칙으로 막는다(use-discard-guard).
+test('쓰던 글이 있으면 버릴지 묻고, 취소하면 남고 지우기를 누르면 나간다', async () => {
   await render(<CommunityNewScreen />);
-  expect(handlers).toHaveLength(0);
+  await screen.findByRole('radio', { name: '질문' });
+  expect(preventRemove()[0]).toBe(false);
+  expect(mockNavigation.setOptions).toHaveBeenLastCalledWith({ gestureEnabled: true });
   await fill();
-  expect(handlers).toHaveLength(1);
+  expect(preventRemove()[0]).toBe(true);
+  expect(mockNavigation.setOptions).toHaveBeenLastCalledWith({ gestureEnabled: false });
 
-  let consumed = false;
-  await act(async () => {
-    consumed = handlers[0]();
-  });
-  expect(consumed).toBe(true);
+  const stayed = await leave();
   expect(await screen.findByText('쓰던 글을 지울까요?')).toBeOnTheScreen();
-  expect(mockRouter.back).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: '취소' }));
+  expect(stayed).not.toHaveBeenCalled();
+
+  const left = await leave();
+  await fireEvent.press(await screen.findByRole('button', { name: '지우기' }));
+  expect(left).toHaveBeenCalledTimes(1);
+});
+
+test('고치던 글도 바꾼 것이 있으면 묻고, 저장한 뒤에는 묻지 않는다', async () => {
+  mockParams = { id: 'p1' };
+  (api.communityPost as jest.Mock).mockResolvedValue({ id: 'p1', category_slug: 'free', category_name: '자유', title: '제목', body: '처음 글', images: [] });
+  (api.updateCommunityPost as jest.Mock).mockResolvedValue({ id: 'p1' });
+  await render(<CommunityNewScreen />);
+  expect(await screen.findByDisplayValue('처음 글')).toBeOnTheScreen();
+  expect(preventRemove()[0]).toBe(false);
+
+  await fireEvent.changeText(screen.getByLabelText('내용'), '고친 글');
+  expect(preventRemove()[0]).toBe(true);
+  await leave();
+  expect(await screen.findByText('쓰던 글을 지울까요?')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: '취소' }));
+
+  await fireEvent.press(screen.getByRole('button', { name: '저장하기' }));
+  await waitFor(() => expect(mockRouter.back).toHaveBeenCalled());
+  const repeat = await leave();
+  expect(repeat).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('쓰던 글을 지울까요?')).not.toBeOnTheScreen();
 });
 
 test('대사 이야기에서 연 글은 그 챌린지 id 로 묶어 올리고, 어느 대사인지 보여 준다(SOMA-1308)', async () => {
@@ -350,6 +381,7 @@ test('대사 이야기에서 연 글은 그 챌린지 id 로 묶어 올리고, �
 
   await waitFor(() =>
     expect(createPost).toHaveBeenCalledWith({
+      request_id: expect.any(String),
       category_slug: 'question',
       title: '여기서 숨을 어디서 쉬어요?',
       body: '두 번째 줄 앞에서 쉬는지 궁금해요.',
@@ -381,6 +413,7 @@ test('쓰는 동안 챌린지가 내려가면(404 challenge_not_found) 알리고
   await fireEvent.press(submit());
   await waitFor(() =>
     expect(createPost).toHaveBeenLastCalledWith({
+      request_id: expect.any(String),
       category_slug: 'question',
       title: '독백 2분 넘으면 감점인가요?',
       body: '두 번째 줄 앞에서 쉬는지 궁금해요.',
@@ -432,4 +465,24 @@ test('익명을 고르지 않으면 anonymous 를 보내지 않는다', async ()
   await fireEvent.press(submit());
   await waitFor(() => expect(createPost).toHaveBeenCalled());
   expect(createPost.mock.calls[0][0]).not.toHaveProperty('anonymous');
+});
+
+test('답을 못 받아 다시 올리면 같은 요청 id 로, 내용을 고치면 새 id 로 보낸다', async () => {
+  createPost
+    .mockRejectedValueOnce(new Error('timeout'))
+    .mockRejectedValueOnce(new Error('timeout'))
+    .mockResolvedValueOnce({ id: 'p9' });
+  await render(<CommunityNewScreen />);
+  await fill('첫 내용');
+  await fireEvent.press(submit());
+  await waitFor(() => expect(submit()).toBeEnabled());
+  await fireEvent.press(submit());
+  await waitFor(() => expect(createPost).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(submit()).toBeEnabled());
+  await fireEvent.changeText(screen.getByLabelText('내용'), '고친 내용');
+  await fireEvent.press(submit());
+  await waitFor(() => expect(createPost).toHaveBeenCalledTimes(3));
+  const [first, again, edited] = createPost.mock.calls.map(([body]) => body.request_id);
+  expect(again).toBe(first);
+  expect(edited).not.toBe(first);
 });

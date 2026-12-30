@@ -1,11 +1,16 @@
-import type {
-  ConsentDocument,
-  ConsentEntryDocument,
-  ConsentEntryResponse,
-} from './api.ts';
+import type { Schema } from '@/lib/api/schema';
+import type { ConsentDecision, ConsentDocument, ConsentEntryDocument, ConsentEntryResponse } from './api.ts';
+import { errorCode } from './api-request.ts';
+import { COVERED_BY_PRIVACY, consentChangeFailureAction } from './consent-entry.ts';
 import { translate } from './i18n.ts';
+import { isMarketingConsent } from './marketing-consent.ts';
 
-export type ConsentChoice = 'granted' | 'declined';
+export type ConsentChoice = ConsentDecision;
+
+/** 필수를 앞에 놓되, 각 묶음 안에서는 응답 순서를 지킨다. 재동의에서는 요청 순서이기도 하다. */
+export function requiredFirst<T extends { required: boolean }>(items: readonly T[]): T[] {
+  return [...items.filter((item) => item.required), ...items.filter((item) => !item.required)];
+}
 
 export function documentsForConsentEntry(
   entry: ConsentEntryResponse,
@@ -52,7 +57,7 @@ export function withDeclinedDefaults(
   return filled;
 }
 
-export type SignupDecision = { document_id: string; action: ConsentChoice };
+export type SignupDecision = Schema<'SignupDecision'>;
 
 /**
  * 가입 제출만 모든 문서의 결정을 한 번에 담는다(그 밖의 결정은 문서 하나씩).
@@ -78,18 +83,9 @@ export type SignupFailureAction = 'restart_login' | 'reload_documents' | 'retry'
 
 /** 가입 제출이 실패했을 때 화면이 할 일. */
 export function signupFailureAction(error: unknown): SignupFailureAction {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
-  if (
-    code === 'invalid_signup_token' ||
-    code === 'account_exists_with_different_provider'
-  ) {
-    return 'restart_login';
-  }
-  if (code === 'consent_document_outdated' || code === 'consent_document_not_found') {
-    return 'reload_documents';
-  }
-  return 'retry';
+  const code = errorCode(error);
+  if (code === 'invalid_signup_token' || code === 'account_exists_with_different_provider') return 'restart_login';
+  return consentChangeFailureAction(error) === 'reload' ? 'reload_documents' : 'retry';
 }
 
 type SubmitConsentDecisionsInput = {
@@ -99,7 +95,7 @@ type SubmitConsentDecisionsInput = {
   recordDecision: (
     documentId: string,
     action: ConsentChoice,
-  ) => Promise<void>;
+  ) => Promise<unknown>;
   refreshEntry: () => Promise<ConsentEntryResponse>;
 };
 
@@ -134,75 +130,37 @@ export async function submitConsentDecisions({
       return document.id;
     }),
   );
-  const newlyCompletedIds = results.flatMap((result) =>
-    result.status === 'fulfilled' ? [result.value] : [],
-  );
-  const staleDocumentIds = results.flatMap((result, index) =>
-    result.status === 'rejected' && isMissingConsentDocument(result.reason)
-      ? [remainingDocuments[index].id]
-      : [],
-  );
-  const completedIds = [
-    ...completedDocumentIds,
-    ...newlyCompletedIds,
-    ...staleDocumentIds,
-  ];
-  const failedDocuments = results.flatMap((result, index) =>
-    result.status === 'rejected' &&
-    !staleDocumentIds.includes(remainingDocuments[index].id)
-      ? [remainingDocuments[index]]
-      : [],
-  );
-
-  if (failedDocuments.length > 0) {
-    return {
-      kind: 'partial' as const,
-      completedDocumentIds: completedIds,
-      failedDocuments,
-    };
+  // 응답이 온 차례와 관계없이 이전 완료 → 이번 성공 → 교체된 문서 순서다.
+  const completedIds = [...completedDocumentIds];
+  const staleIds: string[] = [];
+  const rejected: ConsentEntryDocument[] = [];
+  results.forEach((result, index) => {
+    if (result.status === 'fulfilled') completedIds.push(result.value);
+    else if (isMissingConsentDocument(result.reason)) staleIds.push(remainingDocuments[index].id);
+    else rejected.push(remainingDocuments[index]);
+  });
+  completedIds.push(...staleIds);
+  const failedDocuments = rejected.filter((document) => !staleIds.includes(document.id));
+  if (failedDocuments.length) {
+    return { kind: 'partial' as const, completedDocumentIds: completedIds, failedDocuments };
   }
   try {
     const entry = await refreshEntry();
-    return {
-      kind: 'verified' as const,
-      completedDocumentIds: completedIds,
-      entry,
-    };
+    return { kind: 'verified' as const, completedDocumentIds: completedIds, entry };
   } catch (cause) {
-    return {
-      kind: 'verification_failed' as const,
-      completedDocumentIds: completedIds,
-      cause,
-    };
+    return { kind: 'verification_failed' as const, completedDocumentIds: completedIds, cause };
   }
 }
 
 /**
- * 가입 화면에 보이지 않는 선택 문서. 개인정보 수집·이용 동의 v9 부터 이 두 처리가 그 동의에 들어 있어(SOMA-726)
- * 서버가 v9 동의자를 두 기능의 동의자로 본다. 가입 제출에서는 안 고른 선택 문서처럼 거절로 채워진다.
+ * 가입 화면에서는 개인정보 수집·이용 동의 v9에 들어간 고품질 목소리·대본 나누기 선택 문서를 숨긴다(SOMA-726).
+ * 제출할 때는 거절로 채운다. 광고성 수신 동의는 매체별 결정을 한 줄로 묶는다.
  */
-export const SIGNUP_DEFERRED_TYPES: readonly string[] = ['cloud_voice', 'script_split'];
-
-/** 광고성 정보 수신 동의. 가입 화면에서는 한 줄로 묶고, 그 아래에서 수단별로 고른다. */
-export const MARKETING_TYPES: readonly string[] = ['marketing_email', 'marketing_push'];
-
-export type SignupScreenLayout = {
-  /** 필수 문서(한 줄씩). */
-  required: ConsentDocument[];
-  /** 묶지 않는 선택 문서(한 줄씩). */
-  optional: ConsentDocument[];
-  /** 광고성 정보 수신 문서들. 한 줄로 보이고 아래에서 이메일·앱 푸시를 따로 고른다. */
-  marketing: ConsentDocument[];
-};
-
-/** 가입 화면의 줄 구성. 기능 안에서 묻는 선택 문서는 빼고, 광고성 정보 수신은 한 묶음으로 모은다. */
-export function signupScreenLayout(documents: readonly ConsentDocument[]): SignupScreenLayout {
-  const visible = documents.filter(
-    (d) => d.required || !SIGNUP_DEFERRED_TYPES.includes(d.type),
-  );
+export function signupScreenLayout(documents: readonly ConsentDocument[]) {
+  const visible = documents.filter((d) => d.required || !COVERED_BY_PRIVACY.includes(d.type));
   return {
     required: visible.filter((d) => d.required),
-    optional: visible.filter((d) => !d.required && !MARKETING_TYPES.includes(d.type)),
-    marketing: visible.filter((d) => !d.required && MARKETING_TYPES.includes(d.type)),
+    optional: visible.filter((d) => !d.required && !isMarketingConsent(d.type)),
+    marketing: visible.filter((d) => !d.required && isMarketingConsent(d.type)),
   };
 }

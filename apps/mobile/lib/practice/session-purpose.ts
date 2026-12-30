@@ -23,11 +23,9 @@ export function blockageCategoryFor(purpose: SessionPurpose): BlockageCategory {
 
 /**
  * 영상 없이 말로 코칭 받기의 목적(pen 「목적 · 영상 없이」, SOMA-745). 서버의 session_purpose 값 그대로 보낸다 —
- * 영상 없이 시작하면 서버가 이 목적으로 말로 하는 코치를 연다(practice.start). 막힌 곳 풀기가 기본 강조다.
+ * 영상 없이 시작하면 서버가 이 목적으로 말로 하는 코치를 연다(practice.start).
  */
 export type TalkPurpose = 'stuck' | 'character' | 'concern';
-
-export const TALK_PURPOSES: readonly TalkPurpose[] = ['stuck', 'character', 'concern'];
 
 /**
  * 준비 화면에서 고른 목적을 영상 없이 말로 코칭의 목적으로 옮긴다(SOMA-1237) — 「영상 없이 말로」를 고르면 목적을 다시 묻지 않는다.

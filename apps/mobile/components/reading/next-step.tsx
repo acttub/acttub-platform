@@ -1,7 +1,9 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useReadingReturn } from '@/hooks/use-reading-return';
+import { runTask } from '@/lib/run-task';
 import { Button } from '@/components/ui/buttons';
 import { Checkbox } from '@/components/ui/checkbox';
 import { palette } from '@/constants/palette';
@@ -17,7 +19,6 @@ import {
   type NotificationSettings,
 } from '@/lib/notifications';
 import { notifyStateOf, type NextStep, type NotifyState } from '@/lib/reading/next-step';
-
 
 /**
  * 리딩을 센 회차로 마친 화면의 요약 상자 안 「내일 할 것」 한 줄과 알림 행(SOMA-1234 B안). 구분선 아래에 그린다.
@@ -60,33 +61,30 @@ export function ReadingNextStep({ step }: { step: NextStep }) {
   }, [notify, step.kind]);
 
   // 설정 앱에서 권한을 켜고 돌아오면 다시 읽는다. 켜졌으면 이 폰의 토큰을 앱을 열 때와 같은 길로 올린다.
-  useEffect(() => {
-    if (notify !== 'denied') return;
-    const sub = AppState.addEventListener('change', (next) => {
-      if (next !== 'active') return;
-      void load().then((state) => {
-        if (state !== 'denied') void syncNotificationsAfterGate().catch(() => undefined);
-      });
-    });
-    return () => sub.remove();
-  }, [notify, load]);
+  useReadingReturn(notify === 'denied', load, (state) => {
+    if (state !== 'denied') void syncNotificationsAfterGate().catch(() => undefined);
+  });
 
   const turnOn = async () => {
     const previous = settingsRef.current;
     if (!previous || busy) return;
     const from = notify;
     setBusy(true);
-    try {
-      const result = await setNotificationToggle(previous, 'evening_reminder', true);
-      settingsRef.current = result.settings;
-      const denied = result.kind === 'permission_blocked';
-      if (alive.current) setNotify(denied ? 'denied' : 'on');
-      logEvent('reading_next_step_notify', { result: denied ? 'denied' : from === 'ask' ? 'granted' : 'enabled_setting' });
-    } catch {
-      // 저장 실패 — 상자를 그대로 두어 다시 누를 수 있게 한다.
-    } finally {
-      if (alive.current) setBusy(false);
-    }
+    await runTask(
+      async () => {
+        const result = await setNotificationToggle(previous, 'evening_reminder', true);
+        settingsRef.current = result.settings;
+        const denied = result.kind === 'permission_blocked';
+        if (alive.current) setNotify(denied ? 'denied' : 'on');
+        logEvent('reading_next_step_notify', { result: denied ? 'denied' : from === 'ask' ? 'granted' : 'enabled_setting' });
+      },
+      () => {
+        // 저장 실패 — 상자를 그대로 두어 다시 누를 수 있게 한다.
+      },
+      () => {
+        if (alive.current) setBusy(false);
+      },
+    );
   };
 
   const openSettings = () => {

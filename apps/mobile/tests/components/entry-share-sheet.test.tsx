@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 
 import { EntryShareSheet, type ShareSheetEntry } from '@/components/entry-share-sheet';
 import * as native from '@/lib/challenge/share-native';
+import * as files from '@/lib/challenge/share-files';
 import { ShareError } from '@/lib/challenge/share';
 
 import { logEvent } from '@/lib/analytics';
@@ -9,8 +10,8 @@ import { api } from '@/lib/api';
 
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/api', () => ({ api: { getEntry: jest.fn(), requestShareFrame: jest.fn(), getShareFramePreview: jest.fn() } }));
+jest.mock('@/lib/challenge/share-files', () => ({ downloadShareVideo: jest.fn(), removeShareFile: jest.fn() }));
 jest.mock('@/lib/challenge/share-native', () => ({
-  videoDeps: { download: jest.fn(), remove: jest.fn() },
   isInstagramInstalled: jest.fn(),
   instagramStoreUrl: jest.fn(() => 'market://details?id=com.instagram.android'),
   shareVideoToInstagramStory: jest.fn(),
@@ -22,17 +23,8 @@ jest.mock('@/lib/challenge/share-native', () => ({
   shareKakaoFeed: jest.fn(),
 }));
 
-const m = native as unknown as {
-  videoDeps: { download: jest.Mock; remove: jest.Mock };
-  isInstagramInstalled: jest.Mock;
-  shareVideoToInstagramStory: jest.Mock;
-  saveVideoToLibrary: jest.Mock;
-  copyText: jest.Mock;
-  openSystemShare: jest.Mock;
-  openSystemShareWithVideo: jest.Mock;
-  openUrl: jest.Mock;
-  shareKakaoFeed: jest.Mock;
-};
+const m = jest.mocked(native);
+const { downloadShareVideo, removeShareFile } = jest.mocked(files);
 
 const mine: ShareSheetEntry = { id: 'e1', is_mine: true, published_at: '2026-10-20T00:00:00Z', playback_url: 'https://v/1.mp4', authorName: '지성' };
 
@@ -48,13 +40,14 @@ async function openWithoutFrame() {
   await fireEvent.press(screen.getByLabelText('없음'));
 }
 
-const frames = api as unknown as { requestShareFrame: jest.Mock; getShareFramePreview: jest.Mock };
+const frames = api as unknown as { getEntry: jest.Mock; requestShareFrame: jest.Mock; getShareFramePreview: jest.Mock };
 
 beforeEach(() => {
   jest.clearAllMocks();
   frames.getShareFramePreview.mockImplementation((_id: string, frame: string) => Promise.resolve({ image_url: `https://p/${frame}.jpg` }));
+  frames.getEntry.mockResolvedValue(mine);
   frames.requestShareFrame.mockResolvedValue({ status: 'ready', video_url: 'https://f/framed.mp4' });
-  m.videoDeps.download.mockResolvedValue({ uri: 'file:///c/a.mp4', size: 1000 });
+  downloadShareVideo.mockResolvedValue({ uri: 'file:///c/a.mp4', size: 1000 });
   m.isInstagramInstalled.mockResolvedValue(true);
   m.shareVideoToInstagramStory.mockResolvedValue(undefined);
   m.saveVideoToLibrary.mockResolvedValue(undefined);
@@ -84,14 +77,14 @@ describe('EntryShareSheet', () => {
     await openWithoutFrame();
     await fireEvent.press(screen.getByLabelText('인스타'));
     await waitFor(() => expect(m.shareVideoToInstagramStory).toHaveBeenCalledWith('file:///c/a.mp4'));
-    expect(m.videoDeps.download).toHaveBeenCalledWith('https://v/1.mp4');
-    expect(m.videoDeps.remove).not.toHaveBeenCalled();
+    expect(downloadShareVideo).toHaveBeenCalledWith('https://v/1.mp4');
+    expect(removeShareFile).not.toHaveBeenCalled();
     expect(frames.requestShareFrame).not.toHaveBeenCalled();
   });
 
   it('인스타: 받는 동안 준비 중 문구를 보인다', async () => {
     let finish: (v: { uri: string; size: number }) => void = () => undefined;
-    m.videoDeps.download.mockReturnValue(new Promise((r) => (finish = r)));
+    downloadShareVideo.mockReturnValue(new Promise((r) => (finish = r)));
     await openWithoutFrame();
     await fireEvent.press(screen.getByLabelText('인스타'));
     expect(await screen.findByText('영상을 준비하는 중…')).toBeTruthy();
@@ -100,7 +93,7 @@ describe('EntryShareSheet', () => {
   });
 
   it('인스타: 받기에 실패하면 안내를 보이고 스토리를 열지 않는다', async () => {
-    m.videoDeps.download.mockRejectedValue(new Error('net'));
+    downloadShareVideo.mockRejectedValue(new Error('net'));
     await open();
     await fireEvent.press(screen.getByLabelText('인스타'));
     expect(await screen.findByText('영상을 받지 못했어요. 연결을 확인하고 다시 해 주세요.')).toBeTruthy();
@@ -108,10 +101,12 @@ describe('EntryShareSheet', () => {
   });
 
   it('인스타: 너무 큰 영상은 링크 공유를 안내한다', async () => {
-    m.videoDeps.download.mockResolvedValue({ uri: 'f', size: 999 * 1024 * 1024 });
+    downloadShareVideo.mockResolvedValue({ uri: 'f', size: 999 * 1024 * 1024 });
     await open();
     await fireEvent.press(screen.getByLabelText('인스타'));
     expect(await screen.findByText(/너무 커서 스토리에 올릴 수 없어요/)).toBeTruthy();
+    expect(removeShareFile.mock.calls).toEqual([['f']]);
+    expect(m.shareVideoToInstagramStory).not.toHaveBeenCalled();
   });
 
   it('인스타가 없으면 설치 안내와 함께 스토어를 연다', async () => {
@@ -120,7 +115,7 @@ describe('EntryShareSheet', () => {
     await fireEvent.press(screen.getByLabelText('인스타'));
     expect(await screen.findByText(/인스타그램이 없어요/)).toBeTruthy();
     expect(m.openUrl).toHaveBeenCalledWith('market://details?id=com.instagram.android');
-    expect(m.videoDeps.download).not.toHaveBeenCalled();
+    expect(downloadShareVideo).not.toHaveBeenCalled();
   });
 
   it('스토리를 닫아 오류가 나도 안내하지 않는다', async () => {
@@ -131,6 +126,7 @@ describe('EntryShareSheet', () => {
       expect(logEvent).toHaveBeenCalledWith('challenge_share_story_error', { id: 'e1', reason: 'User did not share' }),
     );
     expect(screen.queryByText(/받지 못했어요/)).toBeNull();
+    expect(removeShareFile).not.toHaveBeenCalled();
   });
 
   it('카카오톡은 영상 파일 없이 카카오톡 공유 카드(대사·「영상 보기」 버튼·참여작 링크)로 보낸다', async () => {
@@ -145,7 +141,7 @@ describe('EntryShareSheet', () => {
         buttonTitle: '영상 보기',
       }),
     );
-    expect(m.videoDeps.download).not.toHaveBeenCalled();
+    expect(downloadShareVideo).not.toHaveBeenCalled();
     expect(m.openSystemShareWithVideo).not.toHaveBeenCalled();
     expect(m.openSystemShare).not.toHaveBeenCalled();
   });
@@ -167,14 +163,44 @@ describe('EntryShareSheet', () => {
     await waitFor(() =>
       expect(m.openSystemShareWithVideo).toHaveBeenCalledWith('file:///c/a.mp4', expect.stringContaining('https://acttub.com/e/e1')),
     );
-    expect(m.videoDeps.download).toHaveBeenCalledWith('https://v/1.mp4');
+    expect(downloadShareVideo).toHaveBeenCalledWith('https://v/1.mp4');
     expect(m.openSystemShare).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByLabelText('스레드'));
     await waitFor(() => expect(m.openUrl).toHaveBeenCalledWith(expect.stringContaining('https://www.threads.net/intent/post?text=')));
   });
 
+  it('더 보기 창을 닫거나 전송에 실패해도 영상은 다음 다운로드 전까지 남긴다', async () => {
+    m.openSystemShareWithVideo.mockRejectedValueOnce(new Error('cancel'));
+    await open();
+    for (const count of [1, 2]) {
+      await fireEvent.press(screen.getByLabelText('더 보기'));
+      await waitFor(() => expect(m.openSystemShareWithVideo).toHaveBeenCalledTimes(count));
+      expect(removeShareFile).not.toHaveBeenCalled();
+      expect(m.openSystemShare).not.toHaveBeenCalled();
+    }
+  });
+
+  it('얼굴을 가린 영상이 아직 없으면 더 보기에 링크 문장만 보내고 영상을 받지 않는다', async () => {
+    frames.getShareFramePreview.mockImplementation((_id: string, frame: string) =>
+      frame === 'none' ? Promise.resolve({ image_url: 'https://p/none.jpg' }) : Promise.reject(Object.assign(new Error('422'), { code: 'mosaic_not_ready' })),
+    );
+    await open();
+    await fireEvent.press(screen.getByLabelText('더 보기'));
+    await waitFor(() => expect(m.openSystemShare).toHaveBeenCalledWith(expect.stringContaining('https://acttub.com/e/e1')));
+    expect(downloadShareVideo).not.toHaveBeenCalled();
+    expect(m.openSystemShareWithVideo).not.toHaveBeenCalled();
+  });
+
+  it('창을 연 뒤에 얼굴을 가린 영상이 준비됐으면 더 보기는 그 영상을 보낸다', async () => {
+    frames.getEntry.mockResolvedValue({ ...mine, playback_url: 'https://v/1.mosaic.mp4' });
+    await open();
+    await fireEvent.press(screen.getByLabelText('더 보기'));
+    await waitFor(() => expect(m.openSystemShareWithVideo).toHaveBeenCalled());
+    expect(downloadShareVideo.mock.calls).toEqual([['https://v/1.mosaic.mp4']]);
+  });
+
   it('영상을 못 받으면 더 보기에 링크 문장만 보낸다', async () => {
-    m.videoDeps.download.mockRejectedValue(new Error('network'));
+    downloadShareVideo.mockRejectedValue(new Error('network'));
     await open();
     await fireEvent.press(screen.getByLabelText('더 보기'));
     await waitFor(() => expect(m.openSystemShare).toHaveBeenCalledWith(expect.stringContaining('https://acttub.com/e/e1')));
@@ -193,7 +219,7 @@ describe('EntryShareSheet', () => {
     await fireEvent.press(screen.getByText('영상으로 저장'));
     expect(await screen.findByText('사진첩에 저장했어요')).toBeTruthy();
     expect(m.saveVideoToLibrary).toHaveBeenCalledWith('file:///c/a.mp4');
-    expect(m.videoDeps.remove).toHaveBeenCalledWith('file:///c/a.mp4');
+    expect(removeShareFile).toHaveBeenCalledWith('file:///c/a.mp4');
   });
 
   it('영상 저장: 권한이 없으면 안내를 보인다', async () => {
@@ -201,6 +227,39 @@ describe('EntryShareSheet', () => {
     await open();
     await fireEvent.press(screen.getByText('영상으로 저장'));
     expect(await screen.findByText('사진첩 저장 권한이 없어요. 설정에서 허용해 주세요.')).toBeTruthy();
+    expect(removeShareFile.mock.calls).toEqual([['file:///c/a.mp4']]);
+    expect(m.saveVideoToLibrary.mock.invocationCallOrder[0]).toBeLessThan(removeShareFile.mock.invocationCallOrder[0]);
+  });
+
+  it.each([true, false])('저장을 기다리다 창을 닫아도 저장이 끝난 뒤 딱 한 번 지운다 (성공 %s)', async (ok) => {
+    let finish!: () => void;
+    m.saveVideoToLibrary.mockReturnValueOnce(new Promise<void>((resolve, reject) => {
+      finish = () => ok ? resolve() : reject(new ShareError('save_failed'));
+    }));
+    await open();
+    await fireEvent.press(screen.getByText('영상으로 저장'));
+    await waitFor(() => expect(m.saveVideoToLibrary).toHaveBeenCalledWith('file:///c/a.mp4'));
+    await screen.rerender(<EntryShareSheet visible={false} entry={mine} line="잘 지내, 진짜로." onClose={jest.fn()} />);
+    expect(removeShareFile).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(removeShareFile.mock.calls).toEqual([['file:///c/a.mp4']]);
+  });
+
+  it('프레임을 기다리다 닫으면 더 묻거나 영상을 받지 않는다', async () => {
+    jest.useFakeTimers();
+    try {
+      frames.requestShareFrame.mockResolvedValue({ status: 'rendering', video_url: null });
+      await open();
+      await fireEvent.press(screen.getByLabelText('인스타'));
+      expect(frames.requestShareFrame).toHaveBeenCalledTimes(1);
+      await screen.rerender(<EntryShareSheet visible={false} entry={mine} line="잘 지내, 진짜로." onClose={jest.fn()} />);
+      await act(async () => { await jest.advanceTimersByTimeAsync(1500); });
+      expect(frames.requestShareFrame).toHaveBeenCalledTimes(1);
+      expect(downloadShareVideo).not.toHaveBeenCalled();
+      expect(removeShareFile).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('프레임: 내 참여작은 미리보기와 흰색·파랑·검정·없음을 보이고 흰색이 먼저 골라져 있다', async () => {
@@ -233,8 +292,8 @@ describe('EntryShareSheet', () => {
     expect(frames.requestShareFrame).toHaveBeenCalledWith('e1', 'white');
     await act(async () => ready({ status: 'ready', video_url: 'https://f/framed.mp4' }));
     await waitFor(() => expect(m.shareVideoToInstagramStory).toHaveBeenCalledWith('file:///c/a.mp4'));
-    expect(m.videoDeps.download).toHaveBeenCalledWith('https://f/framed.mp4');
-    expect(m.videoDeps.download).not.toHaveBeenCalledWith('https://v/1.mp4');
+    expect(downloadShareVideo).toHaveBeenCalledWith('https://f/framed.mp4');
+    expect(downloadShareVideo).not.toHaveBeenCalledWith('https://v/1.mp4');
   });
 
   it('프레임: 넣지 못하면 다시 시도할 수 있는 안내를 보이고 원본 영상으로 대신 보내지 않는다', async () => {
@@ -242,7 +301,7 @@ describe('EntryShareSheet', () => {
     await open();
     await fireEvent.press(screen.getByLabelText('인스타'));
     expect(await screen.findByText('프레임을 넣지 못했어요. 다시 해 주세요.')).toBeTruthy();
-    expect(m.videoDeps.download).not.toHaveBeenCalled();
+    expect(downloadShareVideo).not.toHaveBeenCalled();
     expect(m.shareVideoToInstagramStory).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText('다시 시도'));
     await waitFor(() => expect(m.shareVideoToInstagramStory).toHaveBeenCalledWith('file:///c/a.mp4'));
@@ -255,7 +314,7 @@ describe('EntryShareSheet', () => {
     await fireEvent.press(screen.getByText('영상으로 저장'));
     expect(await screen.findByText('사진첩에 저장했어요')).toBeTruthy();
     expect(frames.requestShareFrame).toHaveBeenCalledWith('e1', 'blue');
-    expect(m.videoDeps.download).toHaveBeenCalledWith('https://f/framed.mp4');
+    expect(downloadShareVideo).toHaveBeenCalledWith('https://f/framed.mp4');
     expect(logEvent).toHaveBeenCalledWith('challenge_share_save', { id: 'e1', frame: 'blue' });
   });
 
@@ -266,13 +325,13 @@ describe('EntryShareSheet', () => {
     );
     frames.requestShareFrame.mockRejectedValue(notReady);
     await open();
-    const message = '얼굴 가림을 준비하고 있어요. 잠시 후 다시 해 주세요.';
+    const message = '얼굴을 가린 영상이 아직 없어요. 챌린지 기록에서 확인해 주세요.';
     expect(await screen.findByText(message)).toBeTruthy();
     await fireEvent.press(screen.getByText('영상으로 저장'));
     await waitFor(() => expect(frames.requestShareFrame).toHaveBeenCalledWith('e1', 'white'));
     expect(await screen.findByText(message)).toBeTruthy();
     expect(screen.queryByText('다시 시도')).toBeNull();
-    expect(m.videoDeps.download).not.toHaveBeenCalled();
+    expect(downloadShareVideo).not.toHaveBeenCalled();
     expect(m.saveVideoToLibrary).not.toHaveBeenCalled();
 
     // 「없음」은 지금처럼 재생 주소의 영상을 그대로 저장한다.
@@ -280,7 +339,7 @@ describe('EntryShareSheet', () => {
     expect(screen.queryByText(message)).toBeNull();
     await fireEvent.press(screen.getByText('영상으로 저장'));
     expect(await screen.findByText('사진첩에 저장했어요')).toBeTruthy();
-    expect(m.videoDeps.download).toHaveBeenCalledWith('https://v/1.mp4');
+    expect(downloadShareVideo).toHaveBeenCalledWith('https://v/1.mp4');
   });
 
   it('바깥을 누르면 닫는다', async () => {
@@ -330,5 +389,6 @@ describe('useEntryShare', () => {
     await waitFor(() => expect(onUnavailable).toHaveBeenCalledTimes(1));
     await fireEvent.press(screen.getByText('closed'));
     expect(onUnavailable).toHaveBeenCalledTimes(2);
+    expect(onUnavailable.mock.calls[0]).toEqual(onUnavailable.mock.calls[1]);
   });
 });

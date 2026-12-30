@@ -1,14 +1,14 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Screen } from '@/components/ui/screen';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { SkeletonBlock } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
-import { palette } from '@/constants/palette';
 import { api } from '@/lib/api';
 import { browseFailure } from '@/lib/challenge/browse';
+import { openEntry } from '@/lib/challenge/opening';
 import { translate as t } from '@/lib/i18n';
 
 type LinkState = 'loading' | 'gone' | 'error';
@@ -37,7 +37,7 @@ export default function EntryLinkScreen() {
       .getEntry(id)
       .then((entry) => {
         if (!alive) return;
-        router.replace({ pathname: '/challenge-play', params: { id: entry.challenge_id, entryId: entry.id } });
+        router.replace(openEntry(entry, entry.challenge_id));
       })
       .catch((e) => {
         if (!alive) return;
@@ -50,7 +50,7 @@ export default function EntryLinkScreen() {
 
   const toChallenges = () => router.dismissTo('/challenges');
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <Screen header={null}>
       <Stack.Screen options={{ headerShown: false }} />
       <NavHeader
         title={t('challenges.entryTitle')}
@@ -77,11 +77,10 @@ export default function EntryLinkScreen() {
           primary={{ label: t('challenges.goneCta'), onPress: toChallenges }}
         />
       )}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
 });

@@ -96,8 +96,8 @@ test('꺼 둔 제공자였으면 목록을 다시 받아 버튼을 새로 그린
   expect(screen.getByRole('button', { name: /Google로 계속하기/ })).toBeOnTheScreen();
 });
 
-test('목록을 못 받으면 오류 상자의 다시 시도로 다시 받는다', async () => {
-  authProviders.mockRejectedValueOnce(new Error('down'));
+test.each([new Error('down'), null])('목록을 못 받으면 오류 상자의 다시 시도로 다시 받는다 (%s)', async (failure) => {
+  authProviders.mockRejectedValueOnce(failure);
   await render(<LoginScreen />);
 
   expect(await screen.findByText('로그인 방식을 불러오지 못했어요')).toBeOnTheScreen();

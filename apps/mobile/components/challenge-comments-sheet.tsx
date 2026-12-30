@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { runTask } from '@/lib/run-task';
 import { DEFAULT_AVATAR_GONE, UserAvatar } from '@/components/ui/default-avatar';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { ChatComposer } from '@/components/ui/chat-composer';
@@ -15,6 +16,7 @@ import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
 import { PageModal } from '@/components/ui/page-modal';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { SkeletonRows } from '@/components/ui/skeleton';
+import { usePagedList } from '@/hooks/use-paged-list';
 import { useReadableInput } from '@/hooks/use-readable-input';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
@@ -30,6 +32,8 @@ import {
   reactFailure,
   reactFailureMessage,
 } from '@/lib/challenge/react';
+import { destructivePrompt } from '@/lib/challenge/moderation';
+import { codePoints } from '@/lib/challenge/text';
 import { COMMENT_MAX, type EntryComment } from '@/lib/challenge/types';
 import { translate as t } from '@/lib/i18n';
 import { attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id';
@@ -46,57 +50,49 @@ import { postedAtLabel } from '@/lib/time-label';
 export function ChallengeCommentsSheet({
   visible,
   entryId,
+  count,
   onClose,
   onReport,
   onCountChange,
 }: {
   visible: boolean;
   entryId: string | null;
+  /** 참여작의 댓글 수. 목록은 20개씩 받으므로 제목에는 이 수를 쓴다. */
+  count: number;
   onClose: () => void;
   onReport: (commentId: string) => void;
   /** 댓글을 쓰거나 지운 직후 뷰어 하단 댓글 수를 바로 맞추도록 알린다(+1 / -1). */
-  onCountChange?: (delta: number) => void;
+  onCountChange: (delta: number) => void;
 }) {
   const insets = useSafeAreaInsets();
   // 키보드만큼 아래 여백을 늘려 입력줄을 올린다 — 모달 안에서는 창이 줄지 않아 입력줄이 키보드 뒤로 숨었다.
   // KeyboardAvoidingView 가 edge-to-edge 에서 어긋나는 까닭은 use-keyboard-height 에 적었다.
   const keyboard = useKeyboardHeight();
   const { confirm, dialog } = useAppDialog();
-  const [comments, setComments] = useState<EntryComment[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const fetchComments = useCallback(
+    async (cursor?: string) => {
+      const page = await api.listComments(entryId ?? '', cursor);
+      return { items: page.comments, next: page.next_cursor };
+    },
+    [entryId],
+  );
+  const { items: comments, error: listError, refresh, loadMore, setItems } = usePagedList(entryId ? fetchComments : null, { idOf: (c) => c.id });
   const [draft, setDraft] = useState('');
   const readable = useReadableInput(setDraft);
   const [sending, setSending] = useState(false);
-  /** 목록을 못 받았을 때(다시 시도) 와 보내기·지우기가 실패했을 때(입력줄 위 한 줄)를 따로 둔다. */
-  const [loadError, setLoadError] = useState<string | null>(null);
+  /** 목록을 못 받았을 때는 다시 시도를, 보내기·지우기가 실패했을 때는 입력줄 위 한 줄을 보인다. */
+  const loadError = listError && !comments ? reactFailureMessage(reactFailure(listError)) : null;
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState<RequestAttempt | null>(null);
 
-  const load = useCallback(async () => {
-    if (!entryId) return;
-    setLoadError(null);
+  const load = useCallback(() => {
     setError(null);
-    try {
-      const result = await api.listComments(entryId);
-      setComments(result.comments);
-      setCursor(result.next_cursor);
-    } catch (e) {
-      setComments([]);
-      setLoadError(reactFailureMessage(reactFailure(e)));
-    }
-  }, [entryId]);
+    void refresh();
+  }, [refresh]);
 
   useEffect(() => {
-    if (visible) void load();
+    if (visible) load();
   }, [load, visible]);
-
-  const loadMore = async () => {
-    if (!entryId || !cursor) return;
-    const result = await api.listComments(entryId, cursor).catch(() => null);
-    if (!result) return;
-    setComments((prev) => [...(prev ?? []), ...result.comments]);
-    setCursor(result.next_cursor);
-  };
 
   const send = async () => {
     if (!entryId || !canSendComment(draft) || sending) return;
@@ -105,51 +101,47 @@ export function ChallengeCommentsSheet({
     const body = buildCommentBody('pending', draft);
     const next = attemptFor(attempt, body.body, newRequestId);
     setAttempt(next);
-    try {
-      const created = await api.createComment(entryId, { ...body, request_id: next.requestId });
-      setComments((prev) => [created, ...(prev ?? [])]);
-      onCountChange?.(1);
-      setDraft('');
-      setAttempt(null);
-    } catch (e) {
-      setError(reactFailureMessage(reactFailure(e)));
-    } finally {
-      setSending(false);
-    }
+    await runTask(
+      async () => {
+        const created = await api.createComment(entryId, { ...body, request_id: next.requestId });
+        // 목록을 못 받은 채 끼워 넣으면 내 댓글 하나가 전부처럼 보인다. 처음부터 다시 받는다.
+        if (loadError) void refresh();
+        else setItems((prev) => [created, ...prev]);
+        onCountChange(1);
+        setDraft('');
+        setAttempt(null);
+      },
+      (e) => setError(reactFailureMessage(reactFailure(e))),
+      () => setSending(false),
+    );
   };
 
   // 지우면 되돌릴 수 없으니 한 번 묻는다(UX 가이드 3절, 10/28 폰 확인 — 누르자마자 지워졌다).
   const remove = async (comment: EntryComment) => {
-    const ok = await confirm({
-      title: t('comments.deleteTitle'),
-      confirmLabel: t('comments.deleteConfirm'),
-      cancelLabel: t('common.cancel'),
-      destructive: true,
-    });
-    if (!ok) return;
+    if (!(await confirm(destructivePrompt('comment')))) return;
     try {
       await api.deleteComment(comment.id);
-      setComments((prev) => (prev ?? []).filter((c) => c.id !== comment.id));
-      onCountChange?.(-1);
+      setItems((prev) => prev.filter((c) => c.id !== comment.id));
+      onCountChange(-1);
     } catch (e) {
       setError(reactFailureMessage(reactFailure(e)));
     }
   };
 
-  const length = [...draft].length;
+  const length = codePoints(draft);
 
   return (
     <PageModal statusBar="dark" visible={visible} animationType="fade" onRequestClose={onClose}>
       <View style={[styles.page, { paddingTop: insets.top, paddingBottom: keyboard > 0 ? keyboard + space[1.5] : insets.bottom + space[1.5] }]}>
         <NavHeader
-          title={t('comments.title', { count: comments?.length ?? 0 })}
+          title={t('comments.title', { count })}
           left={<NavIconButton icon="x" label={t('comments.close')} phLabel="comments_close" onPress={onClose} />}
         />
         <View style={styles.divider} />
           {comments === null && !loadError && <SkeletonRows count={4} card={false} />}
           {!!loadError && (
             <View style={styles.errorBox}>
-              <InlineError message={loadError} onRetry={() => void load()} />
+              <InlineError message={loadError} onRetry={load} />
             </View>
           )}
 
@@ -200,7 +192,6 @@ export function ChallengeCommentsSheet({
             {!!(error || readable.hint) && <InlineErrorLine message={(error || readable.hint) as string} />}
             <ChatComposer
               placeholder={t('comments.placeholder')}
-              label={t('comments.placeholder')}
               value={draft}
               onChangeText={readable.onChangeText}
               maxLength={COMMENT_MAX}

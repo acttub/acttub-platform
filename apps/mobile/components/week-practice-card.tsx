@@ -6,8 +6,7 @@ import { SkeletonBlock } from '@/components/ui/skeleton';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
-
-export type WeekDay = { key: string; label: string; isToday: boolean; count: number };
+import type { ActivityDay } from '@/lib/practice-activity';
 
 /**
  * 「이번 주 연습」 카드(홈 히어로 아래). 오늘이 맨 오른쪽인 최근 7일 원과 연속·누적 알약.
@@ -21,11 +20,15 @@ export function WeekPracticeCard({
   totalDays,
   loading,
 }: {
-  days: readonly WeekDay[];
+  days: readonly ActivityDay[];
   streak: number;
   totalDays: number;
   loading: boolean;
 }) {
+  // 현재 연속일이 끊겨도 누적 일수는 보이고 읽어 준다(SOMA-1003).
+  const daysLabel = (row: string, total: string, separator: string) =>
+    [streak > 0 && t(row, { n: streak }), t(total, { n: totalDays })].filter(Boolean).join(separator);
+
   return (
     <View style={styles.card} testID="home-week">
       <View style={styles.head}>
@@ -36,17 +39,9 @@ export function WeekPracticeCard({
             style={styles.pill}
             testID="home-streak"
             accessible
-            accessibilityLabel={
-              streak > 0
-                ? `${t('home.streakA11y', { n: streak })}, ${t('home.totalDaysA11y', { n: totalDays })}`
-                : t('home.totalDaysA11y', { n: totalDays })
-            }>
+            accessibilityLabel={daysLabel('home.streakA11y', 'home.totalDaysA11y', ', ')}>
             {streak > 0 && <Ionicons name="flame-outline" size={16} color={palette.flame} />}
-            <Text style={styles.pillText}>
-              {streak > 0
-                ? `${t('home.streakDaysRow', { n: streak })} · ${t('home.totalDays', { n: totalDays })}`
-                : t('home.totalDays', { n: totalDays })}
-            </Text>
+            <Text style={styles.pillText}>{daysLabel('home.streakDaysRow', 'home.totalDays', ' · ')}</Text>
           </View>
         )}
       </View>

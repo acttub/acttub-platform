@@ -1,7 +1,7 @@
+import { api } from '@/lib/api';
+import { saveSetting } from '../device-settings.ts';
+import { deviceStorage } from '../device-storage.ts';
 import { firstUseOwnerReady } from '../practice/first-use-graduation.ts';
-import { deviceStorage as storage, type DeviceStorage } from '../device-storage.ts';
-
-type Storage = Pick<DeviceStorage, 'getItem' | 'setItem'>;
 
 /**
  * 첫 리딩(10/29) — 리딩을 한 번도 끝까지 해 보지 않은 계정. 이 사람에게는 대본을 넣자마자 대본 상세·목소리·구간을 건너뛰고
@@ -9,12 +9,10 @@ type Storage = Pick<DeviceStorage, 'getItem' | 'setItem'>;
  *
  * 판단: 이 기기에 계정별로 남긴 「끝까지 읽었다」 표시가 있거나, 서버 대본 목록에 마지막 회차가 완료인 대본이 하나라도 있으면 끝낸 사람이다.
  * 확인을 못 하면(네트워크 실패 등) 끝낸 사람으로 보고 기존 흐름을 그대로 쓴다 — 기존 사용자를 첫 흐름에 잘못 넣지 않게.
- *
- * ⚠️ 네이티브 모듈이 없는 환경(Node 테스트)에서도 불러올 수 있게 저장소는 함수 안 require 로만 닿는다.
  */
 const keyFor = (userId: string) => `acttub.reading.finishedOnce.${userId}`;
-/** 계정 id — 못 얻으면 null(로그인 전·저장소 없음). 여기서 실패해도 리딩 흐름은 막지 않는다. */
-async function ownerId(): Promise<string | null> {
+// 로그인 전에 확인하거나 기기에서 계정을 못 읽어도 리딩은 막지 않는다.
+async function ownerId() {
   try {
     return await firstUseOwnerReady(1500);
   } catch {
@@ -27,41 +25,30 @@ export function finishedFromScripts(scripts: readonly { status: string }[]): boo
   return scripts.some((s) => s.status === 'completed');
 }
 
-/**
- * 리딩을 끝까지 해 본 적이 있나. `listScripts` 는 서버 대본 목록(api.listReadingScripts).
- * 로컬 표시 → 서버 목록 순으로 보고, 서버에서 확인되면 로컬에도 남긴다.
- */
-export async function hasFinishedReading(
-  listScripts: () => Promise<{ scripts: readonly { status: string }[] }>,
-  store: Storage = storage(),
-): Promise<boolean> {
+/** 기기 표시부터 보고 없거나 못 읽으면 서버에서 확인한다. 서버도 못 물으면 기존 흐름을 쓴다. */
+export async function hasFinishedReading(): Promise<boolean> {
   const id = await ownerId();
   if (id) {
+    // 파일 올리기와 함께 시작한다. 저장소 응답을 한 번 더 기다리면 쓰기 전후의 목록 요청이 합쳐진다.
     try {
-      if ((await store.getItem(keyFor(id))) === '1') return true;
+      if ((await deviceStorage().getItem(keyFor(id))) === '1') return true;
     } catch {
-      // 못 읽으면 서버로 본다.
+      // 기기에서 읽지 못했을 때에도 서버 목록은 확인한다.
     }
   }
   try {
-    const { scripts } = await listScripts();
-    const finished = finishedFromScripts(scripts);
-    if (finished && id) void store.setItem(keyFor(id), '1').catch(() => {});
+    const finished = finishedFromScripts((await api.listReadingScripts()).scripts);
+    if (finished && id) void saveSetting(keyFor(id), '1');
     return finished;
   } catch {
     return true;
   }
 }
 
-/** 리딩을 마지막 줄까지 가 본 순간 부른다. */
-export async function markReadingFinished(store: Storage = storage()): Promise<void> {
+/** 리딩을 마지막 줄까지 가 본 순간 부른다. 못 적으면 다음에 서버 목록으로 다시 판단한다. */
+export async function markReadingFinished(): Promise<void> {
   const id = await ownerId();
-  if (!id) return;
-  try {
-    await store.setItem(keyFor(id), '1');
-  } catch {
-    // 못 적으면 다음에 서버 목록으로 다시 판단한다.
-  }
+  if (id) await saveSetting(keyFor(id), '1');
 }
 
 /** 첫 리딩으로 시작한 회차 — 배역 고르기(R8 첫 모드)가 시작할 때 적고, 실행 화면이 「그만 읽기」·끝 화면을 정할 때 읽는다. */

@@ -1,7 +1,37 @@
 import { ReportPage } from '@/components/report-page';
-import { REPORT_REASONS } from '@/lib/challenge/moderation';
+import { logEvent } from '@/lib/analytics';
+import { api } from '@/lib/api';
+import {
+  buildReportBody,
+  reportDoneMessage,
+  reportFailure,
+  reportFailureMessage,
+  REPORT_REASONS,
+} from '@/lib/challenge/moderation';
+import { newRequestId } from '@/lib/request-id';
 import { REPORT_NOTE_MAX, type ReportReason, type ReportTarget } from '@/lib/challenge/types';
 import { translate as t } from '@/lib/i18n';
+
+export type ReportSubject = { type: ReportTarget; id: string };
+
+/** 신고 창을 닫고 접수한다. 접수를 알린 다음에만 신고한 참여작을 피드에서 뺀다. */
+export async function submitChallengeReport(
+  subject: ReportSubject,
+  reason: ReportReason,
+  note: string,
+  alert: (options: { title: string; message: string }) => void,
+  hideEntry?: (id: string) => void,
+) {
+  const { type: target, id: targetId } = subject;
+  try {
+    await api.createReport(buildReportBody({ requestId: newRequestId(), target, targetId, reason, note }));
+    logEvent('challenge_report', { reason, target });
+    alert({ title: t('videoReport.doneTitle'), message: reportDoneMessage(target) });
+    if (target === 'entry') hideEntry?.(targetId);
+  } catch (e) {
+    alert({ title: t('videoReport.failTitle'), message: reportFailureMessage(reportFailure(e)) });
+  }
+}
 
 /**
  * A15.4 신고(challenge.report) — 참여작·댓글·챌린지를 사유와 함께 신고한다. 틀은 ReportPage(전체 화면 페이지)다.

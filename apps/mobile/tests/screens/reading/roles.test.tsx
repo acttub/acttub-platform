@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import ReadingRoles from '@/app/reading/roles';
 import { api } from '@/lib/api';
 import { getCurrent, resetReadingState } from '@/lib/reading/store';
+import type { ScriptDetail } from '@/lib/reading/types';
 import { assetsPresent } from '@/lib/reading/tts/assets';
 import * as engine from '@/lib/reading/tts/engine';
 import { _resetVoiceSet, rememberVoiceSet } from '@/lib/reading/voice-set';
@@ -30,6 +31,7 @@ jest.mock('@/lib/api', () => ({ API_BASE_URL: 'https://api.test', api: { getClou
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/reading/tts/engine', () => ({
   prepareInBackground: jest.fn(async () => undefined),
+  hold: jest.fn(() => () => undefined),
   stop: jest.fn(),
   play: jest.fn(),
   isReady: jest.fn(),
@@ -259,6 +261,8 @@ test('고품질 목소리를 쓰는 중이면(이 대본의 첫 리딩 여부까
   expect(await screen.findByText('담백한')).toBeOnTheScreen();
   expect(screen.getByText('단정한')).toBeOnTheScreen();
   expect(api.getCloudVoiceStatus).toHaveBeenCalledWith({ scriptId: getCurrent()?.id });
+  // 기기 목소리 모델을 새로 받지 않는다.
+  await expect(jest.mocked(engine.prepareInBackground).mock.calls[0][0]).resolves.toBe(false);
   await fireEvent.press(previewButtons()[1]);
   await waitFor(() => expect(engine.play).toHaveBeenCalledWith(`${SAMPLES}/gemini-kore.m4a`));
   expect(engine.preview).not.toHaveBeenCalled();
@@ -284,11 +288,29 @@ test('앱을 내리면 미리 듣기를 멈춘다', async () => {
   await fireEvent.press(previewButtons()[0]);
   expect(await screen.findByText('미리 듣는 중…')).toBeOnTheScreen();
 
+  jest.mocked(engine.stop).mockClear();
   await act(async () => appStateListeners.forEach((l) => l('active')));
   expect(screen.getByText('미리 듣는 중…')).toBeOnTheScreen();
+  expect(engine.stop).not.toHaveBeenCalled();
   await act(async () => appStateListeners.forEach((l) => l('background')));
   expect(screen.queryByText('미리 듣는 중…')).not.toBeOnTheScreen();
-  expect(engine.stop).toHaveBeenCalled();
+  expect(engine.stop).toHaveBeenCalledTimes(1);
+});
+
+test.each(['inactive', 'background'])('미리 듣기 준비 중 앱이 %s가 되면 늦게 준비된 소리를 틀지 않는다', async (state) => {
+  let ready: () => void = () => undefined;
+  jest.mocked(engine.ensureReady).mockImplementationOnce(() => new Promise<void>((resolve) => (ready = resolve)));
+  await show();
+  await fireEvent.press(previewButtons()[0]);
+  await waitFor(() => expect(engine.ensureReady).toHaveBeenCalled());
+  jest.mocked(engine.stop).mockClear();
+
+  await act(async () => appStateListeners.forEach((listener) => listener(state)));
+  expect(engine.stop).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('미리 듣는 중…')).not.toBeOnTheScreen();
+  await act(async () => ready());
+  expect(engine.preview).not.toHaveBeenCalled();
+  expect(engine.play).not.toHaveBeenCalled();
 });
 
 test('자동 목소리를 받을 수 없는 배역은 미리 듣기를 하지 않는다', async () => {
@@ -352,4 +374,79 @@ test('예시 대본이어도 예시 목소리와 다른 목소리를 고르면 �
   await waitFor(() => expect(engine.play).toHaveBeenCalledWith(`${SAMPLES}/supertonic-M1.mp3`));
   expect(exampleLineUri).not.toHaveBeenCalled();
   expect(engine.ensureReady).not.toHaveBeenCalled();
+});
+
+describe('막 넣은 대본은 배역의 성별이 몇 초 뒤에 채워진다', () => {
+  /** 서버가 성별(gender)로 정한 자동 목소리(voice)를 배역마다 준다. */
+  const cast = (gender: 'm' | 'f' | null, ...voices: string[]): ScriptDetail => {
+    const detail = scriptDetail(TWO_ROLE_LINES);
+    return { ...detail, characters: detail.characters.map((c, i) => ({ ...c, gender, voice: voices[i] })) };
+  };
+  const pass = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+  const genders = () => screen.getAllByLabelText(/성 목소리, 눌러서 바꾸기$/).map((node) => node.props.accessibilityLabel.slice(0, 2));
+
+  beforeEach(() => {
+    mockParams = { from: 'new' };
+    jest.useFakeTimers();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  test('채워지면 연습 때 읽을 목소리로 바꿔 보이고 더 읽지 않는다', async () => {
+    const server = await show(cast(null, 'F1', 'M1'));
+    expect(genders()).toEqual(['여성', '남성']);
+    await pass(2_000);
+    expect(server.get).toHaveBeenCalledTimes(1);
+    expect(genders()).toEqual(['여성', '남성']);
+
+    server.get.mockResolvedValue(cast('f', 'F1', 'F2'));
+    await pass(2_000);
+    expect(genders()).toEqual(['여성', '여성']);
+    expect(getCurrent()?.characters.map((c) => c.voice)).toEqual(['F1', 'F2']);
+    await pass(60_000);
+    expect(server.get).toHaveBeenCalledTimes(2);
+  });
+
+  test('끝내 채워지지 않거나 읽지 못하면 다섯 번까지만 읽고 지금 목소리로 둔다', async () => {
+    const server = await show(cast(null, 'F1', 'M1'));
+    server.get.mockRejectedValueOnce(new Error('offline'));
+    for (let i = 0; i < 20; i += 1) await pass(2_000);
+    expect(server.get).toHaveBeenCalledTimes(5);
+    expect(genders()).toEqual(['여성', '남성']);
+  });
+
+  test('그 전에 고른 목소리는 그대로 두고 나머지만 바꾼다', async () => {
+    const server = await show(cast(null, 'F1', 'M1'));
+    await fireEvent.press(screen.getByLabelText('남성 목소리, 눌러서 바꾸기'));
+    expect(genders()).toEqual(['여성', '여성']);
+
+    server.get.mockResolvedValue(cast('m', 'M1', 'M2'));
+    await pass(2_000);
+    expect(genders()).toEqual(['남성', '여성']);
+    await fireEvent.press(screen.getByText('저장'));
+    expect(server.patch).toHaveBeenCalledWith('s1', { characters: [{ id: 'c2', voice_preset: 'F2' }] });
+  });
+
+  test('목소리 메뉴를 연 동안은 바꾸지 않고, 닫으면 다시 기다린다', async () => {
+    const server = await show(cast(null, 'F1', 'M1'));
+    server.get.mockResolvedValue(cast('f', 'F1', 'F2'));
+    await fireEvent.press(screen.getByText('따뜻한'));
+    await pass(10_000);
+    expect(server.get).not.toHaveBeenCalled();
+    expect(screen.getByText('남성 목소리')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getAllByText('따뜻한')[0]);
+    await pass(2_000);
+    expect(genders()).toEqual(['여성', '여성']);
+  });
+
+  test.each<[string, Record<string, string>, Partial<ScriptDetail>]>([
+    ['대본 넣기에서 오지 않은 대본', {}, {}],
+    ['예시 대본', { from: 'new' }, { source: 'sample' }],
+    ['성별이 이미 있는 대본', { from: 'new' }, { characters: cast('f', 'F1', 'F2').characters }],
+  ])('%s은 다시 읽지 않는다', async (_name, params, over) => {
+    mockParams = params;
+    const server = await show({ ...cast(null, 'F1', 'M1'), ...over });
+    await pass(60_000);
+    expect(server.get).not.toHaveBeenCalled();
+  });
 });

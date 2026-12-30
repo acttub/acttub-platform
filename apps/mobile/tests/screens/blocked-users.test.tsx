@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import BlockedUsersScreen from '@/app/blocked-users';
+import { DEFAULT_AVATAR_GONE } from '@/components/ui/default-avatar';
 import { api } from '@/lib/api';
 
 jest.mock('@/lib/api', () => ({ api: { listBlocks: jest.fn(), blockUser: jest.fn() } }));
@@ -22,6 +23,17 @@ test('차단한 사람을 보여 주고 풀면 목록에서 빠진다', async ()
   expect(await screen.findByText('차단을 풀었어요')).toBeOnTheScreen();
   expect(blockUser).toHaveBeenCalledWith('u1', false);
   expect(screen.queryByText('민지')).not.toBeOnTheScreen();
+});
+
+test('탈퇴한 사람은 회색 얼굴로, 있는 사람은 자기 색 얼굴로 보인다', async () => {
+  listBlocks.mockResolvedValue({ users: [{ user_id: 'u1', name: '민지' }, { user_id: 'u2', name: ' ' }] });
+
+  await render(<BlockedUsersScreen />);
+  expect(await screen.findByText('탈퇴한 사용자')).toBeOnTheScreen();
+
+  const [living, gone] = screen.getAllByTestId('default-avatar');
+  expect(living).not.toHaveStyle({ backgroundColor: DEFAULT_AVATAR_GONE });
+  expect(gone).toHaveStyle({ backgroundColor: DEFAULT_AVATAR_GONE });
 });
 
 test('목록을 못 불러오면 오류 상자를 보이고, 다시 시도하면 다시 받는다', async () => {

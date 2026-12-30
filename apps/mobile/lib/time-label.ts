@@ -49,3 +49,8 @@ export function sentAtLabel(iso: string | null | undefined, now = new Date()): s
     ? `${at.getFullYear()}년 ${month}월 ${day}일 ${clock}`
     : `${at.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })} ${clock}`;
 }
+
+/** 오래된 것부터 늘어놓는 정렬 규칙(시각, 같거나 못 읽으면 id). */
+export function oldestFirst(a: { id: string; created_at: string }, b: { id: string; created_at: string }): number {
+  return Date.parse(a.created_at) - Date.parse(b.created_at) || (a.id < b.id ? -1 : 1);
+}

@@ -1,4 +1,6 @@
-import { errorCode, errorStatus } from './api-request.ts';
+import type { Schema } from '@/lib/api/schema';
+import { errorStatus, failures } from './api-request.ts';
+import { saveSetting } from './device-settings.ts';
 import { deviceStorage } from './device-storage.ts';
 import { storeUrlFor } from './update-required.ts';
 
@@ -8,14 +10,7 @@ import { storeUrlFor } from './update-required.ts';
  */
 
 /** `GET /v2/invite/me`·`POST /v2/invite/redeem` 응답. */
-export type InviteMe = {
-  code: string;
-  can_redeem: boolean;
-  redeem_until: string | null;
-  redeemed: boolean;
-  rewarded: boolean;
-  reward_count: number;
-};
+export type InviteMe = Schema<'InviteMe'>;
 
 /** 서버와 같은 글자 — 헷갈리는 0·O·1·I 를 뺀 대문자·숫자. */
 export const INVITE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -58,25 +53,23 @@ export function inviteShareMessage(input: {
   androidPackage: string | undefined;
   iosAppStoreUrl: string;
 }): string {
-  const ios = storeUrlFor({ platform: 'ios', androidPackage: input.androidPackage, iosAppStoreUrl: input.iosAppStoreUrl });
-  const android = storeUrlFor({ platform: 'android', androidPackage: input.androidPackage, iosAppStoreUrl: input.iosAppStoreUrl });
-  return [input.intro, input.codeLine, input.reward, ios, android].filter((line): line is string => !!line).join('\n');
+  const stores = ['ios', 'android'].map((platform) => storeUrlFor({ ...input, platform }));
+  return [input.intro, input.codeLine, input.reward, ...stores].filter(Boolean).join('\n');
 }
 
 /** 코드 넣기 실패의 사유 — 화면 문구와 계측(`invite_redeem_fail` 의 reason)이 같이 쓴다. */
-export type RedeemFailReason = 'not_found' | 'own_code' | 'already' | 'window_closed' | 'rate_limited' | 'network' | 'unknown';
+const inviteFailure = failures({
+  invite_code_not_found: 'not_found',
+  own_invite_code: 'own_code',
+  invite_already_redeemed: 'already',
+  invite_window_closed: 'window_closed',
+});
 
-export function redeemFailReason(error: unknown): RedeemFailReason {
-  switch (errorCode(error)) {
-    case 'invite_code_not_found':
-      return 'not_found';
-    case 'own_invite_code':
-      return 'own_code';
-    case 'invite_already_redeemed':
-      return 'already';
-    case 'invite_window_closed':
-      return 'window_closed';
-  }
+export type RedeemFailReason = ReturnType<typeof redeemFailReason>;
+
+export function redeemFailReason(error: unknown) {
+  const reason = inviteFailure(error);
+  if (reason !== 'other') return reason;
   const status = errorStatus(error);
   if (status === 429) return 'rate_limited';
   if (status === null || status >= 500) return 'network';
@@ -88,12 +81,8 @@ export function redeemFailReason(error: unknown): RedeemFailReason {
 const PENDING_KEY = 'acttub.invite.pendingCode';
 
 /** 딥링크로 받은 코드를 기기에 맡긴다. 프로필의 코드 넣기 칸이 열리면 그 코드를 채운다. 못 쓰면 조용히 넘어간다. */
-export async function rememberPendingInviteCode(code: string): Promise<void> {
-  try {
-    await deviceStorage().setItem(PENDING_KEY, code);
-  } catch {
-    // 기기 저장소를 못 쓰면 채워 주지 못할 뿐이다.
-  }
+export function rememberPendingInviteCode(code: string): Promise<void> {
+  return saveSetting(PENDING_KEY, code);
 }
 
 /** 맡긴 코드를 꺼낸다(한 번 꺼내면 지운다). 없거나 못 읽으면 null. */

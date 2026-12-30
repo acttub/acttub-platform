@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View, Pressable } from 'react-native';
+import { FlatList, StyleSheet, Text, View, Pressable } from 'react-native';
 
 import { ReadingNoScript } from '@/components/reading/no-script';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
@@ -11,11 +11,11 @@ import { LineSplitSheet } from '@/components/line-split-sheet';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { classifyUnprocessable } from '@/lib/api-request';
-import type { LineDraft } from '@/lib/reading/line-edit';
-import { deleteScriptLine, getCurrent, isMyRole, type SavedScript } from '@/lib/reading/store';
+import { useLineEditor } from '@/components/reading/use-save';
+import { deleteScriptLine, isMyRole } from '@/lib/reading/store';
 import { translate as t } from '@/lib/i18n';
 import { isMonologue } from '@/lib/reading/monologue';
-import { lineGroups } from '@/lib/reading/line-groups';
+import { lineGroups, type LineGroup } from '@/lib/reading/line-groups';
 import { snapRangeToDialogues } from '@/lib/reading/session-plan';
 import type { GestureResponderEvent } from 'react-native';
 
@@ -35,27 +35,21 @@ const DELETE_REFUSED: Record<string, string> = {
  */
 export default function ReadingFull() {
   const router = useRouter();
-  const [script, setScript] = useState<SavedScript | null>(getCurrent);
-  const [editing, setEditing] = useState<{ index: number; draft: LineDraft } | null>(null);
+  const editing = useLineEditor();
   const [splitting, setSplitting] = useState<number | null>(null);
   /** 아래에 대사를 추가하려고 고른 줄(SOMA-816). 그 줄 바로 아래에 빈 칸이 열린다. */
   const [inserting, setInserting] = useState<number | null>(null);
   const { sheet, confirm, alert, dialog } = useAppDialog();
 
-  if (!script) return <ReadingNoScript />;
-
-  const openEditor = (index: number) => {
-    const line = script.lines[index];
-    const characterId = line.type === 'dialogue' ? script.characters.find((c) => c.name === line.role)?.id ?? null : null;
-    setEditing({ index, draft: { kind: line.type, characterId, text: line.text } });
-  };
+  if (!editing) return <ReadingNoScript />;
+  const { script, reload, characterIdAt, openEditor, closeAfterSave, editor } = editing;
 
   const removeLine = async (index: number) => {
     const ok = await confirm({ title: t('reading.lineDeleteTitle'), message: t('reading.lineDeleteBody'), confirmLabel: t('reading.lineDeleteConfirm'), destructive: true });
     if (!ok) return;
     try {
       await deleteScriptLine(script.id, script.lineIds[index]);
-      setScript(getCurrent());
+      reload();
     } catch (e) {
       const kind = classifyUnprocessable(e);
       const key = kind?.kind === 'reason' ? DELETE_REFUSED[kind.code] : undefined;
@@ -89,18 +83,13 @@ export default function ReadingFull() {
     });
   };
 
-  /** 고른 줄이 대사면 그 배역의 id(처음 고르는 말하는 쪽을 정한다). */
-  const insertAnchorCharacterId = (index: number) => {
-    const line = script.lines[index];
-    return line.type === 'dialogue' ? script.characters.find((c) => c.name === line.role)?.id ?? null : null;
-  };
-
   const monologue = isMonologue(script.characters);
   const singleLine = script.lines.filter((l) => l.type === 'dialogue').length === 1;
   /** 줄 하나 — 묶인 대사(SOMA-806) 안에서도 줄마다 눌러 메뉴를 연다. */
   const row = (i: number, body: React.ReactNode, joined?: 'head' | 'rest') => (
     <View key={script.lineIds[i] ?? i}>
       <Pressable
+        ph-label="reading_full_line"
         onPress={(e) => openMenu(i, e)}
         style={({ pressed }) => [styles.row, joined === 'head' && styles.rowHead, joined === 'rest' && styles.rowJoined, pressed && styles.rowPressed]}
         accessibilityRole="button"
@@ -111,64 +100,60 @@ export default function ReadingFull() {
         <LineInsertCard
           scriptId={script.id}
           lineId={script.lineIds[i]}
-          lineCharacterId={insertAnchorCharacterId(i)}
+          lineCharacterId={characterIdAt(i)}
           characters={script.characters}
-          onClose={(saved) => {
-            setInserting(null);
-            if (saved) setScript(getCurrent());
-          }}
+          onClose={closeAfterSave(() => setInserting(null))}
         />
       )}
     </View>
   );
 
+  /** 같은 배역 연속 대사는 배역 이름 하나 아래 줄마다 이어 보인다(SOMA-806). 저장된 줄은 그대로다. */
+  const group = ({ start, end }: LineGroup) => {
+    const l = script.lines[start];
+    if (l.type !== 'dialogue') return row(start, <Text style={l.type === 'scene' ? styles.scene : styles.direction}>{l.text}</Text>);
+    return script.lines.slice(start, end + 1).map((g, k) =>
+      k === 0
+        ? row(start, (
+            <View style={styles.line}>
+              <Text style={[styles.role, isMyRole(l.role) && styles.roleMine]} numberOfLines={1}>{l.role}</Text>
+              <Text style={styles.text}>{g.text}</Text>
+            </View>
+          ), start < end ? 'head' : undefined)
+        : row(start + k, <Text style={[styles.text, styles.textJoined]}>{g.text}</Text>, 'rest'),
+    );
+  };
+
   return (
     <>
-      {/* 줄 아래에 대사를 더할 때(LineInsertCard) 입력칸이 키보드에 가리지 않게 따라 올라간다. */}
-      <KeyboardAwareScroll style={styles.root} contentContainerStyle={styles.content}>
-        <View style={styles.head}>
-          <Text style={styles.title}>{script.title}</Text>
-          {/* 독백은 서버가 문장마다 나눠 둔다(SOMA-597) — 그 안내가 줄 고치기 안내 자리에 온다(pen UQWzz). */}
-          {/* 대사가 한 줄뿐이면 줄 메뉴의 「나누기」로 나눠 읽을 수 있다고 같은 자리에 알린다(SOMA-727). */}
-          <Text style={styles.hint}>
-            {t(singleLine ? 'reading.singleLineHint' : monologue ? 'reading.monologueFullNote' : 'reading.lineEditHint')}
-          </Text>
-        </View>
-        {/* 같은 배역 연속 대사는 배역 이름 하나 아래 줄마다 이어 보인다(SOMA-806). 저장된 줄은 그대로다. */}
-        {lineGroups(script.lines, { monologue }).map(({ start, end }) => {
-          const l = script.lines[start];
-          if (l.type !== 'dialogue') return row(start, <Text style={l.type === 'scene' ? styles.scene : styles.direction}>{l.text}</Text>);
-          const rows = script.lines.slice(start, end + 1).map((g, k) =>
-            k === 0
-              ? row(start, (
-                  <View style={styles.line}>
-                    <Text style={[styles.role, isMyRole(l.role) && styles.roleMine]} numberOfLines={1}>{l.role}</Text>
-                    <Text style={styles.text}>{g.text}</Text>
-                  </View>
-                ), start < end ? 'head' : undefined)
-              : row(start + k, <Text style={[styles.text, styles.textJoined]}>{g.text}</Text>, 'rest'),
-          );
-          return start === end ? rows : <View key={script.lineIds[start] ?? start}>{rows}</View>;
-        })}
-      </KeyboardAwareScroll>
-      <LineEditSheet
-        scriptId={script.id}
-        lineId={editing ? script.lineIds[editing.index] ?? null : null}
-        original={editing?.draft ?? null}
-        characters={script.characters}
-        onClose={(saved) => {
-          setEditing(null);
-          if (saved) setScript(getCurrent());
-        }}
+      {/* 대본은 수천 줄일 수 있어 보이는 묶음만 그린다. 줄 아래에 대사를 더할 때(LineInsertCard) 입력칸이 키보드에 가리지 않게
+          따라 올라가고, 안드로이드가 화면 밖 칸을 떼어 내며 입력을 끊지 않게 한다. */}
+      <FlatList
+        style={styles.root}
+        contentContainerStyle={styles.content}
+        renderScrollComponent={(props) => <KeyboardAwareScroll {...props} />}
+        removeClippedSubviews={false}
+        initialNumToRender={20}
+        data={lineGroups(script.lines, { monologue })}
+        keyExtractor={({ start }) => script.lineIds[start] ?? String(start)}
+        ListHeaderComponent={
+          <View style={styles.head}>
+            <Text style={styles.title}>{script.title}</Text>
+            {/* 독백은 서버가 문장마다 나눠 둔다(SOMA-597) — 그 안내가 줄 고치기 안내 자리에 온다(pen UQWzz). */}
+            {/* 대사가 한 줄뿐이면 줄 메뉴의 「나누기」로 나눠 읽을 수 있다고 같은 자리에 알린다(SOMA-727). */}
+            <Text style={styles.hint}>
+              {t(singleLine ? 'reading.singleLineHint' : monologue ? 'reading.monologueFullNote' : 'reading.lineEditHint')}
+            </Text>
+          </View>
+        }
+        renderItem={({ item }) => <View style={styles.group}>{group(item)}</View>}
       />
+      <LineEditSheet {...editor} />
       <LineSplitSheet
         scriptId={script.id}
         lineId={splitting === null ? null : script.lineIds[splitting] ?? null}
         text={splitting === null ? null : script.lines[splitting]?.text ?? null}
-        onClose={(saved) => {
-          setSplitting(null);
-          if (saved) setScript(getCurrent());
-        }}
+        onClose={closeAfterSave(() => setSplitting(null))}
       />
       {dialog}
     </>
@@ -177,7 +162,8 @@ export default function ReadingFull() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.bg },
-  content: { paddingHorizontal: space.gutter, paddingTop: space[2], gap: space[1], paddingBottom: space[10] },
+  content: { paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[10] },
+  group: { marginTop: space[1] },
   head: { gap: space[1], marginBottom: space[3] },
   title: { ...type.title2, color: palette.text },
   hint: { ...type.caption, color: palette.textMeta },

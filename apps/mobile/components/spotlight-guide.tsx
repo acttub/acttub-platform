@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -17,6 +17,7 @@ import { MASCOT } from '@/components/ui/mascot';
 import { Button } from '@/components/ui/buttons';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { logEvent } from '@/lib/analytics';
 import {
   captionPlacement,
@@ -30,7 +31,6 @@ import { currentSpotlight, onSpotlightChanged, showSpotlight } from '@/lib/spotl
 import { onTargetsChanged, remeasureTargets, targetRect } from '@/lib/spotlight-targets';
 
 export type { SpotlightStep };
-
 
 /** 설명 카드를 아직 못 쟀을 때 쓸 어림값. 첫 그림 한 번만 쓰이고 바로 실제 높이로 바뀐다. */
 const CAPTION_GUESS = 190;
@@ -59,14 +59,13 @@ export function SpotlightGuide({
 }) {
   // onDone 은 대개 그 자리에서 만든 함수라 다시 그릴 때마다 새것이다 — 그걸 의존성에 넣으면
   // 띄웠다 내렸다를 반복한다. 최신 것만 들고 있다가 끝날 때 부른다.
-  const done = useRef(onDone);
-  done.current = onDone;
+  const doneRef = useLatestRef(onDone);
 
   useEffect(() => {
     if (!visible || steps.length === 0) return;
-    showSpotlight({ steps, topic, onDone: (how) => done.current(how) });
+    showSpotlight({ steps, topic, onDone: (how) => doneRef.current(how) });
     return () => showSpotlight(null);
-  }, [visible, steps, topic]);
+  }, [visible, steps, topic, doneRef]);
   return null;
 }
 
@@ -95,27 +94,21 @@ export function SpotlightHost() {
   const [index, setIndex] = useState(0);
   const [captionHeight, setCaptionHeight] = useState(CAPTION_GUESS);
   // 띄워 달라는 요청도, 비출 자리도 화면 밖에서 바뀐다 — 바뀌면 다시 그린다.
-  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  const request = useSyncExternalStore(onSpotlightChanged, currentSpotlight);
+  const open = request !== null;
+  const steps = request?.steps ?? [];
+  const step = steps[Math.min(index, steps.length - 1)];
+  const target = useSyncExternalStore(onTargetsChanged, () => step ? targetRect(step.target) : null);
   // 덮개 판의 원점은 창 기준과 다르다 — 판 자신을 같은 방법으로 재서 그 차이를 뺀다.
   const probe = useRef<ViewInstance | null>(null);
   const [origin, setOrigin] = useState({ x: 0, y: 0 });
 
-  // 구멍 자리·모양과 설명 카드 높이. 셋 다 같은 박자로 움직인다.
-  const hx = useSharedValue(0);
-  const hy = useSharedValue(0);
-  const hw = useSharedValue(0);
-  const hh = useSharedValue(0);
-  const hr = useSharedValue(0);
+  // 비친 자리와 테두리는 같은 순간 같은 위치로 바뀐다.
+  const frame = useSharedValue({ left: 0, top: 0, width: 0, height: 0, borderRadius: 0 });
   const shown = useSharedValue(0);
   const pulse = useSharedValue(0);
   // 단계가 바뀔 때 테두리·설명 글을 0 → 1 로 들인다. 투명도만이라 배치를 다시 재지 않는다.
   const stepShown = useSharedValue(1);
-
-  useEffect(() => onSpotlightChanged(refresh), []);
-  useEffect(() => onTargetsChanged(refresh), []);
-
-  const request = currentSpotlight();
-  const open = request !== null;
 
   // 띄우는 순간 자리를 다시 잰다 — 첫 배치 때 잰 값은 제자리가 아닐 수 있다.
   // 뜬 뒤 처음 몇 초는 조금씩 다시 잰다 — 목록이 늦게 차서 아래로 밀리면 처음 잰 자리가 어긋난다(대본 탭).
@@ -136,81 +129,56 @@ export function SpotlightHost() {
   useEffect(() => {
     if (!open || index === 0) return;
     remeasureTargets();
-    stepShown.value = 0;
-    stepShown.value = withTiming(1, { duration: motion.standard, easing: easing.enter });
+    stepShown.set(0);
+    stepShown.set(withTiming(1, { duration: motion.standard, easing: easing.enter }));
   }, [open, index, stepShown]);
 
   useEffect(() => {
     if (!open) {
       setIndex(0);
-      shown.value = 0;
-      stepShown.value = 1;
+      shown.set(0);
+      stepShown.set(1);
       cancelAnimation(pulse);
-      pulse.value = 0;
+      pulse.set(0);
       return;
     }
-    shown.value = withTiming(1, { duration: motion.standard, easing: easing.enter });
-    pulse.value = withRepeat(
-      withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) }),
-      PULSE_TIMES,
-      true,
-    );
+    shown.set(withTiming(1, { duration: motion.standard, easing: easing.enter }));
+    const fade = withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) });
+    pulse.set(withRepeat(fade, PULSE_TIMES, true));
   }, [open, pulse, shown, stepShown]);
 
-  const steps = request?.steps ?? [];
-  const step = steps.length > 0 ? steps[Math.min(index, steps.length - 1)] : null;
-  const hole = step ? holeOf(relativeTo(targetRect(step.target), origin), screen) : null;
+  const hole = useMemo(() => holeOf(relativeTo(target, origin), screen), [target, origin, screen]);
   // 카드는 구멍 쪽 모서리에 붙는다. 단계가 바뀌면 글만 페이드로 바뀐다.
   const placement = captionPlacement(hole, screen, captionHeight, insets.bottom);
-  const radius = hole ? (step?.round ? hole.height / 2 : 18) : 0;
+  const round = step?.round;
 
-  // 구멍이 갈 자리. 그림(렌더)이 아니라 효과에서 옮긴다 — 렌더 중에 공유값을 쓰면 안 된다.
-  // 미끄러뜨리지 않고 바로 놓는다 — 자리·크기를 애니메이션하면 매 프레임 앱 전체 배치를 다시 잰다(SOMA-924).
-  const holeKey = hole ? `${hole.x}|${hole.y}|${hole.width}|${hole.height}|${radius}` : 'none';
+  // 그리는 도중에는 공유값을 쓰지 않는다. 미끄러뜨리면 매 프레임 앱 전체 배치를 다시 잰다(SOMA-924).
   useEffect(() => {
-    if (!open) return;
-    if (hole) {
-      hx.value = hole.x;
-      hy.value = hole.y;
-      hw.value = hole.width;
-      hh.value = hole.height;
-      hr.value = radius;
-    }
-    // holeKey 가 hole·radius 를 대신한다 — 매 렌더 새 객체라 그대로 넣으면 계속 돈다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, holeKey]);
+    if (!hole) return;
+    const { x, y, width, height } = hole;
+    frame.set({ left: x, top: y, width, height, borderRadius: round ? height / 2 : 18 });
+  }, [hole, round, frame]);
 
   const rootStyle = useAnimatedStyle(() => ({ opacity: shown.value }));
-  // 덮개 하나 — 구멍 둘레에 아주 두꺼운 테두리를 둘러 안쪽 모서리를 고리와 같은 반지름으로 깎는다.
-  // 두께가 화면 대각선보다 크면 구멍이 어디 있든 화면 끝까지 덮인다.
-  // 대각선이면 충분하다(예전엔 가로+세로라 더 컸다) — 덮개가 작을수록 다시 그리는 값이 싸다.
+  // 구멍 둘레에 화면 대각선만큼 두꺼운 테두리를 두른다. 덮개가 작을수록 다시 그리는 값이 싸다.
   const shroudWidth = Math.ceil(Math.hypot(screen.width, screen.height));
-  const shroudStyle = useAnimatedStyle(() => ({
-    left: hx.value - shroudWidth,
-    top: hy.value - shroudWidth,
-    width: hw.value + shroudWidth * 2,
-    height: hh.value + shroudWidth * 2,
-    borderWidth: shroudWidth,
-    borderRadius: hr.value + shroudWidth,
-  }));
-  const holeStyle = useAnimatedStyle(() => ({
-    left: hx.value,
-    top: hy.value,
-    width: hw.value,
-    height: hh.value,
-    borderRadius: hr.value,
-  }));
-  const ringStyle = useAnimatedStyle(() => ({
-    left: hx.value,
-    top: hy.value,
-    width: hw.value,
-    height: hh.value,
-    borderRadius: hr.value,
-  }));
+  const shroudStyle = useAnimatedStyle(() => {
+    const { left, top, width, height, borderRadius } = frame.value;
+    return {
+      left: left - shroudWidth,
+      top: top - shroudWidth,
+      width: width + shroudWidth * 2,
+      height: height + shroudWidth * 2,
+      borderWidth: shroudWidth,
+      borderRadius: borderRadius + shroudWidth,
+    };
+  });
+  const holeStyle = useAnimatedStyle(() => ({ ...frame.value }));
+  const ringStyle = useAnimatedStyle(() => ({ ...frame.value }));
   // 맥박은 투명도·크기만 바꾼다 — 자리·크기를 같은 스타일에 두면 끝없이 도는 동안 매 프레임 레이아웃을 다시 잰다(SOMA-847).
   const stepTextStyle = useAnimatedStyle(() => ({ opacity: stepShown.value }));
   const pulseStyle = useAnimatedStyle(() => ({
-    borderRadius: hr.value,
+    borderRadius: frame.value.borderRadius,
     opacity: (0.95 - pulse.value * 0.6) * stepShown.value,
     transform: [{ scale: 1 + pulse.value * 0.06 }],
   }));

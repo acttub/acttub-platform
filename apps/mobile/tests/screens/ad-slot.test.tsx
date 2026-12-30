@@ -1,11 +1,18 @@
 import { Linking } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { resetAdsOffForTest, turnOffAdsFor } from '@/lib/ads-off';
+import { turnOffAdsFor } from '@/lib/ads-off';
 import { api } from '@/lib/api';
 import { setFirstTimeState } from '@/lib/practice/first-time';
 
-const { AdSlot, resetAdSlotMemoryForTest, ageAdSlotFailuresForTest, NETWORK_FAILED_HOLD_MS } = jest.requireActual('@/components/ad-slot') as typeof import('@/components/ad-slot');
+// 모듈 안에 저장한 광고만 시험마다 비운다. React·기기·계정과 앱의 공유 상태는 그대로 둔다.
+for (const name of ['react', 'react-native', '@/lib/ads-off', '@/lib/practice/first-time']) {
+  const actual = jest.requireActual(name);
+  jest.doMock(name, () => actual);
+}
+type SlotModule = typeof import('@/components/ad-slot');
+let AdSlot: SlotModule['AdSlot'];
+let NETWORK_FAILED_HOLD_MS: number;
 
 // AdMob 초기화가 끝났는지(lib/ads-native isAdMobReady). 기본은 끝난 상태로 두고, 초기화 전을 보는 테스트만 false 로 바꾼다.
 let mockAdMobReady = true;
@@ -17,6 +24,7 @@ function setAdMobReady(next: boolean) {
 
 // 화면이 보이는지(useIsFocused). 기본은 보이는 상태, 숨은 화면을 보는 테스트만 false 로 바꾼다.
 let mockFocused = true;
+jest.mock('@/hooks/use-seen-once', () => jest.requireActual('@/hooks/use-seen-once'));
 jest.mock('expo-router/react-navigation', () => ({ useIsFocused: () => mockFocused }));
 
 const mockPush = jest.fn();
@@ -32,7 +40,7 @@ jest.mock('@/lib/ads-native', () => ({
     mockReadyListeners.add(listener);
     return () => mockReadyListeners.delete(listener);
   },
-  loadBannerModule: () => {
+  loadAdModule: () => {
     const { View } = jest.requireActual('react-native');
     return {
       BannerAd: (props: Record<string, unknown>) => <View testID="admob-banner" {...props} />,
@@ -40,9 +48,10 @@ jest.mock('@/lib/ads-native', () => ({
     };
   },
 }));
+let mockUserId = 'regular';
 let mockBirthDate: string | null = null;
 jest.mock('@/lib/auth', () => ({
-  useAuth: () => ({ user: { id: 'u1' }, profile: { me: mockBirthDate ? { profile: { birth_date: mockBirthDate } } : null } }),
+  useAuth: () => ({ user: { id: mockUserId }, profile: { me: mockBirthDate ? { profile: { birth_date: mockBirthDate } } : null } }),
 }));
 jest.mock('@/lib/api', () => ({
   api: { getAdSlot: jest.fn(), recordAdEvent: jest.fn(() => Promise.resolve()) },
@@ -57,15 +66,24 @@ const creative = (over: Record<string, unknown>) => ({
 
 let openURL: jest.SpyInstance;
 
+afterEach(() => jest.useRealTimers());
+
+/** 배너를 기다리는 시간을 넉넉히 넘긴다. 가짜 시계라 맥이 바빠도 결과가 같다. */
+const passTime = () => act(async () => jest.advanceTimersByTimeAsync(60_000));
+
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.clearAllMocks();
   openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   setFirstTimeState('practiced');
+  mockUserId = 'regular';
   mockBirthDate = null;
   mockAdMobReady = true;
   mockFocused = true;
   mockReadyListeners.clear();
-  resetAdSlotMemoryForTest();
+  jest.isolateModules(() => {
+    ({ AdSlot, NETWORK_FAILED_HOLD_MS } = jest.requireActual<SlotModule>('@/components/ad-slot'));
+  });
 });
 
 test('첫 사용자면 서버에 묻지 않고 아무것도 그리지 않는다', async () => {
@@ -153,9 +171,10 @@ test('서버 오류(게스트 403 등)면 칸을 비운다', async () => {
 // 11/2 폰 QA — 채워지지 않은 AdMob 배너가 빈 상자로 남아 화면 위에 빈 공간이 생겼다.
 test('NETWORK 배너가 정해진 시간 안에 안 채워지면 칸을 접는다', async () => {
   getAdSlot.mockResolvedValue({ kind: 'NETWORK', slot: 'community_list_top', size: 'LARGE_BANNER', width: 320, height: 100, ad: null });
-  const view = await render(<AdSlot slot="community_list_top" fillTimeoutMs={30} />);
+  const view = await render(<AdSlot slot="community_list_top" />);
   await screen.findByTestId('admob-banner');
-  await waitFor(() => expect(view.toJSON()).toBeNull());
+  await passTime();
+  expect(view.toJSON()).toBeNull();
 });
 
 // 11/3 사용자 「admob 이 안 올 때 pro 홍보 배너로 채우자」(SOMA-1030)
@@ -176,19 +195,20 @@ test('AdMob 이 실패하면 칸을 접지 않고 fallback 우리 앱 광고(Pro
 
 test('AdMob 이 시간 안에 안 채워져도 fallback 으로 채우고, fallback 이미지가 깨지면 그때 접는다', async () => {
   getAdSlot.mockResolvedValue({ kind: 'NETWORK', slot: 'community_list_top', size: 'LARGE_BANNER', width: 320, height: 100, ad: null, fallback: proFallback });
-  const view = await render(<AdSlot slot="community_list_top" fillTimeoutMs={30} />);
+  const view = await render(<AdSlot slot="community_list_top" />);
   await screen.findByTestId('admob-banner');
-  const image = await screen.findByTestId('ad-image');
+  await passTime();
+  const image = screen.getByTestId('ad-image');
   await act(async () => image.props.onError());
   await waitFor(() => expect(view.toJSON()).toBeNull());
 });
 
 test('NETWORK 배너가 채워지면 시간이 지나도 그대로 둔다', async () => {
   getAdSlot.mockResolvedValue({ kind: 'NETWORK', slot: 'community_list_top', size: 'LARGE_BANNER', width: 320, height: 100, ad: null });
-  await render(<AdSlot slot="community_list_top" fillTimeoutMs={30} />);
+  await render(<AdSlot slot="community_list_top" />);
   const banner = await screen.findByTestId('admob-banner');
   await act(async () => banner.props.onAdLoaded());
-  await act(async () => new Promise((r) => setTimeout(r, 80)));
+  await passTime();
   expect(screen.getByTestId('admob-banner')).toBeOnTheScreen();
 });
 
@@ -226,7 +246,7 @@ test('접힌 지 1분이 지나면 다시 그릴 때 처음부터 자리를 잡�
   await act(async () => banner.props.onAdFailedToLoad());
   await waitFor(() => expect(first.toJSON()).toBeNull());
   await first.unmount();
-  ageAdSlotFailuresForTest(NETWORK_FAILED_HOLD_MS + 1);
+  jest.setSystemTime(Date.now() + NETWORK_FAILED_HOLD_MS + 1);
   await render(<AdSlot slot="profile_top" />);
   expect(await screen.findByTestId('admob-banner')).toBeTruthy();
 });
@@ -295,26 +315,27 @@ test('숨은 화면에서는 광고를 미리 받기만 하고, 이미지가 떠
 test('숨은 화면에서는 AdMob 배너를 붙이지 않고 채움 시간도 재지 않다가, 보이면 붙인다', async () => {
   mockFocused = false;
   getAdSlot.mockResolvedValue({ kind: 'NETWORK', slot: 'home_top', size: 'BANNER', width: 320, height: 50, ad: null });
-  const view = await render(<AdSlot slot="home_top" fillTimeoutMs={30} />);
+  const view = await render(<AdSlot slot="home_top" />);
   await waitFor(() => expect(getAdSlot).toHaveBeenCalled());
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
+  await passTime();
   expect(screen.queryByTestId('admob-banner')).toBeNull();
   expect(view.toJSON()).not.toBeNull();
 
   mockFocused = true;
-  await view.rerender(<AdSlot slot="home_top" fillTimeoutMs={30} />);
+  await view.rerender(<AdSlot slot="home_top" />);
   expect(await screen.findByTestId('admob-banner')).toBeOnTheScreen();
 });
 
 test('방금 Pro 가 된 계정이면 이미 받은 광고도 바로 접는다 (1.2.0 QA 12/1)', async () => {
-  resetAdsOffForTest();
+  mockUserId = 'u1';
   getAdSlot.mockResolvedValue({
     kind: 'DIRECT', slot: 'archive_top', size: 'LARGE_BANNER', width: 320, height: 100,
     ad: creative({ image_url: 'https://cdn/a.png', advertiser_name: '한빛연기학원', link_url: 'https://example.com/hanbit' }),
   });
   await render(<AdSlot slot="archive_top" />);
   await screen.findByTestId('ad-image');
+  await act(async () => turnOffAdsFor('other'));
+  expect(screen.getByTestId('ad-image')).toBeOnTheScreen();
   await act(async () => turnOffAdsFor('u1'));
   expect(screen.queryByTestId('ad-image')).toBeNull();
-  resetAdsOffForTest();
 });

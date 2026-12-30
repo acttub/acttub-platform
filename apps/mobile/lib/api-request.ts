@@ -1,5 +1,6 @@
 import { translate } from './i18n.ts';
-import { newRequestId } from './request-id.ts';
+import { keptDrops, keptMode, keptRead } from './kept-reads.ts';
+import { attemptAfterFailure, attemptFor, newRequestId, type RequestAttempt } from './request-id.ts';
 import { consumeCoachStream, streamFailureAction, type ByteReader } from './coach-stream.ts';
 
 export class ApiError extends Error {
@@ -160,14 +161,18 @@ function copyPayload(payload: unknown): unknown {
 }
 
 export function friendlyError(status: number, body: unknown): string {
-  if (errorDetail(body) === 'client_contract_required') return translate('errors.clientContractRequired');
+  const detail = errorDetail(body);
+  if (detail === 'client_contract_required') return translate('errors.clientContractRequired');
+  // 서버의 파일 확인이 밀렸다(503). 서버가 불안정한 것이 아니라 잠시 뒤 다시 하면 된다.
+  if (detail === 'photo_check_busy') return translate('errors.photoBusy');
+  if (detail === 'video_check_busy') return translate('errors.videoBusy');
   switch (status) {
     case 401:
       return translate('errors.sessionExpired');
     case 403:
       // 탈퇴한 계정은 "권한이 없다" 가 아니라 계정이 사라진 것이다. 그대로 두면
       // 왜 아무것도 안 되는지 알 수 없다.
-      return errorDetail(body) === 'account_deactivated'
+      return detail === 'account_deactivated'
         ? translate('errors.withdrawn')
         : translate('errors.forbidden');
     case 413:
@@ -182,11 +187,8 @@ export function friendlyError(status: number, body: unknown): string {
     case 503:
     case 504:
       return translate('errors.unstable');
-    default: {
-      const detail = errorDetail(body);
-      if (typeof detail === 'string') return detail;
-      return translate('errors.generic', { status });
-    }
+    default:
+      return typeof detail === 'string' ? detail : translate('errors.generic', { status });
   }
 }
 
@@ -223,6 +225,18 @@ export function errorStatus(error: unknown): number | null {
   if (error === null || typeof error !== 'object') return null;
   const status = (error as { status?: unknown }).status;
   return typeof status === 'number' ? status : null;
+}
+
+/**
+ * 서버 오류를 화면이 가르는 종류로 바꾸는 함수를 만든다. 표에서 「상태 코드」(`403 message_blocked`) → 「상태」(`403`) → 「코드」 차례로
+ * 찾고, 없으면 `other` 다.
+ */
+export function failures<const Kind extends string>(table: Record<string, Kind>): (error: unknown) => Kind | 'other' {
+  return (error) => {
+    const [status, code] = [errorStatus(error), errorCode(error)];
+    const key = [`${status} ${code}`, `${status}`, `${code}`].find((name) => Object.hasOwn(table, name));
+    return key ? table[key] : 'other';
+  };
 }
 
 /** 연결 실패로 본다 — 끊겼거나(NetworkError) 상태가 없거나 서버 5xx. 시간 초과·취소(RequestAbortError)는 아니다. */
@@ -306,6 +320,11 @@ function attemptSignal(
   };
 }
 
+/** 받은 글 그대로. 남겨 둘 때(lib/kept-reads) 다시 글로 바꾸지 않는다. */
+const rawTexts = new WeakMap<object, string>();
+const textOf = (payload: unknown): string =>
+  (payload !== null && typeof payload === 'object' ? rawTexts.get(payload) : undefined) ?? JSON.stringify(payload);
+
 async function readPayload(response: Response): Promise<unknown> {
   if (response.status === 204) return undefined;
   let text: string;
@@ -319,7 +338,9 @@ async function readPayload(response: Response): Promise<unknown> {
   }
   if (!text) return undefined;
   try {
-    return JSON.parse(text) as unknown;
+    const payload = JSON.parse(text) as unknown;
+    if (payload !== null && typeof payload === 'object') rawTexts.set(payload, text);
+    return payload;
   } catch {
     return text;
   }
@@ -579,15 +600,19 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
       path,
       JSON.stringify(init.headers ?? null),
     ].join('|');
-    const existing = inflightGets.get(key);
-    if (existing) return existing.then((payload) => copyPayload(payload) as T);
-    const pending = requestOnce<T>(path, init, options, retried, originalAuthSessionEpoch);
-    inflightGets.set(key, pending);
-    const clear = () => {
-      if (inflightGets.get(key) === pending) inflightGets.delete(key);
+    const ask = () => {
+      // 쓰기 앞에 보낸 요청에는 얹히지 않는다. 옛 답을 쓰기 뒤의 답으로 알고 남기게 된다.
+      const shared = `${key}|${keptDrops()}`;
+      const existing = inflightGets.get(shared);
+      if (existing) return existing.then((payload) => copyPayload(payload) as T);
+      const pending = requestOnce<T>(path, init, options, retried, originalAuthSessionEpoch);
+      inflightGets.set(shared, pending);
+      const clear = () => void inflightGets.delete(shared);
+      pending.then(clear, clear);
+      return pending;
     };
-    pending.then(clear, clear);
-    return pending;
+    const how = keptMode();
+    return how ? keptRead(how, key, path, ask, textOf) : ask();
   }
 
   async function requestOnce<T>(
@@ -916,5 +941,24 @@ export function createApiRequestClient(dependencies: ApiRequestDependencies) {
     request,
     postIdempotent,
     postIdempotentStream,
+  };
+}
+
+/**
+ * 답을 못 받은 요청을 다시 보내도 서버에 둘이 생기지 않게 보낸다. 같은 본문이면 같은 `request_id` 를 붙이고, 답을 받으면 잊는다.
+ * 화면이 `useState(createOnceSender)` 로 하나 들고 쓴다.
+ */
+export function createOnceSender() {
+  let attempt: RequestAttempt | null = null;
+  return async <Body extends object, Answer>(body: Body, send: (body: Body & { request_id: string }) => Promise<Answer>): Promise<Answer> => {
+    attempt = attemptFor(attempt, JSON.stringify(body), newRequestId);
+    try {
+      const answer = await send({ ...body, request_id: attempt.requestId });
+      attempt = null;
+      return answer;
+    } catch (error) {
+      attempt = attemptAfterFailure(attempt, errorStatus(error));
+      throw error;
+    }
   };
 }

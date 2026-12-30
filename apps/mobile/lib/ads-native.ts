@@ -3,6 +3,17 @@
  * iOS ATT 는 따로 묻지 않는다 — app/_layout 이 Meta SDK 초기화(ATT 요청 포함)를 끝낸 뒤 이 함수를 부른다.
  */
 import { adRequestConfigFor, type AdRequestConfig } from './ads.ts';
+import { createChangeListeners } from './home-changes.ts';
+
+/** Expo Go와 네이티브 모듈이 없는 빌드에서도 광고 없이 앱이 계속 돈다. */
+export function loadAdModule(): typeof import('react-native-google-mobile-ads') | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('react-native-google-mobile-ads');
+  } catch {
+    return null;
+  }
+}
 
 let started: Promise<void> | null = null;
 
@@ -11,21 +22,10 @@ let started: Promise<void> | null = null;
  * 칸이 접혔다가, 다시 그려질 때 광고가 들어오며 아래 카드를 밀어냈다(11/3 폰 QA). 광고 칸은 이 값이 true 가 된 뒤에 배너를 붙인다.
  */
 let ready = false;
-const readyListeners = new Set<() => void>();
-export function isAdMobReady(): boolean {
-  return ready;
-}
-export function subscribeAdMobReady(listener: () => void): () => void {
-  readyListeners.add(listener);
-  return () => {
-    readyListeners.delete(listener);
-  };
-}
-function markReady() {
-  if (ready) return;
-  ready = true;
-  readyListeners.forEach((listener) => listener());
-}
+const { subscribe: subscribeAdMobReady, notify } = createChangeListeners();
+export { subscribeAdMobReady };
+export const isAdMobReady = () => ready;
+
 /** 프로필을 받기 전 기본값 — 청소년 기준(G·미성년·비맞춤). */
 let current: AdRequestConfig = adRequestConfigFor(null, '1970-01-01');
 
@@ -51,8 +51,8 @@ export async function setAdRequestConfig(next: AdRequestConfig): Promise<void> {
   if (!started) return;
   try {
     await started;
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    await applyRequestConfiguration(require('react-native-google-mobile-ads').default());
+    const mobileAds = loadAdModule()?.default();
+    if (mobileAds) await applyRequestConfiguration(mobileAds);
   } catch {
     // 네이티브 모듈 없음 — 무시
   }
@@ -62,31 +62,18 @@ export function initAdMob(): Promise<void> {
   if (started) return started;
   started = (async () => {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const module = require('react-native-google-mobile-ads');
-      const mobileAds = module.default();
+      const mobileAds = loadAdModule()?.default();
+      if (!mobileAds) return;
       await applyRequestConfiguration(mobileAds);
       await mobileAds.initialize();
     } catch {
       // 네이티브 모듈 없음(Expo Go·웹·테스트) 또는 초기화 실패 — 광고 없이 앱은 그대로 돈다
     } finally {
-      markReady();
+      if (!ready) {
+        ready = true;
+        notify();
+      }
     }
   })();
   return started;
 }
-
-/** AdMob 배너 컴포넌트와 규격. 모듈이 없으면 null — 칸을 비운다. */
-export function loadBannerModule(): {
-  BannerAd: React.ComponentType<Record<string, unknown>>;
-  BannerAdSize: Record<string, string>;
-} | null {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const module = require('react-native-google-mobile-ads');
-    return { BannerAd: module.BannerAd, BannerAdSize: module.BannerAdSize };
-  } catch {
-    return null;
-  }
-}
-

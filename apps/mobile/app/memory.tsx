@@ -1,30 +1,27 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
-import { api, type MemoryField, type MemoryItem } from '@/lib/api';
-import {
-  MEMORY_FIELDS,
-  MEMORY_VALUE_MAX,
-  memoryValueTooLong,
-} from '@/lib/practice/memory';
 import { Button } from '@/components/ui/buttons';
 import { InlineEmpty } from '@/components/ui/inline-empty';
-import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
+import { SkeletonRows } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { TextField } from '@/components/ui/text-field';
+import { Screen } from '@/components/ui/screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useLoad } from '@/hooks/use-load';
+import { api, type MemoryField } from '@/lib/api';
 import { translate } from '@/lib/i18n';
-import { SkeletonRows } from '@/components/ui/skeleton';
+import { MEMORY_VALUE_MAX, memoryFields, memoryValueTooLong } from '@/lib/practice/memory';
+import { runTask } from '@/lib/run-task';
 
 /**
  * 코치가 나에 대해 기억하는 것 — 배우가 보고 고치는 화면.
  *
- * 코치는 확인 연습 1·3·6·9회에 대화에서 알아낸 것을 여기에 쌓고, 다음 연습을 시작할 때
+ * 코치는 연습이 끝날 때마다 대화에서 알아낸 것을 여기에 쌓고, 다음 연습을 시작할 때
  * 이걸 읽는다. 그래서 **틀린 내용을 되돌릴 수 있는 유일한 자리**가 이 화면이다.
  * 없으면 잘못 적힌 기억이 이후 모든 대화의 전제로 남는다.
  *
@@ -33,121 +30,73 @@ import { SkeletonRows } from '@/components/ui/skeleton';
  * - **누가 적었는지** — 내가 고친 칸은 코치가 다시 덮지 않는다는 걸 알아야
  *   고치는 의미가 생긴다.
  *
- * 성별·나이는 0.1.0에서 프로필로 옮겼다(practice.memory) — 코치는 그것을 추론하지 않고, 이
- * 화면은 연습에서 나온 넷(목표·막히는 지점·화법 둘)만 다룬다. 값은 1,000자까지다.
+ * 성별·나이는 0.1.0에서 프로필로 옮겼다(practice.memory) — 코치는 그것을 추론하지 않는다. 값은 1,000자까지다.
  */
-
-const FIELDS: { field: MemoryField; label: string; hint: string; placeholder: string }[] = MEMORY_FIELDS.map((field) => ({
-  field,
-  label: translate(`memory.fields.${field}.label`),
-  hint: translate(`memory.fields.${field}.hint`),
-  placeholder: translate(`memory.fields.${field}.ph`),
-}));
 
 export default function MemoryScreen() {
   const router = useRouter();
-  const [items, setItems] = useState<Record<string, MemoryItem>>({});
+  const { confirm, alert, dialog } = useAppDialog();
+  const { data: items, error, reload, setData } = useLoad('memory', async () => {
+    const { items } = await api.actorMemory();
+    return Object.fromEntries(items.map((item) => [item.field, item]));
+  });
+  // 고친 칸만 따로 둔다. 저장할 때 앞뒤 공백을 잘라도 입력 중인 글은 바꾸지 않는다.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [savedField, setSavedField] = useState<string | null>(null);
-  const { confirm, alert, dialog } = useAppDialog();
+  const filled = Object.keys(items ?? {});
+  const hasAny = filled.length > 0;
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadFailed(false);
-    try {
-      const res = await api.actorMemory();
-      const next: Record<string, MemoryItem> = {};
-      for (const item of res.items) next[item.field] = item;
-      setItems(next);
-      setDrafts(Object.fromEntries(res.items.map((i) => [i.field, i.value])));
-    } catch {
-      setLoadFailed(true);
-    } finally {
-      setLoading(false);
+  const failed = (title: string) => (error: unknown) =>
+    void alert({ title: translate(title), message: error instanceof Error ? error.message : translate('common.tryLater') });
+
+  const save = (field: MemoryField, draft: string) => {
+    const value = draft.trim();
+    if (!value) return;
+    if (memoryValueTooLong(value)) {
+      void alert({ title: translate('memory.saveFailTitle'), message: translate('memory.tooLong') });
+      return;
     }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const save = useCallback(
-    async (field: MemoryField) => {
-      const value = (drafts[field] ?? '').trim();
-      if (!value) return;
-      if (memoryValueTooLong(value)) {
-        void alert({ title: translate('memory.saveFailTitle'), message: translate('memory.tooLong') });
-        return;
-      }
-      setSaving(field);
-      try {
+    setSaving(field);
+    void runTask(
+      async () => {
         const saved = await api.saveActorMemory(field, value);
-        setItems((prev) => ({ ...prev, [field]: saved }));
+        setData((prev) => ({ ...prev, [field]: saved }));
         setSavedField(field);
         setTimeout(() => setSavedField(null), 1500);
-      } catch (err) {
-        void alert({
-          title: translate('memory.saveFailTitle'),
-          message: err instanceof Error ? err.message : translate('common.tryLater'),
-        });
-      } finally {
-        setSaving(null);
-      }
-    },
-    [drafts, alert],
-  );
+      },
+      failed('memory.saveFailTitle'),
+      () => setSaving(null),
+    );
+  };
 
-  const removeOne = useCallback(
-    async (field: MemoryField, label: string) => {
-      const ok = await confirm({
-        title: translate('memory.deleteOneTitle', { label }),
-        message: translate('memory.deleteOneMsg'),
-        confirmLabel: translate('memory.deleteOneConfirm'),
-        destructive: true,
-      });
-      if (!ok) return;
-      try {
+  const remove = async (field?: MemoryField) => {
+    const ok = await confirm({
+      title: field
+        ? translate('memory.deleteOneTitle', { label: translate(`memory.fields.${field}.label`) })
+        : translate('memory.deleteAllTitle'),
+      message: translate(field ? 'memory.deleteOneMsg' : 'memory.deleteAllMsg'),
+      confirmLabel: translate(field ? 'memory.deleteOneConfirm' : 'memory.deleteAllConfirm'),
+      destructive: true,
+    });
+    if (!ok) return;
+    await runTask(async () => {
+      if (field) {
         await api.deleteActorMemory(field);
-        setItems((prev) => {
+        setData((prev) => {
           const next = { ...prev };
           delete next[field];
           return next;
         });
         setDrafts((prev) => ({ ...prev, [field]: '' }));
-      } catch (err) {
-        void alert({
-          title: translate('memory.deleteFailTitle'),
-          message: err instanceof Error ? err.message : translate('common.tryLater'),
-        });
+      } else {
+        await api.deleteAllActorMemory();
+        setData(() => ({}));
+        setDrafts({});
       }
-    },
-    [confirm, alert],
-  );
+    }, failed('memory.deleteFailTitle'));
+  };
 
-  const removeAll = useCallback(async () => {
-    const ok = await confirm({
-      title: translate('memory.deleteAllTitle'),
-      message: translate('memory.deleteAllMsg'),
-      confirmLabel: translate('memory.deleteAllConfirm'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await api.deleteAllActorMemory();
-      setItems({});
-      setDrafts({});
-    } catch (err) {
-      void alert({
-        title: translate('memory.deleteFailTitle'),
-        message: err instanceof Error ? err.message : translate('common.tryLater'),
-      });
-    }
-  }, [confirm, alert]);
-
-  const hasAny = Object.keys(items).length > 0;
   const intro = (
     <Text style={styles.screenHint}>
       {translate('memory.introBody')}
@@ -158,15 +107,14 @@ export default function MemoryScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <NavHeader title={translate('memory.screenTitle')} left={<NavBackButton onPress={() => router.back()} />} />
-      {loadFailed ? (
+    <Screen title={translate('memory.screenTitle')} edges={['top']}>
+      {error ? (
         <StatusScreen
           title={translate('memory.loadFailTitle')}
           body={translate('memory.loadFailBody')}
-          primary={{ label: translate('common.retry'), onPress: () => void load() }}
+          primary={{ label: translate('common.retry'), onPress: () => void reload() }}
         />
-      ) : loading ? (
+      ) : !items ? (
         <>
           {intro}
           <SkeletonRows count={3} avatar={false} />
@@ -176,9 +124,10 @@ export default function MemoryScreen() {
           {intro}
           {!hasAny && <InlineEmpty title={translate('memory.emptyTitle')} description={translate('memory.emptyBody')} />}
 
-          {FIELDS.map(({ field, label, hint, placeholder }) => {
+          {memoryFields(filled).map((field) => {
+            const label = translate(`memory.fields.${field}.label`);
             const item = items[field];
-            const draft = drafts[field] ?? '';
+            const draft = drafts[field] ?? item?.value ?? '';
             const dirty = draft.trim() !== (item?.value ?? '');
             return (
               <View key={field} style={styles.card}>
@@ -192,13 +141,13 @@ export default function MemoryScreen() {
                     <Text style={styles.tagEmpty}>{translate('memory.tagEmpty')}</Text>
                   )}
                 </View>
-                <Text style={styles.hint}>{hint}</Text>
+                <Text style={styles.hint}>{translate(`memory.fields.${field}.hint`)}</Text>
 
                 <TextField
                   style={styles.input}
                   value={draft}
                   onChangeText={(t) => setDrafts((d) => ({ ...d, [field]: t }))}
-                  placeholder={placeholder}
+                  placeholder={translate(`memory.fields.${field}.ph`)}
                   accessibilityLabel={label}
                   multiline
                   maxLength={MEMORY_VALUE_MAX}
@@ -220,7 +169,7 @@ export default function MemoryScreen() {
 
                 <View style={styles.actions}>
                   {!!item && (
-                    <Pressable onPress={() => void removeOne(field, label)} hitSlop={8}>
+                    <Pressable onPress={() => void remove(field)} hitSlop={8}>
                       <Text style={styles.removeText}>{translate('memory.remove')}</Text>
                     </Pressable>
                   )}
@@ -232,7 +181,7 @@ export default function MemoryScreen() {
                     loading={saving === field}
                     loadingLabel={translate('loadingText.saving')}
                     disabled={!dirty || !draft.trim()}
-                    onPress={() => void save(field)}
+                    onPress={() => save(field, draft)}
                   />
                 </View>
               </View>
@@ -248,19 +197,18 @@ export default function MemoryScreen() {
           </View>
 
           {hasAny && (
-            <Pressable style={styles.removeAll} onPress={() => void removeAll()}>
+            <Pressable style={styles.removeAll} onPress={() => void remove()}>
               <Text style={styles.removeAllText}>{translate('memory.removeAll')}</Text>
             </Pressable>
           )}
         </KeyboardAwareScroll>
       )}
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   screenHint: { ...type.body2, color: palette.textSub },
   bold: { ...type.body2Bold, color: palette.text },
   list: { padding: space.gutter, paddingTop: space[2], paddingBottom: space[10], gap: space[4] },

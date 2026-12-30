@@ -1,3 +1,5 @@
+import { createHandoff } from '../handoff.ts';
+
 /**
  * 새 연습 준비 화면이 받을 영상 하나(A8). 보관함에서 고르거나, 새로 찍거나, 갤러리에서 고른다.
  *
@@ -18,16 +20,12 @@ export type PickedVideo = {
   source?: 'record';
 };
 
-let picked: PickedVideo | null = null;
-
-export function setPickedVideo(video: PickedVideo): void {
-  picked = video;
-}
-
-/** 비우지 않고 들여다본다 — 준비 화면이 다시 그릴 때. */
-export function peekPickedVideo(): PickedVideo | null {
-  return picked;
-}
+export const {
+  set: setPickedVideo,
+  peek: peekPickedVideo,
+  take: takePickedVideo,
+  clear: clearPickedVideo,
+} = createHandoff<PickedVideo>();
 
 /**
  * 준비 화면이 처음 그릴 영상. 다음 테이크(이어하기)는 늘 빈 영상 상자에서 시작한다 — 전에 얹혀 남은 영상이
@@ -35,20 +33,6 @@ export function peekPickedVideo(): PickedVideo | null {
  * 넘긴 영상을 그대로 받는다(꺼내는 건 화면이 포커스될 때 takePickedVideo 가 한다).
  */
 export function initialPickedVideo(continuing: boolean): PickedVideo | null {
-  if (continuing) {
-    picked = null;
-    return null;
-  }
-  return picked;
-}
-
-/** 꺼내며 비운다. */
-export function takePickedVideo(): PickedVideo | null {
-  const v = picked;
-  picked = null;
-  return v;
-}
-
-export function clearPickedVideo(): void {
-  picked = null;
+  if (continuing) clearPickedVideo();
+  return peekPickedVideo();
 }

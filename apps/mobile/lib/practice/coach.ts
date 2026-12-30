@@ -1,6 +1,7 @@
-import { errorCode, errorStatus, isOfflineError } from '../api-request.ts';
+import { errorStatus, failures, isOfflineError } from '../api-request.ts';
+import type { api } from '@/lib/api';
 import { translate } from '../i18n.ts';
-import type { CoachConversation, CoachMessage, CoachReplyBody, CoachStreamCallbacks, CoachTurnResult, PracticeDetail, PracticeNote } from './types.ts';
+import type { CoachConversation, CoachMessage, CoachReplyBody, CoachStreamCallbacks, CoachTurnResult } from './types.ts';
 import { COACH_ANSWER_MAX } from './types.ts';
 import { readOptionalPracticeNote } from './note.ts';
 import { readableText } from './readable-text.ts';
@@ -12,12 +13,7 @@ import { readableText } from './readable-text.ts';
  */
 export const COACH_END_WORD = '그만';
 
-type CoachSessionApi = {
-  getPractice: (id: string) => Promise<PracticeDetail>;
-  getConversation: (id: string) => Promise<CoachConversation>;
-  getPracticeNote: (id: string) => Promise<PracticeNote>;
-  startConversation: (id: string, requestId: string, stream?: CoachStreamCallbacks) => Promise<CoachTurnResult>;
-};
+type CoachSessionApi = Pick<typeof api, 'getPractice' | 'getConversation' | 'getPracticeNote' | 'startConversation'>;
 
 /**
  * 화면 재진입은 서버의 대화 id로 복원한다. 닫힌 대화에 start를 보내지 않는다.
@@ -32,10 +28,7 @@ export async function loadCoachSession(api: CoachSessionApi, practiceId: string,
   if (!isClosed(conversation) && !conversation.messages.some((m) => m.role === 'coach')) {
     return api.startConversation(practiceId, requestId, stream);
   }
-  let note: PracticeNote | null = null;
-  if (isClosed(conversation)) {
-    note = await readOptionalPracticeNote(api.getPracticeNote, practiceId);
-  }
+  const note = isClosed(conversation) ? await readOptionalPracticeNote(api.getPracticeNote, practiceId) : null;
   return { conversation, message: null, note };
 }
 
@@ -48,7 +41,7 @@ export type CoachInput = {
 
 export function canSendAnswer(input: CoachInput): boolean {
   const text = input.text.trim();
-  return Boolean(text && !input.waiting && !input.closed && input.conversationId) && text.length <= COACH_ANSWER_MAX && readableText(text);
+  return Boolean(text && !input.waiting && !input.closed && input.conversationId) && !answerTooLong(text) && readableText(text);
 }
 
 /** 서버가 422로 막기 전에 화면이 먼저 막는다. */
@@ -96,6 +89,11 @@ export function orderedMessages(conversation: Pick<CoachConversation, 'messages'
   return [...conversation.messages].sort((a, b) => a.turn_index - b.turn_index);
 }
 
+/** 말풍선으로 그릴 말. 「마치기」가 보낸 끝 신호는 배우가 쓴 말이 아니라 뺀다(10/26). */
+export function visibleMessages(conversation: Pick<CoachConversation, 'messages'>): CoachMessage[] {
+  return orderedMessages(conversation).filter((m) => m.role === 'coach' || m.text.trim() !== COACH_END_WORD);
+}
+
 /**
  * 질문 대화의 답 버튼(pen 「질문 대화」 예시 답 칩). 서버가 지금 질문에 맞춰 준 예시 답 1~2개 뒤에 「잘 모르겠어요」를 둔다.
  * 고정 「맞아요·아니요」는 코치가 "A예요, B예요?"로 물어도 같아서 뺐다. 목적별 코칭은 purpose.choices 를 그대로 쓰므로 여기서는 비운다.
@@ -110,60 +108,39 @@ export function answerChoices(conversation: CoachConversation | null, opts: { bu
   return [...examples.filter((label) => label !== unsure), unsure];
 }
 
-export type CoachFailure =
-  /** 다른 요청이 먼저 반영됐다. 입력을 보존하고 최신 대화를 다시 읽는다. */
-  | { kind: 'conflict' }
-  /** 대화가 닫혔다. 다시 코칭하려면 새 회차다. */
-  | { kind: 'closed' }
-  /** 분석이 아직 쓸 수 없다. */
-  | { kind: 'not_ready' }
-  /** 응답 상한에 가까워 더 이어 갈 수 없다(대화 이어하기). */
-  | { kind: 'limit_reached' }
-  /** 옛 갈래·연기가 아니어서 끊긴 대화는 이어 갈 수 없다(대화 이어하기). */
-  | { kind: 'not_resumable' }
-  | { kind: 'fingerprint_mismatch' }
-  | { kind: 'too_long' }
-  /** 허용 범위 밖 글자(결합 기호를 쌓은 글 등)가 섞였다. */
-  | { kind: 'unreadable' }
-  | { kind: 'offline' }
-  | { kind: 'other' };
+const failureByCode = failures({
+  conversation_conflict: 'conflict', // 다른 곳이 먼저 답했다. 입력을 남겨 두고 최신 대화를 다시 읽는다.
+  conversation_closed: 'closed', // 닫힌 대화로 돌아가면 새 회차로 이어 간다.
+  analysis_not_ready: 'not_ready',
+  conversation_limit_reached: 'limit_reached', // 응답 상한에 가깝다.
+  conversation_not_resumable: 'not_resumable', // 옛 갈래·연기가 아니어서 끊긴 대화다.
+  request_fingerprint_mismatch: 'fingerprint_mismatch',
+  unreadable_text: 'unreadable', // 결합 기호를 쌓은 글 등
+});
+
+const failureText = {
+  conflict: 'coach.conflict',
+  closed: 'coach.closed',
+  not_ready: 'coach.notReady',
+  limit_reached: 'coach.continueLimit',
+  not_resumable: 'coach.continueNotResumable',
+  too_long: 'coach.answerTooLong',
+  unreadable: 'coach.answerUnreadable',
+  fingerprint_mismatch: 'errors.requestChanged',
+  offline: 'coach.offline',
+  other: 'coach.sendFail',
+} as const;
+
+export type CoachFailure = { kind: keyof typeof failureText };
 
 export function coachFailure(error: unknown): CoachFailure {
-  const code = errorCode(error);
-  const status = errorStatus(error);
-  if (code === 'conversation_conflict') return { kind: 'conflict' };
-  if (code === 'conversation_closed') return { kind: 'closed' };
-  if (code === 'analysis_not_ready') return { kind: 'not_ready' };
-  if (code === 'conversation_limit_reached') return { kind: 'limit_reached' };
-  if (code === 'conversation_not_resumable') return { kind: 'not_resumable' };
-  if (code === 'request_fingerprint_mismatch') return { kind: 'fingerprint_mismatch' };
-  if (code === 'unreadable_text') return { kind: 'unreadable' };
-  if (status === 422) return { kind: 'too_long' };
-  if (isOfflineError(error)) return { kind: 'offline' };
-  return { kind: 'other' };
+  // 422여도 서버가 요청 번호 충돌·허용하지 않는 글자를 알려 주면 그 까닭이 먼저다.
+  const kind = failureByCode(error);
+  if (kind !== 'other') return { kind };
+  if (errorStatus(error) === 422) return { kind: 'too_long' };
+  return { kind: isOfflineError(error) ? 'offline' : 'other' };
 }
 
 export function coachFailureMessage(failure: CoachFailure): string {
-  switch (failure.kind) {
-    case 'conflict':
-      return translate('coach.conflict');
-    case 'closed':
-      return translate('coach.closed');
-    case 'not_ready':
-      return translate('coach.notReady');
-    case 'limit_reached':
-      return translate('coach.continueLimit');
-    case 'not_resumable':
-      return translate('coach.continueNotResumable');
-    case 'too_long':
-      return translate('coach.answerTooLong');
-    case 'unreadable':
-      return translate('coach.answerUnreadable');
-    case 'fingerprint_mismatch':
-      return translate('errors.requestChanged');
-    case 'offline':
-      return translate('coach.offline');
-    default:
-      return translate('coach.sendFail');
-  }
+  return translate(failureText[failure.kind]);
 }

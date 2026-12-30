@@ -64,6 +64,14 @@ test('대본의 장면·지문·대사를 순서대로 보여 준다', async () 
   expect(screen.getByText('응, 늦어서 미안해.')).toBeOnTheScreen();
 });
 
+test('수백 줄 대본은 처음에 앞쪽만 그린다', async () => {
+  await openFixtureScript(scriptDetail(Array.from({ length: 400 }, (_, i) => ['dialogue', i % 2 ? '서연' : '민재', `대사 ${i + 1}`] as const) as never));
+  await render(<ReadingFull />);
+
+  expect(screen.getByText('대사 1')).toBeOnTheScreen();
+  expect(screen.getAllByText(/^대사 \d+$/).length).toBeLessThan(100);
+});
+
 test('대사 줄을 눌러 글을 고치면 서버에 고친 글만 보내고 고친 대본을 다시 그린다', async () => {
   const fixed = scriptDetail([...TWO_ROLE_LINES.slice(0, 3), ['dialogue', '서연', '응, 늦어서 정말 미안해.'], TWO_ROLE_LINES[4]]);
   const { server } = await openFixtureScript();

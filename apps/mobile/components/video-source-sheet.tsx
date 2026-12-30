@@ -15,7 +15,7 @@ export type VideoSourceOption = {
 
 /**
  * 새 연습 준비에서 영상 상자를 누르면 뜨는 작은 드롭다운 메뉴(SOMA-656). 보관함·촬영·갤러리 중 어디서 영상을 가져올지 고른다.
- * 줄을 누르면 메뉴를 닫고 그 갈래를 연다 — 여는 쪽(화면)이 메뉴가 닫힌 뒤에 다음 창을 띄운다.
+ * 줄을 누르면 메뉴를 닫고 그 갈래를 연다 — 여는 쪽(화면)이 메뉴가 닫힌 뒤(onDismissed)에 다음 창을 띄운다.
  */
 export function VideoSourceSheet({
   visible,
@@ -23,6 +23,7 @@ export function VideoSourceSheet({
   sub,
   options,
   onClose,
+  onDismissed,
   anchor,
 }: {
   visible: boolean;
@@ -30,12 +31,12 @@ export function VideoSourceSheet({
   sub: string;
   options: VideoSourceOption[];
   onClose: () => void;
+  onDismissed: () => void;
   /** 누른 영상 상자 근처 점(화면 좌표). 없으면 오른쪽 위. */
   anchor?: MenuAnchor;
 }) {
-  if (!visible) return null;
   return (
-    <AnchoredMenu anchor={anchor} width={300} estimatedHeight={options.length * 56 + 64} onClose={onClose}>
+    <AnchoredMenu visible={visible} anchor={anchor} width={300} estimatedHeight={options.length * 56 + 64} onClose={onClose} onDismissed={onDismissed}>
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.sub}>{sub}</Text>
       {options.map((option) => (

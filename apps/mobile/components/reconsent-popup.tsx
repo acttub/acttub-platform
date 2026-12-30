@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ConsentRow } from '@/components/consent-row';
+import { ConsentRow, useConsentChoices } from '@/components/consent-row';
 import { Markdown } from '@/components/markdown';
 import { PrimaryButton, SecondaryButton, TextButton } from '@/components/ui/buttons';
 import { palette } from '@/constants/palette';
@@ -19,20 +19,9 @@ import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
 import { SkeletonBlock, SkeletonGroup } from '@/components/ui/skeleton';
 import { api, type ConsentEntryDocument } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import {
-  canSubmitConsentDecisions,
-  MARKETING_TYPES,
-  documentsForConsentEntry,
-  submitConsentDecisions,
-  type ConsentChoice,
-} from '@/lib/consent-entry-submission';
+import { documentsForConsentEntry, requiredFirst, submitConsentDecisions } from '@/lib/consent-entry-submission';
 import { translate as t } from '@/lib/i18n';
-import {
-  entryMarketingDecisions,
-  marketingDecisionNotice,
-  shouldNoticeEntryDecisions,
-} from '@/lib/marketing-consent';
-import { showMarketingNotice } from '@/lib/marketing-notice';
+import { isMarketingConsent } from '@/lib/marketing-consent';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -40,12 +29,8 @@ function errorMessage(error: unknown, fallback: string): string {
 
 /** 줄 끝 표시(pen S4.8) — 필수는 「(바뀜)」, 광고성 정보는 「(광고)」. */
 function consentSuffix(document: ConsentEntryDocument): string {
-  if (MARKETING_TYPES.includes(document.type)) return ` ${t('consent.adSuffix')}`;
+  if (isMarketingConsent(document.type)) return ` ${t('consent.adSuffix')}`;
   return document.required ? ` ${t('consent.changedSuffix')}` : '';
-}
-
-function requiredFirst(documents: ConsentEntryDocument[]): ConsentEntryDocument[] {
-  return [...documents.filter((d) => d.required), ...documents.filter((d) => !d.required)];
 }
 
 /**
@@ -66,9 +51,8 @@ export function ReconsentPopup({ visible }: { visible: boolean }) {
   const [documents, setDocuments] = useState<ConsentEntryDocument[]>(() =>
     entry ? requiredFirst(documentsForConsentEntry(entry)) : [],
   );
-  const [choices, setChoices] = useState<Record<string, ConsentChoice>>({});
+  const { choices, choose, reset, busy, setBusy, canProceed, notifyMarketing } = useConsentChoices(documents);
   const [completedDocumentIds, setCompletedDocumentIds] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
   const [verificationOnly, setVerificationOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openDocument, setOpenDocument] = useState<ConsentEntryDocument | null>(null);
@@ -76,25 +60,14 @@ export function ReconsentPopup({ visible }: { visible: boolean }) {
   useEffect(() => {
     if (!entry) return;
     setDocuments(requiredFirst(documentsForConsentEntry(entry)));
-    setChoices({});
+    reset();
     setCompletedDocumentIds(new Set());
     setVerificationOnly(false);
     setError(null);
-  }, [entry]);
+  }, [entry, reset]);
 
-  const choiceMap = useMemo(() => new Map(Object.entries(choices)), [choices]);
-  const canProceed = canSubmitConsentDecisions(documents, choiceMap);
   const locked = (id: string) => busy || completedDocumentIds.has(id);
-
-  const toggleDocument = (document: ConsentEntryDocument) => {
-    if (locked(document.id)) return;
-    setChoices((current) => {
-      const next = { ...current };
-      if (current[document.id] === 'granted') delete next[document.id];
-      else next[document.id] = 'granted';
-      return next;
-    });
-  };
+  const hasRequired = documents.some((d) => d.required);
 
   const verifyAgain = () => {
     refreshConsentEntry().catch((cause) => setError(errorMessage(cause, t('consent.verifyFail'))));
@@ -105,7 +78,7 @@ export function ReconsentPopup({ visible }: { visible: boolean }) {
     setError(null);
     const result = await submitConsentDecisions({
       documents,
-      choices: choiceMap,
+      choices,
       completedDocumentIds,
       recordDecision: (documentId, action) => api.recordConsent(documentId, action),
       refreshEntry: refreshConsentEntry,
@@ -113,19 +86,9 @@ export function ReconsentPopup({ visible }: { visible: boolean }) {
     setCompletedDocumentIds(new Set(result.completedDocumentIds));
     if (result.kind === 'partial') {
       setError(t('consent.partialFail'));
-      setChoices((current) => {
-        const next = { ...current };
-        for (const failed of result.failedDocuments) delete next[failed.id];
-        return next;
-      });
+      choose(result.failedDocuments, false);
     } else if (result.kind === 'verified') {
-      // 광고성 정보 수신에 동의했으면 처리 결과를 알린다(정보통신망법 제50조 제7항). 저장이 확인되면 팝업이
-      // 닫히므로 앱 전체 자리로 보내 S5.13 팝업으로 띄운다.
-      const decisions = entryMarketingDecisions(documents, choiceMap);
-      const notice = shouldNoticeEntryDecisions(decisions)
-        ? marketingDecisionNotice(decisions, new Date())
-        : null;
-      if (notice) showMarketingNotice(notice);
+      notifyMarketing();
     } else if (result.kind === 'verification_failed') {
       setVerificationOnly(true);
       setError(errorMessage(result.cause, t('consent.verifyFail')));
@@ -162,15 +125,11 @@ export function ReconsentPopup({ visible }: { visible: boolean }) {
             <ConsentRow
               key={document.id}
               label={`${t(document.required ? 'consent.requiredTag' : 'consent.optionalTag')} ${document.title}${consentSuffix(document)}`}
-              checked={choices[document.id] === 'granted'}
+              checked={choices.get(document.id) === 'granted'}
               locked={locked(document.id)}
-              onToggle={() => toggleDocument(document)}
+              onToggle={() => { if (!locked(document.id)) choose([document]); }}
               inPopup
-              arrow={{
-                icon: 'chevron-right',
-                onPress: () => setOpenDocument(document),
-                accessibilityLabel: t('common.view'),
-              }}
+              onOpen={() => setOpenDocument(document)}
             />
           ))}
         </ScrollView>
@@ -180,7 +139,7 @@ export function ReconsentPopup({ visible }: { visible: boolean }) {
             label={
               verificationOnly
                 ? t('consent.verifyAgain')
-                : documents.some((d) => d.required)
+                : hasRequired
                   ? t('consent.cta')
                   : t('consent.ctaOptionalOnly')
             }
@@ -206,13 +165,13 @@ export function ReconsentPopup({ visible }: { visible: boolean }) {
           <View style={styles.head}>
             {/* 동의 상태를 못 읽은 것(대개 인터넷 끊김)은 문서가 바뀐 것이 아니다 — 제목을 끊김 안내로 바꾼다(11/2 폰 QA). */}
             <Text style={styles.title}>{loadFailed ? t('consent.loadFailTitle') : t('consent.reconsentTitle')}</Text>
-            {!loadFailed && documents.some((d) => d.required) && (
+            {!loadFailed && hasRequired && (
               <Text style={styles.reason}>{t('consent.reconsentHint')}</Text>
             )}
             <Text style={styles.subtitle}>
               {loadFailed
                 ? t('consent.loadFailSubtitle')
-                : documents.some((d) => d.required)
+                : hasRequired
                   ? t('consent.reconsentRequiredHint')
                   : t('consent.reconsentSubtitle')}
             </Text>

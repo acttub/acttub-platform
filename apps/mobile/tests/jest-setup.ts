@@ -19,6 +19,10 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 // 칸 자체의 동작은 tests/screens/ad-slot.test.tsx 가 실제 구현으로 본다.
 jest.mock('@/components/ad-slot', () => ({ AdSlot: () => null }));
 
+// 탭을 보이지 않게 미리 만들 때 요청을 미루는 훅. 화면 테스트는 보이는 화면에서 시작한다 — 미루는 동작은
+// tests/hooks/use-seen-once.test.tsx 와 광고 칸 테스트가 실제 구현으로 본다.
+jest.mock('@/hooks/use-seen-once', () => ({ useSeenOnce: () => true }));
+
 // 앱을 켤 때 홈과 상관없는 호출은 홈이 첫 데이터를 받은 뒤에 나간다(lib/launch-splash afterHomeReady).
 // 화면 테스트는 홈이 이미 받은 상태에서 시작한다 — 미루는 동작은 그 화면 테스트에서 따로 본다.
 beforeEach(() => {

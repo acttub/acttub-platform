@@ -54,24 +54,7 @@ test('startUploadToUrl: 네이티브가 결과 없이 끝나면(취소) cancelle
   assert.deepEqual(await upload.result, { kind: 'cancelled' });
 });
 
-test('startUploadToUrl: 취소한 뒤 끝난 업로드는 성공이어도 cancelled 이고 네이티브 취소를 부른다', async () => {
-  const task = fakeUploadTask();
-  const upload = api.startUploadToUrl('https://storage.test/put', 'file:///clip.mp4', 'video/mp4');
-  await upload.cancel();
-  task.resolve({ status: 200 });
-  assert.deepEqual(await upload.result, { kind: 'cancelled' });
-  assert.equal(task.cancelCount, 1);
-});
-
-test('startUploadToUrl: 취소 때문에 네이티브가 던진 오류는 cancelled 로 삼킨다', async () => {
-  const task = fakeUploadTask();
-  const upload = api.startUploadToUrl('https://storage.test/put', 'file:///clip.mp4', 'video/mp4');
-  await upload.cancel();
-  task.reject(new Error('task cancelled'));
-  assert.deepEqual(await upload.result, { kind: 'cancelled' });
-});
-
-test('startUploadToUrl: 취소하지 않았는데 네이티브가 던지면 그 오류를 그대로 올린다', async () => {
+test('startUploadToUrl: 네이티브가 던지면 그 오류를 그대로 올린다', async () => {
   const task = fakeUploadTask();
   const upload = api.startUploadToUrl('https://storage.test/put', 'file:///clip.mp4', 'video/mp4');
   const failure = new Error('disk full');

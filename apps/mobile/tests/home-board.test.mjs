@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { HOME_BOARD_PAGE, latestByCategory, popularPosts } from '../lib/home-board.ts';
@@ -36,11 +35,4 @@ test('popularPosts: 최근 14일 안에서 좋아요+댓글 합이 큰 순으로
 test('popularPosts: 좋아요·댓글이 하나도 없는 글뿐이면 비어 있다(구역째 숨김)', () => {
   assert.deepEqual(popularPosts([post('a'), post('b')], NOW), []);
   assert.deepEqual(popularPosts([post('bad', { like_count: 3, created_at: 'nope' })], NOW), []);
-});
-
-test('홈은 게시판 첫 쪽을 한 번만 받고 두 구역이 같이 쓴다', () => {
-  assert.equal(HOME_BOARD_PAGE, 30);
-  const home = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
-  assert.equal(home.match(/api\.communityPosts\(/g)?.length, 1);
-  assert.match(home, /api\.communityPosts\(\{ limit: HOME_BOARD_PAGE \}\)/);
 });

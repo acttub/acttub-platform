@@ -253,10 +253,17 @@ test('다음 단계로 넘길 때는 자리를 한 번만 다시 잰다 — 넘�
   }
 });
 
-test('단계를 넘길 때 구멍을 미끄러뜨리지 않고, 설명 카드도 떠오르는 움직임 없이 투명도만 바꾼다(SOMA-924)', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const src: string = require('fs').readFileSync(require('path').join(__dirname, '../../components/spotlight-guide.tsx'), 'utf8');
-  expect(src).not.toMatch(/FadeInDown|entering=/);
-  expect(src).toMatch(/hx\.value = hole\.x;/);
-  expect(src).not.toMatch(/hx\.value = withTiming|withTiming\(to,/);
+test('다음 버튼을 누르면 기다리지 않아도 새 자리에 구멍이 생기고 설명은 떠오르지 않는다', async () => {
+  setTargetRect(TARGET.homeStart, HOME_START);
+  setTargetRect(TARGET.tabReading, TAB_READING);
+  await render(<App onDone={jest.fn()} />);
+
+  // 기본 style은 맨 처음 자리다. Reanimated가 현재 적용한 값을 본다.
+  const hole = (name: string) => screen.getByRole('button', { name }).parent!.props.jestAnimatedStyle.value;
+  expect(hole('첫 연습 끝!')).toMatchObject({ left: 12, top: 292, width: 216, height: 76, borderRadius: 18 });
+  await fireEvent.press(screen.getByRole('button', { name: '다음' }));
+  expect(hole('첫 리딩 끝!')).toMatchObject({ left: 162, top: 772, width: 72, height: 72, borderRadius: 36 });
+  const caption = screen.getByText('첫 리딩 끝!').parent!;
+  expect(caption.props.entering).toBeUndefined();
+  expect(StyleSheet.flatten(caption.props.style).transform).toBeUndefined();
 });

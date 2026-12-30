@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
+import { stubModules } from './helpers/stub-modules.mjs';
+
+const api = {};
+globalThis.__views = api;
+stubModules({
+  '@/lib/api': 'export const api = globalThis.__views;',
+  '../request-id.ts': 'export const newRequestId = () => globalThis.__views.newId();',
+});
+const {
   VIEW_THRESHOLD_MS,
   createViewTracker,
   entryStatusLabel,
   shouldCountView,
-} from '../lib/challenge/views.ts';
+} = await import('../lib/challenge/views.ts');
 
 const signal = (over = {}) => ({
   elapsedMs: 3_500,
@@ -30,10 +38,9 @@ test('challenge.browse: 본인 재생·자동 반복은 세지 않는다', () =>
 test('challenge.browse: 한 재생에 한 번만 보내고 같은 사건은 다시 보내지 않는다', async () => {
   const sent = [];
   let n = 0;
-  const tracker = createViewTracker({
-    send: async (entryId, eventId) => void sent.push([entryId, eventId]),
-    newEventId: () => `event-${(n += 1)}`,
-  });
+  api.recordEntryView = async (entryId, eventId) => void sent.push([entryId, eventId]);
+  api.newId = () => `event-${++n}`;
+  const tracker = createViewTracker();
 
   assert.equal(await tracker.onProgress('entry-1', signal()), true);
   assert.equal(await tracker.onProgress('entry-1', signal({ elapsedMs: 9_000 })), false);
@@ -46,14 +53,17 @@ test('challenge.browse: 한 재생에 한 번만 보내고 같은 사건은 다�
 });
 
 test('challenge.browse: 조회수 요청이 실패해도 재생은 그대로다', async () => {
-  const tracker = createViewTracker({
-    send: async () => {
-      throw Object.assign(new Error('offline'), { name: 'NetworkError' });
-    },
-    newEventId: () => 'event-x',
-  });
+  let calls = 0;
+  api.recordEntryView = async () => {
+    calls += 1;
+    throw Object.assign(new Error('offline'), { name: 'NetworkError' });
+  };
+  api.newId = () => 'event-x';
+  const tracker = createViewTracker();
 
   assert.equal(await tracker.onProgress('entry-1', signal()), false);
+  assert.equal(await tracker.onProgress('entry-1', signal()), false);
+  assert.equal(calls, 1);
 });
 
 test('challenge.browse: P03 카드는 비공개·확인 중을 그대로 말하고 공개는 조회·좋아요를 보여 준다', () => {

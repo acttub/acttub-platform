@@ -2,19 +2,20 @@ import Feather from '@expo/vector-icons/Feather';
 import { Stack, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Screen } from '@/components/ui/screen';
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
 import { Button } from '@/components/ui/buttons';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { InlineError } from '@/components/ui/inline-error';
-import { NavBackButton, NavHeader, NavIconButton } from '@/components/ui/nav-header';
+import { NavIconButton } from '@/components/ui/nav-header';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
-import { api } from '@/lib/api';
-import { browseFailure, browseFailureMessage, dDayLabel, participantsLabel, searchable } from '@/lib/challenge/browse';
+import { screenApi } from '@/lib/screen-api';
+import { browseFailure, browseFailureMessage, dDayLabel, isCursorExpired, participantsLabel, searchable } from '@/lib/challenge/browse';
 import type { ChallengeCard } from '@/lib/challenge/types';
 import { SEARCH_MIN_LENGTH } from '@/lib/challenge/types';
 import { translate as t } from '@/lib/i18n';
@@ -29,47 +30,52 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 export default function LineSearchScreen() {
   const router = useRouter();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<ChallengeCard[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** 지금 찾는 말. 입력이 멈춘 뒤에 바뀐다. */
+  const [asked, setAsked] = useState('');
   const [focused, setFocused] = useState(false);
 
-  const search = useCallback(async (q: string) => {
-    if (!searchable(q)) {
-      setResults(null);
-      setError(null);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await api.listChallenges({ tab: 'popular', q: q.trim() });
-      setResults(result.challenges);
-      logEvent('line_search', { length: q.trim().length, count: result.challenges.length });
-    } catch (e) {
-      setResults([]);
-      setError(browseFailureMessage(browseFailure(e)));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const fetchLines = useCallback(
+    async (cursor?: string): Promise<Page<ChallengeCard>> => {
+      const result = await screenApi.listChallenges({ tab: 'popular', q: asked, cursor });
+      return {
+        items: result.challenges,
+        next: result.next_cursor,
+        onUsed: cursor ? undefined : () => logEvent('line_search', { length: asked.length, count: result.challenges.length }),
+      };
+    },
+    [asked],
+  );
+  const { items: results, error: listError, hasMore, loadingMore, refresh, loadMore } = usePagedList(searchable(asked) ? fetchLines : null, {
+    idOf: (c) => c.id,
+    isExpired: isCursorExpired,
+  });
+  const error = listError ? browseFailureMessage(browseFailure(listError)) : null;
+  const loading = searchable(asked) && results === null && !error;
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   // 입력이 멈추면 찾는다 — 글자마다 부르지 않는다.
   useEffect(() => {
-    const timer = setTimeout(() => void search(query), 300);
+    const timer = setTimeout(() => setAsked(query.trim()), 300);
     return () => clearTimeout(timer);
-  }, [query, search]);
+  }, [query]);
+
+  /** 키보드의 검색 — 기다리지 않고 바로 찾는다. 이미 찾은 말이면 다시 받는다. */
+  const submit = () => {
+    if (query.trim() === asked) void refresh();
+    else setAsked(query.trim());
+  };
 
   const register = () => router.push({ pathname: '/line-new', params: { line: query.trim() } });
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <Screen
+      title={t('lineSearch.title')}
+      back={{ phLabel: 'line_search_back' }}
+      right={<NavIconButton icon="plus" label={t('challenges.addLine')} phLabel="line_search_add" onPress={register} />}>
       <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader
-        title={t('lineSearch.title')}
-        left={<NavBackButton phLabel="line_search_back" onPress={() => router.back()} />}
-        right={<NavIconButton icon="plus" label={t('challenges.addLine')} phLabel="line_search_add" onPress={register} />}
-      />
 
       <View style={[styles.searchBox, focused && styles.searchBoxFocus]}>
         <Feather name="search" size={18} color={palette.iconFaint} />
@@ -83,7 +89,7 @@ export default function LineSearchScreen() {
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           returnKeyType="search"
-          onSubmitEditing={() => void search(query)}
+          onSubmitEditing={submit}
         />
         {!!query && (
           <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('common.delete')} ph-label="line_search_clear">
@@ -95,11 +101,12 @@ export default function LineSearchScreen() {
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <AdSlot slot="line_search_top" style={styles.ad} />
         {!searchable(query) && <Text style={styles.hint}>{t('lineSearch.minLength', { count: SEARCH_MIN_LENGTH })}</Text>}
-        {loading && !results?.length && <SkeletonRows count={4} avatar={false} card={false} style={styles.skeleton} />}
-        {error && <InlineError message={error} onRetry={() => void search(query)} />}
+        {loading && <SkeletonRows count={4} avatar={false} card={false} style={styles.skeleton} />}
+        {error && <InlineError message={error} onRetry={() => void refresh()} />}
 
         {results?.map((challenge, index) => (
           <Pressable
+            ph-label="line_search_row"
             key={challenge.id}
             style={[styles.row, index === results.length - 1 && styles.rowLast]}
             onPress={() => router.push({ pathname: '/challenge-detail', params: { id: challenge.id } })}
@@ -119,7 +126,18 @@ export default function LineSearchScreen() {
           </Pressable>
         ))}
 
-        {results !== null && results.length === 0 && !loading && !error && (
+        {hasMore && (
+          <Button
+            size="md"
+            variant="secondary"
+            label={t(loadingMore ? 'loadingText.loading' : 'challenges.moreLines')}
+            disabled={loadingMore}
+            onPress={() => void loadMore()}
+            phLabel="line_search_more"
+          />
+        )}
+
+        {results?.length === 0 && !error && (
           <View style={styles.empty}>
             <InlineEmpty title={t('lineSearch.empty')} description={t('lineSearch.emptySub')} />
             <Button
@@ -132,12 +150,11 @@ export default function LineSearchScreen() {
           </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',

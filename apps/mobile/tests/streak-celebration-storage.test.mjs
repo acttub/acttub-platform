@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
+import { kstDayKey } from '../lib/kst.ts';
 import { memoryStorage } from './helpers/stub-modules.mjs';
 
 // AsyncStorage 만 메모리 저장소로 바꾸고, 마지막으로 본 연속일 읽기·쓰기 규칙은 그대로 돈다.
@@ -58,9 +59,9 @@ test('SOMA-479: 저장소를 못 읽거나 못 쓰면 0 으로 보고 조용히 
 });
 
 test('11/2: 연속일을 적을 때 한국 날짜도 함께 적고 다시 읽는다', async () => {
-  const { readLastSeenStreakDay, kstToday } = await import('../lib/streak-celebration.ts');
+  const { readLastSeenStreakDay } = await import('../lib/streak-celebration.ts');
   assert.equal(await readLastSeenStreakDay(), null);
   await writeLastSeenStreak(2);
-  assert.equal(await readLastSeenStreakDay(), kstToday());
-  assert.equal(kstToday(Date.parse('2026-11-02T15:30:00Z')), '2026-11-03');
+  assert.equal(await readLastSeenStreakDay(), kstDayKey());
+  assert.equal(kstDayKey(Date.parse('2026-11-02T15:30:00Z')), '2026-11-03');
 });

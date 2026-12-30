@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { Dimensions, Platform, StyleSheet } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Dimensions, FlatList, Platform } from 'react-native';
 
 import ChallengePlayScreen from '@/app/challenge-play';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
+import { openEntry } from '@/lib/challenge/opening';
 import type { ChallengeDetail, EntryCard, EntryComment } from '@/lib/challenge/types';
 
 const mockRouter = { push: jest.fn(), back: jest.fn() };
@@ -38,7 +38,10 @@ jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
 }));
-jest.mock('expo-router/react-navigation', () => ({ useIsFocused: () => mockFocused }));
+jest.mock('expo-router/react-navigation', () => ({
+  useIsFocused: () => mockFocused,
+  NavigationContext: require('react').createContext(undefined),
+}));
 jest.mock('expo-video', () => ({
   useVideoPlayer: (_source: unknown, setup?: (p: unknown) => void) => {
     setup?.(mockPlayer);
@@ -48,8 +51,8 @@ jest.mock('expo-video', () => ({
 }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 const mockSystemShare = jest.fn();
+jest.mock('@/lib/challenge/share-files', () => ({ downloadShareVideo: jest.fn(), removeShareFile: jest.fn() }));
 jest.mock('@/lib/challenge/share-native', () => ({
-  videoDeps: { download: jest.fn(), remove: jest.fn() },
   isInstagramInstalled: jest.fn(async () => true),
   instagramStoreUrl: jest.fn(() => null),
   shareVideoToInstagramStory: jest.fn(),
@@ -83,6 +86,7 @@ jest.mock('@/lib/api', () => ({
 const mocked = api as unknown as Record<keyof typeof api, jest.Mock>;
 const DAY = 24 * 60 * 60 * 1000;
 const HEIGHT = Dimensions.get('window').height;
+const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => undefined);
 
 function challenge(over: Partial<ChallengeDetail> = {}): ChallengeDetail {
   return {
@@ -93,6 +97,7 @@ function challenge(over: Partial<ChallengeDetail> = {}): ChallengeDetail {
     scene_note: null,
     origin: 'member',
     host_name: '윤서',
+    is_host: false,
     starts_at: '2026-10-01T00:00:00Z',
     ends_at: new Date(Date.now() + 3 * DAY).toISOString(),
     featured_on: null,
@@ -110,7 +115,7 @@ function entry(over: Partial<EntryCard> = {}): EntryCard {
   return {
     id: 'e1',
     challenge_id: 'c1',
-    author: { name: '민지', user_id: 'u-minji' },
+    author: { name: '민지', user_id: 'u-minji', photo_url: null },
     caption: '첫 테이크',
     like_count: 3,
     comment_count: 2,
@@ -119,6 +124,7 @@ function entry(over: Partial<EntryCard> = {}): EntryCard {
     final_like_count: null,
     published_at: '2026-10-10T00:00:00Z',
     playback_url: 'https://play/e1',
+    original_playback_url: null,
     liked: false,
     saved: false,
     is_mine: false,
@@ -128,11 +134,11 @@ function entry(over: Partial<EntryCard> = {}): EntryCard {
 }
 
 const second = (over: Partial<EntryCard> = {}) =>
-  entry({ id: 'e2', author: { name: '태오', user_id: 'u-taeo' }, caption: null, playback_url: 'https://play/e2', ...over });
+  entry({ id: 'e2', author: { name: '태오', user_id: 'u-taeo', photo_url: null }, caption: null, playback_url: 'https://play/e2', ...over });
 
 const comment = (over: Partial<EntryComment> = {}): EntryComment => ({
   id: 'cm1',
-  author: { name: '하린', user_id: 'u-harin' },
+  author: { name: '하린', user_id: 'u-harin', photo_url: null },
   body: '멋져요',
   created_at: new Date().toISOString(),
   is_mine: false,
@@ -238,7 +244,7 @@ describe('불러오기', () => {
 
   test('공개 목록에 없는 내 비공개 참여작은 그 참여작 하나만 보여 준다', async () => {
     mockParams = { entryId: 'mine' };
-    const own = entry({ id: 'mine', is_mine: true, author: { name: '나', user_id: 'me' }, caption: '비공개 연습' });
+    const own = entry({ id: 'mine', is_mine: true, author: { name: '나', user_id: 'me', photo_url: null }, caption: '비공개 연습' });
     mocked.getEntry.mockResolvedValue(own);
     mocked.listChallengeEntries.mockRejectedValue(serverError(404, 'entry_not_found'));
     await render(<ChallengePlayScreen />);
@@ -295,6 +301,40 @@ describe('불러오기', () => {
 });
 
 // iOS 는 화면 스택 옵션이 상태 줄 글자색을 정한다 — 영상 위는 밝은 글자, 흰 안내 화면은 어두운 글자.
+describe('방금 누른 카드로 열 때', () => {
+  const signed = () => `https://play/e1?X-Amz-Date=${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`;
+  const tap = () => {
+    mockParams = { id: 'c1', entryId: 'e1' };
+    openEntry(entry({ playback_url: signed() }), 'c1');
+  };
+
+  test('목록을 받기 전에 넘겨도 마지막 참여작이라고 하지 않는다', async () => {
+    tap();
+    let answer!: (page: ReturnType<typeof entriesPage>) => void;
+    mocked.listChallengeEntries.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await render(<ChallengePlayScreen />);
+    await swipeTo(0, '민지');
+    expect(screen.queryByText('마지막 참여작이에요.')).not.toBeOnTheScreen();
+
+    await act(async () => answer(entriesPage([entry({ playback_url: signed() }), second()])));
+    expect(await screen.findByText('태오')).toBeOnTheScreen();
+    expect(screen.queryByText('마지막 참여작이에요.')).not.toBeOnTheScreen();
+    await swipeTo(1, '민지');
+    expect(screen.getByText('마지막 참여작이에요.')).toBeOnTheScreen();
+  });
+
+  test('챌린지를 못 받으면 까닭을 말하고 다시 시도하면 이어서 보여 준다', async () => {
+    tap();
+    mocked.getChallenge.mockRejectedValueOnce(serverError(503, 'unavailable'));
+    await render(<ChallengePlayScreen />);
+    expect(await screen.findByText('연결이 끊겼어요. 잠시 뒤 다시 시도해 주세요.')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('다시 시도'));
+    expect((await screen.findAllByText('“나는 아직 여기 있어”')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('연결이 끊겼어요. 잠시 뒤 다시 시도해 주세요.')).not.toBeOnTheScreen();
+  });
+});
+
 describe('상태 줄', () => {
   test('iOS는 영상 위에서 밝은 글자, 오류·빈 화면에서 어두운 글자다', async () => {
     await renderFeed();
@@ -354,13 +394,28 @@ describe('참여작이 없을 때', () => {
     await screen.findByText('첫 번째로 참여해 보세요.');
     expect(screen.queryByRole('button', { name: endsWith('나도 이 대사 연기하기') })).not.toBeOnTheScreen();
   });
+
+  test('보는 사이 마감이 지나면 빈 피드를 다시 그릴 때 연기하기가 사라진다', async () => {
+    jest.useFakeTimers();
+    try {
+      mocked.getChallenge.mockResolvedValue(challenge({ ends_at: new Date(Date.now() + 60_000).toISOString() }));
+      mocked.listChallengeEntries.mockResolvedValue(entriesPage([]));
+      await render(<ChallengePlayScreen />);
+      expect(await screen.findByText('나도 이 대사 연기하기')).toBeOnTheScreen();
+      jest.setSystemTime(Date.now() + 120_000);
+      await screen.rerender(<ChallengePlayScreen />);
+      expect(screen.queryByText('나도 이 대사 연기하기')).not.toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('내 참여작 얼굴 모자이크 (SOMA-809)', () => {
   const mine = (over: Partial<EntryCard> = {}) =>
     entry({
       is_mine: true,
-      author: { name: '나', user_id: 'me' },
+      author: { name: '나', user_id: 'me', photo_url: null },
       playback_url: 'https://play/e1.mosaic',
       original_playback_url: 'https://play/e1',
       ...over,
@@ -410,6 +465,79 @@ describe('재생', () => {
     expect(mockPlayer.play).not.toHaveBeenCalled();
   });
 
+  test('「다시 시도」는 그 참여작의 재생 주소를 새로 받아 튼다', async () => {
+    mockPlayer.replaceAsync.mockRejectedValueOnce(new Error('expired'));
+    mocked.getEntry.mockResolvedValue(entry({ playback_url: 'https://play/e1-new', challenge_id: 'c1' }));
+    await renderFeed();
+    await screen.findByText('영상을 불러오지 못했어요');
+    expect(mocked.getEntry).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByText('다시 시도'));
+    await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e1-new'));
+    expect(mocked.getEntry).toHaveBeenCalledWith('e1');
+    await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('영상을 불러오지 못했어요')).not.toBeOnTheScreen();
+    expect(logged('challenge_swipe')).toHaveLength(1);
+  });
+
+  test('받은 지 9분이 지난 재생 주소는 틀기 전에 새로 받고, 보던 영상을 처음으로 돌리지 않는다', async () => {
+    const now = jest.spyOn(Date, 'now');
+    const start = 1_800_000_000_000;
+    now.mockReturnValue(start);
+    try {
+      mocked.getEntry.mockResolvedValue(second({ playback_url: 'https://play/e2-new', challenge_id: 'c1' }));
+      await renderFeed([entry(), second(), entry({ id: 'e3', playback_url: 'https://play/e3', caption: '셋째' })]);
+      await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(1));
+
+      now.mockReturnValue(start + 9 * 60_000 + 1);
+      await swipeTo(1, '민지');
+      await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e2-new'));
+      expect(mocked.getEntry.mock.calls).toEqual([['e2']]);
+      // 주소를 바꿔 넣은 것만으로 다시 틀지 않는다.
+      await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(2));
+      expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(2);
+
+      // 방금 받은 주소는 그대로 쓴다.
+      await swipeTo(0, '민지');
+      mocked.getEntry.mockClear();
+      await swipeTo(1, '민지');
+      await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e2-new'));
+      expect(mocked.getEntry).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test.each([8, 9])('다른 화면에서 %i분 뒤 돌아오면 받은 지 9분 미만인 다음 영상만 미리 받는다', async (minutes) => {
+    jest.useFakeTimers();
+    try {
+      await renderFeed([entry(), second()]);
+      await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(1));
+      mockFocused = false;
+      await screen.rerender(<ChallengePlayScreen />);
+      mockPlayer.replaceAsync.mockClear();
+      jest.setSystemTime(Date.now() + minutes * 60_000);
+      mockFocused = true;
+      await screen.rerender(<ChallengePlayScreen />);
+      await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(2));
+      await act(async () => jest.advanceTimersByTime(401));
+      expect(mockPlayer.replaceAsync).toHaveBeenCalledWith('https://play/e1');
+      if (minutes < 9) expect(mockPlayer.replaceAsync).toHaveBeenCalledWith('https://play/e2');
+      else expect(mockPlayer.replaceAsync).not.toHaveBeenCalledWith('https://play/e2');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('새 주소를 받지 못하면 받아 둔 주소로 틀어 본다', async () => {
+    mockPlayer.replaceAsync.mockRejectedValueOnce(new Error('net'));
+    mocked.getEntry.mockRejectedValue(new Error('offline'));
+    await renderFeed();
+    await fireEvent.press(await screen.findByText('다시 시도'));
+    await waitFor(() => expect(mockPlayer.play).toHaveBeenCalledTimes(1));
+    expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e1');
+  });
+
   test('15초가 지나도 준비되지 않으면 재생할 수 없다고 알린다', async () => {
     jest.useFakeTimers();
     try {
@@ -420,6 +548,11 @@ describe('재생', () => {
       expect(screen.queryByText('영상을 불러오지 못했어요')).not.toBeOnTheScreen();
       await act(async () => jest.advanceTimersByTime(1_000));
       expect(screen.getByText('영상을 불러오지 못했어요')).toBeOnTheScreen();
+
+      // 같은 파일을 아직 받는 중이어도 다시 시도하면 새로 맡긴다.
+      expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(1);
+      await fireEvent.press(screen.getByText('다시 시도'));
+      await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(2));
     } finally {
       jest.useRealTimers();
     }
@@ -528,8 +661,8 @@ describe('재생', () => {
     await screen.rerender(<ChallengePlayScreen />);
     mockFocused = true;
     await screen.rerender(<ChallengePlayScreen />);
-    expect(mockPlayer.replaceAsync).toHaveBeenCalledTimes(1);
-    expect(mockPlayer.replaceAsync).toHaveBeenCalledWith(null);
+    // 가려질 때 두 재생기를 비운 것뿐이다.
+    expect(mockPlayer.replaceAsync.mock.calls).toEqual([[null], [null]]);
   });
 });
 
@@ -608,7 +741,7 @@ describe('넘기기', () => {
   });
 
   test('끝에 가까워지면 다음 20개를 이어 받고, 받는 동안 다시 부르지 않는다', async () => {
-    await renderFeed([entry(), second(), entry({ id: 'e3', author: { name: '하린', user_id: 'u-h' } })], 'cur-1');
+    await renderFeed([entry(), second(), entry({ id: 'e3', author: { name: '하린', user_id: 'u-h', photo_url: null } })], 'cur-1');
 
     let resolve: (v: unknown) => void = () => undefined;
     mocked.listChallengeEntries.mockReturnValueOnce(new Promise((r) => (resolve = r)));
@@ -617,7 +750,7 @@ describe('넘기기', () => {
     expect(mocked.listChallengeEntries).toHaveBeenCalledTimes(2);
     expect(mocked.listChallengeEntries).toHaveBeenLastCalledWith('c1', { sort: 'likes', cursor: 'cur-1' });
 
-    await act(async () => resolve(entriesPage([entry({ id: 'e4', author: { name: '도윤', user_id: 'u-d' } })])));
+    await act(async () => resolve(entriesPage([entry({ id: 'e4', author: { name: '도윤', user_id: 'u-d', photo_url: null } })])));
     expect(screen.getByText('도윤')).toBeOnTheScreen();
     expect(screen.getByText('4 / 4')).toBeOnTheScreen();
     expect(screen.queryByText('마지막 참여작이에요.')).not.toBeOnTheScreen();
@@ -630,7 +763,7 @@ describe('넘기기', () => {
     await renderFeed([entry(), second()], 'cur-1');
     mocked.listChallengeEntries
       .mockRejectedValueOnce(serverError(410, 'cursor_expired'))
-      .mockResolvedValueOnce(entriesPage([entry({ id: 'f1', author: { name: '새얼굴', user_id: 'u-n' } })], 'cur-9'));
+      .mockResolvedValueOnce(entriesPage([entry({ id: 'f1', author: { name: '새얼굴', user_id: 'u-n', photo_url: null } })], 'cur-9'));
     await swipeTo(1, '민지');
 
     expect(await screen.findByText('새얼굴')).toBeOnTheScreen();
@@ -674,9 +807,7 @@ describe('좋아요·저장', () => {
     expect(mocked.likeEntry).toHaveBeenCalledWith('e1', true);
 
     await fireEvent.press(screen.getByRole('button', { name: '좋아요' }));
-    await fireEvent.press(screen.getByRole('button', { name: '저장' }));
     expect(mocked.likeEntry).toHaveBeenCalledTimes(1);
-    expect(mocked.saveEntry).not.toHaveBeenCalled();
 
     await act(async () => resolve({ liked: true, like_count: 7 }));
     expect(screen.getByText('7')).toBeOnTheScreen();
@@ -685,6 +816,44 @@ describe('좋아요·저장', () => {
     await fireEvent.press(screen.getByRole('button', { name: '좋아요' }));
     expect(mocked.likeEntry).toHaveBeenLastCalledWith('e1', false);
     expect(await screen.findByText('6')).toBeOnTheScreen();
+  });
+
+  test('저장 답이 오기 전 다시 눌러도 한 번만 보내고 실패하면 저장만 되돌린다', async () => {
+    await renderFeed();
+    let fail!: () => void;
+    mocked.saveEntry.mockReturnValueOnce(new Promise((_, reject) => {
+      fail = () => reject(serverError(404, 'entry_not_found'));
+    }));
+    mocked.likeEntry.mockResolvedValueOnce({ liked: true, like_count: 7 });
+    const save = () => screen.getByRole('button', { name: '저장' });
+    await fireEvent.press(save());
+    expect(screen.getByTestId('saved-bookmark')).toBeOnTheScreen();
+    await fireEvent.press(save());
+    expect(mocked.saveEntry.mock.calls).toEqual([['e1', true]]);
+    await fireEvent.press(screen.getByRole('button', { name: '좋아요' }));
+    expect(await screen.findByText('7')).toBeOnTheScreen();
+    await act(async () => fail());
+    expect(await screen.findByText('이 영상은 더 이상 볼 수 없어요.')).toBeOnTheScreen();
+    expect(screen.queryByTestId('saved-bookmark')).not.toBeOnTheScreen();
+    expect(screen.getByText('7')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('확인'));
+    mocked.saveEntry.mockResolvedValueOnce({ saved: true });
+    await fireEvent.press(save());
+    expect(mocked.saveEntry.mock.calls).toEqual([['e1', true], ['e1', true]]);
+  });
+
+  test('앞 영상의 좋아요가 아직 가는 중이어도 다음 영상의 좋아요와 저장이 버려지지 않는다', async () => {
+    mocked.likeEntry.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValueOnce({ liked: true, like_count: 9 });
+    mocked.saveEntry.mockResolvedValueOnce({ saved: true });
+    await renderFeed([entry(), second()]);
+    await fireEvent.press(screen.getAllByRole('button', { name: '좋아요' })[0]);
+    await swipeTo(1, '민지');
+    await fireEvent.press(screen.getAllByRole('button', { name: '좋아요' })[1]);
+    await fireEvent.press(screen.getAllByRole('button', { name: '저장' })[1]);
+
+    expect(mocked.likeEntry.mock.calls).toEqual([['e1', true], ['e2', true]]);
+    expect(mocked.saveEntry.mock.calls).toEqual([['e2', true]]);
+    expect(await screen.findByText('9')).toBeOnTheScreen();
   });
 
   test('좋아요·취소·저장을 눌러도 영상을 다시 불러오지 않아 보던 자리에서 이어진다 (SOMA-1073)', async () => {
@@ -796,7 +965,7 @@ describe('좋아요·저장', () => {
     });
 
     test('내 참여작은 두 번 눌러도 하트도 좋아요도 없다', async () => {
-      await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me' } })]);
+      await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })]);
       await doubleTap();
       expect(screen.queryByTestId('like-burst')).toBeNull();
       expect(mocked.likeEntry).not.toHaveBeenCalled();
@@ -804,7 +973,7 @@ describe('좋아요·저장', () => {
   });
 
   test('내 참여작에는 좋아요·저장 버튼이 꺼져 있다', async () => {
-    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me' } })]);
+    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })]);
     expect(screen.getByRole('button', { name: '좋아요' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '저장' })).toBeDisabled();
     await fireEvent.press(screen.getByRole('button', { name: '좋아요' }));
@@ -814,24 +983,25 @@ describe('좋아요·저장', () => {
 
 describe('댓글', () => {
   test('댓글을 열어 쓰거나 지우면 아래 댓글 수가 바로 바뀐다', async () => {
-    mocked.listComments.mockResolvedValue({ comments: [comment({ id: 'mine-c', is_mine: true, author: { name: '나', user_id: 'me' } })], next_cursor: null });
+    mocked.listComments.mockResolvedValue({ comments: [comment({ id: 'mine-c', is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })], next_cursor: null });
     mocked.createComment.mockResolvedValue(comment({ id: 'new-c', is_mine: true, body: '잘 봤어요' }));
     mocked.deleteComment.mockResolvedValue(undefined);
     await renderFeed([entry({ comment_count: 5 })]);
 
     await fireEvent.press(screen.getByRole('button', { name: '댓글' }));
-    expect(await screen.findByText('댓글 1')).toBeOnTheScreen();
-    expect(mocked.listComments).toHaveBeenCalledWith('e1');
+    expect(await screen.findByText('멋져요')).toBeOnTheScreen();
+    expect(screen.getByText('댓글 5')).toBeOnTheScreen();
+    expect(mocked.listComments).toHaveBeenCalledWith('e1', undefined);
 
     await fireEvent.changeText(screen.getByPlaceholderText('응원 댓글을 남겨보세요'), '잘 봤어요');
     await fireEvent.press(screen.getByRole('button', { name: '보내기' }));
-    expect(await screen.findByText('댓글 2')).toBeOnTheScreen();
+    expect(await screen.findByText('댓글 6')).toBeOnTheScreen();
     expect(screen.getByText('6')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getAllByRole('button', { name: '삭제' })[0]);
     // 지우기 전에 한 번 묻는다(10/28).
     await fireEvent.press(await screen.findByRole('button', { name: '지우기' }));
-    expect(await screen.findByText('댓글 1')).toBeOnTheScreen();
+    expect(await screen.findByText('댓글 5')).toBeOnTheScreen();
     expect(screen.getByText('5')).toBeOnTheScreen();
   });
 
@@ -842,7 +1012,7 @@ describe('댓글', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: '댓글' }));
     await fireEvent.press(await screen.findByRole('button', { name: '신고' }));
-    expect(screen.queryByText('댓글 1')).not.toBeOnTheScreen();
+    expect(screen.queryByText('댓글 2')).not.toBeOnTheScreen();
     expect(screen.getByText('이 댓글을 신고할까요?')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('radio', { name: startsWith('스팸') }));
@@ -887,7 +1057,7 @@ describe('공유', () => {
   });
 
   test('내 참여작은 인스타 스토리와 영상 저장이 함께 보인다', async () => {
-    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me' } })]);
+    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })]);
     await fireEvent.press(screen.getByRole('button', { name: '공유' }));
     expect(await screen.findByText('인스타')).toBeOnTheScreen();
     expect(screen.getByText('영상으로 저장')).toBeOnTheScreen();
@@ -915,14 +1085,14 @@ describe('반응 메뉴', () => {
   });
 
   test('내 참여작 메뉴에는 영상 신고·차단이 없다 — 스스로 신고하지 않는다', async () => {
-    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me' } })]);
+    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })]);
     await openMenu();
     expect(menuLabels()).toEqual(['이 대사 신고']);
   });
 
   test('내가 연 대사의 내 참여작이면 메뉴에 할 일이 없어 ⋯ 를 두지 않는다', async () => {
     mocked.getChallenge.mockResolvedValue(challenge({ is_host: true }));
-    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me' } })]);
+    await renderFeed([entry({ is_mine: true, author: { name: '나', user_id: 'me', photo_url: null } })]);
     expect(screen.queryByRole('button', { name: '더보기' })).not.toBeOnTheScreen();
   });
 
@@ -934,7 +1104,7 @@ describe('반응 메뉴', () => {
   });
 
   test('작성자 id 가 없는 참여작(탈퇴 등)은 차단할 수 없다', async () => {
-    await renderFeed([entry({ author: { name: '탈퇴', user_id: null as unknown as string } })]);
+    await renderFeed([entry({ author: { name: '탈퇴', user_id: null as unknown as string, photo_url: null } })]);
     await openMenu();
     expect(screen.queryByText('이 사용자 차단')).not.toBeOnTheScreen();
   });
@@ -1023,6 +1193,39 @@ describe('반응 메뉴', () => {
     expect(screen.queryByText('민지 두 번째')).not.toBeOnTheScreen();
     expect(screen.getByText('태오')).toBeOnTheScreen();
     expect(screen.getByText('1 / 1')).toBeOnTheScreen();
+  });
+
+  test('둘째 영상에서 차단하면 그 자리에서 다음 영상을 튼다', async () => {
+    mocked.blockUser.mockResolvedValue(undefined);
+    await renderFeed([entry(), second(), entry({ id: 'e3', playback_url: 'https://play/e3', author: { name: '수아', user_id: 'u-sua', photo_url: null } })]);
+    await swipeTo(1, '민지');
+    await fireEvent.press(iconButtonsAt(1).menu);
+    await fireEvent.press(screen.getByText('이 사용자 차단'));
+    await fireEvent.press(screen.getByText('차단하기'));
+
+    expect(await screen.findByText('차단했어요')).toBeOnTheScreen();
+    expect(screen.queryByText('태오')).not.toBeOnTheScreen();
+    await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e3'));
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: HEIGHT, animated: false });
+  });
+
+  test('앞쪽에도 있던 사람을 차단하면 빠진 만큼 당겨, 보이는 자리와 트는 영상이 같다', async () => {
+    mocked.blockUser.mockResolvedValue(undefined);
+    await renderFeed([
+      entry(),
+      second(),
+      entry({ id: 'e3', playback_url: 'https://play/e3' }),
+      entry({ id: 'e4', playback_url: 'https://play/e4', author: { name: '수아', user_id: 'u-sua', photo_url: null } }),
+    ]);
+    await swipeTo(2, '민지');
+    await fireEvent.press(iconButtonsAt(2).menu);
+    await fireEvent.press(screen.getByText('이 사용자 차단'));
+    await fireEvent.press(screen.getByText('차단하기'));
+
+    expect(await screen.findByText('차단했어요')).toBeOnTheScreen();
+    await waitFor(() => expect(mockPlayer.replaceAsync).toHaveBeenLastCalledWith('https://play/e4'));
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: HEIGHT, animated: false });
+    expect(screen.getByText('2 / 2')).toBeOnTheScreen();
   });
 
   test('로그인 정보를 아직 못 읽었어도 남의 참여작은 차단할 수 있다', async () => {

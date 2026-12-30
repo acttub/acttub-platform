@@ -5,6 +5,7 @@ import {
   type LoginProvider,
   type ProviderCredential,
 } from '@/lib/login-flow';
+import { optionalSdk } from './optional-sdk.ts';
 import { NAVER_APP_RETURN_URL, naverAuthRequest, naverCallbackCode } from '@/lib/naver-login';
 
 /**
@@ -40,28 +41,19 @@ const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '';
 const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || undefined;
 
 // 네이티브 모듈이 없는 환경(재빌드 전 dev client·웹)에서도 앱이 뜨도록 가드해서 로드.
-type GoogleSigninModule = typeof import('@react-native-google-signin/google-signin');
-let google: GoogleSigninModule | null = null;
-try {
-  google = require('@react-native-google-signin/google-signin');
-  google?.GoogleSignin.configure({
+const google = optionalSdk(() => {
+  const sdk = require('@react-native-google-signin/google-signin') as typeof import('@react-native-google-signin/google-signin');
+  sdk?.GoogleSignin.configure({
     webClientId: GOOGLE_WEB_CLIENT_ID,
     iosClientId: GOOGLE_IOS_CLIENT_ID,
   });
-} catch {
-  google = null;
-}
+  return sdk;
+});
 
 // Apple 로그인(iOS 전용). 네이티브 모듈 없으면(안드로이드·재빌드 전) null.
-type AppleModule = typeof import('expo-apple-authentication');
-let apple: AppleModule | null = null;
-if (Platform.OS === 'ios') {
-  try {
-    apple = require('expo-apple-authentication');
-  } catch {
-    apple = null;
-  }
-}
+const apple = Platform.OS === 'ios'
+  ? optionalSdk<typeof import('expo-apple-authentication')>(() => require('expo-apple-authentication'))
+  : null;
 
 const googleAdapter: ProviderAdapter = {
   isAvailable: async () => google !== null,
@@ -70,15 +62,11 @@ const googleAdapter: ProviderAdapter = {
     if (!google) throw new Error('Google Sign-In native module is missing from this build');
     const { GoogleSignin } = google;
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-    const result = (await GoogleSignin.signIn()) as {
-      type?: string;
+    type GoogleProfile = {
       idToken?: string | null;
       user?: { name?: string | null; givenName?: string | null } | null;
-      data?: {
-        idToken?: string | null;
-        user?: { name?: string | null; givenName?: string | null } | null;
-      } | null;
     };
+    const result = (await GoogleSignin.signIn()) as GoogleProfile & { type?: string; data?: GoogleProfile | null };
     if (result?.type === 'cancelled') return null;
     let idToken = result?.data?.idToken ?? result?.idToken ?? null;
     if (!idToken) {
@@ -144,15 +132,9 @@ const appleAdapter: ProviderAdapter = {
 // 넣는다. 키가 없는 빌드는 플러그인도 빠지므로 모듈을 아예 부르지 않는다. JS 모듈은 네이티브
 // 모듈이 없어도 불러와지므로(재빌드 전 dev client) 네이티브 쪽 존재도 따로 본다.
 const KAKAO_NATIVE_APP_KEY = (process.env.EXPO_PUBLIC_KAKAO_NATIVE_APP_KEY ?? '').trim();
-type KakaoModule = typeof import('@react-native-seoul/kakao-login');
-let kakao: KakaoModule | null = null;
-if (KAKAO_NATIVE_APP_KEY) {
-  try {
-    kakao = require('@react-native-seoul/kakao-login');
-  } catch {
-    kakao = null;
-  }
-}
+const kakao = KAKAO_NATIVE_APP_KEY
+  ? optionalSdk<typeof import('@react-native-seoul/kakao-login')>(() => require('@react-native-seoul/kakao-login'))
+  : null;
 
 /** 카카오 SDK 의 취소는 코드가 아니라 메시지로만 구분된다(iOS "ClientFailed(Cancelled)", 안드로이드 "user cancelled", 동의 거절 access_denied). */
 function isKakaoCancel(err: unknown): boolean {
@@ -193,14 +175,9 @@ type NaverModules = {
   browser: typeof import('expo-web-browser');
   crypto: typeof import('expo-crypto');
 };
-let naverModules: NaverModules | null = null;
-if (NAVER_CLIENT_ID) {
-  try {
-    naverModules = { browser: require('expo-web-browser'), crypto: require('expo-crypto') };
-  } catch {
-    naverModules = null;
-  }
-}
+const naverModules = NAVER_CLIENT_ID
+  ? optionalSdk<NaverModules>(() => ({ browser: require('expo-web-browser'), crypto: require('expo-crypto') }))
+  : null;
 
 const naverAdapter: ProviderAdapter = {
   isAvailable: async () => naverModules !== null,

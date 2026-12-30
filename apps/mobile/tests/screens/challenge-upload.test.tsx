@@ -5,7 +5,7 @@ import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { hasFinishedFirstChallenge } from '@/lib/challenge/intro-state';
 import type { ChallengeDetail } from '@/lib/challenge/types';
-import { confirmedVideoFor, flushLibraryUploads, localCopyFor, onLibraryChange, saveRecordingToLibrary } from '@/lib/library/library-runner';
+import { confirmedVideoFor, flushLibraryUploads, localCopyFor, onLibraryChange, pendingLibraryUploads, saveRecordingToLibrary } from '@/lib/library/library-runner';
 import { takeRecordedVideo } from '@/lib/recorded-video';
 import { challengeCard, ENDED_AT, RUNNING_ENDS_AT } from '../helpers/challenge-card';
 
@@ -38,8 +38,8 @@ jest.mock('@/lib/api', () => ({
     requestShareFrame: jest.fn(),
   },
 }));
+jest.mock('@/lib/challenge/share-files', () => ({ downloadShareVideo: jest.fn(), removeShareFile: jest.fn() }));
 jest.mock('@/lib/challenge/share-native', () => ({
-  videoDeps: { download: jest.fn(), remove: jest.fn() },
   isInstagramInstalled: jest.fn(async () => true),
   instagramStoreUrl: jest.fn(() => null),
   shareVideoToInstagramStory: jest.fn(),
@@ -62,6 +62,7 @@ jest.mock('@/lib/library/library-runner', () => ({
   flushLibraryUploads: jest.fn(),
   localCopyFor: jest.fn(),
   onLibraryChange: jest.fn(),
+  pendingLibraryUploads: jest.fn(),
   saveRecordingToLibrary: jest.fn(),
 }));
 
@@ -87,6 +88,7 @@ beforeEach(() => {
   (localCopyFor as jest.Mock).mockResolvedValue(null);
   (confirmedVideoFor as jest.Mock).mockReturnValue(null);
   (flushLibraryUploads as jest.Mock).mockResolvedValue(undefined);
+  (pendingLibraryUploads as jest.Mock).mockResolvedValue([]);
   (onLibraryChange as jest.Mock).mockImplementation((fn: () => void) => {
     libraryListener = fn;
     return () => {
@@ -111,10 +113,16 @@ test('보관함 영상으로 올리면 「공개」가 위에 먼저 골라져 �
   expect(events()).toContainEqual(['challenge_upload_succeeded', { origin: 'library' }]);
   // 액티 말풍선과 안내, 그리고 「공개」가 먼저 골라져 있다(pen C9.16·C9.17).
   expect(screen.getByText('공개 범위')).toBeOnTheScreen();
+  expect(screen.getAllByRole('radio').slice(0, 2)).toEqual([
+    screen.getByRole('radio', { name: PUBLIC }),
+    screen.getByRole('radio', { name: PRIVATE }),
+  ]);
   expect(screen.getByRole('radio', { name: PUBLIC })).toBeSelected();
   expect(screen.getByRole('radio', { name: PRIVATE })).not.toBeSelected();
   expect(screen.queryByText(/AI 리포트/)).not.toBeOnTheScreen();
-  await fireEvent.changeText(screen.getByPlaceholderText('캡션을 입력하세요 (선택)'), ' 첫 도전 ');
+  const caption = screen.getByPlaceholderText('캡션을 입력하세요 (선택)');
+  expect(caption.props.maxLength).toBe(300);
+  await fireEvent.changeText(caption, ' 첫 도전 ');
   expect(screen.getByText('6 / 300')).toBeOnTheScreen();
 
   await fireEvent.press(submitButton());
@@ -281,6 +289,22 @@ test('같은 내용을 다시 보내면 같은 요청 id를 쓰고, 지문이 �
   expect(ids[2]).not.toBe(ids[1]);
 });
 
+test('올리기 화면에 머문 사이 마감되면 다시 그릴 때 단추를 막고 종료로 바꾼다', async () => {
+  jest.useFakeTimers();
+  try {
+    getChallenge.mockResolvedValue({ ...running, ends_at: new Date(Date.now() + 60_000).toISOString() });
+    await render(<ChallengeUploadScreen />);
+    await screen.findByText('공개 범위');
+    expect(submitButton()).toBeEnabled();
+    jest.setSystemTime(Date.now() + 120_000);
+    await screen.rerender(<ChallengeUploadScreen />);
+    expect(screen.getByText('종료')).toBeOnTheScreen();
+    expect(submitButton()).toBeDisabled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('끝난 챌린지에는 올릴 수 없다고 알리고 버튼을 막는다', async () => {
   getChallenge.mockResolvedValue({ ...running, ends_at: ENDED_AT });
   await render(<ChallengeUploadScreen />);
@@ -298,6 +322,19 @@ test('챌린지를 못 읽으면 없다고 알리고 넘겨받은 대사를 보�
   expect(await screen.findByText('없는 챌린지예요.')).toBeOnTheScreen();
   // 올릴 챌린지가 없으니 영상이 있어도 「올리기」는 꺼져 있다.
   expect(submitButton()).toBeDisabled();
+});
+
+test('챌린지를 읽다 연결이 끊기면 없는 챌린지라고 하지 않고, 다시 시도해 이어서 올린다', async () => {
+  getChallenge.mockRejectedValueOnce(Object.assign(new Error('offline'), { name: 'NetworkError' }));
+  await render(<ChallengeUploadScreen />);
+
+  const retry = await screen.findByRole('button', { name: '다시 시도' });
+  expect(screen.queryByText('없는 챌린지예요.')).not.toBeOnTheScreen();
+  expect(submitButton()).toBeDisabled();
+
+  await fireEvent.press(retry);
+  await waitFor(() => expect(submitButton()).toBeEnabled());
+  expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeOnTheScreen();
 });
 
 test('길이 한도를 넘는 캡션이 들어오면 다시 확인하라고 하고 버튼을 막는다', async () => {
@@ -325,7 +362,7 @@ describe('방금 찍은 영상', () => {
 
   test('보관함 큐가 확정할 때까지 기다렸다가 그 영상으로 올린다', async () => {
     (takeRecordedVideo as jest.Mock).mockReturnValue({ uri: 'file:///rec.mp4', durationMs: 10_000 });
-    (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'q1' } });
+    (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'q1', uri: 'file:///lib/q1.mp4' } });
     await render(<ChallengeUploadScreen />);
 
     expect(await screen.findByText(UPLOADING_HINT)).toBeOnTheScreen();
@@ -348,7 +385,7 @@ describe('방금 찍은 영상', () => {
     let flush: { resolve: () => void };
     beforeEach(() => {
       (takeRecordedVideo as jest.Mock).mockReturnValue({ uri: 'file:///rec.mp4', durationMs: 10_000 });
-      (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'q1' } });
+      (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'q1', uri: 'file:///lib/q1.mp4' } });
       // 밀기는 테스트가 끝을 정한다 — 끝나기 전에 확정이 올 수도, 확정 없이 끝날 수도 있다.
       (flushLibraryUploads as jest.Mock).mockImplementation(
         () =>
@@ -414,6 +451,29 @@ describe('방금 찍은 영상', () => {
     });
   });
 
+  describe('올리기가 실패하면', () => {
+    const failWith = async (lastError: string) => {
+      (takeRecordedVideo as jest.Mock).mockReturnValue({ uri: 'file:///rec.mp4', durationMs: 10_000 });
+      (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'q1', uri: 'file:///lib/q1.mp4' } });
+      (pendingLibraryUploads as jest.Mock).mockResolvedValue([{ id: 'q1', status: 'failed', lastError }]);
+      await render(<ChallengeUploadScreen />);
+    };
+
+    test('까닭을 보이고 다시 시도하면 업로드를 다시 민다', async () => {
+      await failWith('video_quota');
+      await fireEvent.press(await screen.findByRole('button', { name: '다시 시도' }));
+      expect(flushLibraryUploads).toHaveBeenCalledWith('u1');
+      expect(screen.queryByText(UPLOADING_HINT)).not.toBeOnTheScreen();
+    });
+
+    test('다시 올려도 같은 영상이면 다시 시도도 올리기도 없다', async () => {
+      await failWith('video_too_large');
+      expect(await screen.findByText(/100MB/)).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: '다시 시도' })).not.toBeOnTheScreen();
+      expect(submitButton()).toBeDisabled();
+    });
+  });
+
   test('60초를 넘으면 올리지 않고 길다고 알린다', async () => {
     (takeRecordedVideo as jest.Mock).mockReturnValue({ uri: 'file:///rec.mp4', durationMs: 61_000 });
     await render(<ChallengeUploadScreen />);
@@ -458,4 +518,36 @@ test('챌린지 id 없이 열면 읽지도 올리지도 않는다', async () => 
   expect(screen.getByRole('radio', { name: PUBLIC })).toBeSelected();
   await waitFor(() => expect(createEntry).not.toHaveBeenCalled());
   expect(getChallenge).not.toHaveBeenCalled();
+});
+
+test('같은 순간 두 번 눌러도 한 번만 올리고 404 뒤 같은 본문만 같은 요청 번호를 쓴다', async () => {
+  createEntry.mockRejectedValue(httpError(404));
+  await render(<ChallengeUploadScreen />);
+  await screen.findByText('공개 범위');
+  const button = submitButton();
+  await act(async () => {
+    button.props.onClick();
+    button.props.onClick();
+  });
+  expect(createEntry).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText('없는 챌린지예요.')).toBeOnTheScreen();
+  expect(events()).toContainEqual(['challenge_submit_failed', { reason: 'not_found' }]);
+  await fireEvent.press(submitButton());
+  await fireEvent.changeText(screen.getByPlaceholderText('캡션을 입력하세요 (선택)'), '변경');
+  await fireEvent.press(submitButton());
+  const ids = createEntry.mock.calls.map(([, body]) => body.request_id);
+  expect(ids).toHaveLength(3);
+  expect(ids[1]).toBe(ids[0]);
+  expect(ids[2]).not.toBe(ids[1]);
+});
+
+test('두 번째 참여를 나만 보기로 저장하면 개인 보관 완료를 알리고 공유는 숨긴다', async () => {
+  (hasFinishedFirstChallenge as jest.Mock).mockResolvedValueOnce(true);
+  await render(<ChallengeUploadScreen />);
+  await fireEvent.press(await screen.findByRole('radio', { name: PRIVATE }));
+  expect(screen.queryByRole('switch')).not.toBeOnTheScreen();
+  expect(screen.queryByText(/AI 리포트/)).not.toBeOnTheScreen();
+  await fireEvent.press(submitButton());
+  expect(await screen.findByText('나만 보기로 저장했어요')).toBeOnTheScreen();
+  expect(screen.queryByText('SNS에 공유하기')).not.toBeOnTheScreen();
 });

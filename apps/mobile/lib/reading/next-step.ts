@@ -4,8 +4,9 @@
  * 다른 날 다시 오는 사람이 적고, 알림 권한이 없어 저녁 리마인드를 못 받는 사람이 많다. 끝 화면에서 다음 날 할 일을
  * 하나 정해 주고 그 자리에서 알림을 켜게 한다. 서버를 부르지 않고 이번 회차의 구간과 가리기만으로 고른다.
  */
+import { sceneAt, sceneName, type SceneSpan } from './scenes.ts';
 import type { MaskMode } from './store.ts';
-import type { ScriptLine, ScriptScene } from './types.ts';
+import type { ScriptLine } from './types.ts';
 
 // 알림 행 문구에는 시각을 넣지 않는다. 서버 연습 알림은 고정 시각이 아니고(그날 첫 연습 + 23.5시간, SOMA-1126 이후)
 // 회원 10%는 비교군이라 받지 않는다(docs/specs/account/notification.md 「개인화 연습 알림」). 그래서 약속이 아니라 켜짐 여부만 말한다.
@@ -25,18 +26,6 @@ export function coversWholeScript(lines: readonly ScriptLine[], startIndex: numb
   return startIndex <= lines.findIndex((l) => l.type === 'dialogue') && endIndex >= lines.length - 1;
 }
 
-function sceneAt(
-  scenes: readonly Pick<ScriptScene, 'no' | 'title' | 'start_line_id' | 'end_line_id'>[],
-  lineIds: readonly string[],
-  index: number,
-) {
-  return scenes.find((s) => {
-    const from = lineIds.indexOf(s.start_line_id);
-    const to = lineIds.indexOf(s.end_line_id);
-    return from >= 0 && to >= from && index >= from && index <= to;
-  });
-}
-
 /**
  * 내일 할 것을 고른다.
  * 1. 일부 구간만 읽었고 뒤에 대사가 더 있으면 → 이어 읽기. 뒤 대사가 다른 장면이면 그 장면 이름, 같은 장면이거나 장면을 모르면 「읽던 곳 다음부터」.
@@ -47,7 +36,7 @@ function sceneAt(
 export function pickNextStep(input: {
   lines: readonly ScriptLine[];
   lineIds: readonly string[];
-  scenes: readonly Pick<ScriptScene, 'no' | 'title' | 'start_line_id' | 'end_line_id'>[];
+  scenes: readonly SceneSpan[];
   startIndex: number;
   endIndex: number;
   maskMode: MaskMode;
@@ -63,7 +52,7 @@ export function pickNextStep(input: {
         kind: 'next_scene',
         titleKey: 'reading.nextStepSceneTitle',
         bodyKey: named ? 'reading.nextStepSceneBody' : 'reading.nextStepContinueBody',
-        scene: named ? (named.title ?? input.t('reading.rangeScene', { n: named.no })) : null,
+        scene: named ? sceneName(named, input.t) : null,
       };
     }
   }

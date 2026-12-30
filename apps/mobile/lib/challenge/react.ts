@@ -1,6 +1,7 @@
-import { errorCode, errorStatus, isOfflineError } from '../api-request.ts';
+import { challengeFailures } from './failures.ts';
+import { codePoints, normalizeChallengeLine } from './text.ts';
 import { translate } from '../i18n.ts';
-import { COMMENT_MAX, type CreateCommentBody, type EntryComment } from './types.ts';
+import { COMMENT_MAX, type CreateCommentBody, type EntryCard, type EntryComment } from './types.ts';
 
 /**
  * 좋아요·저장·댓글(challenge.react).
@@ -9,13 +10,13 @@ import { COMMENT_MAX, type CreateCommentBody, type EntryComment } from './types.
  * 삭제·숨김·차단 관계는 404 다. 좋아요는 앱이 먼저 바꿔 보이고 서버가 실패하면 서버 값으로
  * 되돌린다. 댓글은 공백 정리 뒤 1~500자이고 한 겹이며 본인만 지울 수 있다.
  */
-export type LikeState = { liked: boolean; likeCount: number };
+type LikeState = Pick<EntryCard, 'liked' | 'like_count'>;
 
 /** 누르는 순간의 표시. 서버 응답이 오면 그 값으로 맞춘다. */
 export function optimisticLike(state: LikeState): LikeState {
   return state.liked
-    ? { liked: false, likeCount: Math.max(0, state.likeCount - 1) }
-    : { liked: true, likeCount: state.likeCount + 1 };
+    ? { liked: false, like_count: Math.max(0, state.like_count - 1) }
+    : { liked: true, like_count: state.like_count + 1 };
 }
 
 /**
@@ -52,17 +53,16 @@ export function optimisticSave(saved: boolean): boolean {
 
 /** 공백을 정리한 본문. 비었으면 null 이라 보낼 수 없다. */
 export function commentBody(text: string): string | null {
-  const trimmed = text.trim().replace(/\s+/g, ' ');
-  return trimmed.length > 0 ? trimmed : null;
+  return normalizeChallengeLine(text) || null;
 }
 
 export function commentTooLong(text: string): boolean {
   const body = commentBody(text);
-  return body !== null && [...body].length > COMMENT_MAX;
+  return body !== null && codePoints(body) > COMMENT_MAX;
 }
 
 export function canSendComment(text: string): boolean {
-  return commentBody(text) !== null && !commentTooLong(text);
+  return text.trim().length > 0 && !commentTooLong(text);
 }
 
 export function buildCommentBody(requestId: string, text: string): CreateCommentBody {
@@ -85,43 +85,11 @@ export function canDeleteComment(comment: Pick<EntryComment, 'is_mine'>): boolea
   return comment.is_mine;
 }
 
-export type ReactFailure =
-  /** 비공개·삭제·숨김·차단 관계·없는 대상. */
-  | { kind: 'not_found' }
-  | { kind: 'self' }
-  | { kind: 'daily_limit' }
-  | { kind: 'too_long' }
-  | { kind: 'member_only' }
-  | { kind: 'offline' }
-  | { kind: 'other' };
-
-export function reactFailure(error: unknown): ReactFailure {
-  const code = errorCode(error);
-  const status = errorStatus(error);
-  if (code === 'self_like' || code === 'self_save') return { kind: 'self' };
-  if (code === 'daily_comment_limit' || status === 429) return { kind: 'daily_limit' };
-  if (code === 'member_only' || status === 403) return { kind: 'member_only' };
-  if (status === 404) return { kind: 'not_found' };
-  if (status === 422) return { kind: 'too_long' };
-  if (isOfflineError(error)) return { kind: 'offline' };
-  return { kind: 'other' };
-}
-
-export function reactFailureMessage(failure: ReactFailure): string {
-  switch (failure.kind) {
-    case 'not_found':
-      return translate('react.gone');
-    case 'self':
-      return translate('react.selfNotAllowed');
-    case 'daily_limit':
-      return translate('react.dailyCommentLimit');
-    case 'too_long':
-      return translate('react.commentTooLong');
-    case 'member_only':
-      return translate('challenges.memberOnly');
-    case 'offline':
-      return translate('challenges.offline');
-    default:
-      return translate('react.failed');
-  }
-}
+// 비공개·삭제·숨김·차단 관계는 없는 참여작과 같은 안내를 쓴다.
+export const { classify: reactFailure, message: reactFailureMessage } = challengeFailures([
+  ['self', ['self_like', 'self_save'], 'react.selfNotAllowed'],
+  ['daily_limit', ['daily_comment_limit', 429], 'react.dailyCommentLimit'],
+  ['member_only', ['member_only', 403], 'challenges.memberOnly'],
+  ['not_found', [404], 'react.gone'],
+  ['too_long', [422], 'react.commentTooLong'],
+], 'react.failed');

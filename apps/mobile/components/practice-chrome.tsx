@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
+import { useVideoPlayer, VideoView, type VideoPlayer, type VideoSource } from 'expo-video';
 
 import { palette } from '@/constants/palette';
 import { useVideoPreviewEvents } from '@/hooks/use-video-preview-events';
@@ -14,6 +14,17 @@ import { FOLD_OPEN_EVENT, type PreviewScreen } from '@/lib/video-preview-events'
  *
  * 화면마다 다시 만들면 간격과 색이 조금씩 어긋나서 한곳에 둔다.
  */
+
+// 재생 준비가 끝난 뒤에만 감기가 반영된 것으로 본다. 네이티브 플레이어가 닫히는 중이면 호출이 실패할 수 있다.
+function playFrom(player: VideoPlayer, seconds: number): boolean {
+  try {
+    player.currentTime = seconds;
+    player.play();
+    return player.status === 'readyToPlay';
+  } catch {
+    return false;
+  }
+}
 
 /**
  * 펼쳤을 때의 영상. 화면 폭을 그대로 쓴다.
@@ -42,21 +53,11 @@ export function SceneFoldBody({
     limitVideoBuffer(p);
   });
   // 원본을 막 불러온 참이면 아직 감을 수 없다 — 재생 준비가 끝날 때 한 번 더 감는다.
-  const pendingSeek = useRef<number | null>(null);
   useEffect(() => {
     if (!open || !startAt) return;
-    pendingSeek.current = startAt.seconds;
-    const seek = () => {
-      if (pendingSeek.current === null) return;
-      try {
-        player.currentTime = pendingSeek.current;
-        player.play();
-        if (player.status === 'readyToPlay') pendingSeek.current = null;
-      } catch {}
-    };
-    seek();
+    let started = playFrom(player, startAt.seconds);
     const sub = player.addListener('statusChange', ({ status }) => {
-      if (status === 'readyToPlay') seek();
+      if (!started && status === 'readyToPlay') started = playFrom(player, startAt.seconds);
     });
     return () => sub.remove();
   }, [open, player, startAt]);

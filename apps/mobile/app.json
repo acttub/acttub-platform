@@ -18,10 +18,9 @@
       "usesAppleSignIn": true,
       "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
-        "NSSpeechRecognitionUsageDescription": "코치 질문에 말로 답하면 그 내용을 글자로 바꿔 대화에 넣어요. 예: \"상대 눈을 계속 봤어요\"라고 말하면 그대로 받아 적어요.",
-        "NSMicrophoneUsageDescription": "연기 영상을 촬영할 때 소리를 함께 녹음하고, 코치 질문에 음성으로 답할 때 사용해요. 예: \"방금 연기에서 무엇을 하려 했나요?\"에 말로 답하면 글로 옮겨 드려요.",
+        "NSSpeechRecognitionUsageDescription": "리딩에서 대사를 다 읽었는지 알아듣고, 코치 질문에 말로 답하면 글자로 바꿔 대화에 넣어요. 예: \"상대 눈을 계속 봤어요\"라고 말하면 그대로 받아 적어요.",
+        "NSMicrophoneUsageDescription": "연기 영상을 촬영하거나 리딩에서 대사를 읽을 때 소리를 녹음하고, 코치 질문에 음성으로 답할 때 사용해요. 예: \"방금 연기에서 무엇을 하려 했나요?\"에 말로 답하면 글로 옮겨 드려요.",
         "ITSAppUsesNonExemptEncryption": false,
-        "NSSupportsLiveActivities": true,
         "NSCameraUsageDescription": "연기 영상을 앱에서 바로 촬영하는 데 사용해요. 예: 오늘 연습한 독백을 그 자리에서 찍어 올릴 때.",
         "NSPhotoLibraryAddUsageDescription": "챌린지에 올린 내 연기 영상을 사진첩에 저장하는 데 사용해요. 예: \"영상으로 저장\"을 누르면 내 영상이 사진첩에 담겨요."
       }
@@ -56,7 +55,6 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
-      "./plugins/with-ios-only-locales.js",
       [
         "expo-router",
         {
@@ -109,8 +107,8 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "연기 영상을 촬영할 때 소리를 함께 녹음하고, 코치 질문에 음성으로 답할 때 사용해요. 예: \"방금 연기에서 무엇을 하려 했나요?\"에 말로 답하면 글로 옮겨 드려요.",
-          "speechRecognitionPermission": "코치 질문에 말로 답하면 그 내용을 글자로 바꿔 대화에 넣어요. 예: \"상대 눈을 계속 봤어요\"라고 말하면 그대로 받아 적어요."
+          "microphonePermission": "연기 영상을 촬영하거나 리딩에서 대사를 읽을 때 소리를 녹음하고, 코치 질문에 음성으로 답할 때 사용해요. 예: \"방금 연기에서 무엇을 하려 했나요?\"에 말로 답하면 글로 옮겨 드려요.",
+          "speechRecognitionPermission": "리딩에서 대사를 다 읽었는지 알아듣고, 코치 질문에 말로 답하면 글자로 바꿔 대화에 넣어요. 예: \"상대 눈을 계속 봤어요\"라고 말하면 그대로 받아 적어요."
         }
       ],
       "expo-video",
@@ -136,12 +134,11 @@
       "expo-secure-store",
       "expo-apple-authentication",
       "./plugins/with-non-modular-headers.js",
-      "./plugins/with-ccache-extension-path.js",
       [
         "expo-camera",
         {
           "cameraPermission": "연기 영상을 앱에서 바로 촬영하는 데 사용해요. 예: 오늘 연습한 독백을 그 자리에서 찍어 올릴 때.",
-          "microphonePermission": "연기 영상을 촬영할 때 소리를 함께 녹음하고, 코치 질문에 음성으로 답할 때 사용해요. 예: \"방금 연기에서 무엇을 하려 했나요?\"에 말로 답하면 글로 옮겨 드려요.",
+          "microphonePermission": "연기 영상을 촬영하거나 리딩에서 대사를 읽을 때 소리를 녹음하고, 코치 질문에 음성으로 답할 때 사용해요. 예: \"방금 연기에서 무엇을 하려 했나요?\"에 말로 답하면 글로 옮겨 드려요.",
           "recordAudioAndroid": true
         }
       ],
@@ -163,7 +160,12 @@
           "advertiserIDCollectionEnabled": true
         }
       ],
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": false
+        }
+      ],
       [
         "expo-media-library",
         {
@@ -186,14 +188,8 @@
           ]
         }
       ],
-      "./plugins/with-remove-audio-foreground-service.js",
       "onnxruntime-react-native",
-      "./plugins/with-ort-16kb.js",
-      "./plugins/with-ort-newarch.js",
-      "./plugins/with-ort-register.js",
-      "./plugins/with-ort-nuget-pod.js",
-      "./plugins/with-embed-extensions-first.js",
-      "@bacons/apple-targets"
+      "./plugins/with-ort-nuget-pod.js"
     ],
     "experiments": {
       "typedRoutes": true,

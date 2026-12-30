@@ -1,5 +1,5 @@
 import { setFirstTimeState } from './first-time.ts';
-import { deviceStorage as storage } from '../device-storage.ts';
+import { readSetting, saveSetting } from '../device-settings.ts';
 
 /**
  * 첫 사용자 졸업 표시(SOMA-827) — 리딩을 마지막 줄까지 가 봤거나 코칭을 노트·일지까지 가 본 계정.
@@ -62,12 +62,8 @@ export function currentFirstUseOwner(): string | null {
 export async function hasGraduatedFirstUse(userId: string | null | undefined = owner): Promise<boolean> {
   if (!userId) return false;
   if (graduatedNow.has(userId)) return true;
-  try {
-    return (await storage().getItem(keyFor(userId))) === '1';
-  } catch {
-    // 못 읽으면 서버 기록으로만 판단한다.
-    return false;
-  }
+  // 못 읽으면 서버 기록으로만 판단한다.
+  return (await readSetting(keyFor(userId))) === '1';
 }
 
 /** 끝까지 해 본 순간 부른다. 탭바와 (뒤에 숨은) 홈이 subscribeFirstTimeState 로 바로 다시 그린다(SOMA-1075). */
@@ -75,11 +71,8 @@ export async function markFirstUseGraduated(userId: string | null | undefined = 
   if (!userId) return;
   graduatedNow.add(userId);
   setFirstTimeState('practiced');
-  try {
-    await storage().setItem(keyFor(userId), '1');
-  } catch {
-    // 못 적어도 이번 실행에서는 탭바가 보인다. 다음 실행은 서버 기록으로 판단한다.
-  }
+  // 못 적어도 이번 실행에서는 탭바가 보인다. 다음 실행은 서버 기록으로 판단한다.
+  await saveSetting(keyFor(userId), '1');
 }
 
 /** 첫 사용 때 마친 기능(SOMA-1292) — 첫 완료 안내가 이것에 맞춰 연습 탭에서 이어 할 일을 말한다. */
@@ -97,11 +90,8 @@ const doneNow = new Map<string, FirstUseDone>();
 export async function markFirstUseDone(kind: FirstUseDone, userId: string | null | undefined = owner): Promise<void> {
   if (userId) {
     doneNow.set(userId, kind);
-    try {
-      await storage().setItem(doneKeyFor(userId), kind);
-    } catch {
-      // 못 적어도 이번 실행에서는 안다. 다음 실행이면 문구만 일반 안내로 바뀐다.
-    }
+    // 못 적어도 이번 실행에서는 안다. 다음 실행이면 문구만 일반 안내로 바뀐다.
+    await saveSetting(doneKeyFor(userId), kind);
   }
   await markFirstUseGraduated(userId);
 }
@@ -111,10 +101,6 @@ export async function firstUseDone(userId: string | null | undefined = owner): P
   if (!userId) return null;
   const known = doneNow.get(userId);
   if (known) return known;
-  try {
-    const value = await storage().getItem(doneKeyFor(userId));
-    return DONE_KINDS.find((kind) => kind === value) ?? null;
-  } catch {
-    return null;
-  }
+  const value = await readSetting(doneKeyFor(userId));
+  return DONE_KINDS.find((kind) => kind === value) ?? null;
 }

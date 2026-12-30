@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { memoryStorage } from './helpers/stub-modules.mjs';
+
 // 서버 재조회용 Airbridge 기기 ID(SOMA-643) — 가입한 계정에만, 한 번만, 쓸 수 있는 ID 일 때만 보내는지 잠근다.
 import {
   AIRBRIDGE_DEVICE_MAX_AGE_MS,
@@ -13,29 +15,21 @@ import {
 
 const DEVICE = '11111111-2222-3333-4444-555555555555';
 
-function memoryStorage() {
-  const items = new Map();
-  return {
-    items,
-    async getItem(key) {
-      return items.has(key) ? items.get(key) : null;
-    },
-    async setItem(key, value) {
-      items.set(key, value);
-    },
-  };
-}
+let storage;
+globalThis.require = (name) => {
+  assert.equal(name, '@react-native-async-storage/async-storage');
+  return { default: storage };
+};
 
 function stored(storage) {
-  return parseAirbridgeDeviceState(storage.items.get(AIRBRIDGE_DEVICE_STORAGE_KEY) ?? null);
+  return parseAirbridgeDeviceState(storage.values.get(AIRBRIDGE_DEVICE_STORAGE_KEY) ?? null);
 }
 
 function setup(overrides = {}) {
-  const storage = memoryStorage();
+  storage = memoryStorage();
   const sent = [];
   let clock = 1_000_000;
   const deps = {
-    storage,
     fetchDevice: async () => DEVICE,
     send: async (payload) => {
       sent.push(payload);
@@ -62,7 +56,7 @@ test('가입한 계정으로 로그인한 상태면 한 번 보내고, 기기 ID
   await tracker.retry();
   assert.deepEqual(sent, [{ platform: 'android', device_uuid: DEVICE }]);
   assert.equal(stored(storage).done, true);
-  assert.equal(storage.items.get(AIRBRIDGE_DEVICE_STORAGE_KEY).includes(DEVICE), false);
+  assert.equal(storage.values.get(AIRBRIDGE_DEVICE_STORAGE_KEY).includes(DEVICE), false);
 });
 
 test('가입하지 않은 계정·다른 계정·로그아웃이면 보내지 않는다', async () => {

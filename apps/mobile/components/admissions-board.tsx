@@ -1,16 +1,14 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { sanitizeInput } from '@/lib/practice/readable-text';
+import { BoardSearch } from '@/components/announcement-search';
+import { BADGE_TONE, boardStyles } from '@/components/announcement-styles';
+import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
+import { useLoad } from '@/hooks/use-load';
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
 import { AdSlot } from '@/components/ad-slot';
 import { Chip } from '@/components/ui/chip';
 import { InlineEmpty } from '@/components/ui/inline-empty';
@@ -19,24 +17,43 @@ import { StatusScreen } from '@/components/ui/status-screen';
 import { NoticeBand } from '@/components/ui/notice-band';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import {
   activeFilterCount,
   availableFacets,
   cardBadge,
   filterGroups,
   groupByUniversity,
-  localDate,
   DISCIPLINE_LABEL,
   EMPTY_FILTERS,
   PRACTICAL_LABEL,
   TYPE_LABEL,
   type AdmissionFilters,
-  type AdmissionsResponse,
-  type UniversityGroup,
+  type AdmissionGroup,
 } from '@/lib/admissions';
+import { kstDayKey } from '@/lib/kst';
 
-type FilterAxis = 'regions' | 'tracks' | 'disciplines' | 'practicals' | 'types';
+export function AdmissionsScreen({ title = '연기 입시 정보', children }: { title?: string; children: ReactNode }) {
+  const router = useRouter();
+  const back = <NavIconButton icon="chevron-left" label="뒤로" phLabel="admissions_back" onPress={() => router.back()} />;
+  return (
+    <Screen edges={['top']} header={<NavHeader title={title} left={back} />}>
+      {children}
+    </Screen>
+  );
+}
+
+export function AdmissionsError({ retry }: { retry: () => void }) {
+  return (
+    <StatusScreen
+      title="입시 정보를 불러오지 못했어요"
+      body="인터넷 연결을 확인해 주세요."
+      primary={{ label: '다시 시도', onPress: retry }}
+    />
+  );
+}
+
+type FilterAxis = keyof ReturnType<typeof availableFacets>;
 
 /**
  * 연기 입시 정보 — 커뮤니티 탭 「입시」 분류와, 홈의 「연기 입시」 칸이 여는 `/admissions` 화면이 같이 쓴다(SOMA-1268). 로그인 없이 열린다.
@@ -44,22 +61,18 @@ type FilterAxis = 'regions' | 'tracks' | 'disciplines' | 'practicals' | 'types';
  * `bottomSpace`는 목록 끝이 떠 있는 탭바에 가리지 않게 더 띄울 높이다.
  */
 export function AdmissionsBoard({ bottomSpace }: { bottomSpace: number }) {
+  return useAdmissionsBoard(bottomSpace);
+}
+
+// 입시 화면을 다시 그릴 때도 한국 날짜를 읽는다. 고정된 자식으로 두면 컴파일러가 어제의 목록을 재사용한다.
+export function useAdmissionsBoard(bottomSpace: number) {
   const router = useRouter();
-  const [payload, setPayload] = useState<AdmissionsResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // 입시는 처음 열거나 직접 재시도할 때만 받는다. 다른 화면의 갱신으로 안내를 바꾸지 않는다.
+  const { data: payload, error, reload } = useLoad('admissions', () => screenApi.admissions());
   const [filters, setFilters] = useState<AdmissionFilters>(EMPTY_FILTERS);
   const [filterOpen, setFilterOpen] = useState(false);
 
-  const load = () => {
-    setError(null);
-    api
-      .admissions()
-      .then(setPayload)
-      .catch(() => setError('입시 정보를 불러오지 못했어요'));
-  };
-  useEffect(load, []);
-
-  const today = localDate();
+  const today = useRenderSnapshot(kstDayKey);
   const groups = useMemo(
     () => (payload ? groupByUniversity(payload, today) : []),
     [payload, today],
@@ -67,6 +80,9 @@ export function AdmissionsBoard({ bottomSpace }: { bottomSpace: number }) {
   const facets = useMemo(() => (payload ? availableFacets(payload) : null), [payload]);
   const visible = useMemo(() => filterGroups(groups, filters, today), [groups, filters, today]);
   const activeCount = activeFilterCount(filters);
+
+  if (error) return <AdmissionsError retry={reload} />;
+  if (!payload || !facets) return <SkeletonRows count={6} />;
 
   /** 같은 축 안에서는 여러 개를 고를 수 있다(OR). 웹과 같은 규칙이다. */
   const toggle = (axis: FilterAxis, value: string) =>
@@ -77,8 +93,28 @@ export function AdmissionsBoard({ bottomSpace }: { bottomSpace: number }) {
         : [...was[axis], value],
     }));
 
-  if (error) return <StatusScreen title={error} body={'인터넷 연결을 확인해 주세요.'} primary={{ label: '다시 시도', onPress: load }} />;
-  if (!payload) return <SkeletonRows count={6} />;
+  // 아직 공고를 확인하지 못해 값이 없는 축은 감춘다. 학교는 수능 최저 칩이 항상 있다.
+  const row = (axis: FilterAxis, label: string, labels?: Record<string, string>, extra?: ReactNode) => {
+    const values = facets[axis];
+    if (!values.length && !extra) return null;
+    return (
+      <View style={styles.filterRow}>
+        <Text style={styles.filterLabel}>{label}</Text>
+        <View style={styles.chips}>
+          {values.map((value) => (
+            <Chip
+              key={value}
+              label={labels?.[value] ?? value}
+              role="checkbox"
+              selected={filters[axis].includes(value)}
+              onPress={() => toggle(axis, value)}
+            />
+          ))}
+          {extra}
+        </View>
+      </View>
+    );
+  };
 
   return (
     <ScrollView contentContainerStyle={[styles.list, { paddingBottom: space[10] + bottomSpace }]}>
@@ -96,69 +132,20 @@ export function AdmissionsBoard({ bottomSpace }: { bottomSpace: number }) {
         />
       </View>
 
-      {filterOpen && facets && (
+      {filterOpen && (
         <View style={styles.filterPanel}>
-          <FilterRow label="지역" values={facets.regions}>
-            {facets.regions.map((region) => (
-              <Chip
-                key={region}
-                label={region}
-                role="checkbox"
-                selected={filters.regions.includes(region)}
-                onPress={() => toggle('regions', region)}
-              />
-            ))}
-          </FilterRow>
-          <FilterRow label="전형" values={facets.tracks}>
-            {facets.tracks.map((track) => (
-              <Chip
-                key={track}
-                label={track}
-                role="checkbox"
-                selected={filters.tracks.includes(track)}
-                onPress={() => toggle('tracks', track)}
-              />
-            ))}
-          </FilterRow>
-          <FilterRow label="계열" values={facets.disciplines}>
-            {facets.disciplines.map((discipline) => (
-              <Chip
-                key={discipline}
-                label={DISCIPLINE_LABEL[discipline] ?? discipline}
-                role="checkbox"
-                selected={filters.disciplines.includes(discipline)}
-                onPress={() => toggle('disciplines', discipline)}
-              />
-            ))}
-          </FilterRow>
-          <FilterRow label="실기 종목" values={facets.practicals}>
-            {facets.practicals.map((category) => (
-              <Chip
-                key={category}
-                label={PRACTICAL_LABEL[category] ?? category}
-                role="checkbox"
-                selected={filters.practicals.includes(category)}
-                onPress={() => toggle('practicals', category)}
-              />
-            ))}
-          </FilterRow>
-          <FilterRow label="학교" values={["always"]}>
-            {facets.types.map((type) => (
-              <Chip
-                key={type}
-                label={TYPE_LABEL[type] ?? type}
-                role="checkbox"
-                selected={filters.types.includes(type)}
-                onPress={() => toggle('types', type)}
-              />
-            ))}
+          {row('regions', '지역')}
+          {row('tracks', '전형')}
+          {row('disciplines', '계열', DISCIPLINE_LABEL)}
+          {row('practicals', '실기 종목', PRACTICAL_LABEL)}
+          {row('types', '학교', TYPE_LABEL,
             <Chip
               label="수능 최저 없음"
               role="checkbox"
               selected={filters.noCsatOnly}
               onPress={() => setFilters((was) => ({ ...was, noCsatOnly: !was.noCsatOnly }))}
-            />
-          </FilterRow>
+            />,
+          )}
           {activeCount > 0 && (
             <Pressable
               onPress={() => setFilters((was) => ({ ...EMPTY_FILTERS, query: was.query }))}>
@@ -168,16 +155,11 @@ export function AdmissionsBoard({ bottomSpace }: { bottomSpace: number }) {
         </View>
       )}
 
-      <View style={styles.searchBox}>
-        <Feather name="search" size={15} color={palette.iconFaint} />
-        <TextInput
-          style={styles.search}
-          value={filters.query}
-          onChangeText={(query) => setFilters((was) => ({ ...was, query: sanitizeInput(query) }))}
-          placeholder="대학·학과·지역 검색"
-          placeholderTextColor={palette.textMeta}
-        />
-      </View>
+      <BoardSearch
+        value={filters.query}
+        onChange={(query) => setFilters((was) => ({ ...was, query }))}
+        placeholder="대학·학과·지역 검색"
+      />
 
       <AdSlot slot="admissions_top" />
       <NoticeBand compact message={payload.disclaimer} />
@@ -209,12 +191,8 @@ export function AdmissionsBoard({ bottomSpace }: { bottomSpace: number }) {
  * 목록 카드. 대학이 쉰 곳이라 여기서 펼치지 않고 상세 화면으로 보낸다 —
  * 아코디언 두 겹으로는 훑을 수가 없었다.
  */
-function UniversityCard({
-  group,
-  today,
-  onPress,
-}: {
-  group: UniversityGroup;
+function UniversityCard({ group, today, onPress }: {
+  group: AdmissionGroup;
   today: string;
   onPress: () => void;
 }) {
@@ -222,17 +200,15 @@ function UniversityCard({
   const badge = cardBadge(notices, today);
 
   // 같은 학과가 수시·정시로 두 번 잡히면 한 줄에 같은 이름이 두 번 뜬다.
-  const departments = notices
-    .map((notice) => notice.department ?? '학과 미확인')
-    .filter((name, index, all) => all.indexOf(name) === index);
+  const departments = [...new Set(notices.map((notice) => notice.department ?? '학과 미확인'))];
 
   return (
-    <Pressable style={styles.card} onPress={onPress} accessibilityRole="button">
+    <Pressable ph-label="admissions_row" style={boardStyles.card} onPress={onPress} accessibilityRole="button">
       <View style={styles.cardHead}>
         <View style={styles.flex}>
-          <View style={styles.row}>
+          <View style={boardStyles.row}>
             <Text style={styles.uniName}>{university.name}</Text>
-            {university.campus && <Text style={styles.campus}>{university.campus}</Text>}
+            {university.campus && <Text style={boardStyles.tag}>{university.campus}</Text>}
             {university.region && <Text style={styles.region}>{university.region}</Text>}
           </View>
           <Text style={styles.deptLine} numberOfLines={1}>
@@ -252,68 +228,15 @@ function UniversityCard({
   );
 }
 
-/**
- * 필터 한 줄. values가 비면 통째로 감춘다 — 아직 공고를 확인하지 못한 대학이
- * 대부분이라 실기 종목 facet이 빌 수 있는데, 라벨만 남은 빈 줄은 고장으로 읽힌다.
- */
-function FilterRow({
-  label,
-  values,
-  children,
-}: {
-  label: string;
-  values: unknown[];
-  children: React.ReactNode;
-}) {
-  if (values.length === 0) return null;
-  return (
-    <View style={styles.filterRow}>
-      <Text style={styles.filterLabel}>{label}</Text>
-      <View style={styles.chips}>{children}</View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  campus: {
-    paddingHorizontal: space[1.5],
-    ...type.micro,
-    height: 20,
-    lineHeight: 20,
-    borderRadius: radius.full,
-    overflow: 'hidden',
-    backgroundColor: palette.bgSoft,
-    color: palette.textSub,
-  },
   filterBar: { flexDirection: 'row', gap: space[1.5], flexWrap: 'wrap' },
-  filterPanel: {
-    padding: space[4],
-    borderRadius: radius.lg,
-    backgroundColor: palette.bg,
-    borderWidth: 1,
-    borderColor: palette.border,
-    gap: space[3],
-  },
+  filterPanel: { ...boardStyles.card, padding: space[4], gap: space[3] },
   filterRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3] },
   filterLabel: { width: 56, paddingTop: space[1.5], ...type.captionBold, color: palette.textSub },
   chips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: space[1.5] },
   flex: { flex: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space[1.5], flexWrap: 'wrap' },
   list: { paddingHorizontal: space.gutter, paddingTop: space[3], gap: space[3] },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[2],
-    paddingHorizontal: space[4],
-    height: 48,
-    borderRadius: radius.md,
-    backgroundColor: palette.bg,
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  search: { flex: 1, ...type.body1, lineHeight: undefined, color: palette.text },
   count: { ...type.body2Bold, color: palette.textSub },
-  card: { backgroundColor: palette.bg, borderRadius: radius.lg, borderWidth: 1, borderColor: palette.border },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: space[3], padding: space[4] },
   uniName: { ...type.body1Bold, color: palette.text },
   region: { ...type.caption, color: palette.textMeta },
@@ -323,10 +246,3 @@ const styles = StyleSheet.create({
   link: { ...type.body2Bold, color: palette.blueDeep },
   foot: { marginTop: space[4], ...type.caption, color: palette.textMeta },
 });
-
-/** 배지 tone → 색. 오늘 마감은 danger-soft, 다가오는 일정은 blue-soft, 그 밖은 bg-soft. */
-const BADGE_TONE = {
-  today: StyleSheet.create({ box: { backgroundColor: palette.dangerSoft }, text: { color: palette.danger } }),
-  live: StyleSheet.create({ box: { backgroundColor: palette.blueSoft }, text: { color: palette.blueDeep } }),
-  muted: StyleSheet.create({ box: { backgroundColor: palette.bgSoft }, text: { color: palette.textSub } }),
-};

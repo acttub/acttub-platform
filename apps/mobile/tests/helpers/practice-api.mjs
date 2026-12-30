@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
+import Ajv from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
 
 // Only native boundaries are replaced. api.ts, request/auth layers and screen rules run unchanged.
 const nativeModules = {
   'expo-constants': 'export default { expoConfig: { version: "0.1.0" } };',
   // 스트림 fetch 는 시험에서 "스트림 없음"(404)으로 답해 일반 호출로 돌아가게 한다.
   'expo/fetch': 'export const fetch = async () => new Response("", { status: 404 });',
-  'expo-file-system/legacy': 'export const FileSystemUploadType = { BINARY_CONTENT: 0 }; export const createUploadTask = () => { throw new Error("native upload is not part of this test"); };',
+  'expo-file-system/legacy': 'export const FileSystemUploadType = { BINARY_CONTENT: 0 }; export const createUploadTask = (...args) => globalThis.__createUploadTask(...args);',
+  '@react-native-async-storage/async-storage': 'export default { getAllKeys: async () => ["device.installed"], setItem: async () => {} };',
   'expo-secure-store': 'const values = new Map(); export const getItemAsync = async k => values.get(k) ?? null; export const setItemAsync = async (k,v) => { values.set(k,v); }; export const deleteItemAsync = async k => { values.delete(k); };',
 };
 registerHooks({
@@ -23,35 +26,19 @@ registerHooks({
 });
 
 export const { api } = await import('../../lib/api.ts');
-const spec = JSON.parse(readFileSync(new URL('../../../api/spec/openapi.json', import.meta.url), 'utf8'));
+export const spec = JSON.parse(readFileSync(new URL('../../../api/spec/openapi.json', import.meta.url), 'utf8'));
+// 서버의 JsonNode는 값의 모양을 제한하지 않는다.
+spec.components.schemas.JsonNode = { example: {} };
 
-// A small validator for the subset used by these HTTP DTOs, including the public note union.
+const ajv = new Ajv({ strictSchema: false, ownProperties: true });
+addFormats(ajv);
+const validators = new WeakMap();
+
 export function validate(value, schema, at = '$') {
-  if (schema.$ref) {
-    if (schema.$ref.endsWith('/JsonNode')) return;
-    return validate(value, spec.components.schemas[schema.$ref.split('/').at(-1)], at);
-  }
-  if (schema.anyOf) {
-    assert.ok(schema.anyOf.some(s => { try { validate(value, s, at); return true; } catch { return false; } }), `${at}: anyOf`);
-    return;
-  }
-  if (schema.type === 'null') return assert.equal(value, null, at);
-  if (schema.type === 'object') {
-    assert.ok(value !== null && typeof value === 'object' && !Array.isArray(value), `${at}: object`);
-    for (const key of schema.required ?? []) assert.ok(Object.hasOwn(value, key), `${at}.${key}: required`);
-    for (const [key, v] of Object.entries(value)) {
-      if (schema.additionalProperties === false) assert.ok(schema.properties?.[key], `${at}.${key}: unknown`);
-      if (schema.properties?.[key]) validate(v, schema.properties[key], `${at}.${key}`);
-    }
-  } else if (schema.type === 'array') {
-    assert.ok(Array.isArray(value), `${at}: array`);
-    value.forEach((v, i) => validate(v, schema.items, `${at}[${i}]`));
-  } else if (schema.type === 'integer') assert.ok(Number.isInteger(value), `${at}: integer`);
-  else if (schema.type) assert.equal(typeof value, schema.type, at);
-  if (schema.enum) assert.ok(schema.enum.includes(value), `${at}: enum`);
-  if ('const' in schema) assert.equal(value, schema.const, `${at}: const`);
-  if (schema.format === 'uuid') assert.match(value, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i, at);
-  if (schema.maxLength) assert.ok([...value].length <= schema.maxLength, `${at}: maxLength`);
+  // 명세 안의 참조는 #/components/schemas/… 에서 시작한다.
+  if (!validators.has(schema)) validators.set(schema, ajv.compile({ ...schema, components: spec.components }));
+  const check = validators.get(schema);
+  assert.ok(check(value), ajv.errorsText(check.errors, { dataVar: at }));
 }
 
 export function httpResponses(t, responses) {
