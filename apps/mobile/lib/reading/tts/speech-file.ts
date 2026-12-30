@@ -12,18 +12,18 @@
  */
 
 /** 이름에 넣을 수 있게 다듬는다 — 파일 이름에 쓸 수 없는 글자를 없앤다. */
-function safe(value: string): string {
+export function safeFilePart(value: string): string {
   return value.replace(/[^A-Za-z0-9_-]/g, '');
 }
 
 /** 대본 하나에 딸린 음성. 같은 대본·같은 내용이면 항상 같은 이름이다. */
 export function speechScriptFileName(scriptId: string, key: string): string {
-  return `reading-${safe(scriptId)}-${safe(key)}.wav`;
+  return `reading-${safeFilePart(scriptId)}-${safeFilePart(key)}.wav`;
 }
 
 /** 이 대본이 만든 음성인가 — 대본을 지울 때 그 대본 것만 고른다. */
 export function isSpeechFileOfScript(name: string, scriptId: string): boolean {
-  return isSpeechFileName(name) && name.startsWith(`reading-${safe(scriptId)}-`);
+  return isSpeechFileName(name) && name.startsWith(`reading-${safeFilePart(scriptId)}-`);
 }
 
 /** 캐시 폴더의 리딩 목소리 파일(기기·서버·예시 음성)을 모두 합쳐 이만큼까지 둔다. */

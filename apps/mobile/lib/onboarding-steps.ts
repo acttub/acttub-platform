@@ -1,4 +1,4 @@
-import { NAME_MAX_LENGTH, checkBirthDate, type ProfileFormState } from './profile-form.ts';
+import { nameProblem, checkBirthDate, type ProfileFormState } from './profile-form.ts';
 
 /**
  * 가입 게이트 위저드(pen ①-1~⑧, SOMA-748)의 단계 규칙. 서버(PUT /v2/me/profile)가 받는 여섯 항목을 한 화면에 하나씩
@@ -35,11 +35,8 @@ export type StepBlock = 'name_empty' | 'name_too_long' | 'birth' | 'pick_one';
 /** 그 단계를 못 넘어가는 이유. 넘어갈 수 있으면 null. 생년월일은 모양만 본다 — 나이는 누른 뒤 birthStepOutcome 이 가른다. */
 export function stepBlockReason(step: OnboardingStep, form: ProfileFormState, now: Date): StepBlock | null {
   switch (step) {
-    case 'name': {
-      const name = form.name.trim();
-      if (name.length === 0) return 'name_empty';
-      return [...name].length > NAME_MAX_LENGTH ? 'name_too_long' : null;
-    }
+    case 'name':
+      return nameProblem(form.name);
     case 'birth': {
       const check = checkBirthDate(form.birthDate, now);
       return check.kind === 'ok' || check.kind === 'under_minimum' ? null : 'birth';

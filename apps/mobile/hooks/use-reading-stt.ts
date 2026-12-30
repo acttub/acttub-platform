@@ -8,7 +8,6 @@ import { logEvent } from '@/lib/analytics';
 import { speechLocale } from '@/lib/i18n';
 import { READING_STT_IOS_CATEGORY } from '@/lib/reading/ios-audio';
 import { restorePlaybackAudio } from '@/lib/reading/ios-audio-restore';
-import { sttPolicy, type SttPolicy } from '@/lib/reading/stt-policy';
 import { AUDIOEND_WAIT_MS, createRecordingTracker } from '@/lib/reading/stt-recordings';
 import { STT_FINISH_MAX_MS } from '@/lib/reading/turn-close';
 import { EMPTY_TRANSCRIPT, addResult, transcriptText, type SttTranscript } from '@/lib/reading/stt-transcript';
@@ -39,15 +38,15 @@ export function sttVolumeToRms(value: number): number {
   return value > 0 ? Math.min(1, 0.015 + value * 0.05) : 0;
 }
 
+type SttPolicy = { kind: 'stt' } | { kind: 'typing'; reason: 'unavailable' | 'denied' };
+
 export async function detectSttPolicy(): Promise<SttPolicy> {
   try {
     const available = ExpoSpeechRecognitionModule.isRecognitionAvailable();
-    let permission: 'granted' | 'denied' | 'undetermined' = 'undetermined';
     const current = await ExpoSpeechRecognitionModule.getPermissionsAsync();
-    if (current.granted) permission = 'granted';
-    else if (current.canAskAgain) permission = (await ExpoSpeechRecognitionModule.requestPermissionsAsync()).granted ? 'granted' : 'denied';
-    else permission = 'denied';
-    return sttPolicy({ available, permission });
+    const granted = current.granted || (current.canAskAgain && (await ExpoSpeechRecognitionModule.requestPermissionsAsync()).granted);
+    if (!available) return { kind: 'typing', reason: 'unavailable' };
+    return granted ? { kind: 'stt' } : { kind: 'typing', reason: 'denied' };
   } catch {
     return { kind: 'typing', reason: 'unavailable' };
   }
@@ -59,29 +58,7 @@ export async function detectSttPolicy(): Promise<SttPolicy> {
  */
 type SttCallbacks = { onEvent: (event: VadEvent) => void; onInterim: (text: string) => void; onEnd?: () => void };
 
-export type SttHandle = {
-  /**
-   * 듣기 시작. 침묵 감지 사건과 중간 인식 결과를 알린다. persist 면 인식기가 들은 소리를 파일로 남긴다 —
-   * 녹음이 켜진 회차의 내 차례 녹음 파일이다(녹음기를 따로 열지 않는다, 조정자 결정). locale 은 그 줄의 말의 지역 코드다
-   * (SOMA-751, line-language.speechLocaleFor). 없으면 앱 표시 언어.
-   */
-  start: (callbacks: SttCallbacks, options?: { persist?: boolean; locale?: string }) => boolean;
-  /** 듣기를 끝내고 최종 글을 받는다. 못 알아들었으면 빈 글. */
-  finish: () => Promise<string>;
-  abort: () => void;
-  /**
-   * finish·abort 뒤 이 줄의 녹음을 떼어 낸다(동기로 불러야 다음 줄과 섞이지 않는다). 인식기는 audioend 뒤에야 파일을
-   * 다 쓰므로 그때(최대 1.5초) 파일 uri 로 끝나고, 없으면 null. 기다리는 동안 다음 줄로 넘어가도 된다(SOMA-631).
-   */
-  detachRecording: () => Promise<string | null>;
-  /** 이 기기에서 인식기가 들은 소리를 파일로 남길 수 있는가(Android 13+·iOS). */
-  canPersist: () => boolean;
-  /**
-   * 이번 듣기에서 인식기가 오류를 냈거나, 받아쓴 글 없이 끝났는가(start 마다 초기화). 참이면 글자 수 대조를 믿을 수 없으니
-   * 침묵만으로 넘긴다(SOMA-804).
-   */
-  failed: () => boolean;
-};
+export type SttHandle = ReturnType<typeof useReadingStt>;
 
 /** 인식기 녹음 지원 여부. 안 되는 기기에서 persist 를 켜면 소리 없는 파일이 남는다. */
 export function sttCanPersist(): boolean {
@@ -92,7 +69,27 @@ export function sttCanPersist(): boolean {
   }
 }
 
-export function useReadingStt(): SttHandle {
+function startRecognizer({ lang, persist }: { lang: string; persist: boolean }): boolean {
+  try {
+    ExpoSpeechRecognitionModule.start({
+      lang,
+      interimResults: true,
+      continuous: true,
+      requiresOnDeviceRecognition: false,
+      volumeChangeEventOptions: { enabled: true, intervalMillis: VOLUME_INTERVAL_MS },
+      // 기본(measurement)은 iOS 재생·녹음 소리를 크게 줄인다 — 일반 모드로 켠다(SOMA-710).
+      iosCategory: READING_STT_IOS_CATEGORY,
+      ...(persist
+        ? { recordingOptions: { persist: true, outputDirectory: Paths.cache.uri, outputFileName: `reading-line-${Date.now()}.wav` } }
+        : {}),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function useReadingStt() {
   const text = useRef('');
   const pieces = useRef<SttTranscript>(EMPTY_TRANSCRIPT);
   const active = useRef(false);
@@ -112,23 +109,19 @@ export function useReadingStt(): SttHandle {
   }, []);
   /** 말 끝을 조금 더 기다렸다가 알린다. 다시 부르면 처음부터 다시 잰다. source 는 기록용(무엇이 말 끝을 걸었나). */
   const armSpeechEnd = useCallback((source: 'result' | 'speechend') => {
-    if (speechEndTimer.current) clearTimeout(speechEndTimer.current);
+    cancelSpeechEnd();
     speechEndTimer.current = setTimeout(() => {
       speechEndTimer.current = null;
       if (!active.current) return;
       logAdvance('speech_end', { source, platform: Platform.OS, chars: text.current.length });
       callbacks.current?.onEvent('speech_end');
     }, getAppConfig().reading.speechEndGraceMs);
-  }, []);
-  const [recordings] = useState(() => createRecordingTracker());
-  /** 이번 듣기에서 인식기가 오류를 냈는가 / 글 없이 끝났는가 / 계측을 이미 보냈는가. */
-  const errored = useRef(false);
-  const endedEmpty = useRef(false);
-  const emptyReported = useRef(false);
+  }, [cancelSpeechEnd]);
+  const [recordings] = useState(createRecordingTracker);
+  // 오류이거나 받아쓴 글이 없이 끝난 차례에서는 글자 수 대조를 쓰지 않는다(SOMA-804).
+  const failedTurn = useRef(false);
   /** 이번 차례의 시작 옵션과 다시 듣기 상태 — 말 없음 오류 뒤 end 에서 같은 옵션으로 다시 켠다. */
-  const startOptions = useRef<{ lang: string; persist: boolean }>({ lang: '', persist: false });
-  const restartPending = useRef(false);
-  const restarts = useRef(0);
+  const recognition = useRef({ lang: '', persist: false, restarts: 0, retry: false });
 
   const finishNow = useCallback((value: string) => {
     active.current = false;
@@ -185,70 +178,40 @@ export function useReadingStt(): SttHandle {
     return () => void setTimeout(() => sub.remove(), STT_FINISH_MAX_MS + AUDIOEND_WAIT_MS);
   }, [recordings]);
   const ended = useCallback(() => {
-    const unasked = active.current && !settle.current;
-    if ((active.current || settle.current) && !text.current.trim()) {
-      endedEmpty.current = true;
-      // 녹음은 했는데 받아쓴 글이 하나도 없는 차례 — 한 번만(오류로 이미 보냈으면 건너뛴다).
-      if (!emptyReported.current && !errored.current) {
-        emptyReported.current = true;
-        logEvent('reading_stt_empty_turn', { platform: Platform.OS });
-      }
+    if (!active.current && !settle.current) return;
+    const unasked = !settle.current;
+    if (!failedTurn.current && !text.current.trim()) {
+      failedTurn.current = true;
+      logEvent('reading_stt_empty_turn', { platform: Platform.OS });
     }
-    if (active.current || settle.current) finishNow(text.current);
+    finishNow(text.current);
     if (unasked) callbacks.current?.onEnd?.();
   }, [finishNow]);
-  const startRecognizer = useCallback((lang: string, persist: boolean) => {
-    ExpoSpeechRecognitionModule.start({
-      lang,
-      interimResults: true,
-      continuous: true,
-      requiresOnDeviceRecognition: false,
-      volumeChangeEventOptions: { enabled: true, intervalMillis: VOLUME_INTERVAL_MS },
-      // 기본(measurement)은 iOS 재생·녹음 소리를 크게 줄인다 — 일반 모드로 켠다(SOMA-710).
-      iosCategory: READING_STT_IOS_CATEGORY,
-      ...(persist
-        ? { recordingOptions: { persist: true, outputDirectory: Paths.cache.uri, outputFileName: `reading-line-${Date.now()}.wav` } }
-        : {}),
-    });
-  }, []);
-  /**
-   * 말 없음으로 끝난 인식기를 같은 차례 안에서 다시 켠다. 오류 뒤 네이티브가 정리를 마치고 보내는 end 에서 부른다 —
-   * 그 전에 켜면 앞 세션의 end 가 새 듣기를 끝내 버린다. 앞 조각 파일은 침묵뿐이라 지운다.
-   */
-  const restart = useCallback((): boolean => {
-    if (!active.current || settle.current) return false;
-    const silent = recordings.discard();
-    if (silent) void deleteDeviceFile(silent).catch(() => undefined);
-    const { lang, persist } = startOptions.current;
-    recordings.begin(persist);
-    try {
-      startRecognizer(lang, persist);
-      return true;
-    } catch {
-      recordings.discard();
-      return false;
-    }
-  }, [recordings, startRecognizer]);
+  // 말 없음 뒤 네이티브가 정리를 마친 end 에서 다시 켠다. 앞 조각 파일은 침묵뿐이라 지운다.
   useSpeechRecognitionEvent('end', () => {
-    if (restartPending.current) {
-      restartPending.current = false;
-      if (restart()) return;
+    const retry = recognition.current.retry && active.current && !settle.current;
+    recognition.current.retry = false;
+    if (retry) {
+      const silent = recordings.discard();
+      if (silent) void deleteDeviceFile(silent).catch(() => undefined);
+      recordings.begin(recognition.current.persist);
+      if (startRecognizer(recognition.current)) return;
+      recordings.discard();
     }
     ended();
   });
   useSpeechRecognitionEvent('error', (event) => {
     const code = String(event?.error ?? 'unknown').slice(0, 40);
     // 받아쓴 글이 아직 없고 차례가 열려 있으면 말 없음은 실패가 아니다 — end 를 기다렸다가 다시 듣는다.
-    if (active.current && !settle.current && !text.current.trim() && RESTARTABLE_ERRORS.has(code) && restarts.current < STT_RESTART_MAX) {
-      restarts.current += 1;
-      restartPending.current = true;
-      logEvent('reading_stt_restart', { code, attempt: restarts.current, platform: Platform.OS });
+    if (active.current && !settle.current && !text.current.trim() && RESTARTABLE_ERRORS.has(code) && recognition.current.restarts < STT_RESTART_MAX) {
+      recognition.current.restarts += 1;
+      recognition.current.retry = true;
+      logEvent('reading_stt_restart', { code, attempt: recognition.current.restarts, platform: Platform.OS });
       return;
     }
     // 오류 코드와 짧은 메시지만 보낸다 — 받아쓴 글은 보내지 않는다.
     if (active.current || settle.current) {
-      errored.current = true;
-      emptyReported.current = true;
+      failedTurn.current = true;
       logEvent('reading_stt_error', {
         code,
         message: String(event?.message ?? '').slice(0, 120),
@@ -259,33 +222,25 @@ export function useReadingStt(): SttHandle {
     ended();
   });
 
-  const start = useCallback<SttHandle['start']>((next, options) => {
+  // 녹음을 남길 때는 인식기의 파일을 쓴다. 녹음기를 따로 열면 마이크를 두고 다툰다.
+  const start = useCallback((next: SttCallbacks, options?: { persist?: boolean; locale?: string }) => {
     text.current = '';
     pieces.current = EMPTY_TRANSCRIPT;
-    errored.current = false;
-    endedEmpty.current = false;
-    emptyReported.current = false;
-    restartPending.current = false;
-    restarts.current = 0;
+    failedTurn.current = false;
     const persist = !!options?.persist && sttCanPersist();
-    const lang = options?.locale ?? speechLocale();
-    startOptions.current = { lang, persist };
+    recognition.current = { lang: options?.locale ?? speechLocale(), persist, restarts: 0, retry: false };
     recordings.begin(persist);
     callbacks.current = next;
     stopTicking();
     volumeFeed.current = createVolumeFeed(createSilenceDetector(currentVad(), Date.now()), (vad) => callbacks.current?.onEvent(vad));
     ticker.current = setInterval(() => volumeFeed.current?.tick(), VAD_TICK_MS);
-    try {
-      startRecognizer(lang, persist);
-      active.current = true;
-      return true;
-    } catch {
-      active.current = false;
+    active.current = startRecognizer(recognition.current);
+    if (!active.current) {
       stopTicking();
       recordings.discard();
-      return false;
     }
-  }, [recordings, startRecognizer, stopTicking]);
+    return active.current;
+  }, [recordings, stopTicking]);
 
   const finish = useCallback((): Promise<string> => {
     if (!active.current) return Promise.resolve(text.current);
@@ -310,7 +265,7 @@ export function useReadingStt(): SttHandle {
     const listening = active.current || settle.current !== null;
     settle.current = null;
     active.current = false;
-    restartPending.current = false;
+    recognition.current.retry = false;
     stopTicking();
     if (!listening) return;
     // 끊어도 인식기는 쓰던 파일을 audioend 로 알린다 — 떼어 낼 쪽(detachRecording)이 받아 지울 수 있게 기다리는 줄에 세운다.
@@ -321,11 +276,7 @@ export function useReadingStt(): SttHandle {
     restorePlaybackAudio();
   }, [cancelSpeechEnd, recordings, stopTicking]);
 
-  const detachRecording = useCallback((): Promise<string | null> => recordings.detach(), [recordings]);
+  const failed = useCallback(() => failedTurn.current, []);
 
-  const canPersist = useCallback(() => sttCanPersist(), []);
-
-  const failed = useCallback(() => errored.current || endedEmpty.current, []);
-
-  return { start, finish, abort, detachRecording, canPersist, failed };
+  return { start, finish, abort, detachRecording: recordings.detach, canPersist: sttCanPersist, failed };
 }

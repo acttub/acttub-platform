@@ -83,16 +83,6 @@ test('대본 넣기: 사진 탭과 「다른 거 하고 있을게요」(알림)�
   assert.match(screen, /isSplitFailure\(/);
 });
 
-test('첫 리딩 안내는 기기에 한 번 본 것으로 남고, 못 읽으면 본 것으로 친다', async () => {
-  const { hasSeenFirstReadingGuide, markFirstReadingGuideSeen } = await import('../lib/reading/guide-flag.ts');
-  const map = new Map();
-  const store = { getItem: async (k) => map.get(k) ?? null, setItem: async (k, v) => void map.set(k, v) };
-  assert.equal(await hasSeenFirstReadingGuide(store), false);
-  await markFirstReadingGuideSeen(store);
-  assert.equal(await hasSeenFirstReadingGuide(store), true);
-  assert.equal(await hasSeenFirstReadingGuide({ getItem: async () => { throw new Error('x'); }, setItem: async () => {} }), true);
-});
-
 test('리딩 → 코칭: 대본 제목·장면을 상황 칸에, 내 배역을 인물 칸에 채우고 원하는 것은 비운다(SOMA-772)', async () => {
   const { readingCoachScene } = await import('../lib/reading/redesign-748.ts');
   const lines = [{ type: 'scene', text: '1장 카페' }, d('민재', '왔구나.'), d('서연'), { type: 'scene', text: '2장' }, d('민재')];

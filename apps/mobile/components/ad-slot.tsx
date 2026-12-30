@@ -16,7 +16,7 @@ import {
   type AdSlotKey,
   type AdSlotPick,
 } from '@/lib/ads';
-import { isAdMobReady, loadBannerModule, subscribeAdMobReady } from '@/lib/ads-native';
+import { isAdMobReady, loadAdModule, subscribeAdMobReady } from '@/lib/ads-native';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { kstDayKey } from '@/lib/kst';
@@ -39,20 +39,9 @@ const lastPick = new Map<AdSlotKey, AdSlotPick>();
 const networkFailedAt = new Map<AdSlotKey, number>();
 export const NETWORK_FAILED_HOLD_MS = 60_000;
 
-function heldAfterFailure(slot: AdSlotKey, now: number = Date.now()): boolean {
+function heldAfterFailure(slot: AdSlotKey): boolean {
   const at = networkFailedAt.get(slot);
-  return at !== undefined && now - at < NETWORK_FAILED_HOLD_MS;
-}
-
-/** 테스트용 — 접힘 기억을 ms 만큼 오래된 것으로 만든다. */
-export function ageAdSlotFailuresForTest(ms: number): void {
-  networkFailedAt.forEach((at, key) => networkFailedAt.set(key, at - ms));
-}
-
-/** 테스트용 — 칸별 기억을 비운다. */
-export function resetAdSlotMemoryForTest(): void {
-  lastPick.clear();
-  networkFailedAt.clear();
+  return at !== undefined && Date.now() - at < NETWORK_FAILED_HOLD_MS;
 }
 
 type Props = {
@@ -115,7 +104,9 @@ export function AdSlot({ slot, style, anchored = false, reserve = true, onShownC
   // AdMob 배너가 채워지지 않으면 실패 신호 없이 빈 상자만 남아 화면 위에 빈 공간이 생겼다(11/2 폰 QA).
   // 정해진 시간 안에 안 채워지면 칸을 접는다. 채워진 배너는 그대로 둔다.
   const [networkFilled, setNetworkFilled] = useState(false);
-  const waitingNetwork = seen && request && loaded && !failed && !networkFilled && renderableKind(pick, { korean: isKorean() }) === 'NETWORK';
+  const korean = isKorean();
+  const baseKind = renderableKind(pick, { korean });
+  const waitingNetwork = seen && request && loaded && !failed && !networkFilled && baseKind === 'NETWORK';
   // AdMob 이 못 채웠다 — 대체 광고가 없으면 접히므로, 잠시 다시 열지 않게 적어 둔다.
   const failNetwork = () => {
     if (!pick?.fallback) networkFailedAt.set(slot, Date.now());
@@ -153,9 +144,7 @@ export function AdSlot({ slot, style, anchored = false, reserve = true, onShownC
     };
   }, [slot, request]);
 
-  const korean = isKorean();
-  const baseKind = renderableKind(pick, { korean });
-  const banner = baseKind === 'NETWORK' ? loadBannerModule() : null;
+  const banner = baseKind === 'NETWORK' ? loadAdModule() : null;
   // AdMob 이 실패·시간 초과(또는 이 빌드에 AdMob 모듈이 없음)면 서버가 함께 준 우리 앱 광고로 채운다.
   const fallback =
     pick && baseKind === 'NETWORK' && (failed || !banner) && !fallbackFailed && pick.fallback &&
@@ -181,14 +170,9 @@ export function AdSlot({ slot, style, anchored = false, reserve = true, onShownC
 
   if (!loaded) {
     if (!reserve) return null;
-    if (bleed) {
-      return (
-        <FullBleed>
-          <View style={[styles.box, { height: spec.height }, style]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-        </FullBleed>
-      );
-    }
-    return <View style={[box, style]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />;
+    const reserved = bleed ? [styles.box, { height: spec.height }, style] : [box, style];
+    const placeholder = <View style={reserved} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />;
+    return bleed ? <FullBleed>{placeholder}</FullBleed> : placeholder;
   }
 
   if (kind === 'NONE' || !pick) return null;

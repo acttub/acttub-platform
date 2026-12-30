@@ -1,8 +1,9 @@
 import Feather from '@expo/vector-icons/Feather';
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type ListRenderItemInfo } from 'react-native';
 
+import { useFocusRefresh } from '@/hooks/use-focus-refresh';
 import { useKeptChange } from '@/hooks/use-focus-load';
 import { forScreen } from '@/lib/kept-reads';
 import { palette } from '@/constants/palette';
@@ -16,7 +17,7 @@ import { UnderlineTabs } from '@/components/ui/underline-tabs';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { useAppDialog } from '@/components/app-dialog';
 import { DiffText } from '@/components/diff-text';
-import { useRecordingPlayer } from '@/hooks/use-recording-player';
+import { refreshRecordings, useRecordingPlayer } from '@/hooks/use-recording-player';
 import { CHIP_TONE } from '@/lib/reading/script-cards';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import {
@@ -32,8 +33,6 @@ import { directionLabel } from '@/lib/reading/session-results';
 import { deleteSession, fetchSession, getCurrent, setCurrentSession } from '@/lib/reading/store';
 import type { SessionDetail, SessionRecording } from '@/lib/reading/types';
 import { translate as t } from '@/lib/i18n';
-import type { GestureResponderEvent } from 'react-native';
-
 import { pt } from '@/components/ui/anchored-menu';
 
 type Tab = 'all' | 'mine';
@@ -59,28 +58,18 @@ export default function ReadingSession() {
   const recorded = useMemo(() => rows.filter((r) => r.recording), [rows]);
 
   const load = useCallback(async () => {
-    if (!id) return null;
+    if (!id) return;
     setFailed(false);
     const next = await forScreen(() => fetchSession(id));
     if (next) setDetail(next);
     else setFailed(true);
-    return next;
   }, [id]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load]),
-  );
+  useFocusRefresh(load);
   useKeptChange(load);
 
   const { playingKey, play, toggle, stop } = useRecordingPlayer({
-    // 주소가 지나 틀지 못한 것이다. 남은 답에는 같은 주소가 있으므로 쓰지 않고 새로 받는다.
-    refresh: async () => {
-      const next = id ? await fetchSession(id) : null;
-      if (next) setDetail(next);
-      return next?.recordings ?? [];
-    },
+    refresh: () => refreshRecordings(id, setDetail),
     onFailed: () => {
       void load();
       void alert({ title: t('reading.listenAll'), message: t('reading.playbackFailed') });
@@ -90,17 +79,18 @@ export default function ReadingSession() {
   if (!script) return <ReadingNoScript />;
 
   if (!detail) {
+    const header = <Stack.Screen options={{ title: t('reading.sessionTitle') }} />;
     if (!failed) {
       return (
         <View style={styles.root}>
-          <Stack.Screen options={{ title: t('reading.sessionTitle') }} />
+          {header}
           <SkeletonRows count={5} avatar={false} />
         </View>
       );
     }
     return (
       <>
-        <Stack.Screen options={{ title: t('reading.sessionTitle') }} />
+        {header}
         <StatusScreen title={t('reading.sessionLoadFailed')} body={t('reading.loadFailBody')} primary={{ label: t('common.retry'), onPress: () => void load() }} />
       </>
     );
@@ -109,7 +99,9 @@ export default function ReadingSession() {
   const { progress } = detail;
   const chip = sessionChip(detail.status, progress);
   const tone = CHIP_TONE[chip.tone];
-  const playable = recorded.filter((r) => r.recording?.playback_url);
+  const all = tab === 'all';
+  const shown = all ? rows : recorded;
+  const playable = recorded.map((r) => r.recording).filter((rec): rec is SessionRecording => !!rec?.playback_url);
 
   const listening = playingKey ? listen : null;
   const listenAll = () => {
@@ -117,14 +109,13 @@ export default function ReadingSession() {
       stop();
       return;
     }
-    const queue = playable.map((r) => r.recording as SessionRecording);
     const playAt = (at: number) => {
-      if (at >= queue.length) {
+      if (at >= playable.length) {
         stop();
         return;
       }
-      setListen({ at: at + 1, total: queue.length });
-      void play(queue[at].id, queue[at], { onDone: () => playAt(at + 1) });
+      setListen({ at: at + 1, total: playable.length });
+      void play(playable[at].id, playable[at], { onDone: () => playAt(at + 1) });
     };
     playAt(0);
   };
@@ -158,9 +149,17 @@ export default function ReadingSession() {
     router.push('/reading/play');
   };
 
-  const playButton = (rec: SessionRecording) => {
-    const playing = playingKey === rec.id;
-    return (
+  const renderLine = ({ item: row, index }: ListRenderItemInfo<SessionLine>) => {
+    if (all && row.type !== 'dialogue') {
+      return (
+        <Text style={row.type === 'scene' ? styles.scene : styles.direction}>
+          {row.type === 'direction' ? directionLabel(row.text) : row.text}
+        </Text>
+      );
+    }
+    const rec = row.recording;
+    const playing = !!rec && playingKey === rec.id;
+    const button = rec && (
       <Pressable
         style={[styles.playBtn, playing && styles.playBtnOn]}
         hitSlop={6}
@@ -175,47 +174,30 @@ export default function ReadingSession() {
         <Feather name={playing ? 'pause' : 'play'} size={16} color={playing ? palette.onAccent : palette.blueDeep} />
       </Pressable>
     );
-  };
-
-  const scriptRow = (row: SessionLine, i: number) => {
-    if (row.type !== 'dialogue') {
-      return (
-        <Text style={row.type === 'scene' ? styles.scene : styles.direction}>
-          {row.type === 'direction' ? directionLabel(row.text) : row.text}
-        </Text>
-      );
-    }
+    const label = !all && rec && [
+      row.dialogueNo !== null ? t('reading.lineNo', { n: row.dialogueNo }) : null,
+      shortTime(rec.duration_ms / 1000),
+      playing ? t('reading.nowPlaying') : null,
+    ].filter(Boolean).join(' · ');
     return (
-      <View style={[styles.line, i < rows.length - 1 && styles.lineDivider]}>
+      <View style={[styles.line, index < shown.length - 1 && styles.lineDivider]}>
+        {!all && button}
         <View style={styles.lineBody}>
-          <View style={styles.roleRow}>
-            <Text style={[styles.role, row.mine && styles.roleMine]}>{row.role}</Text>
-            {row.resumeHere && (
-              <View style={styles.resumeTag}>
-                <Text style={styles.resumeTagText}>{t('reading.resumeHere')}</Text>
-              </View>
-            )}
-          </View>
+          {all ? (
+            <View style={styles.roleRow}>
+              <Text style={[styles.role, row.mine && styles.roleMine]}>{row.role}</Text>
+              {row.resumeHere && (
+                <View style={styles.resumeTag}>
+                  <Text style={styles.resumeTagText}>{t('reading.resumeHere')}</Text>
+                </View>
+              )}
+            </View>
+          ) : (
+            <Text style={[styles.recLabel, playing && styles.recLabelOn]}>{label}</Text>
+          )}
           <DiffText text={row.text} different={row.different} />
         </View>
-        {row.recording && playButton(row.recording)}
-      </View>
-    );
-  };
-
-  const recordingRow = (row: SessionLine, i: number) => {
-    const rec = row.recording as SessionRecording;
-    const playing = playingKey === rec.id;
-    const label = [row.dialogueNo !== null ? t('reading.lineNo', { n: row.dialogueNo }) : null, shortTime(rec.duration_ms / 1000), playing ? t('reading.nowPlaying') : null]
-      .filter(Boolean)
-      .join(' · ');
-    return (
-      <View style={[styles.line, i < recorded.length - 1 && styles.lineDivider]}>
-        {playButton(rec)}
-        <View style={styles.lineBody}>
-          <Text style={[styles.recLabel, playing && styles.recLabelOn]}>{label}</Text>
-          <DiffText text={row.text} different={row.different} />
-        </View>
+        {all && button}
       </View>
     );
   };
@@ -237,11 +219,11 @@ export default function ReadingSession() {
       <FlatList
         contentContainerStyle={styles.content}
         initialNumToRender={20}
-        data={tab === 'all' ? rows : recorded}
+        data={shown}
         keyExtractor={(row) => row.lineId}
-        renderItem={({ item, index }) => (tab === 'all' ? scriptRow(item, index) : recordingRow(item, index))}
+        renderItem={renderLine}
         ListEmptyComponent={
-          tab === 'mine' ? (
+          !all ? (
             <View style={styles.empty}>
               <InlineEmpty title={t('reading.noRecordings')} description={t('reading.noRecordingsHint')} />
             </View>
@@ -283,19 +265,11 @@ export default function ReadingSession() {
       />
 
       <CtaBar>
-        {progress ? (
-          <PrimaryButton
-            label={t('reading.resumeSession', progress)}
-            icon={<Feather name="play" size={16} color={palette.onAccent} />}
-            onPress={resume}
-          />
-        ) : (
-          <PrimaryButton
-            label={t('reading.practiceRangeAgain')}
-            icon={<Feather name="rotate-ccw" size={16} color={palette.onAccent} />}
-            onPress={() => router.push({ pathname: '/reading/range', params: practiceAgainParams(detail) })}
-          />
-        )}
+        <PrimaryButton
+          label={progress ? t('reading.resumeSession', progress) : t('reading.practiceRangeAgain')}
+          icon={<Feather name={progress ? 'play' : 'rotate-ccw'} size={16} color={palette.onAccent} />}
+          onPress={progress ? resume : () => router.push({ pathname: '/reading/range', params: practiceAgainParams(detail) })}
+        />
       </CtaBar>
       {dialog}
     </View>

@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createRecordingQueue, RECORDING_QUEUE_TTL_MS } from '../lib/reading/recording-queue.ts';
 import { dropStale, storedList } from '../lib/stored-queue.ts';
-
-const NOW = 10_000_000_000;
 
 function memory() {
   const items = new Map();
@@ -76,23 +73,4 @@ test('storedList: 그대로 돌려주면 쓰지 않고, 저장소가 실패하�
   assert.deepEqual(await q.read(), []);
   storage.getItem = getItem;
   assert.deepEqual(await q.change((list) => [...list, 'c']), ['a', 'c']);
-});
-
-test('녹음 큐: 7일이 막 지난 녹음만 지우고, 딱 7일 된 것은 올린다', async () => {
-  const storage = memory();
-  const deleted = [];
-  const sent = [];
-  const queue = createRecordingQueue({
-    storage,
-    now: () => NOW,
-    upload: async (e) => void sent.push(e.uri),
-    deleteFile: async (uri) => void deleted.push(uri),
-  });
-  const entry = (uri, createdAt) => ({ requestId: uri, sessionId: 's', lineId: uri, attemptNo: 1, uri, contentType: 'audio/m4a', durationMs: 1, transcript: null, transcriptSource: 'none', createdAt });
-  await queue.enqueue(entry('stale', NOW - RECORDING_QUEUE_TTL_MS - 1));
-  await queue.enqueue(entry('edge', NOW - RECORDING_QUEUE_TTL_MS));
-  assert.deepEqual(await queue.flush(), { sent: 1, dropped: 1, failed: 0 });
-  assert.deepEqual(sent, ['edge']);
-  // 버린 녹음과 올린 녹음의 기기 파일이 지워진다.
-  assert.deepEqual(deleted, ['stale', 'edge']);
 });

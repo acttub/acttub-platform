@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ChallengeOthersRow, pickOthers } from '@/components/challenge-others-row';
 import { api } from '@/lib/api';
-import { resetEntryThumbs } from '@/lib/challenge/entry-thumbs';
 import type { ChallengeCard, EntryCard } from '@/lib/challenge/types';
 
 jest.mock('@/lib/api', () => ({ api: { listChallengeEntries: jest.fn() } }));
@@ -31,10 +30,7 @@ const entry = (over: Partial<EntryCard>): EntryCard =>
     ...over,
   }) as EntryCard;
 
-beforeEach(() => {
-  resetEntryThumbs();
-  jest.clearAllMocks();
-});
+beforeEach(() => { jest.clearAllMocks(); });
 
 test('내 것과 재생 주소 없는 참여작은 빼고 최대 6개만 고른다', () => {
   const list = [
@@ -95,5 +91,20 @@ test('고를 참여작이 없으면 줄을 그리지 않는다', async () => {
 test('참여작이 0개면 목록을 부르지도 않는다', async () => {
   await render(<ChallengeOthersRow challenge={{ ...challenge, entry_count: 0 }} onOpenAll={jest.fn()} onOpenEntry={jest.fn()} />);
   expect(api.listChallengeEntries).not.toHaveBeenCalled();
+  expect(screen.queryByText('다른 배우 영상')).not.toBeOnTheScreen();
+});
+
+test('참여 수가 바뀌면 새로 읽고, 앞서 보낸 요청이 늦게 와도 빈 줄을 다시 열지 않는다', async () => {
+  let finish!: (value: unknown) => void;
+  (api.listChallengeEntries as jest.Mock)
+    .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+    .mockRejectedValueOnce(new Error('offline'));
+  const row = (count: number) => (
+    <ChallengeOthersRow challenge={{ ...challenge, entry_count: count }} onOpenAll={jest.fn()} onOpenEntry={jest.fn()} />
+  );
+  const view = await render(row(1));
+  await view.rerender(row(2));
+  expect(api.listChallengeEntries).toHaveBeenCalledTimes(2);
+  await act(async () => finish({ entries: [entry({ id: 'late' })] }));
   expect(screen.queryByText('다른 배우 영상')).not.toBeOnTheScreen();
 });

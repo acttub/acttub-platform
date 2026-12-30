@@ -26,7 +26,7 @@ const privacyDocument = {
 test('저장 자격 증명 복원은 같은 인증 세션의 동의 진입 판정을 한 번만 읽는다', async () => {
   let entryReads = 0;
   const session = createConsentEntrySession({
-    readEntry: async () => {
+    consentEntry: async () => {
       entryReads += 1;
       return allowedEntry;
     },
@@ -40,7 +40,7 @@ test('저장 자격 증명 복원은 같은 인증 세션의 동의 진입 판�
 test('동의 진입 조회 실패는 캐시하지 않아 같은 화면에서 다시 시도할 수 있다', async () => {
   let entryReads = 0;
   const session = createConsentEntrySession({
-    readEntry: async () => {
+    consentEntry: async () => {
       entryReads += 1;
       if (entryReads === 1) throw new Error('offline');
       return allowedEntry;
@@ -55,7 +55,7 @@ test('동의 진입 조회 실패는 캐시하지 않아 같은 화면에서 다
 test('결정 저장 뒤 최종 확인은 캐시를 건너뛰고 최신 판정을 읽는다', async () => {
   let entryReads = 0;
   const session = createConsentEntrySession({
-    readEntry: async () => {
+    consentEntry: async () => {
       entryReads += 1;
       return entryReads === 1
         ? {
@@ -76,7 +76,7 @@ test('판정만 다시 읽을 때는 본문을 빼고 받고, 읽는 동안 막�
   const asked = [];
   let finish;
   const session = createConsentEntrySession({
-    readEntry: (options) => {
+    consentEntry: (options) => {
       asked.push(options);
       if (asked.length === 1) return Promise.resolve({ entry_status: 'allowed', documents: [], undecided_documents: [] });
       return new Promise((resolve) => { finish = resolve; });
@@ -97,7 +97,7 @@ test('판정만 다시 읽을 때는 본문을 빼고 받고, 읽는 동안 막�
 test('로그아웃이나 계정 전환은 이전 인증 세션의 진입 판정을 재사용하지 않는다', async () => {
   let entryReads = 0;
   const session = createConsentEntrySession({
-    readEntry: async () => {
+    consentEntry: async () => {
       entryReads += 1;
       return allowedEntry;
     },

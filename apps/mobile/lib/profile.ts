@@ -1,5 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 
+import { createHandoff } from './handoff.ts';
+
 /**
  * 사용자 이름의 기기 캐시(SecureStore).
  * 정본은 서버의 프로필 이름(GET /v2/me의 profile.name)이다. 인증 컨텍스트가 프로필을 읽거나
@@ -36,16 +38,10 @@ export async function getUserName(): Promise<string | null> {
  * 첫 로그인 한 번만 주므로 동의 화면을 지나 프로필 화면까지 들고 간다. 가입 중의 동의
  * 화면에서 나가면 함께 버린다.
  */
-let providerNameHint: string | null = null;
+const providerNameHint = createHandoff<string | null>();
 
 export function setProviderNameHint(name: string | null | undefined): void {
-  const trimmed = name?.trim();
-  providerNameHint = trimmed ? trimmed : null;
+  providerNameHint.set(name?.trim() || null);
 }
 
-/** 힌트를 꺼내며 비운다 — 프로필 폼이 한 번만 쓴다. */
-export function takeProviderNameHint(): string | null {
-  const v = providerNameHint;
-  providerNameHint = null;
-  return v;
-}
+export const takeProviderNameHint = providerNameHint.take;

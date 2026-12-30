@@ -38,8 +38,8 @@ jest.mock('@/lib/api', () => ({
     requestShareFrame: jest.fn(),
   },
 }));
+jest.mock('@/lib/challenge/share-files', () => ({ downloadShareVideo: jest.fn(), removeShareFile: jest.fn() }));
 jest.mock('@/lib/challenge/share-native', () => ({
-  videoDeps: { download: jest.fn(), remove: jest.fn() },
   isInstagramInstalled: jest.fn(async () => true),
   instagramStoreUrl: jest.fn(() => null),
   shareVideoToInstagramStory: jest.fn(),
@@ -113,10 +113,16 @@ test('보관함 영상으로 올리면 「공개」가 위에 먼저 골라져 �
   expect(events()).toContainEqual(['challenge_upload_succeeded', { origin: 'library' }]);
   // 액티 말풍선과 안내, 그리고 「공개」가 먼저 골라져 있다(pen C9.16·C9.17).
   expect(screen.getByText('공개 범위')).toBeOnTheScreen();
+  expect(screen.getAllByRole('radio').slice(0, 2)).toEqual([
+    screen.getByRole('radio', { name: PUBLIC }),
+    screen.getByRole('radio', { name: PRIVATE }),
+  ]);
   expect(screen.getByRole('radio', { name: PUBLIC })).toBeSelected();
   expect(screen.getByRole('radio', { name: PRIVATE })).not.toBeSelected();
   expect(screen.queryByText(/AI 리포트/)).not.toBeOnTheScreen();
-  await fireEvent.changeText(screen.getByPlaceholderText('캡션을 입력하세요 (선택)'), ' 첫 도전 ');
+  const caption = screen.getByPlaceholderText('캡션을 입력하세요 (선택)');
+  expect(caption.props.maxLength).toBe(300);
+  await fireEvent.changeText(caption, ' 첫 도전 ');
   expect(screen.getByText('6 / 300')).toBeOnTheScreen();
 
   await fireEvent.press(submitButton());
@@ -512,4 +518,36 @@ test('챌린지 id 없이 열면 읽지도 올리지도 않는다', async () => 
   expect(screen.getByRole('radio', { name: PUBLIC })).toBeSelected();
   await waitFor(() => expect(createEntry).not.toHaveBeenCalled());
   expect(getChallenge).not.toHaveBeenCalled();
+});
+
+test('같은 순간 두 번 눌러도 한 번만 올리고 404 뒤 같은 본문만 같은 요청 번호를 쓴다', async () => {
+  createEntry.mockRejectedValue(httpError(404));
+  await render(<ChallengeUploadScreen />);
+  await screen.findByText('공개 범위');
+  const button = submitButton();
+  await act(async () => {
+    button.props.onClick();
+    button.props.onClick();
+  });
+  expect(createEntry).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText('없는 챌린지예요.')).toBeOnTheScreen();
+  expect(events()).toContainEqual(['challenge_submit_failed', { reason: 'not_found' }]);
+  await fireEvent.press(submitButton());
+  await fireEvent.changeText(screen.getByPlaceholderText('캡션을 입력하세요 (선택)'), '변경');
+  await fireEvent.press(submitButton());
+  const ids = createEntry.mock.calls.map(([, body]) => body.request_id);
+  expect(ids).toHaveLength(3);
+  expect(ids[1]).toBe(ids[0]);
+  expect(ids[2]).not.toBe(ids[1]);
+});
+
+test('두 번째 참여를 나만 보기로 저장하면 개인 보관 완료를 알리고 공유는 숨긴다', async () => {
+  (hasFinishedFirstChallenge as jest.Mock).mockResolvedValueOnce(true);
+  await render(<ChallengeUploadScreen />);
+  await fireEvent.press(await screen.findByRole('radio', { name: PRIVATE }));
+  expect(screen.queryByRole('switch')).not.toBeOnTheScreen();
+  expect(screen.queryByText(/AI 리포트/)).not.toBeOnTheScreen();
+  await fireEvent.press(submitButton());
+  expect(await screen.findByText('나만 보기로 저장했어요')).toBeOnTheScreen();
+  expect(screen.queryByText('SNS에 공유하기')).not.toBeOnTheScreen();
 });

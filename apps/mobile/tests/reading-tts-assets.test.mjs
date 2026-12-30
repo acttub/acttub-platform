@@ -16,8 +16,8 @@ const modules = {
       async text() { return this.textSync(); }
       create() { s.files.set(this.uri, { size: 0, text: '' }); }
       writeSync(text) { s.files.set(this.uri, { size: text.length, text }); }
-      delete() { if (s.stuck.has(this.uri)) throw new Error('busy'); s.files.delete(this.uri); }
-      moveSync(target) { s.files.set(target.uri, s.files.get(this.uri)); s.files.delete(this.uri); }
+      delete() { s.events.push(['delete', this.uri]); if (s.stuck.has(this.uri)) throw new Error('busy'); s.files.delete(this.uri); }
+      moveSync(target) { s.events.push(['move', this.uri]); s.files.set(target.uri, s.files.get(this.uri)); s.files.delete(this.uri); }
       static async downloadFileAsync(url, file) {
         s.fetched.push(url);
         const body = s.remote.get(url);
@@ -113,6 +113,7 @@ beforeEach(() => {
     ]),
     fetched: [],
     downloads: [],
+    events: [],
     free: 10_000_000_000,
     platform: 'ios',
     appState: 'active',
@@ -128,7 +129,7 @@ function installAll() {
 }
 
 test('모델 네 개의 크기를 합쳐 처음 받을 용량으로 보인다', () => {
-  assert.equal(assets.variantBytes('fp32'), 398_075_273);
+  assert.equal(assets.modelDownloadBytes('fp32'), 398_075_273);
   assert.deepEqual(assets.MODEL_KINDS, ['durationPredictor', 'textEncoder', 'vectorEstimator', 'vocoder']);
 });
 
@@ -364,4 +365,51 @@ test('아직 받을 모델 용량은 받아 둔 파일과 이어받을 조각만
   s.files.delete(`${DIR}/vocoder.onnx`);
   s.files.set(`${DIR}/vocoder.onnx.part`, { size: FP32['vocoder.onnx'] - 1000, text: '' });
   assert.equal(assets.missingModelBytes('fp32'), 1000);
+});
+
+test('같은 주소라도 문자열이 아닌 이어받기 값은 받기 전에 지운다', async () => {
+  const saved = `${DIR}/duration_predictor.onnx.resume`;
+  s.files.set(saved, { size: 30, text: JSON.stringify({ url: `${HF}/onnx/duration_predictor.onnx`, resumeData: 123 }) });
+  s.serve = (call, onWrite) => {
+    assert.equal(s.files.has(saved), false);
+    return serveWhole(call, onWrite);
+  };
+  await assets.downloadAssets('fp32', 'M1');
+  assert.equal(s.downloads[0].resumeData, null);
+});
+
+test('이어받은 조각은 옮긴 뒤 값을 지우고, 깨진 조각은 먼저 버린다', async () => {
+  const name = 'duration_predictor.onnx';
+  const part = `${DIR}/${name}.part`;
+  const saved = `${DIR}/${name}.resume`;
+  s.files.set(saved, { size: 30, text: JSON.stringify({ url: `${HF}/onnx/${name}`, resumeData: 'old' }) });
+  s.serve = (call, onWrite) => {
+    if (call.resumeData !== 'old') return serveWhole(call, onWrite);
+    s.files.set(part, { size: 123, text: '' });
+    return Promise.resolve({ status: 500 });
+  };
+  await assets.downloadAssets('fp32', 'M1');
+  assert.deepEqual(s.events.slice(0, 3), [['delete', part], ['delete', saved], ['move', part]]);
+
+  s.events = [];
+  s.files.delete(`${DIR}/${name}`);
+  s.files.set(part, { size: FP32[name], text: '' });
+  s.files.set(saved, { size: 30, text: JSON.stringify({ url: `${HF}/onnx/${name}`, resumeData: 'old' }) });
+  await assets.downloadAssets('fp32', 'M1');
+  assert.deepEqual(s.events, [['move', part], ['delete', saved]]);
+});
+
+test('이미 받은 파일도 전체 진행에 포함하고 앞선 파일을 받는 동안 생긴 완성본은 다시 받지 않는다', async () => {
+  s.dirs.add(DIR);
+  s.files.set(`${DIR}/duration_predictor.onnx`, { size: FP32['duration_predictor.onnx'] });
+  const seen = [];
+  s.serve = (call, onWrite) => {
+    s.files.set(`${DIR}/vocoder.onnx`, { size: FP32['vocoder.onnx'] });
+    return serveWhole(call, onWrite);
+  };
+  await assets.downloadAssets('fp32', 'M1', (p) => seen.push(p));
+  assert.equal(seen[0].receivedBytes, FP32['duration_predictor.onnx']);
+  assert.deepEqual(seen[1], seen[0]);
+  assert.equal(seen.at(-1).percent, 100);
+  assert.deepEqual(s.downloads.map((d) => d.fileUri), ['text_encoder', 'vector_estimator'].map((name) => `${DIR}/${name}.onnx.part`));
 });

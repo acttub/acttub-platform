@@ -324,3 +324,20 @@ test('가린 대사 줄 수는 18자마다 한 줄, 1~3줄이다(SOMA-1047)', ()
   assert.equal(hiddenLineCount('가'.repeat(37)), 3);
   assert.equal(hiddenLineCount('가'.repeat(200)), 3);
 });
+
+test('reading.session: 이전 버튼을 보일 때는 앞 대사를 찾은 뒤 나머지 대본을 훑지 않는다', () => {
+  const lines = Array.from({ length: 5000 }, (_, i) => D(i % 2 ? '윤서' : '태오', String(i)));
+  lines[3999] = X('사이');
+  const current = run({ lines, lineIds: lines.map((_, i) => String(i)), startIndex: 0, endIndex: lines.length - 1 });
+  let reads = 0;
+  const counted = new Proxy(lines, {
+    get(target, key) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return target[key];
+    },
+  });
+  const at = { ...current, lines: counted, index: 4000 };
+  assert.equal(canGoBack(at), true);
+  assert.ok(reads <= 2, `바로 앞 지문과 그 전 대사만 보면 된다. 읽은 횟수 ${reads}`);
+  assert.equal(back(at).index, 3998);
+});

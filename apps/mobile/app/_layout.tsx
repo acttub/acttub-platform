@@ -1,7 +1,6 @@
 import { reminderOpenEvent, reminderTarget } from '@/lib/reminder-target';
 import Feather from '@expo/vector-icons/Feather';
 import { DefaultTheme, ThemeProvider, getFocusedRouteNameFromRoute } from 'expo-router/react-navigation';
-import type { NativeStackHeaderProps } from 'expo-router';
 import { useFonts } from 'expo-font';
 import {
   router,
@@ -11,6 +10,7 @@ import {
   useRouter,
   useSegments,
   type Href,
+  type NativeStackHeaderProps,
 } from 'expo-router';
 import type { NavigationBarStyle } from 'expo-navigation-bar';
 import { requireOptionalNativeModule } from 'expo';
@@ -190,65 +190,25 @@ function RootNavigator() {
     owner: string | null;
     consentGate: number | null;
     pending: PendingAnalysisHandle | null;
-  }>({
-    status: 'loading',
-    owner: null,
-    consentGate: null,
-    pending: null,
-  });
+  }>({ status: 'loading', owner: null, consentGate: null, pending: null });
 
   useEffect(() => {
-    let active = true;
     if (status === 'loading') {
-      setRecovery({
-        status: 'loading',
-        owner: null,
-        consentGate: null,
-        pending: null,
-      });
-      return () => {
-        active = false;
-      };
+      setRecovery({ status: 'loading', owner: null, consentGate: null, pending: null });
+      return;
     }
     if (status === 'signedOut' || !user) {
-      setRecovery({
-        status: 'ready',
-        owner: null,
-        consentGate,
-        pending: null,
-      });
-      return () => {
-        active = false;
-      };
+      setRecovery({ status: 'ready', owner: null, consentGate, pending: null });
+      return;
     }
-    setRecovery({
-      status: 'loading',
-      owner: user.id,
-      consentGate,
-      pending: null,
-    });
-    void pendingAnalysisStore
-      .loadForOwner(user.id)
-      .then((pending) => {
-        if (active) {
-          setRecovery({
-            status: 'ready',
-            owner: user.id,
-            consentGate,
-            pending,
-          });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setRecovery({
-            status: 'ready',
-            owner: user.id,
-            consentGate,
-            pending: null,
-          });
-        }
-      });
+    // 계정이나 동의가 바뀐 뒤에 끝난 조회는 성공해도 실패해도 버린다.
+    let active = true;
+    const session = { owner: user.id, consentGate };
+    const finish = (pending: PendingAnalysisHandle | null) => {
+      if (active) setRecovery({ ...session, status: 'ready', pending });
+    };
+    setRecovery({ ...session, status: 'loading', pending: null });
+    void pendingAnalysisStore.loadForOwner(user.id).then(finish).catch(() => finish(null));
     return () => {
       active = false;
     };
@@ -329,6 +289,8 @@ function RootNavigator() {
     const inUpdateRequired = first === 'update-required';
     // 점검이 풀리면 로그인·동의·이름 화면처럼 게이트가 다음 화면으로 옮긴다(홈부터 다시).
     const inMaintenance = first === 'maintenance';
+    const entering = inLogin || inConsent || inMaintenance;
+    const leavingGate = entering || inProfileName;
 
     if (bootstrap.stage === 'update-gate') {
       completedBootstrapRef.current = null;
@@ -357,7 +319,7 @@ function RootNavigator() {
     if (bootstrap.stage === 'consent-gate') {
       completedBootstrapRef.current = null;
       // 다른 화면에서 홈으로 옮기지 않는다(재동의 팝업은 홈에 오거나 요청이 막히면 뜬다). 로그인 직후(로그인·가입 화면)일 때만 홈을 깐다.
-      if (bootstrap.route && (inLogin || inConsent || inMaintenance)) router.replace(bootstrap.route as Href);
+      if (bootstrap.route && entering) router.replace(bootstrap.route as Href);
       return;
     }
     if (bootstrap.stage === 'profile-gate') {
@@ -373,7 +335,7 @@ function RootNavigator() {
 
     const completed = completedBootstrapRef.current;
     if (completed?.sessionKey === sessionKey) {
-      if (inLogin || inConsent || inProfileName || inMaintenance) {
+      if (leavingGate) {
         router.replace(completed.route);
       }
       return;
@@ -393,7 +355,7 @@ function RootNavigator() {
         router.replace(bootstrap.route as Href);
         return;
       }
-    } else if (inLogin || inConsent || inProfileName || inMaintenance) {
+    } else if (leavingGate) {
       router.replace(bootstrap.route as Href);
     }
     completedBootstrapRef.current = {
@@ -464,14 +426,10 @@ function RootNavigator() {
     const readyToShow =
       blocked ||
       status === 'signedOut' ||
+      signedInHome ||
       (status === 'signedIn' &&
         Boolean(user) &&
-        (consentScreenReady ||
-          (consentEntry.status === 'allowed' &&
-            (profileScreenReady ||
-              (profileStatus === 'complete' &&
-                recovery.status === 'ready' &&
-                recovery.owner === user?.id)))));
+        (consentScreenReady || (consentEntry.status === 'allowed' && profileScreenReady)));
     // 로그인·동의·프로필 확인과 홈 첫 데이터(최대 HOME_SPLASH_HOLD_MS)가 끝나면 닫는다. 한때 앱 코드가 뜬 지 2초에 무조건
     // 닫았는데(#1296), 홈과 상관없는 호출을 홈 뒤로 미뤄(#1300) 로딩이 끝날 때 닫는 쪽으로 되돌렸다.
     if (readyToShow && !holdSplashForHome) setLaunchDone(true);
@@ -482,8 +440,7 @@ function RootNavigator() {
     user,
     consentEntry.status,
     profileStatus,
-    recovery.status,
-    recovery.owner,
+    signedInHome,
   ]);
 
   if (status === 'loading' && !blocked) return null;

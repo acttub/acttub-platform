@@ -9,7 +9,7 @@ import { runTask } from '@/lib/run-task';
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
 import CoachingSection from '@/components/practice/coaching-pane';
-import { PracticeSuggest, type PracticeStepKey } from '@/components/practice/practice-steps';
+import { PRACTICE_ACTIONS, PracticeSuggest, type PracticeStepKey } from '@/components/practice/practice-steps';
 import { startSceneCoaching } from '@/hooks/scene-coaching';
 import { useFocusLoad } from '@/hooks/use-focus-load';
 import { useNextTakes } from '@/hooks/use-next-takes';
@@ -36,7 +36,7 @@ import { useSpotlightTarget } from '@/hooks/use-spotlight-target';
 import { hasSeenReadingTutorial, hasSeenSpotlight, markReadingTutorialSeen, markSpotlightSeen } from '@/lib/guide-state';
 import { skipsReadingTabGuide } from '@/lib/returning-account';
 import { TARGET } from '@/lib/spotlight-targets';
-import { useAppDialog } from '@/components/app-dialog';
+import { useScriptMenu } from '@/components/reading/script-menu';
 import { TitleEditDialog } from '@/components/title-edit-dialog';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
 import { useFirstTimeUser } from '@/hooks/use-first-time-user';
@@ -44,15 +44,12 @@ import { useTabBarSpace } from '@/components/ui/tab-bar';
 import { myCharactersLabel } from '@/lib/reading/script-cards';
 import { resumeSessionOf } from '@/lib/reading/redesign-748';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
-import { lastRead, readGeneration, rememberReadIfCurrent } from '@/lib/last-reads';
-import { deleteScript, listScripts, listSessions, loadIntoCurrent } from '@/lib/reading/store';
+import { knownSessions, lastRead, readGeneration, rememberReadIfCurrent } from '@/lib/last-reads';
+import { listScripts, listSessions, loadIntoCurrent } from '@/lib/reading/store';
 import type { ScriptCard, ScriptListResponse, SessionCard } from '@/lib/reading/types';
-import { isKorean, translate as t } from '@/lib/i18n';
+import { dateLocale, translate as t } from '@/lib/i18n';
 import { rememberSkeletonHints, useSkeletonHints } from '@/lib/skeleton-hint';
 import { openAhead, pressAhead } from '@/lib/open-ahead';
-import type { GestureResponderEvent } from 'react-native';
-
-import { pt } from '@/components/ui/anchored-menu';
 import { MaterialIcon } from '@/components/ui/material-icon';
 
 /**
@@ -82,17 +79,6 @@ const ROW_ICON_WIDTH = 24;
 /** 대본 탭에서 처음 한 번 비추는 자리 — 대본을 들이는 버튼 하나뿐이다 (SOMA-550). */
 const READING_STEPS: SpotlightStep[] = [{ target: TARGET.readingNew, text: 'guide.spotReadingNew' }];
 
-/** 대본 하나의 「다음 할 일」 — 카드 버튼·줄 글자 버튼이 같이 쓴다(practice_next_tap { action }). */
-type NextAction = 'read' | 'shoot' | 'coach' | 'again';
-const ACTION_OF: Record<PracticeStep, NextAction> = { reading: 'read', read: 'shoot', shot: 'coach', coached: 'again' };
-const ROW_GO: Record<PracticeStep, string> = {
-  reading: 'practiceTab.rowGoRead',
-  read: 'practiceTab.rowGoShoot',
-  shot: 'practiceTab.rowGoCoach',
-  coached: 'practiceTab.rowGoAgain',
-};
-/** 대본 단계 → 「다른 연습」 단계 줄 중 지금 차례인 줄(읽기 도우미용 표시). */
-const STEP_NOW: Record<PracticeStep, PracticeStepKey> = { reading: 'read', read: 'shoot', shot: 'coach', coached: 'read' };
 /** 「다음 할 일」 카드 — 마지막으로 다룬 대본 하나와 그 단계. 리딩 중이면 진행 중 회차, 리딩 끝이면 끝낸 회차 수를 함께 든다. */
 type NextCard = { script: ScriptCard; step: PracticeStep; session: SessionCard | null; readCount: number };
 
@@ -117,9 +103,8 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   const cloudVoice = useCloudVoice();
   const refreshVoice = cloudVoice.refresh;
   const voiceFreeUntil = cloudVoice.status?.free_until
-    ? new Date(cloudVoice.status.free_until).toLocaleDateString(isKorean() ? 'ko-KR' : 'en-US', { month: 'long', day: 'numeric' })
+    ? new Date(cloudVoice.status.free_until).toLocaleDateString(dateLocale(), { month: 'long', day: 'numeric' })
     : '';
-  const { confirm, sheet, alert, dialog } = useAppDialog();
   // 홈이 앱을 켤 때 받은 대본 목록이 있으면 그것으로 바로 그린다. 들어올 때마다 새로 받아 칸만 바꾼다(lib/last-reads).
   const [list, setList] = useState<ScriptListResponse | null>(() => lastRead<ScriptListResponse>('readingScripts') ?? null);
   const [q, setQ] = useState('');
@@ -209,41 +194,37 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   const load = useCallback(async (keyword: string) => {
     const mine = ++generation.current;
     const askedAt = readGeneration();
+    const current = () => mine === generation.current;
+    const suggest = (card: NextCard | null) => {
+      if (!current()) return;
+      setResume(card, askedAt);
+      setSuggestDecided(true);
+    };
     setError(null);
     await runTask(
       async () => {
         const next = await listScripts(keyword);
-        if (mine === generation.current) setList(next);
+        if (current()) setList(next);
         const sceneTakes = await loadSceneTakes(currentFirstUseOwner());
-        if (mine === generation.current) setTakes(sceneTakes);
+        if (current()) setTakes(sceneTakes);
         // 검색 중이 아닐 때만 「다음 할 일」 대본을 고른다 — 마지막으로 다룬 대본(리딩·촬영·코칭 중 가장 늦게 한 것). 없으면 카드 없이 목록만 보인다.
-        const candidate = keyword.trim() ? null : lastHandledScript(next.scripts, sceneTakes);
-        if (!candidate) {
-          if (!keyword.trim() && mine === generation.current) {
-            setResume(null, askedAt);
-            setSuggestDecided(true);
-          }
-        } else {
-          const step = practiceStepOf(candidate, sceneTakes[candidate.id]) as PracticeStep;
-          // 리딩 중이면 이어 읽을 회차를 함께 든다 — 못 찾아도(진행 없음·받기 실패) 리딩 중인 대본이므로 줄 수 없이 이어 읽자고 권한다.
-          // 리딩 끝이면 끝낸 회차 수를 적는다.
-          const cardOf = (sessions: readonly SessionCard[]): NextCard => {
-            const session = step === 'reading' ? resumeSessionOf(sessions) : null;
-            return { script: candidate, step, session, readCount: sessions.filter((s) => s.status === 'completed').length };
-          };
-          // 그 대본의 회차를 받아 둔 게 있으면 먼저 카드를 그리고, 새로 받은 답으로 맞춘다.
-          const known = lastRead<{ sessions: SessionCard[] }>(`readingSessions:${candidate.id}`)?.sessions;
-          const knownCard = known ? cardOf(known) : null;
-          if (knownCard && mine === generation.current) setResume(knownCard, askedAt);
-          const card = cardOf(await listSessions(candidate.id).catch(() => known ?? []));
-          if (mine === generation.current) {
-            setResume(card, askedAt);
-            setSuggestDecided(true);
-          }
-        }
+        if (keyword.trim()) return;
+        const candidate = lastHandledScript(next.scripts, sceneTakes);
+        if (!candidate) return suggest(null);
+        const step = practiceStepOf(candidate, sceneTakes[candidate.id]) as PracticeStep;
+        // 리딩 진행과 완료 수를 먼저 지난 답으로 그리고, 새 답을 못 받으면 그대로 둔다.
+        const cardOf = (sessions: SessionCard[]): NextCard => ({
+          script: candidate,
+          step,
+          session: step === 'reading' ? resumeSessionOf(sessions) : null,
+          readCount: completedCount(sessions),
+        });
+        const known = knownSessions(candidate.id);
+        if (known && current()) setResume(cardOf(known), askedAt);
+        suggest(cardOf(await listSessions(candidate.id).catch(() => known ?? [])));
       },
       (e) => {
-        if (mine === generation.current) {
+        if (current()) {
           setError(scriptErrorMessage(e));
           // 받기에 실패하면 더 기다려도 정해지지 않는다 — 가진 것(지난번 권유, 없으면 새 대본)으로 그린다.
           setSuggestDecided(true);
@@ -294,32 +275,14 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   }, [q, load]);
 
   const open = (s: ScriptCard) => router.push({ pathname: '/reading/detail', params: { id: s.id } });
-  const remove = async (s: ScriptCard) => {
-    const ok = await confirm({
-      title: t('reading.deleteTitle'),
-      message: t('reading.deleteBody'),
-      confirmLabel: t('common.delete'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await deleteScript(s.id);
-    } catch (e) {
-      void alert({ title: t('reading.deleteFailTitle'), message: scriptErrorMessage(e) });
-    }
-    void load(q);
-  };
-  const more = (s: ScriptCard, e?: GestureResponderEvent) =>
-    void sheet({
-      anchor: pt(e),
-      title: s.title,
-      actions: [
-        { label: t('reading.editAction'), icon: 'edit-2', onPress: () => setEditing(s) },
-        { label: t('reading.deleteAction'), icon: 'trash-2', destructive: true, onPress: () => void remove(s) },
-      ],
-    });
+  const { alert, dialog, more } = useScriptMenu<ScriptCard>({
+    edit: setEditing,
+    onSettled: () => void load(q),
+  });
 
   const scripts = list?.scripts ?? [];
+  // 상세에서 회차만 바뀌면 대본 목록은 그대로다. 행을 그리기 전에 최신 회차를 다시 읽는다.
+  const rows = scripts.map((script) => ({ script, sessions: knownSessions(script.id) }));
   const searching = q.trim().length > 0;
   const empty = !!list && scripts.length === 0 && !searching;
   // 목록을 받기 전에는 「내 대본」 화면을 그리지 않는다 — 대본이 없는 첫 사용자에게 그 화면이 먼저 보였다가 입구로 바뀌었다(SOMA-932).
@@ -366,8 +329,8 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   };
 
   /** 대본의 「다음 할 일」 — 이어서 읽기 / 이 장면 찍기 / 코칭 받기(찍은 영상으로) / 다시 읽기(대본 상세). */
-  const runNext = async (script: ScriptCard, step: PracticeStep, from: 'card' | 'row', session: SessionCard | null = null) => {
-    logEvent('practice_next_tap', { action: ACTION_OF[step] });
+  const runNext = async (script: ScriptCard, step: PracticeStep, from: 'card' | 'row') => {
+    logEvent('practice_next_tap', { action: PRACTICE_ACTIONS[step].action });
     if (step === 'reading') return openStart(script);
     if (step === 'coached') return open(script);
     if (step === 'shot') {
@@ -382,15 +345,14 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
    *  1.2.0 에서 늘 새 대본 화면으로 보냈더니 들어온 18번 중 11번이 바로 돌아갔다(PostHog 12/10~12). 대본이 없으면 새 대본 화면을
    *  예시 대본 고르기가 펼쳐진 채로 연다 — 같은 화면에서 올리기·만들기도 고를 수 있다. 목록을 아직 못 받았으면 예전처럼 새 대본 화면이다. */
   const tapRead = () => {
-    const target = list && scripts.length > 0 ? (resume?.script ?? scripts[0]) : null;
+    const target = scripts.length ? resume?.script ?? scripts[0] : null;
     if (target) {
       logEvent('practice_step_tap', { step: 'read', to: 'start' });
       void openStart(target);
       return;
     }
-    const noScripts = !!list && scripts.length === 0 && !searching;
-    logEvent('practice_step_tap', { step: 'read', to: noScripts ? 'new_sample' : 'new' });
-    router.push(noScripts ? { pathname: '/reading/new', params: { start: 'sample' } } : '/reading/new');
+    logEvent('practice_step_tap', { step: 'read', to: empty ? 'new_sample' : 'new' });
+    router.push(empty ? { pathname: '/reading/new', params: { start: 'sample' } } : '/reading/new');
   };
 
   const tapStep = (step: PracticeStepKey) => {
@@ -419,7 +381,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
       router.push('/reading/new');
       return;
     }
-    void runNext(suggestFor.script, suggestFor.step, 'card', suggestFor.session);
+    void runNext(suggestFor.script, suggestFor.step, 'card');
   };
 
   // 카드의 코치 메모 한 줄 — 그 대본으로 받은 코칭 묶음의 마지막 노트 「다음엔 …」. 못 찾으면 줄을 생략한다.
@@ -486,7 +448,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
         onGo={goSuggested}
         onPressStep={tapStep}
         busy={resuming || (!!suggestFor && sceneStart.opening === suggestFor.script.id)}
-        current={suggestFor ? STEP_NOW[suggestFor.step] : null}
+        current={suggestFor ? PRACTICE_ACTIONS[suggestFor.step].step : null}
       />
 
       {/* 고품질 목소리 띠 — 대본이 있어도 머리 아래에 둔다(10/25 사용자 결정, 기본 켜짐). */}
@@ -499,13 +461,7 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
       ) : showEntry ? (
         // pen R1.13 — 큰 「리딩」 제목과 책 위 액티, 고품질 목소리 알약, 그라데이션 입구 카드 셋(누르면 바로 들어감).
         <View style={styles.entry}>
-          <View style={styles.hero}>
-            <View style={styles.heroText}>
-              <Text style={styles.heroTitle} accessibilityRole="header">{t('reading.tabTitle')}</Text>
-              <Text style={styles.heroSub}>{t('reading.entryHeroSub')}</Text>
-            </View>
-            <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-          </View>
+          <EntryHero />
           {voiceBar}
           <View style={styles.entryCards}>
             {ENTRY_CHOICES.map((c) => (
@@ -576,20 +532,21 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
             />
           </View>
           <View style={styles.list}>
-            {[
-              ...scripts.map((s) => {
-                // 줄 아래 상태 한 줄과 오른쪽 「다음 할 일」 글자 버튼 — 배역을 고른 적도 찍은 적도 없는 새 대본은 둘 다 없다.
-                const step = practiceStepOf(s, takes[s.id]);
-                const status = step
-                  ? step === 'coached' && memo && resume?.script.id === s.id
-                    ? t('practiceTab.memo', { text: memo })
-                    : rowStatus(s, step)
-                  : null;
-                const busy = sceneStart.opening === s.id;
-                return (
+            {rows.map(({ script: s, sessions }, i) => {
+              // 줄 아래 상태 한 줄과 오른쪽 「다음 할 일」 글자 버튼 — 배역을 고른 적도 찍은 적도 없는 새 대본은 둘 다 없다.
+              const step = practiceStepOf(s, takes[s.id]);
+              const status = step
+                ? step === 'coached' && memo && resume?.script.id === s.id
+                  ? t('practiceTab.memo', { text: memo })
+                  : rowStatus(sessions, step)
+                : null;
+              const busy = sceneStart.opening === s.id;
+              const label = step ? t(busy ? 'loadingText.preparing' : PRACTICE_ACTIONS[step].label) : undefined;
+              return (
+                <Fragment key={s.id}>
+                  {i > 0 && <View style={styles.rowDivider} />}
                   <Pressable
                     ph-label="reading_script_row"
-                    key={s.id}
                     style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                     onPress={() => open(s)}
                     {...pressAhead(() => openAhead.script(s.id))}
@@ -614,25 +571,20 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
                         hitSlop={8}
                         disabled={busy || resuming}
                         accessibilityRole="button"
-                        accessibilityLabel={busy ? t('loadingText.preparing') : t(ROW_GO[step])}
+                        accessibilityLabel={label}
                         accessibilityHint={s.title}
-                        ph-label={`practice_row_${ACTION_OF[step]}`}
+                        ph-label={`practice_row_${PRACTICE_ACTIONS[step].action}`}
                         onPress={() => void runNext(s, step, 'row')}>
-                        <Text style={styles.rowGoText}>{busy ? t('loadingText.preparing') : t(ROW_GO[step])}</Text>
+                        <Text style={styles.rowGoText}>{label}</Text>
                       </Pressable>
                     ) : null}
                     <Pressable style={styles.moreBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('reading.more')} ph-label="reading_script_more" onPress={(e) => more(s, e)}>
                       <Feather name="more-horizontal" size={18} color={palette.iconFaint} />
                     </Pressable>
                   </Pressable>
-                );
-              }),
-            ].map((row, i) => (
-              <Fragment key={row.key}>
-                {i > 0 && <View style={styles.rowDivider} />}
-                {row}
-              </Fragment>
-            ))}
+                </Fragment>
+              );
+            })}
             {scripts.length === 0 && searching && <InlineEmpty title={t('reading.noMatch')} description={t('reading.noMatchSub')} />}
           </View>
         </>
@@ -681,41 +633,45 @@ export default function ReadingList({ focusCoaching = false }: { focusCoaching?:
   );
 }
 
-/** 「다음 할 일」 카드의 알약·제목·보조 줄·버튼 글 — 리딩 중은 예전 「이어서 읽기」 카드 그대로다. */
-const NEXT_STEPS: readonly PracticeStep[] = ['reading', 'read', 'shot', 'coached'];
-
 /** 남아 있던 카드가 지금 모양(단계 포함)일 때만 쓴다. 모양이 다르면 카드 없이 시작하고 목록을 받은 뒤 다시 고른다. */
 function asNextCard(value: unknown): NextCard | null {
   const card = value as Partial<NextCard> | null | undefined;
-  if (!card || !card.script || !NEXT_STEPS.includes(card.step as PracticeStep)) return null;
-  return { script: card.script, step: card.step as PracticeStep, session: card.session ?? null, readCount: card.readCount ?? 0 };
+  if (!card?.script || !card.step || !Object.hasOwn(PRACTICE_ACTIONS, card.step)) return null;
+  return { script: card.script, step: card.step, session: card.session ?? null, readCount: card.readCount ?? 0 };
 }
 
+const completedCount = (sessions: SessionCard[]) => sessions.filter((s) => s.status === 'completed').length;
+
 /** 대본 줄 아래 상태 한 줄. 회차 진행·끝낸 회차 수는 이 기기가 받아 둔 회차가 있을 때만 적는다. */
-function rowStatus(script: ScriptCard, step: PracticeStep): string {
-  const sessions = lastRead<{ sessions: SessionCard[] }>(`readingSessions:${script.id}`)?.sessions;
+function rowStatus(sessions: SessionCard[] | undefined, step: PracticeStep): string {
   if (step === 'reading') {
     const progress = sessions ? resumeSessionOf(sessions)?.progress : null;
     return progress ? t('practiceTab.rowReadingProgress', { done: progress.done, total: progress.total }) : t('practiceTab.rowReading');
   }
   if (step === 'read') {
-    const count = sessions?.filter((s) => s.status === 'completed').length ?? 0;
+    const count = sessions ? completedCount(sessions) : 0;
     return count > 0 ? t('practiceTab.rowRead', { count }) : t('practiceTab.rowReadDone');
   }
   return t(step === 'shot' ? 'practiceTab.rowShot' : 'practiceTab.rowCoached');
+}
+
+function EntryHero({ loading = false }: { loading?: boolean }) {
+  return (
+    <View style={styles.hero}>
+      <View style={styles.heroText}>
+        <Text style={styles.heroTitle} accessibilityRole={loading ? undefined : 'header'}>{t('reading.tabTitle')}</Text>
+        <Text style={styles.heroSub}>{t('reading.entryHeroSub')}</Text>
+      </View>
+      <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+    </View>
+  );
 }
 
 /** 대본이 없을 때 화면(입구 카드 셋)의 뼈대 — 큰 「리딩」 제목과 액티는 고정이라 그대로, 카드는 같은 틀에 글만 회색. */
 function ReadingEntrySkeleton({ voiceBar }: { voiceBar: ReactNode }) {
   return (
     <SkeletonGroup style={styles.entry}>
-      <View style={styles.hero}>
-        <View style={styles.heroText}>
-          <Text style={styles.heroTitle}>{t('reading.tabTitle')}</Text>
-          <Text style={styles.heroSub}>{t('reading.entryHeroSub')}</Text>
-        </View>
-        <Image source={HERO_ACTY} style={styles.heroActy} resizeMode="stretch" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-      </View>
+      <EntryHero loading />
       {voiceBar}
       <View style={styles.entryCards}>
         {ENTRY_CHOICES.map((c) => (

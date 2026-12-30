@@ -3,13 +3,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Screen } from '@/components/ui/screen';
 import { AdSlot } from '@/components/ad-slot';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
 import { LoadingText } from '@/components/ui/loading-text';
-import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
 import { SkeletonCards } from '@/components/ui/skeleton';
 import { UnderlineTabs } from '@/components/ui/underline-tabs';
 import { palette } from '@/constants/palette';
@@ -84,14 +83,12 @@ export default function SavedVideosScreen() {
 
   const open = (entry: SavedItem) => {
     logEvent('saved_video_open', { id: entry.id, tab });
-    openEntry(entry);
-    router.push({ pathname: '/challenge-play', params: { entryId: entry.id } });
+    router.push(openEntry(entry));
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <Screen title={t('savedVideos.title')} back={{ phLabel: 'saved_videos_back' }} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader title={t('savedVideos.title')} left={<NavBackButton phLabel="saved_videos_back" onPress={() => router.back()} />} />
 
       <View style={styles.tabs}>
         <UnderlineTabs
@@ -165,12 +162,11 @@ export default function SavedVideosScreen() {
           </Pressable>
         )}
       />
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   tabs: { marginHorizontal: space.gutter },
   body: { paddingHorizontal: space.gutter, paddingTop: space[4], paddingBottom: space[10], gap: space[3] },
   head: { gap: space[3] },

@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppDialog, type DialogAction } from '@/components/app-dialog';
 import { ChallengeCommentsSheet } from '@/components/challenge-comments-sheet';
-import { ChallengeReportSheet } from '@/components/challenge-report-sheet';
+import { ChallengeReportSheet, submitChallengeReport, type ReportSubject } from '@/components/challenge-report-sheet';
 import { useEntryShare } from '@/components/entry-share-sheet';
 import { pt } from '@/components/ui/anchored-menu';
 import { Button } from '@/components/ui/buttons';
@@ -44,11 +44,11 @@ import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { browseFailure, browseFailureMessage, isCursorExpired, isEnded, rankEntries } from '@/lib/challenge/browse';
-import { blockFailureMessage, buildReportBody, canBlock, reportDoneMessage, reportFailure, reportFailureMessage } from '@/lib/challenge/moderation';
+import { blockFailureMessage, canBlock, destructivePrompt } from '@/lib/challenge/moderation';
 import { commentCountAfter } from '@/lib/challenge/entry';
 import { playMenuItems, type PlayMenuItem } from '@/lib/challenge/menu';
 import { cachedEntryThumb } from '@/lib/challenge/entry-thumbs';
-import { takeOpeningEntry } from '@/lib/challenge/opening';
+import { takeOpeningEntry, URL_FRESH_MS, type FeedEntry } from '@/lib/challenge/opening';
 import { openChallengeRecording } from '@/lib/challenge/perform';
 import {
   canReact,
@@ -61,20 +61,15 @@ import {
   reactFailureMessage,
   type LastTap,
 } from '@/lib/challenge/react';
-import type { ChallengeDetail, EntryCard, ReportReason, ReportTarget } from '@/lib/challenge/types';
+import type { ChallengeDetail, EntryCard } from '@/lib/challenge/types';
 import { createViewTracker, VIEW_THRESHOLD_MS } from '@/lib/challenge/views';
-import { enteredChallengeIds } from '@/lib/challenge/entered';
+import { loadEntered } from '@/lib/challenge/entered';
 import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
 import { iosStatusBar } from '@/lib/ios-status-bar';
-import { newRequestId } from '@/lib/request-id';
 import { runTask } from '@/lib/run-task';
 
-/** 목록에 든 참여작. 재생 주소는 받은 지 10분이면 닫히므로 받은 시각을 함께 든다. */
-type FeedEntry = EntryCard & { received_at: number };
 const received = (entry: EntryCard): FeedEntry => ({ ...entry, received_at: Date.now() });
-/** 받은 지 이만큼 지난 재생 주소는 틀기 전에 새로 받는다. */
-const URL_FRESH_MS = 9 * 60_000;
 
 // 훅에서 받은 재생기의 네이티브 속성은 화면 밖에서 바꾼다. React Compiler는 훅의 반환값을 읽기 전용으로 본다.
 function setPlayerMuted(player: VideoPlayer, muted: boolean) {
@@ -179,7 +174,7 @@ export default function ChallengePlayScreen() {
   // 모자이크를 잠시 빼고 원본으로 보는 내 참여작(SOMA-809). 다른 참여작으로 넘기면 그 참여작은 모자이크본이다.
   const [originalFor, setOriginalFor] = useState<string | null>(null);
   const resumeAt = useRef(0);
-  const [reportTarget, setReportTarget] = useState<{ type: ReportTarget; id: string } | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportSubject | null>(null);
   const listRef = useRef<FlatList<FeedEntry>>(null);
   // 신고·차단은 서버 답을 기다린 뒤 빼므로, 그때 보고 있는 자리를 읽는다.
   const shown = useLatestRef({ entries, active });
@@ -201,23 +196,11 @@ export default function ChallengePlayScreen() {
   }, [muted, player]);
 
   /** 조회수 사건 — 한 재생에 한 번, 실패는 삼킨다. */
-  const [viewTracker] = useState(() =>
-    createViewTracker({
-      send: (entry, eventId) => api.recordEntryView(entry, eventId),
-      newEventId: newRequestId,
-    }),
-  );
+  const [viewTracker] = useState(createViewTracker);
 
   useEffect(() => {
     const cid = challenge?.id;
-    if (!cid) return;
-    let live = true;
-    void enteredChallengeIds().then((ids) => {
-      if (live) setEntered(ids.has(cid));
-    });
-    return () => {
-      live = false;
-    };
+    if (cid) return loadEntered((ids) => setEntered(ids.has(cid)));
   }, [challenge?.id]);
 
   // 목록이 보던 자리보다 짧아지면 효과가 돌기 전에 남은 마지막 참여작으로 당긴다.
@@ -330,17 +313,17 @@ export default function ChallengePlayScreen() {
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const next = Math.round(e.nativeEvent.contentOffset.y / height);
       const to = entries?.[next];
-      if (next === active || !to) return;
+      if (next === active || !to) return next;
       viewTracker.leave(entries?.[active]?.id ?? '');
       turnTo(sourceOf(to, originalFor));
       setActive(next);
+      return next;
     },
     [active, entries, height, originalFor, turnTo, viewTracker],
   );
   const onMomentumEnd = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      onPage(e);
-      const next = Math.round(e.nativeEvent.contentOffset.y / height);
+      const next = onPage(e);
       const total = entries?.length ?? 0;
       // 끝에 닿으면 다음 20개를 받고, 더 없으면 종료 안내를 보인다.
       if (next >= total - 2) {
@@ -348,7 +331,7 @@ export default function ChallengePlayScreen() {
         else if (next === total - 1) setAtEnd(true);
       }
     },
-    [entries, hasMore, height, loadMore, onPage],
+    [entries, hasMore, loadMore, onPage],
   );
 
   const togglePlay = useCallback(() => {
@@ -378,31 +361,36 @@ export default function ChallengePlayScreen() {
   const perform = () => {
     if (challenge) openChallengeRecording(router, challenge);
   };
-  const entryShare = useEntryShare(challenge?.line ?? '', () =>
-    void alert({ title: t('entryShare.title'), message: t('entryShare.none') }),
-  );
+  const entryShare = useEntryShare(challenge?.line ?? '', alert);
   const share = (entry: EntryCard) => {
     logEvent('challenge_share', { id: entry.id });
     // 공유 시트(SOMA-819) — 내 참여작은 인스타 스토리·영상 저장, 공개 참여작은 딥링크(회원 앱에서 열면 노출 조건을 확인한 뒤 그 참여작부터 연다).
     entryShare.open(entry);
   };
 
-  /** 좋아요 — 먼저 표시를 바꾸고 서버가 실패하면 되돌린다. 자기 것에는 하지 않는다. */
-  const toggleLike = async (entry: EntryCard) => {
-    const key = `like:${entry.id}`;
+  /** 누른 동작의 값만 먼저 바꾼다. 다른 참여작이나 같은 참여작의 다른 동작은 응답을 기다리지 않는다. */
+  const toggleReaction = async (entry: EntryCard, action: 'like' | 'save') => {
+    const key = `${action}:${entry.id}`;
     if (!canReact(entry) || reacting.current.has(key)) return;
-    const before = { liked: entry.liked, likeCount: entry.like_count };
-    const next = optimisticLike(before);
-    patchEntry(entry.id, { liked: next.liked, like_count: next.likeCount });
+    const like = action === 'like';
+    const before = like ? { liked: entry.liked, like_count: entry.like_count } : { saved: entry.saved };
+    const next = like ? optimisticLike(entry) : { saved: optimisticSave(entry.saved) };
+    patchEntry(entry.id, next);
     reacting.current.add(key);
     await runTask(
       async () => {
-        const result = await api.likeEntry(entry.id, next.liked);
-        patchEntry(entry.id, { liked: result.liked, like_count: result.like_count });
+        if ('liked' in next) {
+          const { liked, like_count } = await api.likeEntry(entry.id, next.liked);
+          patchEntry(entry.id, { liked, like_count });
+        } else {
+          const { saved } = await api.saveEntry(entry.id, next.saved);
+          patchEntry(entry.id, { saved });
+        }
       },
       (e) => {
-        patchEntry(entry.id, { liked: before.liked, like_count: before.likeCount });
-        void alert({ title: t('react.likeFailTitle'), message: reactFailureMessage(reactFailure(e)) });
+        patchEntry(entry.id, before);
+        const title = t(like ? 'react.likeFailTitle' : 'react.saveFailTitle');
+        void alert({ title, message: reactFailureMessage(reactFailure(e)) });
       },
       () => reacting.current.delete(key),
     );
@@ -411,9 +399,10 @@ export default function ChallengePlayScreen() {
   /** 영상 누르기 — 한 번은 재생·멈춤, 같은 참여작을 빠르게 두 번 누르면 좋아요(인스타식). */
   const onVideoPress = (entry: EntryCard, e: GestureResponderEvent) => {
     const now = Date.now();
-    if (!isDoubleTap(lastTap.current, now, entry.id)) {
-      lastTap.current = { at: now, entryId: entry.id };
-      cancelSingleTap();
+    const double = isDoubleTap(lastTap.current, now, entry.id);
+    lastTap.current = { at: now, entryId: entry.id };
+    cancelSingleTap();
+    if (!double) {
       singleTapTimer.current = setTimeout(() => {
         singleTapTimer.current = null;
         togglePlayRef.current();
@@ -421,8 +410,6 @@ export default function ChallengePlayScreen() {
       return;
     }
     // 계속 빠르게 누르면 하트만 더 띄우고 재생·멈춤은 건드리지 않는다.
-    lastTap.current = { at: now, entryId: entry.id };
-    cancelSingleTap();
     const action = doubleTapAction(entry);
     if (action === 'none') return;
     const x = e?.nativeEvent?.locationX ?? width / 2;
@@ -435,28 +422,8 @@ export default function ChallengePlayScreen() {
     }
     if (action === 'like') {
       logEvent('challenge_double_tap_like', { id: entry.id });
-      void toggleLike(entry);
+      void toggleReaction(entry, 'like');
     }
-  };
-
-  /** 저장 — 다시 찾아볼 개인 북마크다. 자기 것은 저장하지 않는다. */
-  const toggleSave = async (entry: EntryCard) => {
-    const key = `save:${entry.id}`;
-    if (!canReact(entry) || reacting.current.has(key)) return;
-    const next = optimisticSave(entry.saved);
-    patchEntry(entry.id, { saved: next });
-    reacting.current.add(key);
-    await runTask(
-      async () => {
-        const result = await api.saveEntry(entry.id, next);
-        patchEntry(entry.id, { saved: result.saved });
-      },
-      (e) => {
-        patchEntry(entry.id, { saved: entry.saved });
-        void alert({ title: t('react.saveFailTitle'), message: reactFailureMessage(reactFailure(e)) });
-      },
-      () => reacting.current.delete(key),
-    );
   };
 
   /** 신고·차단한 참여작을 뺀다. 보던 참여작이 그대로 보이게 앞에서 빠진 만큼 자리를 당기고, 보던 것이 빠졌으면 다음 것이 온다. */
@@ -473,13 +440,7 @@ export default function ChallengePlayScreen() {
   const blockAuthor = async (entry: EntryCard) => {
     const authorId = entry.author.user_id ?? null;
     if (!canBlock({ authorId, myId: user?.id ?? null })) return;
-    const ok = await confirm({
-      title: t('react.blockTitle'),
-      message: t('react.blockBody'),
-      confirmLabel: t('react.blockConfirm'),
-      destructive: true,
-    });
-    if (!ok) return;
+    if (!(await confirm(destructivePrompt('block')))) return;
     try {
       await api.blockUser(authorId as string, true);
       dropEntries((e) => e.author.user_id === authorId);
@@ -489,23 +450,6 @@ export default function ChallengePlayScreen() {
     }
   };
 
-  const sendReport = async (reason: ReportReason, note: string) => {
-    const target = reportTarget;
-    setReportTarget(null);
-    if (!target) return;
-    try {
-      await api.createReport(
-        buildReportBody({ requestId: newRequestId(), target: target.type, targetId: target.id, reason, note }),
-      );
-      logEvent('challenge_report', { reason, target: target.type });
-      void alert({ title: t('videoReport.doneTitle'), message: reportDoneMessage(target.type) });
-      if (target.type === 'entry') dropEntries((e) => e.id === target.id);
-    } catch (e) {
-      void alert({ title: t('videoReport.failTitle'), message: reportFailureMessage(reportFailure(e)) });
-    }
-  };
-
-  /** ⋯ 메뉴 — 화면에 버튼이 있는 좋아요·저장·공유는 빼고 신고·차단만(lib/challenge/menu). */
   const menuFor = (entry: EntryCard) => playMenuItems({ entry, challenge, myId: user?.id ?? null });
   const openMenu = (entry: EntryCard, e?: GestureResponderEvent) => {
     const action: Record<PlayMenuItem, DialogAction> = {
@@ -523,6 +467,14 @@ export default function ChallengePlayScreen() {
   const renderItem = ({ item, index }: { item: EntryCard; index: number }) => {
     const isActive = index === active;
     const canTouch = canReact(item);
+    const reactionProps = (action: 'like' | 'save') => ({
+      style: [styles.action, !canTouch && styles.actionOff],
+      onPress: () => void toggleReaction(item, action),
+      disabled: !canTouch,
+      accessibilityRole: 'button' as const,
+      accessibilityLabel: t(action === 'like' ? 'react.menuLike' : 'react.menuSave'),
+      'ph-label': `challenge_play_${action}`,
+    });
     // 보는 참여작의 영상. 바로 다음 참여작은 받아 둔 첫 장면을 미리 보인다. 아직 없으면 목록에서 떠 둔 그림을 보인다.
     const shownBy = isActive || index === active + 1 ? playerOf(sourceOf(item, originalFor)) : null;
     const still = cachedEntryThumb(item.playback_url);
@@ -603,13 +555,7 @@ export default function ChallengePlayScreen() {
             )}
 
             <View style={styles.actions}>
-              <Pressable
-                style={[styles.action, !canTouch && styles.actionOff]}
-                onPress={() => void toggleLike(item)}
-                disabled={!canTouch}
-                accessibilityRole="button"
-                accessibilityLabel={t('react.menuLike')}
-                ph-label="challenge_play_like">
+              <Pressable {...reactionProps('like')}>
                 {item.liked ? (
                   <MaterialIcon name="heart" size={22} color={palette.danger} testID="liked-heart" />
                 ) : (
@@ -617,13 +563,7 @@ export default function ChallengePlayScreen() {
                 )}
                 <Text style={styles.actionText}>{item.like_count}</Text>
               </Pressable>
-              <Pressable
-                style={[styles.action, !canTouch && styles.actionOff]}
-                onPress={() => void toggleSave(item)}
-                disabled={!canTouch}
-                accessibilityRole="button"
-                accessibilityLabel={t('react.menuSave')}
-                ph-label="challenge_play_save">
+              <Pressable {...reactionProps('save')}>
                 {item.saved ? (
                   <MaterialIcon name="bookmark-check" size={24} color={palette.onAccent} testID="saved-bookmark" />
                 ) : (
@@ -747,7 +687,10 @@ export default function ChallengePlayScreen() {
         visible={reportTarget !== null}
         target={reportTarget?.type ?? 'entry'}
         onClose={() => setReportTarget(null)}
-        onSubmit={(reason, note) => void sendReport(reason, note)}
+        onSubmit={(reason, note) => {
+          setReportTarget(null);
+          if (reportTarget) void submitChallengeReport(reportTarget, reason, note, alert, (id) => dropEntries((e) => e.id === id));
+        }}
       />
       {dialog}
       {entryShare.sheet}

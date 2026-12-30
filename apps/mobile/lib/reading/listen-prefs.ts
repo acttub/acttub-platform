@@ -11,6 +11,8 @@
  *   넘긴다. 기본은 끔. 배역을 나눠 읽는 대본에서만 고른다(독백·첫 리딩은 고르지 않는다).
  * 내 배역을 하나도 고르지 않으면 「전체 듣기」다 — 이 설정과 따로, 회차의 내 배역이 비어 있는 것으로 안다.
  */
+import { parseStoredObject, readSetting, saveSetting } from '../device-settings.ts';
+
 export const LISTEN_PREFS_KEY = 'acttub.reading.listenPrefs';
 
 export const READING_RATES = [0.8, 1, 1.2, 1.5] as const;
@@ -32,16 +34,6 @@ export function normalizeAdvanceMode(value: unknown, legacyHandsFree?: unknown):
   return legacyHandsFree === true ? 'timed' : 'voice';
 }
 
-type Storage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-};
-
-function defaultStorage(): Storage {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('@react-native-async-storage/async-storage').default as Storage;
-}
-
 export function normalizeRate(value: unknown): ReadingRate {
   return (READING_RATES as readonly number[]).includes(value as number) ? (value as ReadingRate) : 1;
 }
@@ -61,35 +53,26 @@ function readPauseNumber(text: string): number | null {
 }
 
 export function normalizePause(value: unknown): number {
-  return typeof value === 'number' && parsePause(String(value)) !== null ? (parsePause(String(value)) as number) : DEFAULT_LISTEN_PREFS.pauseSec;
+  return (typeof value === 'number' ? parsePause(String(value)) : null) ?? DEFAULT_LISTEN_PREFS.pauseSec;
 }
 
-export async function loadListenPrefs(storage: Storage = defaultStorage()): Promise<ListenPrefs> {
-  try {
-    const raw = await storage.getItem(LISTEN_PREFS_KEY);
-    if (!raw) return DEFAULT_LISTEN_PREFS;
-    const parsed = JSON.parse(raw) as Partial<ListenPrefs> & { handsFree?: unknown };
-    return {
-      advanceMode: normalizeAdvanceMode(parsed.advanceMode, parsed.handsFree),
-      rate: normalizeRate(parsed.rate),
-      pauseSec: normalizePause(parsed.pauseSec),
-      directionVoice: parsed.directionVoice === true,
-    };
-  } catch {
-    return DEFAULT_LISTEN_PREFS;
-  }
+function normalizePrefs(prefs: Partial<Record<keyof ListenPrefs, unknown>>, handsFree?: unknown): ListenPrefs {
+  return {
+    advanceMode: normalizeAdvanceMode(prefs.advanceMode, handsFree),
+    rate: normalizeRate(prefs.rate),
+    pauseSec: normalizePause(prefs.pauseSec),
+    directionVoice: prefs.directionVoice === true,
+  };
 }
 
-export async function saveListenPrefs(prefs: ListenPrefs, storage: Storage = defaultStorage()): Promise<void> {
-  try {
-    const advanceMode = normalizeAdvanceMode(prefs.advanceMode);
-    await storage.setItem(
-      LISTEN_PREFS_KEY,
-      JSON.stringify({ advanceMode, handsFree: advanceMode === 'timed', rate: normalizeRate(prefs.rate), pauseSec: normalizePause(prefs.pauseSec), directionVoice: prefs.directionVoice === true }),
-    );
-  } catch {
-    // 못 남겨도 이번 회차는 고른 대로 간다.
-  }
+export async function loadListenPrefs(): Promise<ListenPrefs> {
+  const prefs = parseStoredObject(await readSetting(LISTEN_PREFS_KEY));
+  return prefs ? normalizePrefs(prefs, prefs.handsFree) : DEFAULT_LISTEN_PREFS;
+}
+
+export function saveListenPrefs(prefs: ListenPrefs): Promise<void> {
+  const { advanceMode, ...rest } = normalizePrefs(prefs);
+  return saveSetting(LISTEN_PREFS_KEY, JSON.stringify({ advanceMode, handsFree: advanceMode === 'timed', ...rest }));
 }
 
 /** 속도 칸의 숫자 — 「1」「1.2」. 단위(배·x)는 번역 키 reading.rateValue 가 붙인다. */

@@ -8,6 +8,7 @@
  *
  * 메모리에만 둔다 — 앱을 끄면 사라지고, 로그아웃·탈퇴 때 resetLastReads 로 비운다(다른 계정에 남지 않게).
  */
+import type { SessionCard } from './reading/types.ts';
 import { resetKeptReads } from './kept-reads.ts';
 
 export type LastReadKey =
@@ -31,6 +32,11 @@ let generation = 0;
 
 export function lastRead<T>(key: LastReadKey): T | undefined {
   return reads.get(key) as T | undefined;
+}
+
+/** 목록과 상세가 새 답을 기다리는 동안 먼저 보여 줄 지난 회차들. */
+export function knownSessions(id: string) {
+  return lastRead<{ sessions: SessionCard[] }>(`readingSessions:${id}`)?.sessions;
 }
 
 export function rememberRead<T>(key: LastReadKey, value: T): T {

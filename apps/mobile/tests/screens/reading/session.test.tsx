@@ -1,5 +1,4 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { createAudioPlayer } from 'expo-audio';
 
 import ReadingSession from '@/app/reading/session';
 import { ApiError } from '@/lib/api-request';
@@ -9,12 +8,12 @@ import type { SessionRecording } from '@/lib/reading/types';
 import { openFixtureScript, scriptDetail, sessionDetail } from './fixtures';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
-  const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
+  const storage = jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock');
   return { __esModule: true, default: storage };
 });
 const mockRouter = { dismissTo: jest.fn(), replace: jest.fn(), push: jest.fn(), back: jest.fn() };
 jest.mock('expo-router', () => {
-  const { useEffect } = require('react');
+  const { useEffect } = jest.requireActual('react');
   return {
     Stack: { Screen: ({ options }: { options: { headerRight?: () => unknown } }) => options.headerRight?.() ?? null },
     useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),

@@ -3,16 +3,9 @@
  * (옛 서버의 404 포함) 앱에 내장된 예시(sample.ts)로 대신 보여 준다. 출처(source)에 따라 고른 뒤 길이 갈린다 —
  * server 는 서버 복사(start), local 은 지금처럼 대본 넣기(/reading/new?sample=).
  */
-import type { Schema } from '@/lib/api/schema';
 import { dialogueCount, localSamples, samplePreview } from './sample.ts';
 
-export type ExamplePreviewLine = { speaker: string | null; text: string };
-
-/** GET /v2/reading/examples 응답. */
-export type ReadingExampleListResponse = Schema<'ReadingExampleList'>;
-
-/** POST /v2/reading/examples/{id}/start 응답. 처음 복사면 created=true(201), 이미 복사해 둔 게 있으면 false(200). */
-export type ReadingExampleStart = Schema<'ReadingExampleStarted'>;
+type ExamplePreviewLine = { speaker: string | null; text: string };
 
 export type ExampleEntry = {
   id: string;
@@ -23,8 +16,7 @@ export type ExampleEntry = {
   preview: ExamplePreviewLine[];
 };
 
-export type ExampleSource = 'server' | 'local';
-export type ExampleList = { source: ExampleSource; examples: ExampleEntry[] };
+export type ExampleList = { source: 'server' | 'local'; examples: ExampleEntry[] };
 
 const PREVIEW_MAX = 5;
 

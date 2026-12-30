@@ -9,6 +9,9 @@
  */
 import { useSyncExternalStore } from 'react';
 
+import { parseStoredObject, type SettingsStore } from './device-settings.ts';
+import { createChangeListeners } from './home-changes.ts';
+
 export const SKELETON_HINT_KEY = 'acttub.skeletonHints';
 
 export type SkeletonHints = {
@@ -28,17 +31,12 @@ export type SkeletonHints = {
   coachingRows?: number;
 };
 
-type Storage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-};
-
 /** 저장소를 못 쓰면(모듈이 없거나 테스트 환경) null — 뼈대 기억은 없어도 화면은 그대로 뜬다. */
-function storage(): Storage | null {
+function storage(): SettingsStore | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require('@react-native-async-storage/async-storage') as { default?: Storage } | undefined;
-    const store = (mod?.default ?? mod) as Storage | undefined;
+    const mod = require('@react-native-async-storage/async-storage') as { default?: SettingsStore } | undefined;
+    const store = (mod?.default ?? mod) as SettingsStore | undefined;
     return store && typeof store.getItem === 'function' && typeof store.setItem === 'function' ? store : null;
   } catch {
     return null;
@@ -47,34 +45,32 @@ function storage(): Storage | null {
 
 let hints: SkeletonHints = {};
 let loading: Promise<void> | null = null;
-const listeners = new Set<() => void>();
+const { subscribe, notify } = createChangeListeners();
 
-function emit(): void {
-  listeners.forEach((listener) => listener());
+function rounded(value: unknown, min: number, max: number) {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.max(min, Math.min(max, Math.round(value)));
 }
 
 function parse(raw: string | null): SkeletonHints {
-  if (!raw) return {};
-  try {
-    const value = JSON.parse(raw) as unknown;
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return {};
-    const v = value as Record<string, unknown>;
-    const out: SkeletonHints = {};
-    if (v.home === 'first' || v.home === 'returning') out.home = v.home;
-    if (typeof v.homeCardHeight === 'number' && Number.isFinite(v.homeCardHeight)) out.homeCardHeight = Math.max(80, Math.min(320, Math.round(v.homeCardHeight)));
-    if (typeof v.homeAd === 'boolean') out.homeAd = v.homeAd;
-    if (v.reading === 'empty' || v.reading === 'list') out.reading = v.reading;
-    if (typeof v.readingRows === 'number' && Number.isFinite(v.readingRows)) out.readingRows = Math.max(1, Math.min(6, Math.round(v.readingRows)));
-    if (v.coaching === 'first' || v.coaching === 'next') out.coaching = v.coaching;
-    if (typeof v.coachingRows === 'number' && Number.isFinite(v.coachingRows)) out.coachingRows = Math.max(0, Math.min(2, Math.round(v.coachingRows)));
-    return out;
-  } catch {
-    return {};
-  }
+  const v = parseStoredObject(raw);
+  if (!v) return {};
+  const homeCardHeight = rounded(v.homeCardHeight, 80, 320);
+  const readingRows = rounded(v.readingRows, 1, 6);
+  const coachingRows = rounded(v.coachingRows, 0, 2);
+  const out: SkeletonHints = {};
+  if (v.home === 'first' || v.home === 'returning') out.home = v.home;
+  if (homeCardHeight !== undefined) out.homeCardHeight = homeCardHeight;
+  if (typeof v.homeAd === 'boolean') out.homeAd = v.homeAd;
+  if (v.reading === 'empty' || v.reading === 'list') out.reading = v.reading;
+  if (readingRows !== undefined) out.readingRows = readingRows;
+  if (v.coaching === 'first' || v.coaching === 'next') out.coaching = v.coaching;
+  if (coachingRows !== undefined) out.coachingRows = coachingRows;
+  return out;
 }
 
 /** 앱을 켤 때 한 번 읽는다(로고가 덮고 있는 동안). 여러 번 불러도 한 번만 읽는다. */
-export function loadSkeletonHints(store: Storage | null = storage()): Promise<void> {
+export function loadSkeletonHints(): Promise<void> {
+  const store = storage();
   if (!loading) {
     if (!store) return Promise.resolve();
     loading = Promise.resolve()
@@ -82,7 +78,7 @@ export function loadSkeletonHints(store: Storage | null = storage()): Promise<vo
       .then((raw) => {
         // 읽는 사이에 화면이 먼저 적었으면 그 값을 남긴다.
         hints = { ...parse(raw), ...hints };
-        emit();
+        notify();
       })
       .catch(() => undefined);
   }
@@ -94,13 +90,13 @@ export function getSkeletonHints(): SkeletonHints {
 }
 
 /** 실제로 그린 모양을 적는다. 바뀐 것이 없으면 쓰지 않는다. */
-export function rememberSkeletonHints(next: SkeletonHints, store?: Storage): void {
+export function rememberSkeletonHints(next: SkeletonHints): void {
   const merged = { ...hints, ...next };
   const changed = (Object.keys(next) as (keyof SkeletonHints)[]).some((key) => hints[key] !== merged[key]);
   if (!changed) return;
   hints = merged;
-  emit();
-  const target = store ?? storage();
+  notify();
+  const target = storage();
   if (!target) return;
   void Promise.resolve()
     .then(() => target.setItem(SKELETON_HINT_KEY, JSON.stringify(merged)))
@@ -111,14 +107,7 @@ export function rememberSkeletonHints(next: SkeletonHints, store?: Storage): voi
 export function resetSkeletonHints(): void {
   hints = {};
   loading = null;
-  emit();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  notify();
 }
 
 export function useSkeletonHints(): SkeletonHints {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createPostHogBridge, decidePostHog } from '../lib/posthog.ts';
+import { decidePostHog } from '../lib/posthog.ts';
 
 // SDK 대신 쓰는 가짜. 보낸 이벤트와 식별·녹화 상태만 흉내 낸다 — reset 은 새 익명 ID 를 주고
 // 저장된 opt-in 을 지워 defaultOptIn(false)으로 돌아간다.
@@ -45,13 +45,23 @@ class FakePostHog {
   }
 }
 
-function fakeSdk() {
+let run = 0;
+async function fakeSdk() {
   const clients = [];
-  const bridge = createPostHogBridge((key) => {
-    const client = new FakePostHog(key);
-    clients.push(client);
-    return client;
-  });
+  globalThis.require = (name) => {
+    assert.equal(name, 'posthog-react-native');
+    return {
+      PostHog: class extends FakePostHog {
+        constructor(key, options) {
+          super(key);
+          this.options = options;
+          clients.push(this);
+        }
+      },
+    };
+  };
+  // 새로 실행한 앱처럼 모듈의 계정·화면·동의 상태를 함께 비운다.
+  const { postHog: bridge } = await import(`../lib/posthog.ts?run=${++run}`);
   return { bridge, clients };
 }
 
@@ -73,8 +83,8 @@ test('decidePostHog: 운영 API·키·지금 버전의 동의가 모두 있을 �
   }
 });
 
-test('PostHog: 켜기 전에는 클라이언트를 만들지 않는다 — 리플레이 네이티브 모듈이 만들자마자 녹화한다', () => {
-  const { bridge, clients } = fakeSdk();
+test('PostHog: 켜기 전에는 클라이언트를 만들지 않는다 — 리플레이 네이티브 모듈이 만들자마자 녹화한다', async () => {
+  const { bridge, clients } = await fakeSdk();
   bridge.sync(OFF);
   bridge.capture('before_consent');
   bridge.screen('/login');
@@ -84,13 +94,15 @@ test('PostHog: 켜기 전에는 클라이언트를 만들지 않는다 — 리�
   bridge.capture('practice_start', { kind: 'monologue' });
   assert.equal(clients.length, 1);
   assert.equal(clients[0].key, 'phc_test');
+  assert.equal(clients[0].options.defaultOptIn, false);
+  assert.equal(clients[0].options.enableSessionReplay, true);
   assert.deepEqual(clients[0].sent, [
     { event: 'practice_start', distinctId: 'anon-1', properties: { kind: 'monologue' } },
   ]);
 });
 
-test('PostHog: 끄면 이벤트와 녹화가 멈추고, 다시 켜면 같은 클라이언트로 이어 간다', () => {
-  const { bridge, clients } = fakeSdk();
+test('PostHog: 끄면 이벤트와 녹화가 멈추고, 다시 켜면 같은 클라이언트로 이어 간다', async () => {
+  const { bridge, clients } = await fakeSdk();
   bridge.sync(ON);
   bridge.sync(OFF);
   bridge.capture('while_off');
@@ -108,7 +120,7 @@ test('PostHog: 끄면 이벤트와 녹화가 멈추고, 다시 켜면 같은 클
 });
 
 test('PostHog: SDK 가 던지거나 거절해도 호출자에게 번지지 않는다', async () => {
-  const { bridge, clients } = fakeSdk();
+  const { bridge, clients } = await fakeSdk();
   bridge.sync(ON);
   clients[0].capture = () => {
     throw new Error('storage');
@@ -122,16 +134,16 @@ test('PostHog: SDK 가 던지거나 거절해도 호출자에게 번지지 않�
   await new Promise((resolve) => setImmediate(resolve));
 });
 
-test('PostHog: 켜기 전에 받은 회원 번호로 만들자마자 식별한다', () => {
-  const { bridge, clients } = fakeSdk();
+test('PostHog: 켜기 전에 받은 회원 번호로 만들자마자 식별한다', async () => {
+  const { bridge, clients } = await fakeSdk();
   bridge.setUser('member-42');
   bridge.sync(ON);
   bridge.capture('home_view');
   assert.deepEqual(clients[0].sent, [{ event: 'home_view', distinctId: 'member-42', properties: undefined }]);
 });
 
-test('PostHog: 회원 번호를 지우면 reset 해 다음 기록이 앞 계정에 붙지 않는다', () => {
-  const { bridge, clients } = fakeSdk();
+test('PostHog: 회원 번호를 지우면 reset 해 다음 기록이 앞 계정에 붙지 않는다', async () => {
+  const { bridge, clients } = await fakeSdk();
   bridge.sync(ON);
   bridge.setUser('member-42');
   bridge.capture('a');
@@ -143,8 +155,8 @@ test('PostHog: 회원 번호를 지우면 reset 해 다음 기록이 앞 계정�
   ]);
 });
 
-test('PostHog: 게스트는 프로필을 읽을 때마다 null 이 와도 익명 ID 를 갈지 않는다', () => {
-  const { bridge, clients } = fakeSdk();
+test('PostHog: 게스트는 프로필을 읽을 때마다 null 이 와도 익명 ID 를 갈지 않는다', async () => {
+  const { bridge, clients } = await fakeSdk();
   bridge.sync(ON);
   bridge.setUser(null);
   bridge.setUser(null);
@@ -152,8 +164,8 @@ test('PostHog: 게스트는 프로필을 읽을 때마다 null 이 와도 익명
   assert.deepEqual(clients[0].sent, [{ event: 'guest_event', distinctId: 'anon-1', properties: undefined }]);
 });
 
-test('PostHog: 꺼진 동안의 로그아웃도 reset 하고, 다시 켤 때 다음 사람을 익명으로 시작한다', () => {
-  const { bridge, clients } = fakeSdk();
+test('PostHog: 꺼진 동안의 로그아웃도 reset 하고, 다시 켤 때 다음 사람을 익명으로 시작한다', async () => {
+  const { bridge, clients } = await fakeSdk();
   bridge.sync(ON);
   bridge.setUser('member-42');
   bridge.sync(OFF);
@@ -163,9 +175,8 @@ test('PostHog: 꺼진 동안의 로그아웃도 reset 하고, 다시 켤 때 다
   assert.deepEqual(clients[0].sent, [{ event: 'next_person', distinctId: 'anon-2', properties: undefined }]);
 });
 
-test('posthog: 버튼 탭은 켜진 동안만, 지금 화면 이름과 함께 자동 수집으로 보낸다', () => {
-  let fake;
-  const bridge = createPostHogBridge((key) => (fake = new FakePostHog(key)));
+test('posthog: 버튼 탭은 켜진 동안만, 지금 화면 이름과 함께 자동 수집으로 보낸다', async () => {
+  const { bridge, clients } = await fakeSdk();
   const label = { memoizedProps: { children: '확인' }, return: null, child: null, sibling: null };
   const button = { memoizedProps: { onPress() {} }, return: null, child: label, sibling: null };
   label.return = button;
@@ -173,7 +184,7 @@ test('posthog: 버튼 탭은 켜진 동안만, 지금 화면 이름과 함께 �
 
   bridge.screen('/upload');
   bridge.touch(tap);
-  assert.equal(fake, undefined);
+  assert.equal(clients[0], undefined);
 
   bridge.sync({ on: true, key: 'phc_test' });
   bridge.touch(tap);
@@ -181,7 +192,7 @@ test('posthog: 버튼 탭은 켜진 동안만, 지금 화면 이름과 함께 �
   bridge.sync({ on: false });
   bridge.touch(tap);
 
-  assert.deepEqual(fake.sent, [{
+  assert.deepEqual(clients[0].sent, [{
     event: '$autocapture',
     distinctId: 'anon-1',
     properties: {

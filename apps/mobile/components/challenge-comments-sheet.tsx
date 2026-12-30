@@ -32,6 +32,8 @@ import {
   reactFailure,
   reactFailureMessage,
 } from '@/lib/challenge/react';
+import { destructivePrompt } from '@/lib/challenge/moderation';
+import { codePoints } from '@/lib/challenge/text';
 import { COMMENT_MAX, type EntryComment } from '@/lib/challenge/types';
 import { translate as t } from '@/lib/i18n';
 import { attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id';
@@ -114,13 +116,7 @@ export function ChallengeCommentsSheet({
 
   // 지우면 되돌릴 수 없으니 한 번 묻는다(UX 가이드 3절, 10/28 폰 확인 — 누르자마자 지워졌다).
   const remove = async (comment: EntryComment) => {
-    const ok = await confirm({
-      title: t('comments.deleteTitle'),
-      confirmLabel: t('comments.deleteConfirm'),
-      cancelLabel: t('common.cancel'),
-      destructive: true,
-    });
-    if (!ok) return;
+    if (!(await confirm(destructivePrompt('comment')))) return;
     try {
       await api.deleteComment(comment.id);
       setItems((prev) => prev.filter((c) => c.id !== comment.id));
@@ -130,7 +126,7 @@ export function ChallengeCommentsSheet({
     }
   };
 
-  const length = [...draft].length;
+  const length = codePoints(draft);
 
   return (
     <PageModal statusBar="dark" visible={visible} animationType="fade" onRequestClose={onClose}>

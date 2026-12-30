@@ -1,3 +1,5 @@
+import { readSetting, saveSetting } from './device-settings.ts';
+import { deviceStorage } from './device-storage.ts';
 import { isLoginProvider, type LoginProvider } from './login-flow.ts';
 
 /**
@@ -8,50 +10,18 @@ import { isLoginProvider, type LoginProvider } from './login-flow.ts';
  */
 const KEY = 'device.lastLoginProvider';
 
-type Storage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-  removeItem(key: string): Promise<void>;
+export const lastProviderStore = {
+  async read(): Promise<LoginProvider | null> {
+    const value = await readSetting(KEY);
+    return isLoginProvider(value) ? value : null;
+  },
+  /** 강조는 부가 기능이라 저장에 실패해도 로그인을 막지 않는다. */
+  remember: (provider: LoginProvider) => saveSetting(KEY, provider),
+  async forget(): Promise<void> {
+    try {
+      await deviceStorage().removeItem(KEY);
+    } catch {
+      // 이미 없으면 그걸로 됐다.
+    }
+  },
 };
-
-export function createLastProviderStore(storage: Storage) {
-  return {
-    async read(): Promise<LoginProvider | null> {
-      try {
-        const value = await storage.getItem(KEY);
-        return isLoginProvider(value) ? value : null;
-      } catch {
-        return null;
-      }
-    },
-    /** 강조는 부가 기능이라 저장에 실패해도 로그인을 막지 않는다. */
-    async remember(provider: LoginProvider): Promise<void> {
-      try {
-        await storage.setItem(KEY, provider);
-      } catch {
-        // 다음 로그인 화면에 강조가 없을 뿐이다.
-      }
-    },
-    async forget(): Promise<void> {
-      try {
-        await storage.removeItem(KEY);
-      } catch {
-        // 이미 없으면 그걸로 됐다.
-      }
-    },
-  };
-}
-
-// CI mobile 잡이 무설치 node --test 라 AsyncStorage 는 함수 안에서 lazy require.
-function deviceStorage(): Storage {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('@react-native-async-storage/async-storage').default as Storage;
-}
-
-const lazyStorage: Storage = {
-  getItem: (key) => deviceStorage().getItem(key),
-  setItem: (key, value) => deviceStorage().setItem(key, value),
-  removeItem: (key) => deviceStorage().removeItem(key),
-};
-
-export const lastProviderStore = createLastProviderStore(lazyStorage);

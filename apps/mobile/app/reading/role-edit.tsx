@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { runTask } from '@/lib/run-task';
+import { useLineEditor, useScriptSave } from '@/components/reading/use-save';
 import { ReadingNoScript } from '@/components/reading/no-script';
 import { LineEditSheet } from '@/components/line-edit-sheet';
 import { TextButton } from '@/components/ui/buttons';
@@ -12,9 +12,8 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { classifyUnprocessable } from '@/lib/api-request';
 import { translate as t } from '@/lib/i18n';
-import type { LineDraft } from '@/lib/reading/line-edit';
 import { roleLineIndexes } from '@/lib/reading/role-lines';
-import { getCurrent, updateScriptMeta, type SavedScript } from '@/lib/reading/store';
+import { updateScriptMeta } from '@/lib/reading/store';
 
 /**
  * 배역 수정(SOMA-1203). 목소리 정하기의 배역 줄 [수정]으로 온다. 배역 이름을 이 화면에서 바로 고치고, 이 배역의 대사를
@@ -22,14 +21,16 @@ import { getCurrent, updateScriptMeta, type SavedScript } from '@/lib/reading/st
  */
 export default function ReadingRoleEdit() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const [script, setScript] = useState<SavedScript | null>(getCurrent);
-  const [editing, setEditing] = useState<{ index: number; draft: LineDraft } | null>(null);
+  const editing = useLineEditor();
   /** 이름 입력칸의 값. null 이면 입력칸을 닫아 둔다. */
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: saving, error, setError, save } = useScriptSave((e) => {
+    const kind = classifyUnprocessable(e);
+    return t(kind?.kind === 'reason' && kind.code === 'invalid_characters' ? 'reading.roleEditNameInvalid' : 'reading.lineEditFailed');
+  });
 
-  if (!script) return <ReadingNoScript />;
+  if (!editing) return <ReadingNoScript />;
+  const { script, reload, openEditor, editor } = editing;
   const character = script.characters.find((c) => c.id === id);
   const indexes = character ? roleLineIndexes(script.lines, character.name) : [];
 
@@ -43,25 +44,11 @@ export default function ReadingRoleEdit() {
     const name = renaming.trim();
     if (name === character.name) return closeRename();
     if (!name) return setError(t('reading.roleEditNameInvalid'));
-    setSaving(true);
-    setError(null);
-    await runTask(
-      async () => {
-        await updateScriptMeta(script.id, { characters: [{ id: character.id, name }] });
-        setScript(getCurrent());
-        setRenaming(null);
-      },
-      (e) => {
-        const kind = classifyUnprocessable(e);
-        setError(t(kind?.kind === 'reason' && kind.code === 'invalid_characters' ? 'reading.roleEditNameInvalid' : 'reading.lineEditFailed'));
-      },
-      () => setSaving(false),
-    );
-  };
-
-  const openEditor = (index: number) => {
-    const line = script.lines[index];
-    setEditing({ index, draft: { kind: line.type, characterId: character?.id ?? null, text: line.text } });
+    await save(async () => {
+      await updateScriptMeta(script.id, { characters: [{ id: character.id, name }] });
+      reload();
+      setRenaming(null);
+    });
   };
 
   return (
@@ -121,7 +108,7 @@ export default function ReadingRoleEdit() {
                 ph-label="reading_role_line"
                 key={script.lineIds[i] ?? i}
                 style={({ pressed }) => [styles.line, pressed && styles.linePressed]}
-                onPress={() => openEditor(i)}
+                onPress={() => openEditor(i, character?.id ?? null)}
                 accessibilityRole="button"
                 accessibilityHint={t('reading.lineEditTitle')}>
                 <Text style={styles.speaker} numberOfLines={1}>{character?.name}</Text>
@@ -131,16 +118,7 @@ export default function ReadingRoleEdit() {
           </View>
         )}
       </ScrollView>
-      <LineEditSheet
-        scriptId={script.id}
-        lineId={editing ? script.lineIds[editing.index] ?? null : null}
-        original={editing?.draft ?? null}
-        characters={script.characters}
-        onClose={(saved) => {
-          setEditing(null);
-          if (saved) setScript(getCurrent());
-        }}
-      />
+      <LineEditSheet {...editor} />
     </>
   );
 }

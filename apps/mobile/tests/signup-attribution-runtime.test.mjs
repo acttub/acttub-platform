@@ -23,6 +23,7 @@ const state = {
 };
 globalThis.__attribution = state;
 globalThis.require = name => {
+  if (name === '@react-native-async-storage/async-storage') return { default: state.storage };
   assert.equal(name, 'airbridge-react-native-sdk');
   if (!state.sdk) throw new Error('native module missing');
   return {
@@ -43,7 +44,6 @@ globalThis.require = name => {
 };
 
 stubModules({
-  '@react-native-async-storage/async-storage': 'export default globalThis.__attribution.storage;',
   'react-native': `const s = globalThis.__attribution;
     export const Platform = { OS: 'ios' };
     export const AppState = { addEventListener: (name, fn) => { s.appState.push(fn); return { remove() {} }; } };`,

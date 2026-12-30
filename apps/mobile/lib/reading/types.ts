@@ -1,16 +1,11 @@
-/**
- * 리딩 대본의 서버 계약 타입(reading.script). 앱에는 생성 타입이 없어 손으로 들며, 모양은
- * `apps/api/spec/openapi.json`의 `Reading*` 컴포넌트(CONTRACT.md §6-14)와 맞춰 둔다 — 계약이
- * 바뀌면 그 스냅샷을 보고 여기를 고친다.
- */
+/* 서버가 보내는 모양은 OpenAPI에서 가져오고, 화면에서 좁히거나 바꾸는 칸만 여기 둔다. */
 import type { Schema } from '@/lib/api/schema';
 
-
 /** 대본을 넣은 길. 예시 대본을 저장해도 보통 대본이고 이 값만 sample이다. */
-export type ScriptSource = 'file' | 'paste' | 'typed' | 'sample';
+export type ScriptSource = Schema<'ScriptSource'>;
 
 /** 줄의 종류. 대사는 배역 하나에 매달리고 지문·장면은 배역이 없다. */
-export type LineKind = 'dialogue' | 'direction' | 'scene';
+export type LineKind = Schema<'ScriptLineKind'>;
 
 /** 화면이 쓰는 대본 줄(서버 줄을 배역 이름으로 풀어 든다). 장면 줄은 구간 선택의 「장면으로 찾기」 경계다. */
 /** lang·speech 는 줄별 말과 상대역이 읽을 글(SOMA-751, line-language). 없으면 앱 표시 언어로 글을 읽는다. */
@@ -18,11 +13,6 @@ export type DialogueLine = { type: 'dialogue'; role: string; text: string; lang?
 export type DirectionLine = { type: 'direction'; text: string };
 export type SceneLine = { type: 'scene'; text: string };
 export type ScriptLine = DialogueLine | DirectionLine | SceneLine;
-
-/** 대본 카드의 상태 칩. 열린 회차 → reading, 마지막 회차 completed → completed, 그 밖 → no_cast. */
-export type ScriptCardStatus = 'reading' | 'completed' | 'no_cast';
-
-export type CreateScriptLine = Schema<'ReadingScriptLineInput'>;
 
 /** POST /v2/reading/scripts 본문(옛 대본 옮기기만 쓴다). 같은 request_id·같은 본문은 먼저 만든 대본을 돌려준다. */
 export type CreateScriptBody = Schema<'ReadingScriptCreateRequest'>;
@@ -36,7 +26,7 @@ export type ImportScriptBody = Schema<'ReadingImportRequest'>;
 /** 접수 답. 새 글이면 import_id 와 나눈 결과(status·script_id·failure), 같은 글의 대본이 이미 있으면 duplicate_script_id 만 있다. */
 export type ImportTicket = Schema<'ReadingImportTicket'>;
 
-export type ScriptImportFailure = 'not_script' | 'no_characters' | 'script_too_long' | 'script_limit' | 'failed';
+export type ScriptImportFailure = Schema<'ScriptImportFailure'>;
 
 /** GET /v2/reading/imports/{id}. */
 export type ScriptImport = Schema<'ReadingImport'>;
@@ -46,14 +36,10 @@ export type ScriptCharacter = Schema<'ReadingScriptCharacter'>;
 /** 「장면으로 찾기」의 한 줄(서버가 나눔). 대사가 없는 장면은 없다. */
 export type ScriptScene = Schema<'ReadingScriptScene'>;
 
-export type ScriptLineRecord = Schema<'ReadingScriptLine'>;
-
 /** 목록 카드(R00). 수치는 모두 서버 집계다. */
 export type ScriptCard = Schema<'ReadingScriptCard'>;
 
 export type ScriptListResponse = Schema<'ReadingScriptList'>;
-
-export type ReadingSessionStatus = 'in_progress' | 'completed';
 
 /** 대본 상세와 카드가 함께 보는 마지막 회차(그 대본에서 가장 늦게 시작한 회차). */
 export type ScriptLastSession = Schema<'ReadingScriptLastSession'>;
@@ -64,35 +50,18 @@ export type ScriptDetail = Schema<'ReadingScript'>;
 /** PATCH /v2/reading/scripts/{id}/lines/{line_id} 본문(SOMA-669). 보낸 항목만 바뀐다. 줄 id 는 그대로다. */
 export type PatchScriptLineBody = Schema<'ReadingScriptLinePatch'>;
 
-/** POST /v2/reading/scripts/{id}/lines/{line_id}/split 본문(SOMA-785). 둘 다 앞뒤 공백을 걷어 비지 않아야 한다. */
-export type SplitScriptLineBody = Schema<'ReadingScriptLineSplit'>;
-
 /** POST /v2/reading/scripts/{id}/lines/{line_id}/insert-after 본문(SOMA-816). 대사면 character_id 가 있고 지문·장면이면 없다. */
 export type InsertScriptLineBody = Schema<'ReadingScriptLineInsert'>;
 
 /** PATCH /v2/reading/scripts/{id}. 제목과 배역 이름·목소리만 고친다. 줄은 PatchScriptLineBody 로 고친다. */
 export type PatchScriptBody = Schema<'ReadingScriptPatch'>;
 
-export type MemorizationStatus = 'memorized' | 'not_yet';
-
-export type LineMemorization = Schema<'ReadingLineMemorization'>;
-
-/** 422 사유 코드(공통 규칙: 본문은 코드 하나). */
-export const SCRIPT_ERROR_CODES = [
-  'script_too_long',
-  'script_limit',
-  'no_characters',
-  'invalid_characters',
-  'request_fingerprint_mismatch',
-  'session_limit',
-] as const;
-export type ScriptErrorCode = (typeof SCRIPT_ERROR_CODES)[number];
+export type MemorizationStatus = Schema<'MemorizationStatus'>;
 
 // ─── 리딩 회차(reading.cast · reading.session) ──────────────────────────────
 
-export type ReadingMode = 'read' | 'quiz';
 /** timed: 핸즈프리 — 내 차례에 말하지 않아도 대사 길이만큼 쉬고 넘어간다(1.1.1). */
-export type ReadingAdvance = 'silence' | 'manual' | 'timed';
+export type ReadingAdvance = Schema<'ReadingAdvance'>;
 
 /** 진행 저장에 싣는 내 줄 하나의 말한 것(기기 음성 인식 결과). 원문과의 비교·통과 판정은 서버가 한다. */
 export type LineSaid = { line_id: string; said: string };
@@ -114,39 +83,14 @@ export type RangeName =
 /** 진행 중 회차의 K/N. done 은 지난 대사 수, total 은 구간 대사 수. */
 export type SessionProgress = Schema<'ReadingSessionProgressCount'>;
 
-/** 회차 목록 카드(R00.5). ordinal 은 그 대본에서 시작한 순(집계). */
-export type SessionCard = {
-  id: string;
-  ordinal: number;
-  status: ReadingSessionStatus;
-  my_character_ids: string[];
-  my_character_names: string[];
-  range: { start_dialogue_no: number; end_dialogue_no: number };
-  range_name: RangeName;
-  /** in_progress 일 때만. */
-  progress: SessionProgress | null;
-  my_dialogue_count: number;
-  recorded_line_count: number;
-  elapsed_seconds: number;
-  started_at: string;
-  ended_at: string | null;
-};
+// 서버 계약보다 좁은 구간 이름을 목록과 상세가 함께 쓴다. 진행 중일 때만 progress가 있다.
+export type SessionCard = Omit<Schema<'ReadingSessionCard'>, 'range_name'> & { range_name: RangeName };
 
 export type SessionRecording = Schema<'ReadingSessionRecording'>;
 
-export type SessionDetail = SessionCard & {
-  script_id: string;
-  mode: ReadingMode;
-  start_line_id: string;
-  end_line_id: string;
-  advance: ReadingAdvance;
-  record: boolean;
-  /** 다음에 할 대사 줄. completed 면 null. */
-  current_line_id: string | null;
-  progress_seq: number;
-  recordings: SessionRecording[];
-  different_lines: DifferentLine[];
-  /** 말풍선 하나에 담는 대사 수(SOMA-938) — 서버 설정 READING_CHUNK_LINES. 옛 서버는 안 준다(앱은 10). */
+// 줄별 결과와 평가는 이 화면에서 읽지 않는다. 옛 서버는 말풍선 줄 수를 주지 않는다(기본 10, SOMA-938).
+export type SessionDetail = Omit<Schema<'ReadingSession'>, 'range_name' | 'line_results' | 'my_rating' | 'chunk_lines'> & {
+  range_name: RangeName;
   chunk_lines?: number;
 };
 

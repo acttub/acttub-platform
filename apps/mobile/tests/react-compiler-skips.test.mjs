@@ -23,9 +23,25 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 
 function sources(dir) {
   return readdirSync(path.join(root, dir), { recursive: true })
-    .filter((name) => /\.tsx?$/.test(name) && !name.endsWith('.d.ts'))
+    .filter((name) => /\.tsx?$/.test(name) && !/\.(?:d|test|spec)\.tsx?$/.test(name))
     .map((name) => path.posix.join(dir, name));
 }
+
+const files = ['app', 'components', 'hooks', 'lib'].flatMap(sources).sort();
+
+test('Jest가 앱 소스 전체에 React Compiler를 켜고 시험과 외부 모듈은 제외한다', () => {
+  const { transform } = require('./jest-compiler.cjs');
+  // Jest는 경로가 처음 맞는 변환을 쓴다. Expo의 기본 변환이 먼저 오면 컴파일러가 빠진다.
+  const rules = Object.entries(transform);
+  const compiles = (file) => {
+    const filename = path.join(root, file);
+    const [, entry] = rules.find(([pattern]) => new RegExp(pattern).test(filename)) ?? [];
+    return entry?.[1]?.plugins?.some(([plugin]) => plugin === compiler);
+  };
+  assert.deepEqual(files.filter((file) => !compiles(file)), []);
+  const excluded = ['tests/components/a.test.tsx', 'tests/lib/a.ts', 'lib/a.test.ts', 'lib/a.d.ts', 'node_modules/a/lib/b.ts'];
+  assert.deepEqual(excluded.filter(compiles), []);
+});
 
 /** 컴파일러가 건너뛴 함수의 이름들. */
 function skippedIn(code, filename) {
@@ -60,7 +76,7 @@ function skippedIn(code, filename) {
 
 test('React Compiler 가 건너뛰는 함수가 늘지 않는다', () => {
   const now = {};
-  for (const file of ['app', 'components', 'hooks', 'lib'].flatMap(sources).sort()) {
+  for (const file of files) {
     const names = skippedIn(readFileSync(path.join(root, file), 'utf8'), file);
     if (names.length) now[file] = names;
   }

@@ -1,4 +1,4 @@
-import type { EntriesResponse } from './types.ts';
+import { api } from '@/lib/api';
 import { pickedEntries } from './week-result.ts';
 
 /**
@@ -9,22 +9,16 @@ import { pickedEntries } from './week-result.ts';
  * 선정작이 없거나 재생 주소가 없으면 지금까지처럼 이번 주 참여작 중 좋아요 많은 순 첫 재생 가능 참여작으로 둔다.
  * 참여작 카드에는 팀 계정 표시가 없어 「팀 참여작」 단계는 따로 두지 않는다.
  */
-export type ListEntries = (challengeId: string) => Promise<EntriesResponse>;
-
-export async function loadExampleUrl(args: {
-  /** 지난주(직전 회차) 공식 챌린지. 없으면 null. */
-  lastWeekId: string | null;
-  featuredId: string;
-  listEntries: ListEntries;
-}): Promise<string | null> {
-  if (args.lastWeekId && args.lastWeekId !== args.featuredId) {
+export async function loadExampleUrl({ lastWeekId, featuredId }: { lastWeekId: string | null; featuredId: string }) {
+  const list = (id: string) => api.listChallengeEntries(id, { sort: 'likes' });
+  if (lastWeekId && lastWeekId !== featuredId) {
     try {
-      const picked = pickedEntries((await args.listEntries(args.lastWeekId)).entries).find((e) => e.playback_url);
+      const picked = pickedEntries((await list(lastWeekId)).entries).find((e) => e.playback_url);
       if (picked?.playback_url) return picked.playback_url;
     } catch {
       // 지난주 조회가 실패하면 이번 주 참여작으로 넘어간다.
     }
   }
-  const current = await args.listEntries(args.featuredId);
+  const current = await list(featuredId);
   return current.entries.find((e) => e.playback_url)?.playback_url ?? null;
 }

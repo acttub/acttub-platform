@@ -18,6 +18,8 @@ jest.mock('@/lib/api', () => ({ api: { getPosters: jest.fn() }, APP_VERSION: '0.
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('expo-audio', () => ({ createAudioPlayer: jest.fn() }));
+// RN의 가짜 그림 경로는 node_modules를 연결한 위치에 따라 달라진다. 이 그림에만 같은 경로를 준다.
+jest.mock('@/assets/images/mascot-reading.png', () => ({ testUri: '../../../assets/images/mascot-reading.png' }));
 jest.mock('expo-image', () => ({
   Image: (props: object) => require('react').createElement(require('react-native').View, { ...props, testID: 'poster-image' }),
 }));

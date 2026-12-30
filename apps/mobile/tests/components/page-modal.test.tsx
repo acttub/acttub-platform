@@ -22,8 +22,8 @@ jest.mock('@/lib/api', () => ({
     getShareFramePreview: jest.fn(() => new Promise(() => undefined)),
   },
 }));
+jest.mock('@/lib/challenge/share-files', () => ({ downloadShareVideo: jest.fn(), removeShareFile: jest.fn() }));
 jest.mock('@/lib/challenge/share-native', () => ({
-  videoDeps: { download: jest.fn(), remove: jest.fn() },
   isInstagramInstalled: jest.fn(() => new Promise(() => undefined)),
 }));
 

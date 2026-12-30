@@ -4,6 +4,7 @@ import type { MicHandle } from '@/hooks/use-reading-mic';
 import type { SttHandle } from '@/hooks/use-reading-stt';
 import { deleteDeviceFile } from '@/lib/account-files';
 import { logEvent } from '@/lib/analytics';
+import { createChangeListeners } from '@/lib/home-changes';
 import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 import { logAdvance } from '@/lib/reading/advance-log';
 import { synthesizeCloudSpeech } from '@/lib/reading/cloud-voice-runtime';
@@ -27,6 +28,7 @@ import { aheadWindow } from '@/lib/reading/tts/ahead-window';
 import { speakWithDevice, stopDeviceVoice } from '@/lib/reading/tts/device-voice';
 import * as tts from '@/lib/reading/tts/engine';
 import { readingPlaybackRate, setReadingPlaybackRate } from '@/lib/reading/tts/playback-rate';
+import type { SpeechQueue } from '@/lib/reading/tts/prefetch';
 import { MIC_STOP_MAX_MS, settleWithin, STT_FINISH_MAX_MS } from '@/lib/reading/turn-close';
 import type { DialogueLine, SessionDetail } from '@/lib/reading/types';
 import type { VadEvent } from '@/lib/reading/vad';
@@ -77,7 +79,7 @@ export function openPlayRunner(script: SavedScript, session: SessionDetail) {
 
   let state = createPlay(firstRun(), rules, Date.now());
   let shown = state;
-  const listeners = new Set<() => void>();
+  const { subscribe, notify } = createChangeListeners();
   const inbox: PlayEvent[] = [];
   let draining = false;
 
@@ -86,7 +88,7 @@ export function openPlayRunner(script: SavedScript, session: SessionDetail) {
   let queue: ProgressQueue | null = null;
   let voice: PartnerVoice = { engine: 'supertonic', deviceVoice: false, example: null };
   let voices = voicesOf(script);
-  let speech: tts.SpeechQueueHandle | null = null;
+  let speech: SpeechQueue | null = null;
   let tipHidden = true;
   let directionVoice = false;
   let cloudFallbackNoticed = false;
@@ -138,7 +140,7 @@ export function openPlayRunner(script: SavedScript, session: SessionDetail) {
     if (left || state === before) return;
     const seen = shown;
     if ((Object.keys(state) as (keyof PlayState)[]).some((key) => !HIDDEN_FROM_SCREEN.has(key) && state[key] !== seen[key])) shown = state;
-    listeners.forEach((fn) => fn());
+    notify();
   }
 
   function perform(effect: Effect): void {
@@ -198,18 +200,12 @@ export function openPlayRunner(script: SavedScript, session: SessionDetail) {
     return voices.get(role) ?? 'F1';
   }
 
-  function primeSpeech(): tts.SpeechQueueHandle {
+  function primeSpeech(): SpeechQueue {
     const cloud = voice.engine === 'cloud';
     const from = { scriptId: script.id, sessionId: session.id, model: voice.cloudModel };
     speech ??= tts.createQueueFor(script.id, cloud ? (line) => synthesizeCloudSpeech(line, from) : undefined);
     const { run } = state;
-    const ahead: number[] = [];
-    for (let i = run.index; i <= run.endIndex; i++) {
-      const line = run.lines[i];
-      // 「내 대사 AI로」를 켠 동안은 내 줄도 앱이 읽으니 함께 미리 만든다(SOMA-1249).
-      if (line.type === 'dialogue' && (!run.myRoles.includes(line.role) || run.aiMine)) ahead.push(i);
-    }
-    speech.prime(aheadWindow(ahead, cloud).flatMap((i) => speechLinesOf(run, i, presetFor)));
+    speech.prime(aheadWindow(run, cloud).flatMap((i) => speechLinesOf(run, i, presetFor)));
     return speech;
   }
 
@@ -447,10 +443,7 @@ export function openPlayRunner(script: SavedScript, session: SessionDetail) {
     state: () => state,
     /** 화면이 그릴 상태 — 받아쓴 글만 바뀌면 같은 것을 돌려준다. */
     shown: () => shown,
-    subscribe(fn: () => void): () => void {
-      listeners.add(fn);
-      return () => void listeners.delete(fn);
-    },
+    subscribe,
     /** 마이크와 받아쓰기는 훅이 들고 있다. */
     attach(devices: { mic: MicHandle; stt: SttHandle }): void {
       ({ mic, stt } = devices);
@@ -475,7 +468,7 @@ export function openPlayRunner(script: SavedScript, session: SessionDetail) {
         gone: () => gone,
         warmUp: async (ready) => {
           voice = ready;
-          await primeSpeech().first();
+          await primeSpeech().settled();
         },
       });
       if (setup?.kind !== 'ready') return setup;

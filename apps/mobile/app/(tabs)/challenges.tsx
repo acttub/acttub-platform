@@ -4,8 +4,8 @@ import { Image } from 'expo-image';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Screen } from '@/components/ui/screen';
 import { AdSlot } from '@/components/ad-slot';
 import { ChallengeOthersRow } from '@/components/challenge-others-row';
 import { ExampleVideo } from '@/components/example-video';
@@ -28,6 +28,7 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { useFirstTimeUser } from '@/hooks/use-first-time-user';
 import { nativeAdOrdinalAfter } from '@/lib/ads';
+import { useFocusRefresh } from '@/hooks/use-focus-refresh';
 import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
@@ -38,8 +39,8 @@ import {
   canPerform,
   canRetryBrowse,
   dDayLabel,
+  hostLabel,
   participantsLabel,
-  type BrowseFailure,
   isCursorExpired,
 } from '@/lib/challenge/browse';
 import {
@@ -56,7 +57,7 @@ import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
 import type { ChallengeCard, ChallengeListResponse, ChallengeTab, MyEntriesResponse } from '@/lib/challenge/types';
 import { lastRead } from '@/lib/last-reads';
 import type { PracticeGroupDetail } from '@/lib/practice/types';
-import { enteredChallengeIds } from '@/lib/challenge/entered';
+import { loadEntered } from '@/lib/challenge/entered';
 import { openEntry } from '@/lib/challenge/opening';
 import { translate as t } from '@/lib/i18n';
 import { openAhead, pressAhead } from '@/lib/open-ahead';
@@ -112,6 +113,12 @@ function pinFeatured(
   return { pinned, rest: pinned ? teamFirst.filter((c) => c.id !== pinned.id) : teamFirst };
 }
 
+const HEADER_LINKS = [
+  ['search', 'challenges.search', '/line-search'],
+  // 알림함은 읽지 않은 묶음이 있으면 점이 붙는다(challenge.notification).
+  ['bell', 'notifications.title', '/notifications'],
+] as const;
+
 export default function ChallengesScreen() {
   const tabBarSpace = useTabBarSpace();
   const floatingAddBottom = useTabFloatingAddBottom();
@@ -135,17 +142,7 @@ export default function ChallengesScreen() {
   const featuredRef = useRef<ChallengeCard | null>(sharedPopular?.pinned ?? null);
   // 내가 참여한 챌린지(나만 보기 포함) — 오늘의 챌린지 버튼을 「한 번 더 찍기」로 바꾼다(SOMA-995).
   const [enteredIds, setEnteredIds] = useState<ReadonlySet<string>>(() => new Set());
-  useFocusEffect(
-    useCallback(() => {
-      let live = true;
-      void enteredChallengeIds().then((ids) => {
-        if (live) setEnteredIds(ids);
-      });
-      return () => {
-        live = false;
-      };
-    }, []),
-  );
+  useFocusEffect(useCallback(() => loadEntered(setEnteredIds), []));
   // 커서는 요청자·탭에 묶여 있어 탭을 바꾸면 처음부터 다시 읽는다.
   const fetchChallenges = useCallback(
     async (cursor?: string): Promise<Page<ChallengeCard>> => {
@@ -178,10 +175,8 @@ export default function ChallengesScreen() {
     initial: sharedPopular && { items: sharedPopular.rest, next: sharedPopular.cursor },
   });
   const error = listError ? browseFailure(listError) : null;
-  /** 파란 「누를 것 안내」는 첫 챌린지 참여를 끝낼 때까지만. */
+  /** 첫 참여도 둘러보기도 하지 않은 기기에만 첫 선택을 보인다. 두 기록은 기기에 따로 남긴다. */
   const [showGuide, setShowGuide] = useState(false);
-  /** 첫 챌린지 화면에서 「챌린지 둘러보기」를 고른 적이 있으면 기본 챌린지 홈을 보인다(SOMA-827). */
-  const [browsed, setBrowsed] = useState(false);
   /** 첫 고르기 화면을 띄울지 기기·서버 기록으로 다 따져 봤는가. 따지기 전에는 띄우지 않는다. */
   const [firstPickChecked, setFirstPickChecked] = useState(false);
   /** 첫 고르기 여부를 한 번이라도 정했는가. 다시 들어와 기록을 새로 따지는 동안에도 이미 정한 화면을 그대로 둔다. */
@@ -192,11 +187,7 @@ export default function ChallengesScreen() {
   /** 첫 사용자용 고르기(C1.16·C1.18) — 고른 줄. 첫 항목을 미리 골라 두고(UX 가이드 5절, 10/23) 「다음」을 눌러야 넘어간다. */
   const [firstPick, setFirstPick] = useState<'perform' | 'browse' | null>('perform');
 
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
-  );
+  useFocusRefresh(refresh);
 
   // 「지난 챌린지」를 보는 중이면 안드로이드 뒤로가기는 세 구역 화면으로 돌아간다(탭 밖으로 나가지 않는다).
   useFocusEffect(
@@ -218,8 +209,7 @@ export default function ChallengesScreen() {
       setFirstPickChecked(false);
       void Promise.all([hasFinishedFirstChallenge(), hasBrowsedChallenges()]).then(async ([done, seenBrowse]) => {
         if (!live) return;
-        setShowGuide(!done);
-        setBrowsed(seenBrowse);
+        setShowGuide(!done && !seenBrowse);
         if (done || seenBrowse) {
           setFirstPickChecked(true);
           return;
@@ -247,7 +237,7 @@ export default function ChallengesScreen() {
           setShowGuide(false);
         } else if (skipsChallengeFirstPick({ entryCount: entries.length, countedPracticeCount })) {
           void markChallengesBrowsed();
-          setBrowsed(true);
+          setShowGuide(false);
         }
         setFirstPickChecked(true);
       });
@@ -265,7 +255,7 @@ export default function ChallengesScreen() {
   }, [challenges, error]);
 
   /** 첫 챌린지 참여를 끝내기 전에는 이번 주 대사 하나만 보여 주고 둘 중 하나를 고르게 한다. */
-  const selectMode = pickDecided && showGuide && !browsed && !!featured && canPerform(featured) && tab !== 'ended';
+  const selectMode = pickDecided && showGuide && !!featured && canPerform(featured) && tab !== 'ended';
   /** 지난주 결과 띠. 못 읽으면 띠만 없다. */
   const lastWeek = useLastWeek();
   // 예시 영상은 첫 고르기 화면에만 있다. 다른 때는 찾지 않는다.
@@ -276,8 +266,9 @@ export default function ChallengesScreen() {
     router.push({ pathname: '/challenge-detail', params: { id: challenge.id } });
   };
   const perform = (challenge: ChallengeCard) => openChallengeRecording(router, challenge);
-  /** 카드를 누르면 대사 상세로 간다. */
-  const tapCard = (challenge: ChallengeCard) => openDetail(challenge);
+  const renderCard = (challenge: ChallengeCard) => (
+    <Card key={challenge.id} challenge={challenge} onOpen={() => openDetail(challenge)} />
+  );
 
   // 첫 고르기를 띄울지 정하기 전에는 기본 챌린지 홈을 그리지 않는다 — 첫 사용자에게 홈이 먼저 보였다가 고르기로 바뀌었다(SOMA-932).
   const deciding = !pickDecided || !firstLoadDone;
@@ -311,7 +302,7 @@ export default function ChallengesScreen() {
   ) : null;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <Screen header={null} edges={['top']}>
       {/* 머리 — 「챌린지」 제목(게시판은 SOMA-1121에서 커뮤니티 탭으로 나갔다)과 검색·알림함. 지난 챌린지를 볼 때는 꺾쇠와 그 제목. */}
       <View style={styles.header}>
         {showingPast && (
@@ -319,28 +310,21 @@ export default function ChallengesScreen() {
         )}
         <Text style={styles.title} accessibilityRole="header">{showingPast ? t('challenges.pastTitle') : t('tabs.challenge')}</Text>
         {!selectMode && !deciding && (
-        <View style={styles.headerRight}>
-          <Pressable
-            style={styles.iconBtn}
-            onPress={() => router.push('/line-search')}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel={t('challenges.search')}
-            ph-label="challenges_search">
-            <Feather name="search" size={22} color={palette.text} />
-          </Pressable>
-          {/* 알림함 — 읽지 않은 묶음이 있으면 점이 붙는다(challenge.notification). */}
-          <Pressable
-            style={styles.iconBtn}
-            onPress={() => router.push('/notifications')}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel={t('notifications.title')}
-            ph-label="challenges_bell">
-            <Feather name="bell" size={22} color={palette.text} />
-            {unread.count > 0 && <View style={styles.badgeDot} />}
-          </Pressable>
-        </View>
+          <View style={styles.headerRight}>
+            {HEADER_LINKS.map(([icon, label, href]) => (
+              <Pressable
+                key={icon}
+                style={styles.iconBtn}
+                onPress={() => router.push(href)}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={t(label)}
+                ph-label={`challenges_${icon}`}>
+                <Feather name={icon} size={22} color={palette.text} />
+                {icon === 'bell' && unread.count > 0 && <View style={styles.badgeDot} />}
+              </Pressable>
+            ))}
+          </View>
         )}
       </View>
       <View style={styles.headerDivider} />
@@ -367,7 +351,7 @@ export default function ChallengesScreen() {
                 if (firstPick === 'perform') perform(featured);
                 else {
                   // 둘러보기 — 이 자리에서 기본 챌린지 홈으로 바꾸고, 다음에 와도 그대로 둔다.
-                  setBrowsed(true);
+                  setShowGuide(false);
                   void markChallengesBrowsed();
                 }
               }}
@@ -384,7 +368,7 @@ export default function ChallengesScreen() {
           // 지난 챌린지 — 끝난 챌린지 목록(서버 종료 탭). 머리 꺾쇠로 세 구역 화면에 돌아간다.
           <>
             {listStatus}
-            {challenges?.map((challenge) => <Card key={challenge.id} challenge={challenge} onOpen={() => tapCard(challenge)} />)}
+            {challenges?.map(renderCard)}
             {moreButton}
             {challenges !== null && challenges.length === 0 && !error && <InlineEmpty title={t('challenges.emptyEnded')} />}
           </>
@@ -396,7 +380,7 @@ export default function ChallengesScreen() {
                 <WeekHero
                   challenge={featured}
                   showGuide={firstTime}
-                  onOpen={() => tapCard(featured)}
+                  onOpen={() => openDetail(featured)}
                   onPerform={canPerform(featured) ? () => perform(featured) : undefined}
                   entered={enteredIds.has(featured.id)}
                 />
@@ -408,8 +392,7 @@ export default function ChallengesScreen() {
                   }}
                   onOpenEntry={(entry) => {
                     logEvent('challenge_others_row_open', { id: featured.id, entry_id: entry.id });
-                    openEntry(entry);
-                    router.push({ pathname: '/challenge-play', params: { id: featured.id, entryId: entry.id } });
+                    router.push(openEntry(entry, featured.id));
                   }}
                 />
               </Rise>
@@ -444,9 +427,7 @@ export default function ChallengesScreen() {
                   <Feather name="chevron-right" size={20} color={palette.iconFaint} />
                 </Pressable>
               )}
-              {official.map((challenge) => (
-                <Card key={challenge.id} challenge={challenge} onOpen={() => tapCard(challenge)} />
-              ))}
+              {official.map(renderCard)}
               {/* SOMA-1188 9-2 — 구역이 비면 「지난 챌린지」 길은 두고 한 줄로 알린다(배우들이 연 챌린지 빈 줄과 같은 부품). */}
               {challenges !== null && official.length === 0 && !lastWeek && !error && (
                 <View style={styles.officialEmpty}>
@@ -466,7 +447,7 @@ export default function ChallengesScreen() {
                 const adOrdinal = nativeAdOrdinalAfter(index);
                 return (
                   <Fragment key={challenge.id}>
-                    <Card challenge={challenge} onOpen={() => tapCard(challenge)} />
+                    {renderCard(challenge)}
                     {/* 목록 사이 네이티브 광고(11/29) — 카드 8개마다 하나, 카드와 같은 테두리·여백. */}
                     {adOrdinal !== null && <NativeListAd ads={nativeAds} ordinal={adOrdinal} style={styles.row} />}
                   </Fragment>
@@ -487,8 +468,13 @@ export default function ChallengesScreen() {
           onPress={() => router.push('/line-new')}
         />
       )}
-    </SafeAreaView>
+    </Screen>
   );
+}
+
+function weekLabel(challenge: ChallengeCard) {
+  const label = challenge.origin === 'team' ? t('challenges.weekLabel') : t('challenges.featuredLabel');
+  return `${label} · ${dDayLabel(challenge)}`;
 }
 
 function Avatars({ participants, border }: { participants: ChallengeCard['participants']; border: string }) {
@@ -539,7 +525,7 @@ function WeekHero({
         <View style={styles.weekChip}>
           <Feather name="zap" size={13} color={heroCard.bolt} />
           <Text style={styles.heroChipText}>
-            {`${challenge.origin === 'team' ? t('challenges.weekLabel') : t('challenges.featuredLabel')} · ${dDayLabel(challenge)}`}
+            {weekLabel(challenge)}
           </Text>
         </View>
         <Text style={styles.weekLine} numberOfLines={3}>
@@ -589,7 +575,7 @@ function ExampleHero({ challenge, videoUrl, onOpen }: { challenge: ChallengeCard
       <View style={styles.heroTop}>
         <View style={styles.heroChip}>
           <Text style={styles.heroChipText}>
-            {videoUrl ? t('challenges.exampleChip') : `${challenge.origin === 'team' ? t('challenges.weekLabel') : t('challenges.featuredLabel')} · ${dDayLabel(challenge)}`}
+            {videoUrl ? t('challenges.exampleChip') : weekLabel(challenge)}
           </Text>
         </View>
         <Text style={styles.heroLine} numberOfLines={4}>
@@ -609,12 +595,7 @@ function Card({
   onOpen: () => void;
 }) {
   // 배우가 연 챌린지는 연 사람 이름을 보인다(SOMA-1122). 탈퇴했으면 이름 없이 「주최자 탈퇴」.
-  const host =
-    challenge.origin === 'team'
-      ? t('challenges.hostTeam')
-      : challenge.host_name?.trim()
-        ? t('challenges.hostMember', { name: challenge.host_name.trim() })
-        : t('challenges.hostWithdrawn');
+  const host = hostLabel({ origin: challenge.origin, host_name: challenge.host_name?.trim() || null });
   return (
     // 카드 전체(테두리 안 여백 포함)가 눌린다 — 예전엔 여백 안쪽 글자 영역만 눌렸다.
     <Pressable ph-label="challenges_row" style={({ pressed }) => [styles.row, pressed && styles.pressed]} onPress={onOpen} {...pressAhead(() => openAhead.challenge(challenge.id))} accessibilityRole="button">
@@ -656,7 +637,6 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   moreBtn: { alignItems: 'center', paddingVertical: space[3] },
   moreText: { ...type.body2Bold, color: palette.blueDeep },
-  safe: { flex: 1, backgroundColor: palette.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

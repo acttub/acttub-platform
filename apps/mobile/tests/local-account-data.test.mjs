@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { memoryStorage, stubModules } from './helpers/stub-modules.mjs';
 
-// 저장소와 파일만 바꾸고 지우는 순서(local-account-wipe)는 그대로 돈다.
+// 저장소와 파일만 바꾸고 지우는 순서는 그대로 돈다.
 const state = { storage: memoryStorage(), calls: [] };
 globalThis.__localAccount = state;
 stubModules({

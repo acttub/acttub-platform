@@ -1,52 +1,12 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
 
-import { deleteDeviceFile, discardDeviceFiles, keepDeviceFile, listRecordingFiles } from '@/lib/account-files';
-import { api } from '@/lib/api';
+import { deleteDeviceFile, keepDeviceFile, listRecordingFiles } from '@/lib/account-files';
 import { normalizeWavBytes } from '@/lib/reading/loudness';
-import { checkRecordingFile, fileNameFor } from '@/lib/reading/recording-plan';
-import { createRecordingQueue, type QueuedRecording, type RecordingQueue } from '@/lib/reading/recording-queue';
+import { checkRecordingFile } from '@/lib/reading/recording-plan';
+import { recordingQueue, type QueuedRecording } from '@/lib/reading/recording-queue';
 import type { SessionDetail } from '@/lib/reading/types';
-import { getStoredUser } from '@/lib/token-store';
 
-/**
- * 녹음 올리기 큐의 실행 배선(reading.recording). 무엇을 언제 올리고 버리는지는 recording-queue 가 정하고,
- * 여기는 저장소·API·파일 삭제를 넣어 준다. 회차가 끝난 뒤에도, 앱을 다시 열어도(게이트 통과 뒤 flush) 이어서 올린다.
- */
-let queue: RecordingQueue | null = null;
-const listeners = new Set<(pending: number) => void>();
-
-function instance(): RecordingQueue {
-  if (queue) return queue;
-  queue = createRecordingQueue({
-    storage: AsyncStorage,
-    upload: (entry: QueuedRecording) =>
-      api.uploadReadingRecording(entry.sessionId, {
-        request_id: entry.requestId,
-        line_id: entry.lineId,
-        attempt_no: entry.attemptNo,
-        duration_ms: entry.durationMs,
-        transcript: entry.transcript,
-        transcript_source: entry.transcriptSource,
-        audio: { name: fileNameFor(entry.contentType), type: entry.contentType, bytes: () => new File(entry.uri).bytes() },
-      }),
-    // 파일은 넣을 때 장부에 적혀 있다(enqueueLineRecording) — 지우면서 장부에서도 뺀다.
-    deleteFile: (uri) => discardDeviceFiles([uri]),
-    owner: () => getStoredUser()?.id ?? null,
-    onChange: () => void notify(),
-  });
-  return queue;
-}
-
-async function notify(): Promise<void> {
-  const pending = (await instance().pending()).length;
-  for (const fn of listeners) fn(pending);
-}
-
-export function onRecordingQueueChange(fn: (pending: number) => void): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
+export { onRecordingQueueChange } from '@/lib/reading/recording-queue';
 
 /**
  * 회차마다 줄별로 지금까지 쓴 가장 큰 시도 번호. 서버는 저장된 번호보다 커야 새 녹음으로 받으므로, 이어 한 회차는 1부터 다시
@@ -62,41 +22,37 @@ export function recordingAttempts(session: Pick<SessionDetail, 'id' | 'recording
     used[lineId] = Math.max(used[lineId] ?? 0, attemptNo);
   };
   for (const r of session.recordings ?? []) see(r.line_id, r.attempt_no);
-  void instance()
-    .pending()
-    .then((list) => list.forEach((e) => e.sessionId === session.id && see(e.lineId, e.attemptNo)));
+  void recordingQueue.pending().then((list) => {
+    for (const e of list) if (e.sessionId === session.id) see(e.lineId, e.attemptNo);
+  });
   return used;
 }
 
-export type LineRecordingInput = Omit<QueuedRecording, 'createdAt' | 'owner'>;
+type LineRecordingInput = Omit<QueuedRecording, 'createdAt' | 'owner'>;
 
-export type EnqueueOutcome = { kind: 'queued' } | { kind: 'rejected'; reason: 'too_large' | 'too_long' | 'empty' | 'missing' };
+type EnqueueOutcome = { kind: 'queued' } | { kind: 'rejected'; reason: 'too_large' | 'too_long' | 'empty' | 'missing' };
 
 /**
  * 내 차례가 끝난 줄의 녹음을 큐에 넣고 올리기를 시작한다. 10,000,000바이트를 넘거나 비어 있으면 보내지 않고
  * 파일을 지운다("이 줄 녹음은 너무 길어 저장하지 않았어요"). 올리기는 진행을 막지 않는다.
  */
 export async function enqueueLineRecording(input: LineRecordingInput): Promise<EnqueueOutcome> {
-  let byteSize = 0;
+  let byteSize: number;
   try {
     const file = new File(input.uri);
     byteSize = file.exists ? (file.size ?? 0) : 0;
   } catch {
     byteSize = 0;
   }
-  if (byteSize === 0) {
-    await deleteDeviceFile(input.uri).catch(() => undefined);
-    return { kind: 'rejected', reason: 'missing' };
-  }
   const check = checkRecordingFile({ byteSize, durationMs: input.durationMs, contentType: input.contentType });
   if (!check.ok) {
     await deleteDeviceFile(input.uri).catch(() => undefined);
-    return { kind: 'rejected', reason: check.reason };
+    return { kind: 'rejected', reason: byteSize === 0 ? 'missing' : check.reason };
   }
   await normalizeRecordingFile(input.uri, input.contentType);
   // 올리기 전에 탈퇴해도 지울 수 있게 장부에 먼저 적는다(account.withdraw).
   await keepDeviceFile(input.uri);
-  await instance().enqueue({ ...input, createdAt: Date.now() });
+  await recordingQueue.enqueue({ ...input, createdAt: Date.now() });
   void flushRecordingUploads().catch(() => undefined);
   return { kind: 'queued' };
 }
@@ -119,7 +75,7 @@ async function normalizeRecordingFile(uri: string, contentType: string): Promise
 
 /** 밀린 녹음을 올린다. 실패한 것은 남아 다음에 다시 시도한다. */
 export async function flushRecordingUploads(): Promise<void> {
-  await instance().flush();
+  await recordingQueue.flush();
 }
 
 const fileName = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1);
@@ -131,7 +87,7 @@ const fileName = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1);
 export async function sweepRecordingFiles(): Promise<void> {
   const files = await listRecordingFiles();
   if (files.length === 0) return;
-  const waiting = new Set((await instance().all()).map((entry) => fileName(entry.uri)));
+  const waiting = new Set((await recordingQueue.all()).map((entry) => fileName(entry.uri)));
   await Promise.allSettled(files.filter((uri) => !waiting.has(fileName(uri))).map(deleteDeviceFile));
 }
 
@@ -148,7 +104,5 @@ export function retryRecordingUploads(): () => void {
 }
 
 export function pendingRecordingUploads(): Promise<number> {
-  return instance()
-    .pending()
-    .then((list) => list.length);
+  return recordingQueue.pending().then((list) => list.length);
 }

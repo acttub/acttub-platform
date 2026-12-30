@@ -37,3 +37,12 @@ test('핸즈프리(SOMA-954): 내 차례에는 마이크 대신 「속으로 말
   assert.equal(turnChip({ ...base, paused: true }).icon, 'pause');
   assert.equal(turnChip({ ...base, myTurn: false }).icon, 'volume-2');
 });
+
+test('독백은 시작 전·멈춤·녹음 중·마이크 여는 중을 구분한다', () => {
+  const mono = { ...base, monologue: true, listening: true };
+  assert.deepEqual(turnChip({ ...mono, hold: 'tip' }), { icon: 'mic', label: '시작 전' });
+  assert.deepEqual(turnChip({ ...mono, paused: true, hold: 'tip' }), { icon: 'pause', label: '시작 전' });
+  assert.deepEqual(turnChip({ ...mono, paused: true, interrupted: true }), { icon: 'pause', label: '일시정지' });
+  assert.deepEqual(turnChip({ ...mono, hold: 'mask_sheet' }), { icon: 'bars', label: '계속 녹음 중' });
+  assert.deepEqual(turnChip({ ...mono, listening: false }), { icon: 'mic', label: '마이크 켜는 중' });
+});

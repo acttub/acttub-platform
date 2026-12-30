@@ -218,6 +218,25 @@ describe('공개 범위 바꾸기', () => {
     expect(updateEntry).toHaveBeenCalledWith('e2', { visibility: 'public' });
   });
 
+  test.each([
+    ['challenge_closed', '이 챌린지는 끝났어요. 영상은 그대로 있어요.'],
+    ['entry_hidden', '확인 중인 참여작이라 공개로 바꿀 수 없어요.'],
+  ])('공개 확인 뒤 422 %s 응답이 오면 해당 이유를 보이고 바뀐 것으로 기록하지 않는다', async (code, message) => {
+    updateEntry.mockRejectedValueOnce(httpError(422, code));
+    await render(<ChallengeEntriesScreen />);
+    await openMenuFor('“내일은 내일의 해가”');
+    await fireEvent.press(screen.getByText('공개로 바꾸기'));
+    const labels = await screen.findAllByText('공개로 바꾸기');
+    await fireEvent.press(labels[labels.length - 1]);
+    expect(updateEntry).not.toHaveBeenCalled();
+    await fireEvent.press(await screen.findByText('모자이크하고 공개'));
+    expect(updateEntry).toHaveBeenCalledWith('e2', { visibility: 'public', face_mosaic: true });
+    expect(await screen.findByText('공개 범위를 바꾸지 못했어요')).toBeOnTheScreen();
+    expect(screen.getByText(message)).toBeOnTheScreen();
+    expect(listMine).toHaveBeenCalledTimes(1);
+    expect(logEvent).not.toHaveBeenCalledWith('challenge_entry_visibility', expect.anything());
+  });
+
   test('다시 공개하면서 얼굴 모자이크를 켤 수 있다', async () => {
     await render(<ChallengeEntriesScreen />);
     await openMenuFor('“내일은 내일의 해가”');

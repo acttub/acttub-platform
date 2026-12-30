@@ -11,7 +11,7 @@ import { speechKey } from './speech-key.ts';
  * <p><b>한 번에 한 줄만 만든다.</b> 여럿을 동시에 만들면 CPU 를 나눠 가져 전부 느려지고,
  * 정작 지금 필요한 줄이 가장 늦게 나온다.
  *
- * <p>만드는 일과 파일 쓰기는 주입받는다 — 이 파일은 onnxruntime 없이도 시험할 수 있다.
+ * <p>서버에서 받기와 기기 안에서 만들기가 같은 대기열을 쓴다.
  */
 
 /**
@@ -19,7 +19,7 @@ import { speechKey } from './speech-key.ts';
  */
 export type SpeechLine = { text: string; preset: string; lang: string; lineId: string; part: number };
 
-export type SpeechQueueOptions = {
+type SpeechQueueOptions = {
   /** 한 줄을 만들어 파일로 남기고 그 자리를 돌려준다. */
   synthesize: (line: SpeechLine, key: string) => Promise<string>;
   variant: string;
@@ -27,64 +27,27 @@ export type SpeechQueueOptions = {
   speed: number;
 };
 
-export type SpeechQueue = {
-  /** 앞으로 읽을 상대 대사를 순서대로 준다. 부를 때마다 남은 순서를 다시 잡는다. */
-  prime: (lines: readonly SpeechLine[]) => void;
-  /**
-   * 그 줄의 음성 자리. 이미 있으면 바로, 만드는 중이면 끝날 때까지 기다린다.
-   * 아직 손도 안 댔거나 실패했으면 null — 부르는 쪽이 그때 직접 만든다.
-   */
-  take: (line: SpeechLine) => Promise<string | null>;
-  /**
-   * 그 줄을 지금 만든다 — 아직 손대지 않았거나 실패한 줄. 만드는 중이면 그것을 기다린다. 실패하면 null (SOMA-912:
-   * 서버 음성 회차에서 큐가 못 따라온 줄을 곧바로 기기 목소리로 읽어 한 배역의 목소리가 중간에 바뀌던 것을 막는다).
-   */
-  make: (line: SpeechLine) => Promise<string | null>;
-  /**
-   * 틀지 못해 지운 저장본을 잊는다. 잊지 않으면 같은 대사·목소리가 다시 나올 때 지운 파일을 또 꺼내 틀다 실패해
-   * 그 줄이 씹혔다(11/5 문의). 다음에 그 줄이 오면 다시 만든다.
-   */
-  forget: (uri: string) => void;
-  /** 화면을 나갈 때. 만들던 것이 끝나도 다음 줄로 넘어가지 않는다. */
-  cancel: () => void;
-  /** 시험용 — 지금 만들고 있는 한 줄이 끝날 때까지 기다린다(다음 줄은 그때 막 시작한다). */
-  settled: () => Promise<void>;
-};
+export type SpeechQueue = ReturnType<typeof createSpeechQueue>;
 
-export function createSpeechQueue(options: SpeechQueueOptions): SpeechQueue {
+export function createSpeechQueue({ synthesize, variant, steps, speed }: SpeechQueueOptions) {
   const done = new Map<string, string>();
   const inFlight = new Map<string, Promise<string | null>>();
   let pending: SpeechLine[] = [];
   let running: Promise<void> | null = null;
   let cancelled = false;
 
-  const keyOf = (line: SpeechLine) =>
-    speechKey({
-      text: line.text,
-      locale: line.lang,
-      preset: line.preset,
-      variant: options.variant,
-      steps: options.steps,
-      speed: options.speed,
-    });
-
-  /** 만들 필요가 있는 줄만 남긴다 — 빈 줄과 이미 만든 줄은 뺀다. */
-  const worth = (line: SpeechLine) => {
-    return line.text.trim().length > 0 && !done.has(keyOf(line));
-  };
+  const keyOf = ({ text, lang, preset }: SpeechLine) => speechKey({ text, locale: lang, preset, variant, steps, speed });
+  const worth = (line: SpeechLine) => line.text.trim().length > 0 && !done.has(keyOf(line));
 
   function pump(): void {
     if (running || cancelled) return;
-    const next = pending.shift();
-    if (next === undefined) return;
-    if (!worth(next)) {
-      pump();
-      return;
-    }
+    // 앞 소리를 만드는 동안 순서가 바뀌거나 같은 대사를 이미 만들었을 수 있다.
+    let next = pending.shift();
+    while (next && !worth(next)) next = pending.shift();
+    if (!next) return;
     running = makeOne(next).then(() => {
       running = null;
-      // 만드는 동안 사용자가 건너뛰었을 수 있다 — 그 사이 다시 잡힌 순서를 따른다.
-      if (!cancelled) pump();
+      pump();
     });
   }
 
@@ -92,8 +55,7 @@ export function createSpeechQueue(options: SpeechQueueOptions): SpeechQueue {
     const key = keyOf(line);
     const already = inFlight.get(key);
     if (already) return already;
-    const work = options
-      .synthesize(line, key)
+    const work = synthesize(line, key)
       .then((uri) => {
         done.set(key, uri);
         return uri;
@@ -107,23 +69,27 @@ export function createSpeechQueue(options: SpeechQueueOptions): SpeechQueue {
   }
 
   return {
-    prime(lines) {
+    /** 앞으로 읽을 순서를 새로 잡는다. */
+    prime(lines: readonly SpeechLine[]) {
       if (cancelled) return;
       pending = lines.filter(worth);
       pump();
     },
-    async take(line) {
+    /** 만들어 뒀거나 지금 만드는 소리만 기다린다. */
+    async take(line: SpeechLine) {
       const key = keyOf(line);
       const ready = done.get(key);
       if (ready) return ready;
       const making = inFlight.get(key);
       return making ? await making : null;
     },
-    async make(line) {
+    /** 못 따라온 줄은 지금 만든다. 같은 배역이 중간에 기기 목소리로 바뀌지 않게 한다(SOMA-912). */
+    async make(line: SpeechLine) {
       if (!line.text.trim()) return null;
       return done.get(keyOf(line)) ?? (await makeOne(line));
     },
-    forget(uri) {
+    /** 재생에 실패해 지운 파일은 같은 대사가 와도 다시 꺼내지 않는다. */
+    forget(uri: string) {
       for (const [key, value] of done) if (value === uri) done.delete(key);
     },
     cancel() {

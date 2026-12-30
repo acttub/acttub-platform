@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { countedPractices, readingStopCounted } from '../lib/practice/counted.ts';
-import { readMyDialogueCount } from '../lib/reading/session-results.ts';
+import { readDialogueCount as readMyDialogueCount } from '../lib/reading/session-results.ts';
 
 const note = { id: 'n', title: null, kind: 'focus' };
 

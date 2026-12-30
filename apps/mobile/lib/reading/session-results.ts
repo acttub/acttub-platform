@@ -63,19 +63,12 @@ export function flowRows(input: {
   return rows;
 }
 
-/** 읽은 대사 — 구간 안 대사 줄 수(모든 배역). 부분 구간을 대본 전체 완료로 말하지 않는다. */
-export function readDialogueCount(lines: ScriptLine[], startIndex: number, endIndex: number): number {
-  let n = 0;
-  for (let i = Math.max(0, startIndex); i <= endIndex && i < lines.length; i++) if (lines[i].type === 'dialogue') n += 1;
-  return n;
-}
-
-/** 읽은 내 대사 — 구간 안 내 배역 대사 줄 수. 「그만하기」로 끝낸 회차를 연습으로 칠지 이것으로 본다(10/29). */
-export function readMyDialogueCount(lines: ScriptLine[], startIndex: number, endIndex: number, myRoles: readonly string[]): number {
+/** 구간 안에서 읽은 대사 줄 수. 그만한 회차는 내 배역을 읽었을 때만 세고, 전체 듣기는 모든 배역을 센다. */
+export function readDialogueCount(lines: ScriptLine[], startIndex: number, endIndex: number, myRoles?: readonly string[]): number {
   let n = 0;
   for (let i = Math.max(0, startIndex); i <= endIndex && i < lines.length; i++) {
     const line = lines[i];
-    if (line.type === 'dialogue' && myRoles.includes(line.role)) n += 1;
+    if (line.type === 'dialogue' && (!myRoles || myRoles.includes(line.role))) n += 1;
   }
   return n;
 }

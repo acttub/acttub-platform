@@ -2,8 +2,8 @@ import Feather from '@expo/vector-icons/Feather';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Screen } from '@/components/ui/screen';
 import { runTask } from '@/lib/run-task';
 import { ChallengeLoadFail } from '@/components/challenge-load-fail';
 import { NoticeBand } from '@/components/ui/notice-band';
@@ -82,15 +82,15 @@ export default function ChallengeResultScreen() {
 
   if (error && !challenge) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <Screen header={null} edges={['bottom']}>
         <Stack.Screen options={{ headerShown: true, title: t('challengeResult.title') }} />
-        <ChallengeLoadFail failure={error} onRetry={() => setReload((n) => n + 1)} onLeave={() => router.dismissTo('/challenges')} />
-      </SafeAreaView>
+        <ChallengeLoadFail failure={error} onRetry={() => setReload((n) => n + 1)} />
+      </Screen>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <Screen header={null} edges={['bottom']}>
       <Stack.Screen options={{ headerShown: true, title: t('challengeResult.title') }} />
       <ScrollView contentContainerStyle={styles.content}>
         {!challenge && !error && <SkeletonDetail lines={3} style={styles.flush} />}
@@ -115,10 +115,7 @@ export default function ChallengeResultScreen() {
                 ph-label="challenge_result_entry"
                 key={entry.id}
                 style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-                onPress={() => {
-                  openEntry(entry);
-                  router.push({ pathname: '/challenge-play', params: { id: challenge.id, entryId: entry.id } });
-                }}
+                onPress={() => router.push(openEntry(entry, challenge.id))}
                 accessibilityRole="button"
                 accessibilityLabel={entry.author.name}>
                 <Text style={styles.rank}>{entry.rank}</Text>
@@ -165,12 +162,11 @@ export default function ChallengeResultScreen() {
         {nextId ? <TextButton label={t('challengeResult.seeChallenges')} onPress={() => router.dismissTo('/challenges')} /> : null}
         <PrimaryButton label={t(nextId ? 'challengeResult.seeWeek' : 'challengeResult.seeChallenges')} onPress={seeWeek} />
       </CtaBar>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   flush: { paddingHorizontal: 0 },
   pressed: { opacity: 0.7 },
   content: { paddingHorizontal: space.gutter, paddingTop: space[4], paddingBottom: space[6], gap: space[3] },

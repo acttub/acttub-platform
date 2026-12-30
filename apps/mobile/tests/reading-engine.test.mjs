@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import { beforeEach, mock, test } from 'node:test';
+
+import { engineLoader } from './helpers/reading-engine.mjs';
 
 // 엔진은 그대로 실행하고 파일·음성 모델·재생기 등 네이티브 경계만 대체한다.
 globalThis.__readingEngineTest = { files: new Map(), players: [], calls: [], active: 0, peak: 0, gate: null };
@@ -40,25 +41,20 @@ const modules = {
     export async function readAppVoiceSupport(){return s.unsupported ? {unsupported:true,noticed:false} : {unsupported:false};}`,
   './helper.native.js': `const s=globalThis.__readingEngineTest;
     export const loadOnnx=async()=>{ s.loads=(s.loads??0)+1; if(s.loadFails) throw new Error('bad model'); return { release: async()=>{ s.released=(s.released??0)+1; } }; };
-    export const loadVoiceStyleFromObjects=styles=>styles[0];
+    export const loadVoiceStyle=style=>style;
     export const writeWavFile=samples=>new Uint8Array(samples);
-    export class UnicodeProcessor{}
     export class TextToSpeech{
       sampleRate=24000;
+      constructor(cfgs,indexer,sessions){this.sessions=sessions;}
       async call(text,locale,voice,steps,speed){
         s.active++;s.peak=Math.max(s.peak,s.active);s.calls.push({text,locale,voice,steps,speed});
-        try { if(s.gate) await s.gate; return {wav:[1,2],duration:[5]}; }
+        try { if(s.gate) await s.gate; return new Float32Array([1,2]); }
         finally{s.active--;}
       }
     }`,
 };
-registerHooks({ resolve(specifier, context, next) {
-  if (context.parentURL?.endsWith('/tts/engine.ts') && modules[specifier]) {
-    return { url: `data:text/javascript,${encodeURIComponent(modules[specifier])}`, shortCircuit: true };
-  }
-  return next(specifier, context);
-} });
-const engine = await import('../lib/reading/tts/engine.ts');
+const loadEngine = engineLoader(modules);
+let engine;
 const voiceSet = await import('../lib/reading/voice-set.ts');
 const { speechScriptFileName } = await import('../lib/reading/tts/speech-file.ts');
 const playbackRate = await import('../lib/reading/tts/playback-rate.ts');
@@ -67,7 +63,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 const onDevice = Promise.resolve(true);
 
 beforeEach(async () => {
-  engine._reset();
+  engine = await loadEngine();
   voiceSet._resetVoiceSet();
   state.files.clear(); state.players.length=0; state.calls.length=0; state.active=0; state.peak=0; state.gate=null;
   state.failPresets=new Set();
@@ -183,7 +179,7 @@ test('[다음]을 연타하면 지나간 줄은 만들지 않고 도착한 줄�
 });
 
 test('준비 진행: 먼저 시작한 준비를 나중에 온 화면도 함께 지켜보고 받기는 한 번만 한다', async () => {
-  engine._reset();
+  engine = await loadEngine();
   state.downloads=0;
   let release;
   state.downloadGate=new Promise(resolve=>{release=resolve;});
@@ -203,7 +199,7 @@ test('준비 진행: 먼저 시작한 준비를 나중에 온 화면도 함께 �
 });
 
 test('미리 받기: Wi-Fi 에서만 받고, 진행 중인 준비와 한 번의 받기를 나눠 쓴다', async () => {
-  engine._reset(); state.downloads=0;
+  engine = await loadEngine(); state.downloads=0;
   state.network='cellular';
   await engine.prepareInBackground(onDevice);
   assert.equal(state.downloads,0);
@@ -227,7 +223,7 @@ test('미리 받기: Wi-Fi 에서만 받고, 진행 중인 준비와 한 번의 
 });
 
 test('미리 준비: 이미 받아 둔 모델은 Wi-Fi 가 아니어도 메모리에 올리고, 첫 미리 듣기와 한 번의 로드를 나눠 쓴다(SOMA-973)', async () => {
-  engine._reset(); state.downloads=0; state.loads=0;
+  engine = await loadEngine(); state.downloads=0; state.loads=0;
   state.present=true;
   state.network='cellular';
   await engine.prepareInBackground(onDevice);
@@ -235,7 +231,7 @@ test('미리 준비: 이미 받아 둔 모델은 Wi-Fi 가 아니어도 메모�
   assert.equal(state.loads,1); // 가짜 assets 의 MODEL_KINDS 는 1개다
 
   // 로드가 끝나기 전에 첫 미리 듣기를 눌러도(roles.tsx 의 ensureReady) 두 번 올리지 않는다
-  engine._reset(); state.loads=0;
+  engine = await loadEngine(); state.loads=0;
   let release;
   state.downloadGate=new Promise(resolve=>{release=resolve;});
   const prefetch=engine.prepareInBackground(onDevice);
@@ -248,7 +244,7 @@ test('미리 준비: 이미 받아 둔 모델은 Wi-Fi 가 아니어도 메모�
 });
 
 test('미리 받기: 고품질 목소리로 읽을 대본이면 새로 받지 않지만, 받아 둔 모델은 올린다', async () => {
-  engine._reset(); state.downloads=0;
+  engine = await loadEngine(); state.downloads=0;
   await engine.prepareInBackground(Promise.resolve(false));
   assert.equal(state.downloads,0);
   assert.equal(engine.isReady(),false);
@@ -299,14 +295,14 @@ test('목소리를 쓰는 화면이 모두 닫히면 잠시 뒤 모델을 메모
 });
 
 test('미리 받기: 받을 때 실패는 삼킨다', async () => {
-  engine._reset(); state.downloads=0;
+  engine = await loadEngine(); state.downloads=0;
   state.downloadError=new Error('offline');
   await engine.prepareInBackground(onDevice); // 던지지 않는다
   assert.equal(engine.isReady(),false);
 });
 
 test('미리 받기: 앱 목소리를 못 쓰는 기기로 표시됐으면 Wi-Fi 여도 받지 않고, 받아 둔 모델도 올리지 않는다', async () => {
-  engine._reset(); state.downloads=0;
+  engine = await loadEngine(); state.downloads=0;
   state.unsupported=true;
   await engine.prepareInBackground(onDevice);
   assert.equal(state.downloads,0);
@@ -316,7 +312,7 @@ test('미리 받기: 앱 목소리를 못 쓰는 기기로 표시됐으면 Wi-Fi
 });
 
 test('준비 실패: 모델을 못 불러오면 model_load 로 알린다', async () => {
-  engine._reset();
+  engine = await loadEngine();
   state.loadFails=true;
   await assert.rejects(engine.ensureReady(), (e) => e.kind === 'model_load');
   state.loadFails=false;

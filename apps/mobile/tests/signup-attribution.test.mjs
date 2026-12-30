@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { memoryStorage } from './helpers/stub-modules.mjs';
+
 // 가입 유입 광고(SOMA-588) — 새로 가입한 계정에만, 한 번만, 광고 식별자 없이 보내는지 잠근다.
 import {
   EMPTY_SIGNUP_ATTRIBUTION_STATE,
@@ -23,22 +25,14 @@ const META_INSTALL = {
   attributedSubSubPublisher1: 'ignored',
 };
 
-function memoryStorage(initial = null) {
-  const items = new Map();
-  if (initial !== null) items.set(SIGNUP_ATTRIBUTION_STORAGE_KEY, initial);
-  return {
-    items,
-    async getItem(key) {
-      return items.has(key) ? items.get(key) : null;
-    },
-    async setItem(key, value) {
-      items.set(key, value);
-    },
-  };
-}
+let storage;
+globalThis.require = (name) => {
+  assert.equal(name, '@react-native-async-storage/async-storage');
+  return { default: storage };
+};
 
 function stored(storage) {
-  return parseSignupAttributionState(storage.items.get(SIGNUP_ATTRIBUTION_STORAGE_KEY) ?? null);
+  return parseSignupAttributionState(storage.values.get(SIGNUP_ATTRIBUTION_STORAGE_KEY) ?? null);
 }
 
 test('Airbridge 귀속 결과를 서버 본문으로 옮긴다 — 빈 값과 모르는 키는 싣지 않는다', () => {
@@ -95,9 +89,9 @@ test('망가진 저장값은 빈 상태로 읽는다', () => {
 });
 
 test('귀속이 먼저 오고 가입이 뒤에 와도 한 번만 보낸다', async () => {
-  const storage = memoryStorage();
+  storage = memoryStorage();
   const sent = [];
-  const tracker = createSignupAttributionTracker({ storage, send: async (p) => sent.push(p) });
+  const tracker = createSignupAttributionTracker({ send: async (p) => sent.push(p) });
 
   await tracker.received(toSignupAttribution(META_INSTALL, 'ios'));
   assert.equal(sent.length, 0, '가입 전에는 보내지 않는다');
@@ -111,9 +105,9 @@ test('귀속이 먼저 오고 가입이 뒤에 와도 한 번만 보낸다', asy
 });
 
 test('가입이 먼저고 귀속이 몇 분 뒤에 와도 그 계정으로 보낸다', async () => {
-  const storage = memoryStorage();
+  storage = memoryStorage();
   const sent = [];
-  const tracker = createSignupAttributionTracker({ storage, send: async (p) => sent.push(p) });
+  const tracker = createSignupAttributionTracker({ send: async (p) => sent.push(p) });
 
   await tracker.signedUp('u1');
   await tracker.received(toSignupAttribution(META_INSTALL, 'android'));
@@ -123,9 +117,9 @@ test('가입이 먼저고 귀속이 몇 분 뒤에 와도 그 계정으로 보�
 });
 
 test('기존 회원이 앱을 열기만 하면 보내지 않는다 — 이 기기에서 가입하지 않았다', async () => {
-  const storage = memoryStorage();
+  storage = memoryStorage();
   const sent = [];
-  const tracker = createSignupAttributionTracker({ storage, send: async (p) => sent.push(p) });
+  const tracker = createSignupAttributionTracker({ send: async (p) => sent.push(p) });
 
   await tracker.accountResolved('old-member');
   await tracker.received(toSignupAttribution(META_INSTALL, 'ios'));
@@ -134,9 +128,9 @@ test('기존 회원이 앱을 열기만 하면 보내지 않는다 — 이 기�
 });
 
 test('로그아웃하고 다른 계정이 들어오면 그 계정에는 보내지 않는다', async () => {
-  const storage = memoryStorage();
+  storage = memoryStorage();
   const sent = [];
-  const tracker = createSignupAttributionTracker({ storage, send: async (p) => sent.push(p) });
+  const tracker = createSignupAttributionTracker({ send: async (p) => sent.push(p) });
 
   await tracker.accountResolved('u1');
   await tracker.accountResolved(null);
@@ -150,10 +144,9 @@ test('로그아웃하고 다른 계정이 들어오면 그 계정에는 보내�
 });
 
 test('보내다 실패하면 보낸 것으로 적지 않고 다음 계정 확인 때 다시 보낸다', async () => {
-  const storage = memoryStorage();
+  storage = memoryStorage();
   let attempts = 0;
   const tracker = createSignupAttributionTracker({
-    storage,
     send: async () => {
       attempts += 1;
       if (attempts === 1) throw new Error('offline');
@@ -170,13 +163,13 @@ test('보내다 실패하면 보낸 것으로 적지 않고 다음 계정 확인
 });
 
 test('앱을 다시 열어도(새 추적기) 저장해 둔 상태로 이어서 보낸다', async () => {
-  const storage = memoryStorage();
-  const first = createSignupAttributionTracker({ storage, send: async () => { throw new Error('offline'); } });
+  storage = memoryStorage();
+  const first = createSignupAttributionTracker({ send: async () => { throw new Error('offline'); } });
   await first.signedUp('u1');
   await first.received(toSignupAttribution(META_INSTALL, 'ios'));
 
   const sent = [];
-  const second = createSignupAttributionTracker({ storage, send: async (p) => sent.push(p) });
+  const second = createSignupAttributionTracker({ send: async (p) => sent.push(p) });
   await second.accountResolved('u1');
 
   assert.equal(sent.length, 1);
@@ -184,11 +177,10 @@ test('앱을 다시 열어도(새 추적기) 저장해 둔 상태로 이어서 �
 
 // SOMA-643 — 가입 당일 한 번 쓰고 다시 열지 않는 사람이 많아, 다음 실행만 기다리면 기록이 빠진다.
 test('보내다 실패하면 알리고, 같은 실행 안에서 retry() 로 다시 보낸다', async () => {
-  const storage = memoryStorage();
+  storage = memoryStorage();
   let attempts = 0;
   let failures = 0;
   const tracker = createSignupAttributionTracker({
-    storage,
     send: async () => {
       attempts += 1;
       if (attempts === 1) throw new Error('offline');
@@ -212,9 +204,9 @@ test('보내다 실패하면 알리고, 같은 실행 안에서 retry() 로 다�
 });
 
 test('retry() 는 가입하지 않은 계정이나 로그아웃 상태에서는 보내지 않는다', async () => {
-  const storage = memoryStorage();
+  storage = memoryStorage();
   const sent = [];
-  const tracker = createSignupAttributionTracker({ storage, send: async (p) => sent.push(p) });
+  const tracker = createSignupAttributionTracker({ send: async (p) => sent.push(p) });
 
   await tracker.received(toSignupAttribution(META_INSTALL, 'ios'));
   await tracker.retry();
@@ -224,11 +216,10 @@ test('retry() 는 가입하지 않은 계정이나 로그아웃 상태에서는 
 });
 
 test('진단 신호는 단계 순서대로 한 번씩, 광고 이름·계정 번호 없이 나온다', async () => {
-  const storage = memoryStorage();
+  storage = memoryStorage();
   const reports = [];
   let attempts = 0;
   const tracker = createSignupAttributionTracker({
-    storage,
     send: async () => {
       attempts += 1;
       if (attempts === 1) throw Object.assign(new Error('forbidden'), { status: 403 });
@@ -252,10 +243,9 @@ test('진단 신호는 단계 순서대로 한 번씩, 광고 이름·계정 번
 });
 
 test('진단 신호를 던지는 쪽이 고장 나도 전송은 이어진다', async () => {
-  const storage = memoryStorage();
+  storage = memoryStorage();
   const sent = [];
   const tracker = createSignupAttributionTracker({
-    storage,
     send: async (p) => sent.push(p),
     report: () => {
       throw new Error('analytics down');

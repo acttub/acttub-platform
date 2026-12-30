@@ -1,11 +1,18 @@
 import { Linking } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
-import { resetAdsOffForTest, turnOffAdsFor } from '@/lib/ads-off';
+import { turnOffAdsFor } from '@/lib/ads-off';
 import { api } from '@/lib/api';
 import { setFirstTimeState } from '@/lib/practice/first-time';
 
-const { AdSlot, resetAdSlotMemoryForTest, ageAdSlotFailuresForTest, NETWORK_FAILED_HOLD_MS } = jest.requireActual('@/components/ad-slot') as typeof import('@/components/ad-slot');
+// 모듈 안에 저장한 광고만 시험마다 비운다. React·기기·계정과 앱의 공유 상태는 그대로 둔다.
+for (const name of ['react', 'react-native', '@/lib/ads-off', '@/lib/practice/first-time']) {
+  const actual = jest.requireActual(name);
+  jest.doMock(name, () => actual);
+}
+type SlotModule = typeof import('@/components/ad-slot');
+let AdSlot: SlotModule['AdSlot'];
+let NETWORK_FAILED_HOLD_MS: number;
 
 // AdMob 초기화가 끝났는지(lib/ads-native isAdMobReady). 기본은 끝난 상태로 두고, 초기화 전을 보는 테스트만 false 로 바꾼다.
 let mockAdMobReady = true;
@@ -33,7 +40,7 @@ jest.mock('@/lib/ads-native', () => ({
     mockReadyListeners.add(listener);
     return () => mockReadyListeners.delete(listener);
   },
-  loadBannerModule: () => {
+  loadAdModule: () => {
     const { View } = jest.requireActual('react-native');
     return {
       BannerAd: (props: Record<string, unknown>) => <View testID="admob-banner" {...props} />,
@@ -41,9 +48,10 @@ jest.mock('@/lib/ads-native', () => ({
     };
   },
 }));
+let mockUserId = 'regular';
 let mockBirthDate: string | null = null;
 jest.mock('@/lib/auth', () => ({
-  useAuth: () => ({ user: { id: 'u1' }, profile: { me: mockBirthDate ? { profile: { birth_date: mockBirthDate } } : null } }),
+  useAuth: () => ({ user: { id: mockUserId }, profile: { me: mockBirthDate ? { profile: { birth_date: mockBirthDate } } : null } }),
 }));
 jest.mock('@/lib/api', () => ({
   api: { getAdSlot: jest.fn(), recordAdEvent: jest.fn(() => Promise.resolve()) },
@@ -68,11 +76,14 @@ beforeEach(() => {
   jest.clearAllMocks();
   openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
   setFirstTimeState('practiced');
+  mockUserId = 'regular';
   mockBirthDate = null;
   mockAdMobReady = true;
   mockFocused = true;
   mockReadyListeners.clear();
-  resetAdSlotMemoryForTest();
+  jest.isolateModules(() => {
+    ({ AdSlot, NETWORK_FAILED_HOLD_MS } = jest.requireActual<SlotModule>('@/components/ad-slot'));
+  });
 });
 
 test('첫 사용자면 서버에 묻지 않고 아무것도 그리지 않는다', async () => {
@@ -235,7 +246,7 @@ test('접힌 지 1분이 지나면 다시 그릴 때 처음부터 자리를 잡�
   await act(async () => banner.props.onAdFailedToLoad());
   await waitFor(() => expect(first.toJSON()).toBeNull());
   await first.unmount();
-  ageAdSlotFailuresForTest(NETWORK_FAILED_HOLD_MS + 1);
+  jest.setSystemTime(Date.now() + NETWORK_FAILED_HOLD_MS + 1);
   await render(<AdSlot slot="profile_top" />);
   expect(await screen.findByTestId('admob-banner')).toBeTruthy();
 });
@@ -316,14 +327,15 @@ test('숨은 화면에서는 AdMob 배너를 붙이지 않고 채움 시간도 �
 });
 
 test('방금 Pro 가 된 계정이면 이미 받은 광고도 바로 접는다 (1.2.0 QA 12/1)', async () => {
-  resetAdsOffForTest();
+  mockUserId = 'u1';
   getAdSlot.mockResolvedValue({
     kind: 'DIRECT', slot: 'archive_top', size: 'LARGE_BANNER', width: 320, height: 100,
     ad: creative({ image_url: 'https://cdn/a.png', advertiser_name: '한빛연기학원', link_url: 'https://example.com/hanbit' }),
   });
   await render(<AdSlot slot="archive_top" />);
   await screen.findByTestId('ad-image');
+  await act(async () => turnOffAdsFor('other'));
+  expect(screen.getByTestId('ad-image')).toBeOnTheScreen();
   await act(async () => turnOffAdsFor('u1'));
   expect(screen.queryByTestId('ad-image')).toBeNull();
-  resetAdsOffForTest();
 });

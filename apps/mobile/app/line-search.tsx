@@ -2,14 +2,14 @@ import Feather from '@expo/vector-icons/Feather';
 import { Stack, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Screen } from '@/components/ui/screen';
 import { sanitizeInput } from '@/lib/practice/readable-text';
 import { AdSlot } from '@/components/ad-slot';
 import { Button } from '@/components/ui/buttons';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { InlineError } from '@/components/ui/inline-error';
-import { NavBackButton, NavHeader, NavIconButton } from '@/components/ui/nav-header';
+import { NavIconButton } from '@/components/ui/nav-header';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { type Page, usePagedList } from '@/hooks/use-paged-list';
@@ -71,13 +71,11 @@ export default function LineSearchScreen() {
   const register = () => router.push({ pathname: '/line-new', params: { line: query.trim() } });
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <Screen
+      title={t('lineSearch.title')}
+      back={{ phLabel: 'line_search_back' }}
+      right={<NavIconButton icon="plus" label={t('challenges.addLine')} phLabel="line_search_add" onPress={register} />}>
       <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader
-        title={t('lineSearch.title')}
-        left={<NavBackButton phLabel="line_search_back" onPress={() => router.back()} />}
-        right={<NavIconButton icon="plus" label={t('challenges.addLine')} phLabel="line_search_add" onPress={register} />}
-      />
 
       <View style={[styles.searchBox, focused && styles.searchBoxFocus]}>
         <Feather name="search" size={18} color={palette.iconFaint} />
@@ -152,12 +150,11 @@ export default function LineSearchScreen() {
           </View>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',

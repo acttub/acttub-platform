@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useLatestRef } from '@/hooks/use-latest-ref';
-import { runTask } from '@/lib/run-task';
+import { useLockedTask } from '@/components/reading/use-save';
+import { MonologueNameDialog } from '@/components/monologue-name-dialog';
 import { useAppDialog } from '@/components/app-dialog';
 import { Chip } from '@/components/ui/chip';
 import { palette } from '@/constants/palette';
@@ -11,17 +12,38 @@ import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
 import { translate as t } from '@/lib/i18n';
 import { loadExamples, localExamples, type ExampleEntry, type ExampleList } from '@/lib/reading/examples';
-import { isMonologue } from '@/lib/reading/monologue';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
-import { isGroupCharacter } from '@/lib/reading/session-plan';
-import { loadIntoCurrent } from '@/lib/reading/store';
+import { individualCharacters } from '@/lib/reading/session-plan';
+import { loadIntoCurrent, type SavedScript } from '@/lib/reading/store';
 import { newRequestId } from '@/lib/request-id';
 import { useFirstReading } from '@/hooks/use-first-reading';
 import { FIRST_READING_HREF } from '@/lib/reading/first-reading';
 
+// 이름을 받는 곳은 업로드 화면과 예시 화면에서 하나씩이다. 예시 복사는 별도로 확인한 첫 리딩 여부를 쓴다.
+export function useSavedScript(screen: 'new' | 'sample') {
+  const router = useRouter();
+  const firstReading = useFirstReading();
+  const firstReadingRef = useLatestRef(firstReading);
+  const [naming, setNaming] = useState<{ scriptId: string; characterId: string } | null>(null);
+
+  const openSaved = (saved: SavedScript, sample?: { first: boolean | null }) => {
+    const cast = individualCharacters(saved.characters);
+    if (cast.length === 1 && cast[0].unnamed) return setNaming({ scriptId: saved.id, characterId: cast[0].id });
+    if (sample ? sample.first : firstReadingRef.current) return router.replace(FIRST_READING_HREF);
+    if (sample) return router.replace('/reading/detail');
+    router.replace({ pathname: '/reading/roles', params: { from: 'new' } });
+  };
+
+  const onClose = () => {
+    setNaming(null);
+    const first = screen === 'new' ? firstReadingRef.current : firstReading;
+    router.replace(first ? FIRST_READING_HREF : '/reading/detail');
+  };
+  return { openSaved, naming, nameDialog: <MonologueNameDialog target={naming} onClose={onClose} /> };
+}
+
 type Options = {
-  /** 이름 없는 독백이면 이름부터 받는다(SOMA-597). */
-  onNeedName: (target: { scriptId: string; characterId: string }) => void;
+  openSaved: ReturnType<typeof useSavedScript>['openSaved'];
   /** 서버 예시를 못 받아 내장 예시를 고른 경우 — 그 글을 채운 대본 넣기로 잇는다. */
   onLocal?: (id: string) => void;
 };
@@ -31,21 +53,21 @@ type Options = {
  * 내 대본 올리기의 「대본 같이 만들기 · 예시 대본 고르기」(10/25, 화면 이동 없이 아래에 펼침)가 같이 쓴다.
  * 서버 예시는 내 대본으로 바로 복사(start)해 대본 상세로 가고, 내장 예시는 그 글이 채워진 대본 넣기로 간다.
  */
-export function useSamplePicker({ onNeedName, onLocal }: Options) {
+export function useSamplePicker({ openSaved, onLocal }: Options) {
   const router = useRouter();
   const firstReadingRef = useLatestRef(useFirstReading());
   const { alert, dialog } = useAppDialog();
   const [list, setList] = useState<ExampleList>(localExamples);
-  const [pickedId, setPickedId] = useState<string>(() => localExamples().examples[0].id);
+  const [pickedId, setPickedId] = useState(list.examples[0].id);
   const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
+  const copySample = useLockedTask();
   /** 예시마다 한 요청 id — 실패 뒤 다시 눌러도 같은 id 라 서버에 대본이 둘 생기지 않는다. */
   const requestIds = useRef<Record<string, string>>({});
   const alive = useRef(true);
 
   useEffect(() => {
     alive.current = true;
-    void loadExamples(() => api.listReadingExamples()).then((next) => {
+    void loadExamples(api.listReadingExamples).then((next) => {
       if (!alive.current) return;
       setList(next);
       setPickedId((id) => (next.examples.some((e) => e.id === id) ? id : next.examples[0].id));
@@ -59,34 +81,24 @@ export function useSamplePicker({ onNeedName, onLocal }: Options) {
 
   const fail = (message: string) => void alert({ title: t('reading.sampleOpenFailTitle'), message });
 
-  const startFromServer = async (id: string) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    await runTask(
-      async () => {
-        const requestId = requestIds.current[id] ?? newRequestId();
-        requestIds.current[id] = requestId;
-        const { script_id } = await api.startReadingExample(id, { request_id: requestId });
-        const saved = await loadIntoCurrent(script_id);
-        if (!alive.current) return;
-        if (!saved) return fail(t('errors.network'));
-        // 대본 넣기 끝과 같은 길 — 이름 없는 독백은 이름부터, 아니면 대본 상세(SOMA-597).
-        const solo = saved.characters.filter((c) => !isGroupCharacter(c));
-        if (isMonologue(saved.characters) && solo[0].unnamed) return onNeedName({ scriptId: saved.id, characterId: solo[0].id });
-        // 첫 리딩이면 대본 상세·구간을 건너뛰고 배역만 고른다(10/29).
-        if (firstReadingRef.current) return router.replace(FIRST_READING_HREF);
-        router.replace('/reading/detail');
-      },
-      (error) => {
-        if (alive.current) fail(scriptErrorMessage(error));
-      },
-      () => {
-        busyRef.current = false;
-        if (alive.current) setBusy(false);
-      },
-    );
-  };
+  const startFromServer = (id: string) => copySample(
+    async () => {
+      setBusy(true);
+      const requestId = requestIds.current[id] ?? newRequestId();
+      requestIds.current[id] = requestId;
+      const { script_id } = await api.startReadingExample(id, { request_id: requestId });
+      const saved = await loadIntoCurrent(script_id);
+      if (!alive.current) return;
+      if (!saved) return fail(t('errors.network'));
+      openSaved(saved, { first: firstReadingRef.current });
+    },
+    (error) => {
+      if (alive.current) fail(scriptErrorMessage(error));
+    },
+    () => {
+      if (alive.current) setBusy(false);
+    },
+  );
 
   const confirm = () => {
     if (list.source === 'server') return void startFromServer(entry.id);

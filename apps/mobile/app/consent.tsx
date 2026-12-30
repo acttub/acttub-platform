@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ConsentRow } from '@/components/consent-row';
+import { ConsentRow, useConsentChoices } from '@/components/consent-row';
 import { Markdown } from '@/components/markdown';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -18,23 +18,8 @@ import { radius, space, type } from '@/constants/tokens';
 import type { ConsentDocument } from '@/lib/api';
 import { logEvent } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth';
-import {
-  canSubmitConsentDecisions,
-  signupFailureAction,
-  signupScreenLayout,
-  type ConsentChoice,
-} from '@/lib/consent-entry-submission';
+import { signupFailureAction, signupScreenLayout } from '@/lib/consent-entry-submission';
 import { translate as t } from '@/lib/i18n';
-import {
-  entryMarketingDecisions,
-  marketingDecisionNotice,
-  shouldNoticeEntryDecisions,
-} from '@/lib/marketing-consent';
-import { showMarketingNotice } from '@/lib/marketing-notice';
-
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
-}
 
 /** 가입 동의 한 줄 — 화면에 보이는 줄 하나가 동의할 문서 0~2개와(만 14세 확인 포함 여부)를 묶는다. */
 type ConsentLine = {
@@ -66,15 +51,14 @@ const LINE_LABEL_KEYS: Record<string, string> = {
  */
 export default function ConsentScreen() {
   const { signup, submitSignup, reloadSignupDocuments, cancelSignup } = useAuth();
-  const [choices, setChoices] = useState<Record<string, ConsentChoice>>({});
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ kind: 'outdated' } | { kind: 'fail'; message: string } | null>(null);
 
   const documents = useMemo<ConsentDocument[]>(() => signup?.documents ?? [], [signup?.documents]);
-  const layout = useMemo(() => signupScreenLayout(documents), [documents]);
+  const { choices, choose, reset, busy, setBusy, canProceed, notifyMarketing } = useConsentChoices(documents);
   const lines = useMemo<ConsentLine[]>(() => {
+    const layout = signupScreenLayout(documents);
     const labelOf = (document: ConsentDocument) =>
       LINE_LABEL_KEYS[document.type] ? t(LINE_LABEL_KEYS[document.type]) : document.title;
     // 만 14세 확인은 이용약관 줄에 붙인다. 이용약관 문서가 없으면 확인만 하는 줄을 맨 위에 둔다.
@@ -104,77 +88,38 @@ export default function ConsentScreen() {
       result.push({ key: 'marketing', required: false, label: t('consent.rowMarketing'), documents: layout.marketing });
     }
     return result;
-  }, [layout]);
-  const choiceMap = useMemo(() => new Map(Object.entries(choices)), [choices]);
-  const canProceed = canSubmitConsentDecisions(documents, choiceMap) && ageConfirmed;
+  }, [documents]);
   const lineChecked = (line: ConsentLine) =>
-    (!line.age || ageConfirmed) && line.documents.every((d) => choices[d.id] === 'granted');
+    (!line.age || ageConfirmed) && line.documents.every((d) => choices.get(d.id) === 'granted');
   const everythingGranted = lines.length > 0 && lines.every(lineChecked);
   useEffect(() => {
-    setChoices({});
+    reset();
     setError(null);
-  }, [documents]);
+  }, [documents, reset]);
 
-  /** 줄을 누르면 켜고(그 줄의 문서와 만 14세 확인), 켜져 있으면 끈다. 선택 줄은 끄면 거절이다. */
-  const toggleLine = (line: ConsentLine) => {
+  // 「모두 동의하기」도 보이는 줄과 만 14세 확인만 바꾼다. 기능 안에서 묻는 문서는 그대로 둔다.
+  const toggle = (items: ConsentLine[], checked: boolean) => {
     if (busy) return;
-    const turnOff = lineChecked(line);
-    if (line.age) setAgeConfirmed(!turnOff);
-    setChoices((current) => {
-      const next = { ...current };
-      for (const d of line.documents) {
-        if (turnOff) delete next[d.id];
-        else next[d.id] = 'granted';
-      }
-      return next;
-    });
-  };
-
-  /**
-   * 모두 동의하기 — 만 14세 확인과 화면에 보이는 문서(선택 포함)를 한 번에 켜거나 끈다. 기본은 꺼져 있고,
-   * 켠 뒤에도 줄마다 다시 끌 수 있다. 가입 화면에서 뺀 문서(기능 안에서 묻는 것)는 건드리지 않는다.
-   */
-  const toggleEverything = () => {
-    if (busy) return;
-    const turnOff = everythingGranted;
-    setAgeConfirmed(!turnOff);
-    setChoices((current) => {
-      const next = { ...current };
-      for (const line of lines) {
-        for (const d of line.documents) {
-          if (turnOff) delete next[d.id];
-          else next[d.id] = 'granted';
-        }
-      }
-      return next;
-    });
+    if (items.some((line) => line.age)) setAgeConfirmed(!checked);
+    choose(items.flatMap((line) => line.documents), !checked);
   };
 
   const proceed = async () => {
     setBusy(true);
     setError(null);
     logEvent('consent_submit', {
-      optional_consent_granted: documents.some((d) => !d.required && choiceMap.get(d.id) === 'granted'),
+      optional_consent_granted: documents.some((d) => !d.required && choices.get(d.id) === 'granted'),
     });
-    const submit = async () => {
-      const created = await submitSignup(choiceMap);
-      // 광고성 정보 수신에 동의했으면 처리 결과를 알린다(정보통신망법 제50조 제7항). 가입이 끝나면 이 화면이
-      // 내려가므로 앱 전체 자리로 보내 다음 화면 위에 S5.13 안내로 띄운다.
-      const decisions = entryMarketingDecisions(documents, choiceMap);
-      const notice = created && shouldNoticeEntryDecisions(decisions)
-        ? marketingDecisionNotice(decisions, new Date())
-        : null;
-      if (notice) showMarketingNotice(notice);
-    };
     try {
-      await submit();
+      const created = await submitSignup(choices);
+      if (created) notifyMarketing();
     } catch (cause) {
       if (signupFailureAction(cause) === 'reload_documents') {
         // 보는 사이 새 버전이 나왔다. 문서를 다시 받아 화면을 새로 그린다.
         setError({ kind: 'outdated' });
         await reloadSignupDocuments().catch(() => undefined);
       } else {
-        setError({ kind: 'fail', message: errorMessage(cause, t('consent.agreeFail')) });
+        setError({ kind: 'fail', message: cause instanceof Error ? cause.message : t('consent.agreeFail') });
       }
     }
     setBusy(false);
@@ -192,16 +137,9 @@ export default function ConsentScreen() {
         tag={{ text: t(line.required ? 'consent.tagRequired' : 'consent.tagOptional'), required: line.required }}
         checked={lineChecked(line)}
         locked={busy}
-        onToggle={() => toggleLine(line)}
-        arrow={
-          hasBody
-            ? {
-                icon: open ? 'chevron-down' : 'chevron-right',
-                onPress: () => setExpanded((current) => ({ ...current, [line.key]: !current[line.key] })),
-                accessibilityLabel: open ? t('common.fold') : t('common.view'),
-              }
-            : undefined
-        }>
+        onToggle={() => toggle([line], lineChecked(line))}
+        expanded={open}
+        onOpen={hasBody ? () => setExpanded((current) => ({ ...current, [line.key]: !current[line.key] })) : undefined}>
         {open && hasBody && (
           <View style={styles.docBody}>
             {line.documents.map((document) => (
@@ -236,7 +174,7 @@ export default function ConsentScreen() {
         {error?.kind === 'fail' && <InlineErrorLine message={error.message} />}
         <Pressable
           style={[styles.allRow, everythingGranted && styles.allRowOn, busy && styles.locked]}
-          onPress={toggleEverything}
+          onPress={() => toggle(lines, everythingGranted)}
           disabled={busy}
           accessibilityRole="checkbox"
           accessibilityHint={t('consent.allAgreeHint')}
@@ -244,7 +182,7 @@ export default function ConsentScreen() {
           <Checkbox checked={everythingGranted} />
           <Text style={[styles.allLabel, everythingGranted && styles.allLabelOn]}>{t('consent.allAgreeStart')}</Text>
         </Pressable>
-        <PrimaryButton label={t('consent.ctaStart')} onPress={() => void proceed()} disabled={!canProceed} loading={busy} loadingLabel={t('consent.saving')} />
+        <PrimaryButton label={t('consent.ctaStart')} onPress={() => void proceed()} disabled={!canProceed || !ageConfirmed} loading={busy} loadingLabel={t('consent.saving')} />
       </CtaBar>
     </SafeAreaView>
   );

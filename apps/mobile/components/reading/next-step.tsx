@@ -1,7 +1,8 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useReadingReturn } from '@/hooks/use-reading-return';
 import { runTask } from '@/lib/run-task';
 import { Button } from '@/components/ui/buttons';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -18,7 +19,6 @@ import {
   type NotificationSettings,
 } from '@/lib/notifications';
 import { notifyStateOf, type NextStep, type NotifyState } from '@/lib/reading/next-step';
-
 
 /**
  * 리딩을 센 회차로 마친 화면의 요약 상자 안 「내일 할 것」 한 줄과 알림 행(SOMA-1234 B안). 구분선 아래에 그린다.
@@ -61,16 +61,9 @@ export function ReadingNextStep({ step }: { step: NextStep }) {
   }, [notify, step.kind]);
 
   // 설정 앱에서 권한을 켜고 돌아오면 다시 읽는다. 켜졌으면 이 폰의 토큰을 앱을 열 때와 같은 길로 올린다.
-  useEffect(() => {
-    if (notify !== 'denied') return;
-    const sub = AppState.addEventListener('change', (next) => {
-      if (next !== 'active') return;
-      void load().then((state) => {
-        if (state !== 'denied') void syncNotificationsAfterGate().catch(() => undefined);
-      });
-    });
-    return () => sub.remove();
-  }, [notify, load]);
+  useReadingReturn(notify === 'denied', load, (state) => {
+    if (state !== 'denied') void syncNotificationsAfterGate().catch(() => undefined);
+  });
 
   const turnOn = async () => {
     const previous = settingsRef.current;

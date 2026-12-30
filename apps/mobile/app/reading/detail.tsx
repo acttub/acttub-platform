@@ -12,22 +12,18 @@ import { ReadingNoScript } from '@/components/reading/no-script';
 import { Button, PrimaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { InlineEmpty } from '@/components/ui/inline-empty';
-import { useAppDialog } from '@/components/app-dialog';
+import { useScriptMenu } from '@/components/reading/script-menu';
 import { TitleEditDialog } from '@/components/title-edit-dialog';
 import { leavingSavesSettled } from '@/lib/reading/progress-queue';
 import { CHIP_TONE, relativeDay } from '@/lib/reading/script-cards';
-import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import { sessionCardMeta, sessionChip } from '@/lib/reading/session-cards';
 import { rangeTitle } from '@/lib/reading/session-plan';
 import { ApiError } from '@/lib/api-request';
-import { lastRead, noteWrite } from '@/lib/last-reads';
-import { deleteScript, deleteSession, getCurrent, listSessions, openIntoCurrent, resetReadingState, type SavedScript } from '@/lib/reading/store';
+import { knownSessions, noteWrite } from '@/lib/last-reads';
+import { getCurrent, listSessions, openIntoCurrent, resetReadingState, type SavedScript } from '@/lib/reading/store';
 import type { SessionCard } from '@/lib/reading/types';
 import { translate as t } from '@/lib/i18n';
 import { openAhead, pressAhead } from '@/lib/open-ahead';
-import type { GestureResponderEvent } from 'react-native';
-
-import { pt } from '@/components/ui/anchored-menu';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 
@@ -37,7 +33,6 @@ import { StatusScreen } from '@/components/ui/status-screen';
  */
 export default function ReadingDetail() {
   const router = useRouter();
-  const { confirm, sheet, alert, dialog } = useAppDialog();
   // 목록에서 누르면 대본을 받기 전에 화면부터 연다. 주소에 id 가 없으면 이미 열어 둔 대본이다.
   const { id: asked } = useLocalSearchParams<{ id?: string }>();
   const [script, setScript] = useState<SavedScript | null>(() => (asked && getCurrent()?.id !== asked ? null : getCurrent()));
@@ -46,9 +41,14 @@ export default function ReadingDetail() {
   // 지난번에 받은 연습 기록이 있으면 바로 그린다 — 대본 본문을 다 받은 뒤에야 기록을 물어 늦게 떴다(11/3 폰 QA).
   const [sessions, setSessions] = useState<SessionCard[] | null>(() => {
     const id = asked ?? getCurrent()?.id;
-    return (id && lastRead<{ sessions: SessionCard[] }>(`readingSessions:${id}`)?.sessions) || null;
+    return (id && knownSessions(id)) || null;
   });
   const [editingTitle, setEditingTitle] = useState(false);
+  const { more, removeSession, dialog } = useScriptMenu({
+    edit: () => setEditingTitle(true),
+    changeVoices: () => router.push('/reading/roles'),
+    onDeleted: () => router.dismissTo('/practice?mode=reading'),
+  });
   const mounted = useRef(true);
 
   const load = useCallback(async () => {
@@ -116,49 +116,6 @@ export default function ReadingDetail() {
     );
   if (!script) return <ReadingNoScript />;
 
-  const removeScript = async () => {
-    const ok = await confirm({
-      title: t('reading.deleteTitle'),
-      message: t('reading.deleteBody'),
-      confirmLabel: t('common.delete'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await deleteScript(script.id);
-      router.dismissTo('/practice?mode=reading');
-    } catch (e) {
-      void alert({ title: t('reading.deleteFailTitle'), message: scriptErrorMessage(e) });
-    }
-  };
-
-  const more = (e?: GestureResponderEvent) =>
-    void sheet({
-      anchor: pt(e),
-      title: script.title,
-      actions: [
-        { label: t('reading.editAction'), icon: 'edit-2', onPress: () => setEditingTitle(true) },
-        { label: t('reading.changeVoices'), icon: 'volume-2', onPress: () => router.push('/reading/roles') },
-        { label: t('reading.deleteAction'), icon: 'trash-2', destructive: true, onPress: () => void removeScript() },
-      ],
-    });
-
-  const removeSession = async (card: SessionCard) => {
-    const ok = await confirm({
-      title: t('reading.deleteSessionTitle'),
-      message: t('reading.deleteSessionBody'),
-      confirmLabel: t('common.delete'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await deleteSession(card.id);
-      void load();
-    } catch (e) {
-      void alert({ title: t('reading.deleteFailTitle'), message: scriptErrorMessage(e) });
-    }
-  };
-
   return (
     <GestureHandlerRootView style={styles.root}>
       <Stack.Screen
@@ -166,7 +123,7 @@ export default function ReadingDetail() {
           title: '',
           headerShadowVisible: false,
           headerRight: () => (
-            <Pressable style={styles.moreBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('reading.more')} ph-label="reading_detail_more" onPress={more}>
+            <Pressable style={styles.moreBtn} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('reading.more')} ph-label="reading_detail_more" onPress={(event) => more(script, event)}>
               <Feather name="more-horizontal" size={22} color={palette.text} />
             </Pressable>
           ),
@@ -205,7 +162,7 @@ export default function ReadingDetail() {
               card={card}
               last={i === sessions.length - 1}
               onOpen={() => router.push({ pathname: '/reading/session', params: { id: card.id } })}
-              onDelete={() => void removeSession(card)}
+              onDelete={() => void removeSession(card.id, load)}
             />
           ))
         )}

@@ -755,6 +755,19 @@ describe('꺼진 앱을 푸시로 열면', () => {
     expect(mockRouter.push).toHaveBeenLastCalledWith(`/reminder-open?kind=homework&id=${PRACTICE_ID}`);
   });
 
+  test('이전 계정의 분석이 뒤늦게 도착해도 새 계정에서 누른 푸시를 바로 연다', async () => {
+    let finishOld!: (pending: unknown) => void;
+    loadForOwner.mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve; }));
+    const view = await renderLayout();
+    await update({ user: { id: 'u2' } }, view);
+    expect(loadForOwner.mock.calls).toEqual([['u1'], ['u2']]);
+
+    await act(async () => finishOld({ key: 'old', record: { practice_id: 'p1' } }));
+    await act(async () => pushListener?.(SPLIT));
+    expect(mockRouter.replace.mock.calls).toEqual([['/(tabs)']]);
+    expect(mockRouter.push.mock.calls).toEqual([[`/reminder-open?kind=script_ready&id=${SCRIPT_ID}`]]);
+  });
+
   test('켜진 앱의 탭도 게이트가 끝나기 전이면 기다렸다가 연다', async () => {
     auth = signedIn({ profile: { status: 'checking' } });
     const view = await renderLayout();

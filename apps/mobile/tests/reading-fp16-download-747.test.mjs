@@ -167,7 +167,6 @@ function installUnpacked() {
 }
 
 test('fp16 묶음은 구조 파일과 fp16 가중치를 합쳐 약 200MB 다', () => {
-  assert.equal(assets.variantBytes('fp16'), 199_693_097);
   assert.equal(assets.modelDownloadBytes('fp16'), 199_693_097);
 });
 
@@ -283,4 +282,22 @@ test('남은 받을 양: fp16 묶음은 처음엔 약 200MB, 다 풀어 두면 0
   assert.equal(assets.missingModelBytes('fp16'), 0);
   s.files.delete(`${DIR16}/vocoder.graph.onnx`);
   assert.equal(assets.missingModelBytes('fp16'), FP16['vocoder.graph.onnx']);
+});
+
+test('구조 파일만 없을 때도 그 모델의 두 주소가 필요하며, 빈 주소도 누락이다', async () => {
+  installUnpacked();
+  s.files.delete(`${DIR16}/vocoder.graph.onnx`);
+  await switchesToOriginal(async () => ({ ...model(), files: model().files.slice(0, -1) }));
+  const broken = model();
+  broken.files.find((f) => f.name === 'vocoder.graph.onnx').url = '';
+  await switchesToOriginal(async () => broken);
+});
+
+test('목록 모양이 잘못되면 네트워크 오류로 멈추고 기기 묶음을 바꾸지 않는다', async () => {
+  for (const reply of [() => ({}), () => { throw new Error('offline'); }]) {
+    assets.setVoiceModelSource(reply);
+    await assert.rejects(assets.downloadAssets('fp16', 'M1'), (e) => e.kind === 'network');
+    assert.equal(assets.activeVariant(), 'fp16');
+    assert.deepEqual(s.downloads, []);
+  }
 });

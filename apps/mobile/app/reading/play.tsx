@@ -1,9 +1,9 @@
 import { AdSlot } from '@/components/ad-slot';
 import Feather from '@expo/vector-icons/Feather';
 import { useNavigation, useRouter } from 'expo-router';
-import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import { usePreventRemove } from 'expo-router/react-navigation';
-import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { palette } from '@/constants/palette';
@@ -12,7 +12,8 @@ import { useAppDialog } from '@/components/app-dialog';
 import { LineEditSheet } from '@/components/line-edit-sheet';
 import { logEvent } from '@/lib/analytics';
 import { useOnMount } from '@/hooks/use-on-mount';
-import { hasMicPermission, micPermissionGranted, useReadingMic } from '@/hooks/use-reading-mic';
+import { micPermissionState, requestMicPermission, useReadingMic } from '@/hooks/use-reading-mic';
+import { useReadingReturn } from '@/hooks/use-reading-return';
 import { detectSttPolicy, useReadingStt } from '@/hooks/use-reading-stt';
 import { hasSeenFirstReadingGuide, hideAutoAdvanceTip, isAutoAdvanceTipHidden, markFirstReadingGuideSeen } from '@/lib/reading/guide-flag';
 import { Button, PrimaryButton } from '@/components/ui/buttons';
@@ -34,11 +35,12 @@ import { isLongLine, longCardHeight, nextSentence, splitSentences } from '@/lib/
 import { directionsBefore } from '@/lib/reading/direction-beat';
 import { directionLabel } from '@/lib/reading/session-results';
 import { isFirstReadingSession } from '@/lib/reading/first-reading';
-import { aiReadsCurrent, canGoBack, isHidden, mmss, progressOf, shownText, turnSpan } from '@/lib/reading/session-run';
+import { aiReadsCurrent, canGoBack, isHidden, mmss, nextDialogue, progressOf, shownText, turnSpan } from '@/lib/reading/session-run';
 import { getCurrent, getCurrentSession, updateCurrent, type MaskMode, type SavedScript } from '@/lib/reading/store';
+import { partnerLines } from '@/lib/reading/tts/ahead-window';
 import { activeVariant, modelDownloadBytes } from '@/lib/reading/tts/assets';
 import { formatDownloadProgress, loadPercent, type VoiceProgress } from '@/lib/reading/tts/download-progress';
-import { hasPartnerLines, type VoiceSetup } from '@/lib/reading/partner-voice';
+import type { VoiceSetup } from '@/lib/reading/partner-voice';
 import { openPlayRunner, type PlayRunner } from '@/lib/reading/play-runner';
 import { beatLines as beatLinesOf, elapsedAt, nextMonoChunk, type PlayState } from '@/lib/reading/play-state';
 import { formatMegabytes } from '@/lib/reading/voice-policy';
@@ -70,10 +72,10 @@ type Setup =
   | Exclude<VoiceSetup, { kind: 'ready' }>;
 
 // 그릴 때 번역한다 — 언어를 바꾸면 껐다 켜지 않고 바로 바뀌어야 한다(lib/i18n onLanguageChange).
-const masks = (): { key: MaskMode; label: string; desc: string }[] => [
-  { key: 'none', label: t('reading.maskNone'), desc: t('reading.maskNoneDesc') },
-  { key: 'mine', label: t('reading.maskMine'), desc: t('reading.maskMineDesc') },
-  { key: 'all', label: t('reading.maskAll'), desc: t('reading.maskAllDesc') },
+const masks = (): { key: MaskMode; label: string }[] => [
+  { key: 'none', label: t('reading.maskNone') },
+  { key: 'mine', label: t('reading.maskMine') },
+  { key: 'all', label: t('reading.maskAll') },
 ];
 /** 아래 버튼 줄이 일시정지·이어서로 바뀐 뒤 누름을 받지 않는 시간. */
 const CONTROLS_SWAP_LOCK_MS = 500;
@@ -140,7 +142,6 @@ function SaidBox({ play, pinned }: { play: PlayRunner; pinned?: boolean }) {
  * 「다음」 → 가린 대사 순. 진행 규칙(자동 넘김·듣기)은 건드리지 않는다.
  */
 function useFirstReadingCoach(play: PlayRunner, state: PlayState, scriptId: string, maskMode: MaskMode) {
-  const [on, setOn] = useState(false);
   /** 이 계정의 첫 리딩이다. */
   const [first, setFirst] = useState(false);
   /** 이미 지나간 안내. */
@@ -164,7 +165,6 @@ function useFirstReadingCoach(play: PlayRunner, state: PlayState, scriptId: stri
         void markFirstReadingGuideSeen();
         return;
       }
-      setOn(true);
       setFirst(true);
     });
     return () => {
@@ -175,16 +175,14 @@ function useFirstReadingCoach(play: PlayRunner, state: PlayState, scriptId: stri
   const { run } = state;
   const line = run.lines[run.index];
   const hiddenMine = line?.type === 'dialogue' && run.myRoles.includes(line.role) && isHidden({ maskMode, line, isMine: true });
+  const on = first && done.size < COACH_MARKS.length;
   const running = state.started && !state.closed && !state.ended && !state.hold;
   const mark = on && running ? coachMarkFor({ done, status: run.status, said: spoke, hiddenMine }) : null;
   const finish = useCallback((passed: CoachMark) => {
     setDone((prev) => {
       if (prev.has(passed)) return prev;
       const next = new Set(prev).add(passed);
-      if (next.size === COACH_MARKS.length) {
-        setOn(false);
-        void markFirstReadingGuideSeen();
-      }
+      if (next.size === COACH_MARKS.length) void markFirstReadingGuideSeen();
       return next;
     });
   }, []);
@@ -197,10 +195,7 @@ function useFirstReadingCoach(play: PlayRunner, state: PlayState, scriptId: stri
   // 리딩을 끝까지 했으면 다 못 봤어도 다음부터는 띄우지 않는다.
   const ended = !!state.ended;
   useEffect(() => {
-    if (ended && on) {
-      setOn(false);
-      void markFirstReadingGuideSeen();
-    }
+    if (ended && on) void markFirstReadingGuideSeen();
   }, [ended, on]);
   return { mark, finish, first };
 }
@@ -274,17 +269,13 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
     await prepare();
   };
   useOnMount(() => {
-    void Promise.resolve(listenOnly || hasMicPermission()).then(begin);
+    const permission = listenOnly ? Promise.resolve('granted') : requestMicPermission();
+    void permission.then((value) => begin(value === 'granted'));
   });
   // 마이크 안내에서 설정을 열고 켠 뒤 돌아오면 그대로 이어서 준비한다.
-  const resumeWithMic = useEffectEvent(() => begin(true));
-  useEffect(() => {
-    if (setup.kind !== 'need_mic') return;
-    const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void micPermissionGranted().then((granted) => (granted ? resumeWithMic() : undefined));
-    });
-    return () => sub.remove();
-  }, [setup.kind]);
+  useReadingReturn(setup.kind === 'need_mic', micPermissionState, (permission) => {
+    if (permission === 'granted') void begin(true);
+  });
 
   // ── 누른 것 ────────────────────────────────────────────────────────────────
   const doPause = () => play.send({ type: 'pause', cut: false });
@@ -398,16 +389,9 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
   // 뒤에야 위치를 알므로, 자리를 잡을 때(카드·문장 onLayout)와 읽는 문장이 바뀔 때 같은 계산으로 맞춘다(SOMA-934).
   const followMonoLine = () => {
     // 긴 말풍선(SOMA-1298)은 카드 높이가 묶여 있고 읽는 문장을 카드 안에서 옮긴다 — 카드 머리를 맨 위에 둔다.
-    if (monoLong) {
-      const top = Math.max(0, monoCardY.current - 12);
-      if (monoScrolledTo.current !== null && Math.abs(monoScrolledTo.current - top) < 2) return;
-      monoScrolledTo.current = top;
-      scrollRef.current?.scrollTo({ y: top, animated: true });
-      return;
-    }
-    const y = monoItemY.current[play.state().run.index];
+    const y = monoLong ? 0 : monoItemY.current[play.state().run.index];
     if (y === undefined) return;
-    const target = Math.max(0, monoCardY.current + y - MONO_FOLLOW_TOP);
+    const target = Math.max(0, monoCardY.current + y - (monoLong ? 12 : MONO_FOLLOW_TOP));
     if (monoScrolledTo.current !== null && Math.abs(monoScrolledTo.current - target) < 2) return;
     monoScrolledTo.current = target;
     scrollRef.current?.scrollTo({ y: target, animated: true });
@@ -446,18 +430,15 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
    */
   const [controlsLocked, setControlsLocked] = useState(false);
   // 버튼 줄이 바뀐 순간(일시정지 ↔ 이어서)부터 잠깐 잠근다. 첫 그림(멈춘 채 들어온 이어 하기)은 잠그지 않는다.
-  const pausedNow = run.status === 'paused';
-  const pausedSeen = useRef<boolean | null>(null);
+  const paused = run.status === 'paused';
+  const pausedSeen = useRef(paused);
   useEffect(() => {
-    if (pausedSeen.current === null || pausedSeen.current === pausedNow) {
-      pausedSeen.current = pausedNow;
-      return;
-    }
-    pausedSeen.current = pausedNow;
+    if (pausedSeen.current === paused) return;
+    pausedSeen.current = paused;
     setControlsLocked(true);
     const timer = setTimeout(() => setControlsLocked(false), CONTROLS_SWAP_LOCK_MS);
     return () => clearTimeout(timer);
-  }, [pausedNow]);
+  }, [paused]);
 
   // ── 화면 ────────────────────────────────────────────────────────────────────
   if (state.closed) {
@@ -465,16 +446,14 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
   }
 
   if (!state.started) {
+    const blocked = (title: string, body: string, actions: Pick<ComponentProps<typeof ReadingStatus>, 'primary' | 'secondary' | 'note'>) => (
+      <ReadingStatus title={t(title)} body={t(body)} onBack={exitToDetail} {...actions} />
+    );
     if (setup.kind === 'need_mic') {
-      return (
-        <ReadingStatus
-          title={t('reading.micNeededTitle')}
-          body={t('reading.micNeededBody')}
-          onBack={exitToDetail}
-          primary={{ label: t('reading.micOpenSettings'), onPress: () => void Linking.openSettings() }}
-          secondary={{ label: t('reading.exitLeave'), onPress: exitToDetail }}
-        />
-      );
+      return blocked('reading.micNeededTitle', 'reading.micNeededBody', {
+        primary: { label: t('reading.micOpenSettings'), onPress: () => void Linking.openSettings() },
+        secondary: { label: t('reading.exitLeave'), onPress: exitToDetail },
+      });
     }
 
     if (setup.kind === 'preparing') {
@@ -494,7 +473,7 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
                 <View style={styles.downloadTrack} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: percent }}>
                   <View style={[styles.downloadFill, { width: `${percent}%` }]} />
                 </View>
-                <Text style={styles.prepProgress}>{download ? `${percent}% · ${formatDownloadProgress(download, t)}` : `${percent}%`}</Text>
+                <Text style={styles.prepProgress}>{download ? `${percent}% · ${formatDownloadProgress(download)}` : `${percent}%`}</Text>
               </>
             )}
           </View>
@@ -508,67 +487,42 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
       );
     }
 
-    if (setup.kind === 'voice_failed') {
-      const { failure, voice } = setup;
-      // pen 「상대역 목소리를 못 만들었어요」 — [다시 시도] 또는 기기 목소리(없으면 글로 보기)로 그대로 시작한다.
-      return (
-        <View style={styles.root}>
-          <ReadingStatus
-            title={t('reading.voiceFailTitle')}
-            body={t('reading.voiceFailBody')}
-            note={
-              failure.kind === 'storage'
-                ? t('reading.voiceFailStorage', { size: formatMegabytes(failure.neededBytes ?? modelDownloadBytes(activeVariant())) })
-                : failure.kind === 'network'
-                  ? t('reading.voiceFailNetwork')
-                  : undefined
-            }
-            onBack={exitToDetail}
-            primary={{ label: t('reading.voiceRetry'), onPress: () => void prepare() }}
-            secondary={{
-              label: t('reading.voiceUseDevice'),
-              onPress: () => play.start(voice),
-            }}
-          />
-          {dialog}
-        </View>
-      );
+    const startWithFallback = () => play.start(setup.voice);
+    if (setup.kind === 'voice_unsupported') {
+      const proceed = () => {
+        void markAppVoiceNoticed();
+        startWithFallback();
+      };
+      return blocked('reading.voiceUnsupportedTitle', 'reading.voiceUnsupportedBody', {
+        primary: { label: t('reading.continueAnyway'), onPress: proceed },
+      });
     }
 
-    if (setup.kind === 'voice_unsupported') {
-      return (
-        <ReadingStatus
-          title={t('reading.voiceUnsupportedTitle')}
-          body={t('reading.voiceUnsupportedBody')}
-          onBack={exitToDetail}
-          primary={{
-            label: t('reading.continueAnyway'),
-            onPress: () => {
-              void markAppVoiceNoticed();
-              play.start(setup.voice);
-            },
-          }}
-        />
-      );
-    }
+    // 다시 시도하거나 기기 목소리(없으면 글로 보기)로 그대로 시작한다. 다시 받는 용량은 이 자리에서 묻는다.
+    const { failure } = setup;
+    const note = failure.kind === 'storage'
+      ? t('reading.voiceFailStorage', { size: formatMegabytes(failure.neededBytes ?? modelDownloadBytes(activeVariant())) })
+      : failure.kind === 'network' ? t('reading.voiceFailNetwork') : undefined;
+    return (
+      <View style={styles.root}>
+        {blocked('reading.voiceFailTitle', 'reading.voiceFailBody', {
+          note,
+          primary: { label: t('reading.voiceRetry'), onPress: () => void prepare() },
+          secondary: { label: t('reading.voiceUseDevice'), onPress: startWithFallback },
+        })}
+        {dialog}
+      </View>
+    );
   }
 
   if (state.ended) {
     return (
       <ReadingDone
-        run={run}
+        state={state}
         session={session}
         script={script}
         myNames={myNames}
         maskMode={maskMode}
-        monologue={monologue}
-        listenAll={listenAll}
-        handsFree={handsFree}
-        compares={state.stt}
-        monoResult={state.monoResult}
-        different={state.different}
-        completed={state.ended.counted}
-        stoppedEarly={state.ended.early}
         first={coach.first || firstReading}
         firstStopped={firstReading && firstStopped}
         showFullScreenAd={showFullScreenAd}
@@ -579,21 +533,21 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
   // 읽는 중
   const line = run.lines[run.index];
   const isDialogue = !!line && line.type === 'dialogue';
-  const myTurn = run.status === 'mine' || (run.status === 'paused' && run.resumeTo === 'mine');
-  const paused = run.status === 'paused';
+  const myTurn = run.status === 'mine' || (paused && run.resumeTo === 'mine');
   const mineOf = (l: ScriptLine) => l.type === 'dialogue' && run.myRoles.includes(l.role);
   /** 내 배역 줄을 「내 대사 AI로」로 앱이 읽는 중(SOMA-1249). */
   const aiReading = aiReadsCurrent(run);
   // 전체 듣기·독백·상대 대사가 없는 회차에는 두지 않는다(상대역 목소리를 준비하지 않는다).
-  const aiMineAvailable = !listenAll && !monologue && hasPartnerLines(run);
+  const aiMineAvailable = !listenAll && !monologue && partnerLines(run, { limit: 1 }).length > 0;
   const hiddenOf = (l: ScriptLine) => isHidden({ maskMode, line: l, isMine: mineOf(l) });
   // 내 차례를 끝냈으면 가린 내 대사도 원문으로 펼친다(SOMA-785). 말하기 전에는 가린 그대로다.
   const revealed = myTurn && turnDone;
-  const currentText = line ? shownText(line.text, hiddenOf(line) && !revealed, aid) : null;
   const labelOf = (role: string) => roleLabel(script.characters, role, t('reading.together'));
+  const hasPrevious = !monologue && !paused && canGoBack(run);
   const masking = maskMode !== 'none';
 
   const chip = turnChip({
+    monologue,
     hold,
     paused,
     interrupted: state.interrupted,
@@ -613,69 +567,105 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
     />
   ) : null;
 
-  const hint = paused ? t(state.interrupted ? 'reading.interruptedBody' : handsFree || listenAll ? 'reading.pausedBodyListen' : 'reading.pausedBody') : myTurn && state.note === 'silence' ? t('reading.silenceHint') : myTurn && state.note === 'limit' ? t('reading.limitHint') : null;
+  const hint = paused
+    ? t(state.interrupted ? 'reading.interruptedBody' : listenOnly ? 'reading.pausedBodyListen' : 'reading.pausedBody')
+    : myTurn && state.note ? t(state.note === 'silence' ? 'reading.silenceHint' : 'reading.limitHint') : null;
 
   /** 지금 줄 자리에 띄운 지문(SOMA-937) — 있으면 상대 읽기도 마이크도 열지 않는다. */
   const beatLines = beatLinesOf(state);
   const beatOn = beatLines.length > 0;
   // 첫 대사 앞 지문(구간 밖, 무대·인물 소개) — 시작 멈춤 동안은 카드에 있고, 그 밖에는 기록 맨 위에 둔다(SOMA-937).
   const leadLines = monologue ? [] : directionsBefore(run.lines, run.startIndex).filter((i) => !beatLines.includes(i));
-  // 지금 차례의 나머지 줄 — 묶인 대사는 한 카드에 줄마다 이어 보인다. 「첫 단어」는 첫 줄에만, 「원문 보기」는 묶음 전체에 적용된다.
+  const showCard = isDialogue && !monologue && !beatOn;
+  const ownCard = monologue || myTurn;
+  const iconColor = ownCard ? palette.blueDeep : palette.textMeta;
+  const cardHead = (role: ReactNode) => (
+    <View style={styles.cardHead} testID="reading-card-head" onLayout={(e) => setHeadH(Math.round(e.nativeEvent.layout.height))}>
+      <Text style={[styles.cardRole, ownCard && styles.cardRoleMine]}>{role}</Text>
+      <View style={styles.cardHeadRight}>
+        <View style={styles.chip}>
+          {chip.icon === 'bars' ? <ListeningBars /> : <Feather name={chip.icon} size={14} color={iconColor} />}
+          <Text style={[styles.chipText, ownCard && styles.chipTextMine]}>{chip.label}</Text>
+        </View>
+        {hold !== 'tip' && (
+          <Pressable onPress={openLineEdit} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('reading.lineEditTitle')} ph-label="reading_play_line_edit">
+            <Feather name="edit-2" size={16} color={iconColor} />
+          </Pressable>
+        )}
+      </View>
+    </View>
+  );
+  const aids = (
+    <View style={styles.aidRow}>
+      {!monologue && aid === 'none' && (
+        <Pressable style={styles.aidPill} onPress={() => play.send({ type: 'aid', aid: 'first_word' })}>
+          <Feather name="type" size={14} color={palette.blueDeep} />
+          <Text style={styles.aidText}>{t('reading.firstWord')}</Text>
+        </Pressable>
+      )}
+      <Pressable style={styles.aidPill} onPress={() => play.send({ type: 'aid', aid: 'original' })}>
+        <Feather name="eye" size={14} color={palette.blueDeep} />
+        <Text style={styles.aidText}>{t('reading.showOriginal')}</Text>
+      </Pressable>
+    </View>
+  );
+  // 묶인 대사의 「첫 단어」는 첫 줄(긴 카드에서는 첫 문장)에만, 「원문 보기」는 전부에 적용한다.
   const span = turnSpan(run);
-  const restLines = isDialogue && !monologue ? run.lines.slice(span.start + 1, span.end + 1) : [];
-  // 긴 대사(SOMA-1298, pen soma-121/1045 B안) — 대사를 통째로 펼친 카드가 대사 영역의 60%를 넘으면 카드 높이를 묶고 지금 읽는
-  // 문장만 크게 보인다. 묶인 줄들의 문장을 이어 한 창에 두고, 「첫 단어」는 첫 문장에만, 「원문 보기」는 전부에 적용된다.
-  const lineLong = isDialogue && !monologue && !beatOn && isLongLine(lineBodyH + headH + CARD_CHROME, areaH);
+  const lines = showCard ? run.lines.slice(span.start, span.end + 1) : [];
+  const display = (l: ScriptLine, text: string, first: boolean) => {
+    const hidden = hiddenOf(l) && !revealed;
+    const shown = shownText(text, hidden, first || aid === 'original' ? aid : 'none');
+    return { shown, partial: first && hidden && aid === 'first_word' && shown !== null };
+  };
+  // 긴 대사(SOMA-1298)는 창 안에 문장별로 보인다. 길이 판정은 짧은 대사와 똑같이 펼쳤을 때의 높이로 한다.
+  const lineBody = lines.map((l, k) => {
+    const key = run.lineIds[span.start + k];
+    const { shown, partial } = display(l, l.text, k === 0);
+    if (shown === null) return <HiddenBars key={key} text={l.text} tone="current" />;
+    if (partial) return <FirstWord key={key} shown={shown} text={l.text} style={styles.lineText} />;
+    return <Text key={key} style={styles.lineText}>{shown}</Text>;
+  });
+  const lineLong = showCard && isLongLine(lineBodyH + headH + CARD_CHROME, areaH);
   const longItems: WindowItem[] = lineLong
-    ? run.lines.slice(span.start, span.end + 1).flatMap((l, k) => {
-        const hidden = hiddenOf(l) && !revealed;
-        return splitSentences(l.text).map((text, j) => {
-          const first = k === 0 && j === 0;
-          const shown = shownText(text, hidden, first ? aid : aid === 'original' ? 'original' : 'none');
-          return { key: `${run.lineIds[span.start + k]}-${j}`, kind: 'line' as const, text, shown, partial: first && hidden && aid === 'first_word' && shown !== null };
-        });
-      })
+    ? lines.flatMap((l, k) =>
+        splitSentences(l.text).map((text, j) => ({
+          key: `${run.lineIds[span.start + k]}-${j}`, kind: 'line' as const, text,
+          ...display(l, text, k === 0 && j === 0),
+        })),
+      )
     : [];
   const longNow = Math.min(state.sentence, Math.max(0, longItems.length - 1));
   const nextLongSentence = () => play.send({ type: 'sentence', at: nextSentence(longNow, longItems.length) });
-  const onHeadLayout = (e: LayoutChangeEvent) => setHeadH(Math.round(e.nativeEvent.layout.height));
-  // 지금 차례 대사를 통째로 — 짧은 대사는 이것을 그대로 보이고, 긴 대사 판정은 이것의 높이로 한다.
-  const lineBody = !line ? null : (
-    <>
-      {currentText === null ? (
-        <HiddenBars text={line.text} tone="current" />
-      ) : aid === 'first_word' && hiddenOf(line) && !revealed ? (
-        <FirstWord shown={currentText} text={line.text} style={styles.lineText} />
-      ) : (
-        <Text style={styles.lineText}>{currentText}</Text>
-      )}
-      {restLines.map((l, k) => {
-        const shown = shownText(l.text, hiddenOf(l) && !revealed, aid === 'original' ? 'original' : 'none');
-        const key = run.lineIds[span.start + 1 + k];
-        return shown === null ? <HiddenBars key={key} text={l.text} tone="current" /> : <Text key={key} style={styles.lineText}>{shown}</Text>;
-      })}
-    </>
+  const sentenceWindow = (items: WindowItem[], current: number, onNext: () => void) => (
+    <SentenceWindow
+      scrollRef={longScrollRef}
+      items={items}
+      current={current}
+      follows={ownCard && state.stt}
+      fade={ownCard ? palette.blueSoft : palette.bgSoft}
+      onNext={onNext}
+    />
   );
   const monoIndexes = monologue ? sentenceIndexes(run, run.startIndex) : [];
   const monoChunks = monologue ? monologueChunks(run.lines, run.startIndex, run.endIndex, run.chunkLines) : [];
   // 독백은 뒤에 말풍선이 남았으면 아래 주 버튼이 「다음 대사」, 마지막 말풍선에서만 「끝내기」다(SOMA-934).
   const monoNext = monologue && nextMonoChunk(run) !== null;
   // 긴 독백 말풍선(SOMA-1298)의 창 — 읽는 문장은 run.index 다(받아쓴 말로 play-state 가 옮긴다). 시작 전이면 첫 대사.
-  const monoWindowItems = (c: { start: number; end: number }): WindowItem[] =>
-    run.lines.slice(c.start, c.end + 1).map((l, k) => {
-      const i = c.start + k;
+  const monoHidden = (l: ScriptLine, i: number) => hiddenOf(l) && i >= run.index && !(i === run.index && aid === 'original');
+  const monoWindowItems = (lines: ScriptLine[], start: number): WindowItem[] =>
+    lines.map((l, k) => {
+      const i = start + k;
       if (l.type !== 'dialogue') return { key: run.lineIds[i], kind: 'direction', text: l.type === 'direction' ? directionLabel(l.text) : l.text, shown: null };
-      const hidden = hiddenOf(l) && i >= run.index && !(i === run.index && aid === 'original');
-      return { key: run.lineIds[i], kind: 'line', text: l.text, shown: hidden ? null : l.text };
+      return { key: run.lineIds[i], kind: 'line', text: l.text, shown: monoHidden(l, i) ? null : l.text };
     });
-  const monoWindowAt = (c: { start: number; end: number }) => {
-    const at = run.index - c.start;
-    if (at >= 0 && at <= c.end - c.start) return at;
-    return Math.max(0, run.lines.slice(c.start, c.end + 1).findIndex((l) => l.type === 'dialogue'));
+  const monoWindowAt = (lines: ScriptLine[], start: number) => {
+    const at = run.index - start;
+    if (at >= 0 && at < lines.length) return at;
+    return Math.max(0, nextDialogue(lines, 0, lines.length - 1));
   };
   /** 긴 말풍선을 누르면 같은 말풍선의 다음 문장으로 — 받아쓰기가 없거나 말과 어긋날 때 손으로 옮긴다. 녹음은 끊지 않는다. */
   const nextMonoSentence = (end: number) => {
-    const index = run.lines.findIndex((l, i) => i > run.index && i <= end && l.type === 'dialogue');
+    const index = nextDialogue(run.lines, run.index + 1, end);
     if (index >= 0) play.send({ type: 'read_from', index });
   };
   const progress = progressOf(run);
@@ -744,46 +734,18 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
           // 대사 10줄씩 말풍선으로 끊어 지금 읽는 말풍선까지만 그린다 — 다 읽으면 다음 말풍선이 아래에 생기고, 지나간 건 흐리게 남는다(SOMA-934).
           monoChunks.filter((c) => c.start <= Math.max(run.index, run.startIndex)).map((c, ci, shown) => {
             const current = ci === shown.length - 1;
+            const chunk = run.lines.slice(c.start, c.end + 1);
             return (
               <View
                 key={run.lineIds[c.start]}
                 testID={current ? 'reading-mono-card' : undefined}
                 style={[styles.card, styles.cardMine, !current && styles.cardPast, current && monoLong && { height: longCardHeight(areaH) }]}
                 onLayout={current ? onMonoCardLayout : undefined}>
-                {current && (
-                <View style={styles.cardHead} testID="reading-card-head" onLayout={onHeadLayout}>
-                  <Text style={[styles.cardRole, styles.cardRoleMine]}>{t('reading.monologueRole', { role: myNames.join(', ') })}</Text>
-                  <View style={styles.cardHeadRight}>
-                    <View style={styles.chip}>
-                      {hold === 'tip' || paused || !state.listening ? (
-                        <Feather name={paused ? 'pause' : 'mic'} size={14} color={palette.blueDeep} />
-                      ) : (
-                        <ListeningBars />
-                      )}
-                      <Text style={[styles.chipText, styles.chipTextMine]}>
-                        {hold === 'tip' ? t('reading.chipBeforeStart') : paused ? t('reading.pause') : state.listening ? t('reading.monologueRecording') : t('reading.chipMicOpening')}
-                      </Text>
-                    </View>
-                    {hold !== 'tip' && (
-                      <Pressable onPress={openLineEdit} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('reading.lineEditTitle')} ph-label="reading_play_line_edit">
-                        <Feather name="edit-2" size={16} color={palette.blueDeep} />
-                      </Pressable>
-                    )}
-                  </View>
-                </View>
-                )}
+                {current && cardHead(t('reading.monologueRole', { role: myNames.join(', ') }))}
                 {current && monoLong ? (
-                  // 긴 말풍선(SOMA-1298) — 카드 높이를 묶고 읽는 문장 둘레만 보인다. 10줄 묶음·「다음 대사」는 그대로다.
-                  <SentenceWindow
-                    scrollRef={longScrollRef}
-                    items={monoWindowItems(c)}
-                    current={monoWindowAt(c)}
-                    follows={state.stt}
-                    fade={palette.blueSoft}
-                    onNext={() => nextMonoSentence(c.end)}
-                  />
+                  sentenceWindow(monoWindowItems(chunk, c.start), monoWindowAt(chunk, c.start), () => nextMonoSentence(c.end))
                 ) : (
-                  run.lines.slice(c.start, c.end + 1).map((l, k) => {
+                  chunk.map((l, k) => {
                     const i = c.start + k;
                     if (l.type !== 'dialogue') return <DirectionText key={run.lineIds[i]} line={l} />;
                     const now = i === run.index;
@@ -794,7 +756,7 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
                           monoItemY.current[i] = e.nativeEvent.layout.y;
                           if (current && now) followMonoLine();
                         }}>
-                        {hiddenOf(l) && i >= run.index && !(now && aid === 'original') ? (
+                        {monoHidden(l, i) ? (
                           <HiddenBars text={l.text} tone={now ? 'current' : 'past'} />
                         ) : (
                           <Text style={now ? styles.monoNow : styles.monoOther}>{l.text}</Text>
@@ -803,18 +765,11 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
                     );
                   })
                 )}
-                {current && hiddenOf(line) && aid !== 'original' && hold !== 'tip' && (
-                  <View style={styles.aidRow}>
-                    <Pressable style={styles.aidPill} onPress={() => play.send({ type: 'aid', aid: 'original' })}>
-                      <Feather name="eye" size={14} color={palette.blueDeep} />
-                      <Text style={styles.aidText}>{t('reading.showOriginal')}</Text>
-                    </Pressable>
-                  </View>
-                )}
+                {current && hiddenOf(line) && aid !== 'original' && hold !== 'tip' && aids}
                 {current && (
                   // 긴 말풍선 판정용 — 말풍선 문장을 모두 큰 글자로 펼쳤을 때의 높이. 읽는 문장이 옮겨도 판정이 흔들리지 않는다.
                   <MeasureBox testID="reading-mono-measure" onHeight={setMonoBodyH}>
-                    {run.lines.slice(c.start, c.end + 1).map((l, k) => {
+                    {chunk.map((l, k) => {
                       const i = c.start + k;
                       if (l.type !== 'dialogue') return <DirectionText key={run.lineIds[i]} line={l} />;
                       return hiddenOf(l) && i >= run.index ? <HiddenBars key={run.lineIds[i]} text={l.text} tone="past" /> : <Text key={run.lineIds[i]} style={styles.monoNow}>{l.text}</Text>;
@@ -842,54 +797,19 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
           </View>
         )}
 
-        {isDialogue && !monologue && !beatOn && (
+        {showCard && (
           <Animated.View
             testID="reading-line-card"
             style={[styles.card, myTurn ? styles.cardMine : aiReading ? styles.cardAiMine : styles.cardOther, lineLong && { height: longCardHeight(areaH) }, cardSwapStyle]}
             onLayout={(e) => (dialogueCardY.current = e.nativeEvent.layout.y)}>
-            <View style={styles.cardHead} testID="reading-card-head" onLayout={onHeadLayout}>
-              <Text style={[styles.cardRole, myTurn && styles.cardRoleMine]}>
-                {labelOf((line as DialogueLine).role)}
+            {cardHead(
+              <>
+                {labelOf(line.role)}
                 {myTurn ? ` · ${t('reading.myTurn')}` : aiReading ? ` · ${t('reading.aiMineReading')}` : ''}
-              </Text>
-              <View style={styles.cardHeadRight}>
-                <View style={styles.chip}>
-                  {chip.icon === 'bars' ? <ListeningBars /> : <Feather name={chip.icon} size={14} color={myTurn ? palette.blueDeep : palette.textMeta} />}
-                  <Text style={[styles.chipText, myTurn && styles.chipTextMine]}>{chip.label}</Text>
-                </View>
-                {hold !== 'tip' && (
-                  <Pressable onPress={openLineEdit} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('reading.lineEditTitle')} ph-label="reading_play_line_edit">
-                    <Feather name="edit-2" size={16} color={myTurn ? palette.blueDeep : palette.textMeta} />
-                  </Pressable>
-                )}
-              </View>
-            </View>
-            {lineLong ? (
-              <SentenceWindow
-                scrollRef={longScrollRef}
-                items={longItems}
-                current={longNow}
-                follows={myTurn && state.stt}
-                fade={myTurn ? palette.blueSoft : palette.bgSoft}
-                onNext={nextLongSentence}
-              />
-            ) : (
-              lineBody
+              </>,
             )}
-            {myTurn && hiddenOf(line) && !revealed && aid !== 'original' && (
-              <View style={styles.aidRow}>
-                {aid === 'none' && (
-                  <Pressable style={styles.aidPill} onPress={() => play.send({ type: 'aid', aid: 'first_word' })}>
-                    <Feather name="type" size={14} color={palette.blueDeep} />
-                    <Text style={styles.aidText}>{t('reading.firstWord')}</Text>
-                  </Pressable>
-                )}
-                <Pressable style={styles.aidPill} onPress={() => play.send({ type: 'aid', aid: 'original' })}>
-                  <Feather name="eye" size={14} color={palette.blueDeep} />
-                  <Text style={styles.aidText}>{t('reading.showOriginal')}</Text>
-                </Pressable>
-              </View>
-            )}
+            {lineLong ? sentenceWindow(longItems, longNow, nextLongSentence) : lineBody}
+            {myTurn && hiddenOf(line) && !revealed && aid !== 'original' && aids}
             {/* 긴 대사 판정용 — 대사를 통째로 펼쳤을 때의 높이(SOMA-1298). */}
             <MeasureBox testID="reading-line-measure" onHeight={setLineBodyH}>
               {lineBody}
@@ -897,7 +817,7 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
           </Animated.View>
         )}
 
-        {!monologue && isDialogue && myTurn && !beatOn && !handsFree && state.stt && (
+        {showCard && myTurn && !handsFree && state.stt && (
           <SaidBox play={play} />
         )}
       </ScrollView>
@@ -910,8 +830,6 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
       {!!hint && <Text style={styles.hint}>{hint}</Text>}
       {coach.mark === 'next' && <View style={styles.coachAboveControls}>{coachElement}</View>}
 
-      {/* 시작 전에는 아래 버튼 줄을 숨기되 자리는 남긴다 — 빼 버리면 대사 카드가 폰 아래 버튼 줄 밑으로 내려가 잘렸다(10/26). */}
-      <>
       {aiMineAvailable && hold !== 'tip' && (
         <View style={styles.aiMineRow}>
           <Chip
@@ -937,6 +855,7 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
           })}
         </View>
       )}
+      {/* 시작 전에도 버튼 자리는 남긴다. 빼면 대사 카드가 화면 아래로 밀린다. */}
       <View
         style={[styles.controls, { paddingBottom: insets.bottom + 12 }, hold === 'tip' && styles.controlsHidden]}
         pointerEvents={hold === 'tip' || controlsLocked ? 'none' : 'auto'}
@@ -966,9 +885,9 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
             {!monologue && (
               <Pressable
                 key="prev"
-                style={[styles.eyeBtn, !canGoBack(run) && styles.backBtnOff]}
+                style={[styles.eyeBtn, !hasPrevious && styles.backBtnOff]}
                 onPress={() => play.send({ type: 'back' })}
-                disabled={!canGoBack(run)}
+                disabled={!hasPrevious}
                 hitSlop={4}
                 accessibilityRole="button"
                 accessibilityLabel={t('reading.prev')}
@@ -989,7 +908,6 @@ function Play({ play, opened }: { play: PlayRunner; opened: SavedScript }) {
           </>
         )}
       </View>
-      </>
       {hold === 'tip' && (
         // 리딩 시작 전 — 자동 넘김 안내와 [시작]을 아래 조작 자리에 둔다(SOMA-839). 예전엔 화면을 어둡게 덮는 가운데 팝업이었는데
         // UX 가이드 「가운데 팝업은 되돌릴 수 없는 일에만」에 어긋나 화면 안 안내로 바꿨다(10/28). 대본 첫 줄이 가려지지 않는다.

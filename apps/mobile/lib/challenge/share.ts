@@ -1,7 +1,9 @@
+import { api } from '@/lib/api';
 import type { Schema } from '@/lib/api/schema';
 import { errorCode, isOfflineError } from '../api-request.ts';
 import { translate } from '../i18n.ts';
 import { entryShareUrl } from './deeplink.ts';
+import { downloadShareVideo, removeShareFile } from './share-files.ts';
 import type { EntryCard } from './types.ts';
 
 /**
@@ -13,7 +15,6 @@ import type { EntryCard } from './types.ts';
  *   남이 열면 「볼 수 없는 영상」이므로 보내지 않는다.
  * - 카카오톡은 카카오톡 공유(피드 카드: 그림·제목·대사 + 「영상 보기」 버튼)로 보낸다. 카카오톡이 없거나 이 기능이 없는
  *   빌드면 기기 공유 창(링크 문장)으로 대신 보낸다. 스레드는 웹 intent 주소로 보낸다.
- * 이 파일은 네이티브 모듈을 직접 부르지 않는다 — 실제 연결은 `share-native.ts` 가 `ShareDeps` 로 넣는다.
  */
 export type ShareTarget = 'instagram' | 'kakao' | 'threads' | 'copy' | 'more';
 
@@ -27,15 +28,11 @@ export const INSTAGRAM_STORE_URL = {
 
 export type ShareContext = Pick<EntryCard, 'is_mine' | 'published_at' | 'playback_url'>;
 
-export function isPublicEntry(entry: Pick<EntryCard, 'published_at'>): boolean {
-  return entry.published_at != null;
-}
-
 /** 시트에 보일 공유 대상. 시트의 순서(인스타, 카카오톡, 스레드, 링크 복사, 더 보기)를 지킨다. */
 export function shareTargets(entry: ShareContext): ShareTarget[] {
   const out: ShareTarget[] = [];
-  if (entry.is_mine && entry.playback_url) out.push('instagram');
-  if (isPublicEntry(entry)) out.push('kakao', 'threads', 'copy', 'more');
+  if (canSaveVideo(entry)) out.push('instagram');
+  if (entry.published_at != null) out.push('kakao', 'threads', 'copy', 'more');
   return out;
 }
 
@@ -46,7 +43,7 @@ export function canSaveVideo(entry: ShareContext): boolean {
 
 /** 시트를 열 만한 것이 하나라도 있는지. 없으면 시트 대신 안내만 한다. */
 export function hasShareOptions(entry: ShareContext): boolean {
-  return shareTargets(entry).length > 0 || canSaveVideo(entry);
+  return shareTargets(entry).length > 0;
 }
 
 export function shareText(authorName: string, line: string): string {
@@ -78,7 +75,7 @@ export function threadsIntentUrl(entry: Pick<EntryCard, 'id'>, authorName: strin
   return `https://www.threads.net/intent/post?text=${encodeURIComponent(shareMessage(entry, authorName, line))}`;
 }
 
-export type ShareFailureKind =
+type ShareFailureKind =
   | 'no_video'
   | 'too_large'
   | 'download_failed'
@@ -103,7 +100,7 @@ export function shareFailureMessage(kind: ShareFailureKind): string {
   return translate(`entryShare.fail.${kind}`);
 }
 
-export type StoryRoute = 'story' | 'store' | 'generic';
+type StoryRoute = 'story' | 'store' | 'generic';
 
 /** 인스타 스토리 길 결정: 설치돼 있으면 스토리, 없으면 스토어(스토어 주소가 있을 때), 아니면 일반 공유. */
 export function storyRoute(opts: { installed: boolean; storeUrl: string | null }): StoryRoute {
@@ -111,24 +108,17 @@ export function storyRoute(opts: { installed: boolean; storeUrl: string | null }
   return opts.storeUrl ? 'store' : 'generic';
 }
 
-export type VideoDeps = {
-  /** 재생 주소의 영상을 기기 임시 폴더로 받는다. */
-  download: (url: string) => Promise<{ uri: string; size: number | null }>;
-  /** 받은 임시 파일을 지운다(실패해도 무시). */
-  remove?: (uri: string) => void;
-};
-
 /** 공유·저장에 쓸 영상을 로컬 파일로 준비한다. 주소가 없으면 no_video, 너무 크면 too_large(파일은 지운다). */
-export async function prepareVideoFile(entry: Pick<EntryCard, 'playback_url'>, deps: VideoDeps): Promise<string> {
+export async function prepareVideoFile(entry: Pick<EntryCard, 'playback_url'>): Promise<string> {
   if (!entry.playback_url) throw new ShareError('no_video');
-  let file: { uri: string; size: number | null };
+  let file;
   try {
-    file = await deps.download(entry.playback_url);
+    file = await downloadShareVideo(entry.playback_url);
   } catch {
     throw new ShareError('download_failed');
   }
   if (file.size != null && file.size > STORY_VIDEO_MAX_BYTES) {
-    deps.remove?.(file.uri);
+    removeShareFile(file.uri);
     throw new ShareError('too_large');
   }
   return file.uri;
@@ -156,28 +146,9 @@ export function isMosaicNotReady(error: unknown): boolean {
   return errorCode(error) === 'mosaic_not_ready';
 }
 
-/** 서버 응답(ChallengeEntryShareFrameVideo). */
-export type ShareFrameVideo = Schema<'ChallengeEntryShareFrameVideo'>;
-/** 서버 응답(ChallengeEntryShareFramePreview). */
-export type ShareFramePreview = Schema<'ChallengeEntryShareFramePreview'>;
-
-/** 프레임 고르기는 영상이 나가는 길(인스타 스토리·영상 저장)이 열릴 때만 보인다. */
-export function canPickFrame(entry: ShareContext): boolean {
-  return canSaveVideo(entry);
-}
-
 export function frameLabel(frame: ShareFrame): string {
   return translate(`entryShare.frames.${frame}`);
 }
-
-export type FrameDeps = VideoDeps & {
-  /** 프레임 영상을 요청한다(서버가 만들고 있으면 rendering). */
-  requestFrame: (entryId: string, frame: Exclude<ShareFrame, 'none'>) => Promise<ShareFrameVideo>;
-  /** 다시 묻기 전에 기다린다. */
-  wait: (ms: number) => Promise<void>;
-  /** 지금 시각(밀리초). 기다리는 한도를 잰다. */
-  now: () => number;
-};
 
 /**
  * 공유·저장에 쓸 영상을 로컬 파일로 준비한다. 「없음」이면 재생 주소 그대로(prepareVideoFile), 프레임을 골랐으면 서버의
@@ -187,26 +158,25 @@ export type FrameDeps = VideoDeps & {
 export async function prepareShareFile(
   entry: Pick<EntryCard, 'id' | 'playback_url'>,
   frame: ShareFrame,
-  deps: FrameDeps,
+  isOpen: () => boolean,
 ): Promise<string> {
-  if (frame === 'none') return prepareVideoFile(entry, deps);
+  if (frame === 'none') return prepareVideoFile(entry);
   if (!entry.playback_url) throw new ShareError('no_video');
-  const until = deps.now() + FRAME_WAIT_MS;
-  let url: string | null = null;
-  while (url == null) {
-    let video: ShareFrameVideo;
+  const until = Date.now() + FRAME_WAIT_MS;
+  for (;;) {
+    let video: Schema<'ChallengeEntryShareFrameVideo'>;
     try {
-      video = await deps.requestFrame(entry.id, frame);
+      video = await api.requestShareFrame(entry.id, frame);
     } catch (e) {
       if (isMosaicNotReady(e)) throw new ShareError('mosaic_not_ready');
       // 연결이 잠깐 끊겨도 서버는 계속 만든다 — 한도 안에서 다시 묻는다.
       if (!isOfflineError(e)) throw new ShareError('frame_failed');
       video = { status: 'rendering', video_url: null };
     }
-    if (video.status === 'ready' && video.video_url) url = video.video_url;
-    else if (video.status === 'failed') throw new ShareError('frame_failed');
-    else if (deps.now() >= until) throw new ShareError('frame_failed');
-    else await deps.wait(FRAME_POLL_MS);
+    if (video.status === 'ready' && video.video_url) return prepareVideoFile({ playback_url: video.video_url });
+    if (video.status === 'failed' || Date.now() >= until) throw new ShareError('frame_failed');
+    await new Promise<void>((resolve, reject) =>
+      setTimeout(() => (isOpen() ? resolve() : reject(new Error('closed'))), FRAME_POLL_MS),
+    );
   }
-  return prepareVideoFile({ playback_url: url }, deps);
 }

@@ -1,5 +1,4 @@
 import type { Schema } from '@/lib/api/schema';
-import type { components } from '../api/v2-schema';
 import type { CoachPurpose } from '../practice/types.ts';
 
 /**

@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  configureScriptTransport,
+import { memoryStorage, stubModules } from './helpers/stub-modules.mjs';
+
+const storage = memoryStorage();
+globalThis.readingStorage = storage;
+stubModules({
+  '../device-storage.ts': 'export const deviceStorage = () => globalThis.readingStorage;',
+  '../account-files': 'export async function deleteSpeechFilesOfScript() {}',
+  './recording-runner': 'export async function flushRecordingUploads() {}',
+});
+
+const {
   deleteScript,
   deleteScriptLine,
   editScriptLine,
@@ -16,7 +25,7 @@ import {
   toSavedScript,
   updateCurrent,
   updateScriptMeta,
-} from '../lib/reading/store.ts';
+} = await import('../lib/reading/store.ts');
 
 /** 서버가 나눠 저장한 대본의 줄(저장 본문 모양). */
 const BODY = {
@@ -68,21 +77,14 @@ function fakeServer() {
     created_at: 'now',
     updated_at: 'now',
   });
-  const transport = {
-    list: async (q) => {
-      state.calls.push(['list', q]);
-      const scripts = [...state.scripts.values()].map((d) => ({
-        id: d.id, title: d.title, my_character_names: [], dialogue_count: 0, recording_count: 0, last_activity_at: null, status: 'no_cast', updated_at: 'now',
-      }));
-      return { scripts, total_count: scripts.length, in_progress_count: 0 };
-    },
-    get: async (id) => {
+  const api = {
+    getReadingScript: async (id) => {
       state.calls.push(['get', id]);
       const d = state.scripts.get(id);
       if (!d) throw new Error('404');
       return d;
     },
-    patch: async (id, body) => {
+    updateReadingScript: async (id, body) => {
       state.calls.push(['patch', id, body]);
       const d = state.scripts.get(id);
       const next = {
@@ -96,7 +98,7 @@ function fakeServer() {
       state.scripts.set(id, next);
       return next;
     },
-    patchLine: async (id, lineId, body) => {
+    updateReadingScriptLine: async (id, lineId, body) => {
       state.calls.push(['patchLine', id, lineId, body]);
       const d = state.scripts.get(id);
       const next = {
@@ -115,14 +117,14 @@ function fakeServer() {
       state.scripts.set(id, next);
       return next;
     },
-    deleteLine: async (id, lineId) => {
+    deleteReadingScriptLine: async (id, lineId) => {
       state.calls.push(['deleteLine', id, lineId]);
       const d = state.scripts.get(id);
       const next = { ...d, lines: d.lines.filter((l) => l.id !== lineId) };
       state.scripts.set(id, next);
       return next;
     },
-    splitLine: async (id, lineId, body) => {
+    splitReadingScriptLine: async (id, lineId, body) => {
       state.calls.push(['splitLine', id, lineId, body]);
       const d = state.scripts.get(id);
       const lines = d.lines.flatMap((l) =>
@@ -132,7 +134,7 @@ function fakeServer() {
       state.scripts.set(id, next);
       return next;
     },
-    insertLineAfter: async (id, lineId, body) => {
+    insertReadingScriptLineAfter: async (id, lineId, body) => {
       state.calls.push(['insertLineAfter', id, lineId, body]);
       const d = state.scripts.get(id);
       const at = d.lines.findIndex((l) => l.id === lineId);
@@ -142,7 +144,7 @@ function fakeServer() {
       state.scripts.set(id, next);
       return next;
     },
-    remove: async (id) => {
+    deleteReadingScript: async (id) => {
       state.calls.push(['delete', id]);
       state.scripts.delete(id);
     },
@@ -152,17 +154,20 @@ function fakeServer() {
     state.scripts.set(detail.id, detail);
     return detail;
   };
-  return { state, transport, seed };
+  globalThis.require = (id) => {
+    assert.equal(id, '../api');
+    return { api };
+  };
+  return { state, seed };
 }
 
 test.beforeEach(() => {
   resetReadingState();
-  configureScriptTransport(null);
+  storage.values.clear();
 });
 
 test('reading.script: 서버 상세를 화면 모양으로 — 줄은 배역 이름으로, 지문·장면은 배역 없이', async () => {
-  const { transport, seed } = fakeServer();
-  configureScriptTransport(transport);
+  const { seed } = fakeServer();
   const saved = await loadIntoCurrent(seed().id);
 
   assert.deepEqual(saved.roles, ['윤서', '태오']);
@@ -175,8 +180,7 @@ test('reading.script: 서버 상세를 화면 모양으로 — 줄은 배역 이
 });
 
 test('reading.script: 제목·배역 이름 수정은 제목과 배역(id·이름)만 보내고 줄은 보내지 않는다', async () => {
-  const { state, transport, seed } = fakeServer();
-  configureScriptTransport(transport);
+  const { state, seed } = fakeServer();
   const saved = await loadIntoCurrent(seed().id);
 
   const updated = await updateScriptMeta(saved.id, { title: '옥상', characters: [{ id: saved.characters[1].id, name: '태오(형)' }] });
@@ -192,8 +196,7 @@ test('reading.script: 제목·배역 이름 수정은 제목과 배역(id·이�
 });
 
 test('reading.script: 대본을 지우면 서버에 삭제를 보내고 현재 대본을 비운다', async () => {
-  const { state, transport, seed } = fakeServer();
-  configureScriptTransport(transport);
+  const { state, seed } = fakeServer();
   const saved = await loadIntoCurrent(seed().id);
 
   await deleteScript(saved.id);
@@ -204,8 +207,7 @@ test('reading.script: 대본을 지우면 서버에 삭제를 보내고 현재 �
 });
 
 test('reading.script: 목록에서 연 대본은 서버 상세로 현재 대본이 되고 내 배역 판정이 된다', async () => {
-  const { transport, seed } = fakeServer();
-  configureScriptTransport(transport);
+  const { seed } = fakeServer();
   const saved = seed();
   assert.equal(getCurrent(), null);
 
@@ -217,8 +219,7 @@ test('reading.script: 목록에서 연 대본은 서버 상세로 현재 대본�
 });
 
 test('reading.cast: 현재 대본을 다시 읽으면 기기 설정은 남기고, 읽는 사이 고쳤거나 바뀐 대본은 덮지 않는다', async () => {
-  const { transport, seed } = fakeServer();
-  configureScriptTransport(transport);
+  const { seed } = fakeServer();
   assert.equal(await refreshCurrent(), null);
   await loadIntoCurrent(seed().id);
   await updateCurrent({ maskMode: 'mine' });
@@ -248,8 +249,7 @@ test('reading.script: toSavedScript 는 기기 설정(가리기·내 배역)을 
 });
 
 test('reading.script(SOMA-785): 줄 지우기·나누기는 그 줄 id 로 보내고 현재 대본을 서버가 돌려준 대본으로 바꾼다', async () => {
-  const { state, transport, seed } = fakeServer();
-  configureScriptTransport(transport);
+  const { state, seed } = fakeServer();
   const saved = await loadIntoCurrent(seed().id);
   const target = saved.lineIds[1];
 
@@ -266,8 +266,7 @@ test('reading.script(SOMA-785): 줄 지우기·나누기는 그 줄 id 로 보�
 });
 
 test('reading.script(SOMA-816): 아래에 추가는 고른 줄 id 로 보내고, 지문이면 배역 없이 보내며, 현재 대본을 서버가 돌려준 대본으로 바꾼다', async () => {
-  const { state, transport, seed } = fakeServer();
-  configureScriptTransport(transport);
+  const { state, seed } = fakeServer();
   const saved = await loadIntoCurrent(seed().id);
   const target = saved.lineIds[1];
   const who = saved.characters[0].id;
@@ -284,8 +283,7 @@ test('reading.script(SOMA-816): 아래에 추가는 고른 줄 id 로 보내고,
 });
 
 test('reading.script(SOMA-669): 줄 고치기는 그 줄 id 로 바꾼 항목만 보내고, 현재 대본의 줄·배역·대사 수가 고친 대로 바뀐다', async () => {
-  const { state, transport, seed } = fakeServer();
-  configureScriptTransport(transport);
+  const { state, seed } = fakeServer();
   const saved = await loadIntoCurrent(seed().id);
   const direction = saved.lineIds[3];
 

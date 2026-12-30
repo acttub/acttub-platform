@@ -2,7 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { runTask } from '@/lib/run-task';
+import { useScriptSave } from '@/components/reading/use-save';
 import { DialogButtons, DialogCard, DialogModal } from '@/components/ui/dialog';
 import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
@@ -22,30 +22,21 @@ export function TitleEditDialog({
   onClose: (saved: boolean) => void;
 }) {
   const [title, setTitle] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { busy, error: failed, setError, save } = useScriptSave(() => true);
 
   useEffect(() => {
     setTitle(script?.title ?? '');
-    setFailed(false);
-  }, [script]);
+    setError(null);
+  }, [script, setError]);
 
   if (!script) return null;
   const next = title.trim() || t('reading.untitled');
   const changed = next !== script.title;
 
-  const save = async () => {
-    setBusy(true);
-    setFailed(false);
-    await runTask(
-      async () => {
-        await updateScriptMeta(script.id, { title: next });
-        onClose(true);
-      },
-      () => setFailed(true),
-      () => setBusy(false),
-    );
-  };
+  const submit = () => save(async () => {
+    await updateScriptMeta(script.id, { title: next });
+    onClose(true);
+  });
 
   return (
     <DialogModal onRequestClose={() => onClose(false)} onBackdropPress={() => !busy && onClose(false)} backdropTestID="title-edit-backdrop">
@@ -70,7 +61,7 @@ export function TitleEditDialog({
           cancelLabel={t('common.cancel')}
           onCancel={() => onClose(false)}
           confirmLabel={t('common.save')}
-          onConfirm={() => void save()}
+          onConfirm={() => void submit()}
           confirmDisabled={!changed}
           busy={busy}
           busyLabel={t('loadingText.saving')}

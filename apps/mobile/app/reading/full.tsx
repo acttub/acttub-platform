@@ -11,8 +11,8 @@ import { LineSplitSheet } from '@/components/line-split-sheet';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { classifyUnprocessable } from '@/lib/api-request';
-import type { LineDraft } from '@/lib/reading/line-edit';
-import { deleteScriptLine, getCurrent, isMyRole, type SavedScript } from '@/lib/reading/store';
+import { useLineEditor } from '@/components/reading/use-save';
+import { deleteScriptLine, isMyRole } from '@/lib/reading/store';
 import { translate as t } from '@/lib/i18n';
 import { isMonologue } from '@/lib/reading/monologue';
 import { lineGroups, type LineGroup } from '@/lib/reading/line-groups';
@@ -35,27 +35,21 @@ const DELETE_REFUSED: Record<string, string> = {
  */
 export default function ReadingFull() {
   const router = useRouter();
-  const [script, setScript] = useState<SavedScript | null>(getCurrent);
-  const [editing, setEditing] = useState<{ index: number; draft: LineDraft } | null>(null);
+  const editing = useLineEditor();
   const [splitting, setSplitting] = useState<number | null>(null);
   /** 아래에 대사를 추가하려고 고른 줄(SOMA-816). 그 줄 바로 아래에 빈 칸이 열린다. */
   const [inserting, setInserting] = useState<number | null>(null);
   const { sheet, confirm, alert, dialog } = useAppDialog();
 
-  if (!script) return <ReadingNoScript />;
-
-  const openEditor = (index: number) => {
-    const line = script.lines[index];
-    const characterId = line.type === 'dialogue' ? script.characters.find((c) => c.name === line.role)?.id ?? null : null;
-    setEditing({ index, draft: { kind: line.type, characterId, text: line.text } });
-  };
+  if (!editing) return <ReadingNoScript />;
+  const { script, reload, characterIdAt, openEditor, closeAfterSave, editor } = editing;
 
   const removeLine = async (index: number) => {
     const ok = await confirm({ title: t('reading.lineDeleteTitle'), message: t('reading.lineDeleteBody'), confirmLabel: t('reading.lineDeleteConfirm'), destructive: true });
     if (!ok) return;
     try {
       await deleteScriptLine(script.id, script.lineIds[index]);
-      setScript(getCurrent());
+      reload();
     } catch (e) {
       const kind = classifyUnprocessable(e);
       const key = kind?.kind === 'reason' ? DELETE_REFUSED[kind.code] : undefined;
@@ -89,12 +83,6 @@ export default function ReadingFull() {
     });
   };
 
-  /** 고른 줄이 대사면 그 배역의 id(처음 고르는 말하는 쪽을 정한다). */
-  const insertAnchorCharacterId = (index: number) => {
-    const line = script.lines[index];
-    return line.type === 'dialogue' ? script.characters.find((c) => c.name === line.role)?.id ?? null : null;
-  };
-
   const monologue = isMonologue(script.characters);
   const singleLine = script.lines.filter((l) => l.type === 'dialogue').length === 1;
   /** 줄 하나 — 묶인 대사(SOMA-806) 안에서도 줄마다 눌러 메뉴를 연다. */
@@ -112,12 +100,9 @@ export default function ReadingFull() {
         <LineInsertCard
           scriptId={script.id}
           lineId={script.lineIds[i]}
-          lineCharacterId={insertAnchorCharacterId(i)}
+          lineCharacterId={characterIdAt(i)}
           characters={script.characters}
-          onClose={(saved) => {
-            setInserting(null);
-            if (saved) setScript(getCurrent());
-          }}
+          onClose={closeAfterSave(() => setInserting(null))}
         />
       )}
     </View>
@@ -163,24 +148,12 @@ export default function ReadingFull() {
         }
         renderItem={({ item }) => <View style={styles.group}>{group(item)}</View>}
       />
-      <LineEditSheet
-        scriptId={script.id}
-        lineId={editing ? script.lineIds[editing.index] ?? null : null}
-        original={editing?.draft ?? null}
-        characters={script.characters}
-        onClose={(saved) => {
-          setEditing(null);
-          if (saved) setScript(getCurrent());
-        }}
-      />
+      <LineEditSheet {...editor} />
       <LineSplitSheet
         scriptId={script.id}
         lineId={splitting === null ? null : script.lineIds[splitting] ?? null}
         text={splitting === null ? null : script.lines[splitting]?.text ?? null}
-        onClose={(saved) => {
-          setSplitting(null);
-          if (saved) setScript(getCurrent());
-        }}
+        onClose={closeAfterSave(() => setSplitting(null))}
       />
       {dialog}
     </>

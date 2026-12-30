@@ -4,6 +4,7 @@ import { AppState, Dimensions, Keyboard, Linking, Platform, ScrollView, TextInpu
 import ReadingRange from '@/app/reading/range';
 import { micPermissionState, requestMicPermission } from '@/hooks/use-reading-mic';
 import { ApiError } from '@/lib/api-request';
+import * as requestIds from '@/lib/request-id';
 import { getCurrent, getCurrentSession, resetReadingState, updateCurrent } from '@/lib/reading/store';
 import { isFirstReadingSession } from '@/lib/reading/first-reading';
 import * as engine from '@/lib/reading/tts/engine';
@@ -407,6 +408,27 @@ test.each([
   expect(screen.getByText(message)).toBeOnTheScreen();
   expect(mockRouter.replace).not.toHaveBeenCalled();
   expect(startButton(5)).toBeOnTheScreen();
+});
+
+test('배역을 고르고 회차 시작을 재시도해도 요청 번호는 처음 한 번만 만든다', async () => {
+  const makeId = jest.spyOn(requestIds, 'newRequestId');
+  try {
+    const server = await show();
+    server.startSession.mockRejectedValueOnce(new ApiError(503, '잠시 뒤 다시 시도해 주세요.'));
+    await fireEvent.press(screen.getByText('민재'));
+    await fireEvent.press(startButton(5));
+    await fireEvent.press(await screen.findByText('확인'));
+    await fireEvent.press(startButton(5));
+
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/reading/play'));
+    expect(makeId).toHaveBeenCalledTimes(1);
+    const body = expect.objectContaining({ request_id: makeId.mock.results[0].value });
+    expect(server.startSession).toHaveBeenCalledTimes(2);
+    expect(server.startSession).toHaveBeenNthCalledWith(1, 's1', body);
+    expect(server.startSession).toHaveBeenNthCalledWith(2, 's1', body);
+  } finally {
+    makeId.mockRestore();
+  }
 });
 
 test('시작 요청 중에는 「시작하는 중」으로 바꾸고 다시 누를 수 없다', async () => {

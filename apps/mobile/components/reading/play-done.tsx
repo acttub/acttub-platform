@@ -26,15 +26,15 @@ import { translate as t } from '@/lib/i18n';
 import { buildRecentActivity } from '@/lib/practice-activity';
 import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 import { setContinueOrigin } from '@/lib/practice/session-state';
-import type { monologueResults } from '@/lib/reading/monologue';
+import type { PlayState } from '@/lib/reading/play-state';
 import { coversWholeScript, pickNextStep } from '@/lib/reading/next-step';
 import { onRecordingQueueChange, pendingRecordingUploads, retryRecordingUploads } from '@/lib/reading/recording-runner';
 import { readingCoachScene, wrapUpProgress } from '@/lib/reading/redesign-748';
 import { sceneLabelAt } from '@/lib/reading/scenes';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import { buildStartBody } from '@/lib/reading/session-plan';
-import { readDialogueCount, type DifferentView } from '@/lib/reading/session-results';
-import { mmss, type RunState } from '@/lib/reading/session-run';
+import { readDialogueCount } from '@/lib/reading/session-results';
+import { mmss } from '@/lib/reading/session-run';
 import { setCurrentSession, startSession, type MaskMode, type SavedScript } from '@/lib/reading/store';
 import type { SessionDetail } from '@/lib/reading/types';
 import { newRequestId } from '@/lib/request-id';
@@ -48,23 +48,12 @@ const NOT_COUNTED_POSE: MascotPose = 'flat';
 const FIRST_DONE_POSE: MascotPose = 'jump';
 
 /** 리딩을 끝낸 화면(R9.23) — 세지 않은 회차 · 첫 리딩 · 독백 · 그 밖의 넷 가운데 하나를 그린다. */
-export function ReadingDone({ run, session, script, myNames, maskMode, monologue, listenAll, handsFree, compares, monoResult, different, completed, stoppedEarly, first, firstStopped, showFullScreenAd }: {
-  run: RunState;
+export function ReadingDone({ state, session, script, myNames, maskMode, first, firstStopped, showFullScreenAd }: {
+  state: PlayState;
   session: SessionDetail;
   script: SavedScript;
   myNames: string[];
   maskMode: MaskMode;
-  monologue: boolean;
-  listenAll: boolean;
-  handsFree: boolean;
-  /** 받아쓰기를 쓴 회차라 말한 것을 원문과 비교한다. */
-  compares: boolean;
-  monoResult: ReturnType<typeof monologueResults> | null;
-  different: DifferentView;
-  /** 연습으로 센 회차 — 내 대사를 한 줄도 못 읽고 그만두면 세지 않는다(10/29). */
-  completed: boolean;
-  /** 멈춘 채 「그만하기」로 끝냈다. */
-  stoppedEarly: boolean;
   /** 첫 리딩이다. */
   first: boolean;
   /** 첫 리딩의 「그만 읽기」로 끝냈다. */
@@ -72,6 +61,11 @@ export function ReadingDone({ run, session, script, myNames, maskMode, monologue
   /** 첫 사용자인지를 리딩을 시작할 때 붙잡아 두는 훅이라 실행 화면이 넘겨 준다. */
   showFullScreenAd: ReturnType<typeof useFullScreenAd>;
 }) {
+  const { run, rules, stt: compares, monoResult, different, ended } = state;
+  const { monologue, listenAll } = rules;
+  const listenOnly = listenAll || rules.advance === 'timed';
+  const completed = !!ended?.counted;
+  const stoppedEarly = !!ended?.early;
   const router = useRouter();
   const { alert, dialog } = useAppDialog();
   // 대본을 끝까지 읽으면 앱 평가를 묻는다(7일 간격·최대 3번, SOMA-494).
@@ -190,39 +184,37 @@ export function ReadingDone({ run, session, script, myNames, maskMode, monologue
   const note = (text: string, icon?: 'info' | 'wifi-off') => <InfoBanner body={text} icon={icon} />;
   const rating = completed && <ReadingRating sessionId={session.id} onInputFocus={liftRatingInput} />;
   // 발음 보고서는 녹음한 회차에만 — 자동 넘김·듣기만은 녹음이 없어 「읽은 줄이 없어요」만 나온다(11/2 QA).
-  const recorded = !listenAll && !handsFree && session.record !== false;
+  const recorded = !listenOnly && session.record !== false;
   const reportRow = completed && recorded ? <ReadingAfterCard sessionId={session.id} ready={pendingUploads === 0} part="report" /> : null;
   // 게시판으로 이어 주기(SOMA-1054) — 센 회차에만, 코칭 카드 아래. 회원이 아니면 줄이 그려지지 않는다.
   const communityRows = completed && (
     <CommunityPromptRows
       input={{
         work: script.title,
-        role: listenAll ? null : myNames.join(', '),
+        role: listenAll ? null : roles,
         scene: sceneLabelAt({ title: script.title, scenes: script.scenes, lineIds: run.lineIds, index: run.startIndex }, t),
       }}
     />
   );
 
-  if (!completed && !firstStopped) {
-    return (
-      <>
-        <DoneScreen mascot={MASCOT_IMG[NOT_COUNTED_POSE]} mascotMotion="none" title={t('reading.notCountedTitle')} onHome={goHome} homeDisabled={doneLocked} footer={readAgainButton}>
-          <View style={styles.doneBody}>
-            <View style={styles.doneHead}>
-              <Text style={styles.doneDesc}>{t('reading.notCountedBody')}</Text>
-              <Text style={styles.doneDesc}>{script.title}</Text>
-            </View>
-            {summary(`${roles} · ${mmss(run.elapsedMs)}`)}
-            {otherScript}
-            {ratingCard}
-          </View>
-        </DoneScreen>
-        {dialog}
-      </>
-    );
-  }
-  if (first) {
-    const total = wrapUpProgress(run.lines, run.endIndex).total;
+  const time = mmss(run.elapsedMs);
+  const titleAndTime = `${roles} · ${time}`;
+  const head = (description?: string) => (
+    <View style={styles.doneHead}>
+      {description && <Text style={styles.doneDesc}>{description}</Text>}
+      <Text style={styles.doneDesc}>{script.title}</Text>
+    </View>
+  );
+
+  // 세지 않은 회차는 첫 리딩이어도 이쪽이다. 다만 첫 리딩의 「그만 읽기」는 첫 리딩 요약을 보인다.
+  const notCounted = !completed && !firstStopped;
+  if (notCounted || first) {
+    const finished = completed && !stoppedEarly;
+    const meta = notCounted ? titleAndTime : t('reading.firstDoneMeta', {
+      roles,
+      total: wrapUpProgress(run.lines, run.endIndex).total,
+      count: readDialogueCount(run.lines, run.startIndex, run.endIndex),
+    });
     // 첫 연습으로 센 회차(끝까지 갔거나 멈췄어도 내 대사를 읽은 회차)면 첫 사용자를 벗어난 것이다. 홈에 가기 전에 여기서
     // 불꽃을 먼저 보여 준다 — 전에는 끝 → 첫 사용자 홈 → 기존 홈 → 불꽃 순서로 바뀌어 어색했다(11/2 폰 QA).
     // 이미 불꽃을 본 계정(마지막으로 본 연속일이 있음)은 홈이 규칙대로 축하한다.
@@ -235,12 +227,18 @@ export function ReadingDone({ run, session, script, myNames, maskMode, monologue
     };
     return (
       <>
-        <DoneScreen mascot={MASCOT_IMG[FIRST_DONE_POSE]} mascotMotion={completed ? 'celebrate' : 'none'} title={t(completed && !stoppedEarly ? 'reading.firstDoneTitle' : 'reading.firstStopTitle')} scriptName={script.title} onHome={() => void homeAfterFirst()} homeDisabled={doneLocked} footer={readAgainButton}>
+        <DoneScreen
+          mascot={MASCOT_IMG[notCounted ? NOT_COUNTED_POSE : FIRST_DONE_POSE]}
+          mascotMotion={completed ? 'celebrate' : 'none'}
+          title={t(notCounted ? 'reading.notCountedTitle' : finished ? 'reading.firstDoneTitle' : 'reading.firstStopTitle')}
+          scriptName={notCounted ? undefined : script.title}
+          onHome={notCounted ? goHome : () => void homeAfterFirst()}
+          homeDisabled={doneLocked}
+          footer={readAgainButton}
+        >
           <View style={styles.doneBody}>
-            {summary(
-              t('reading.firstDoneMeta', { roles, total, count: readDialogueCount(run.lines, run.startIndex, run.endIndex) }),
-              completed && !stoppedEarly ? nextStep : null,
-            )}
+            {notCounted && head(t('reading.notCountedBody'))}
+            {summary(meta, finished ? nextStep : null)}
             {otherScript}
             {ratingCard}
           </View>
@@ -260,112 +258,107 @@ export function ReadingDone({ run, session, script, myNames, maskMode, monologue
       </>
     );
   }
-  if (monologue) {
-    const compared = compares && !!monoResult;
-    const total = monoResult?.rows.length ?? 0;
-    // 한 문장도 못 받아썼으면 축하 대신 소리를 못 들었다고 말한다(SOMA-1235, 12/9 폰 QA).
-    const noneHeard = compared && total > 0 && monoResult!.missed === total;
-    const statusLabel = { read: t('reading.monologueStatusRead'), missed: t('reading.monologueStatusMissed'), different: t('reading.monologueStatusDifferent') };
-    return (
-      <>
-        <DoneScreen mascot={MASCOT_IMG[noneHeard ? NOT_COUNTED_POSE : donePose]} mascotMotion={noneHeard ? 'none' : undefined} title={t(noneHeard ? 'reading.monologueNoneHeardTitle' : 'reading.monologueDoneTitle')} onHome={goHome} homeDisabled={doneLocked} mascotTop scrollRef={scrollRef} footer={<>{reportRow}{readAgainButton}</>}>
-          <View style={styles.doneBody}>
-            <View style={styles.doneHead}>
-              {compared && (
-                <Text style={styles.doneDesc}>
-                  {monoResult!.missed > 0 ? t('reading.monologueMissed', { total, count: monoResult!.missed }) : t('reading.monologueAllRead', { total })}
-                </Text>
-              )}
-              <Text style={styles.doneDesc}>{script.title}</Text>
+
+  const mono = monologue && compares ? monoResult : null;
+  const total = mono?.rows.length ?? 0;
+  // 독백에서 한 문장도 못 받아썼으면 축하 대신 소리를 못 들었다고 말한다(SOMA-1235).
+  const noneHeard = total > 0 && mono?.missed === total;
+  const listened = !monologue && listenOnly;
+  const meta = monologue ? titleAndTime : t('reading.doneLineStats', {
+    roles, time, count: readDialogueCount(run.lines, run.startIndex, run.endIndex),
+  });
+
+  let comparison: ReactNode = null;
+  if (listened) comparison = note(t('reading.listenDoneNote'), 'info');
+  else if (!compares || (monologue && !mono)) comparison = note(t('reading.noSttNote'), 'info');
+  else if (mono) {
+    const statusLabel = {
+      read: t('reading.monologueStatusRead'),
+      missed: t('reading.monologueStatusMissed'),
+      different: t('reading.monologueStatusDifferent'),
+    };
+    comparison = (
+      <View style={styles.resultCard}>
+        {mono.rows.map((r, k) => {
+          const style = [styles.monoRow, k < total - 1 && styles.monoDivider];
+          const sentence = <Text style={styles.monoRowText}>{`${k + 1}. ${r.text}`}</Text>;
+          return r.status === 'missed' ? (
+            <Pressable
+              key={r.lineId}
+              style={style}
+              onPress={() => void readAgain(r.lineId)}
+              disabled={busy}
+              accessibilityRole="button"
+              ph-label="reading_monologue_retry_from">
+              {sentence}
+              <Text style={styles.monoTagMissed}>{`${statusLabel.missed} · ${t('reading.monologueRetryFrom')}`}</Text>
+            </Pressable>
+          ) : (
+            <View key={r.lineId} style={style}>
+              {sentence}
+              <Text style={styles.monoTag}>{statusLabel[r.status]}</Text>
             </View>
-            {summary(`${roles} · ${mmss(run.elapsedMs)}`, completed ? nextStep : null)}
-            {otherScript}
-            {completed && (
-              <>
-                <ReadingAfterCard sessionId={session.id} ready={pendingUploads === 0} part="coach" />
-                <Button
-                  size="md"
-                  label={t('reading.recordForCoach')}
-                  icon={<Feather name="video" size={16} color={palette.onAccent} />}
-                  onPress={toCoach}
-                  disabled={doneLocked}
-                  style={styles.doneCoach}
-                />
-              </>
-            )}
-            {communityRows}
-            {!compared ? (
-              note(t('reading.noSttNote'), 'info')
-            ) : (
-              <View style={styles.resultCard}>
-                {monoResult!.rows.map((r, k) =>
-                  r.status === 'missed' ? (
-                    <Pressable
-                      key={r.lineId}
-                      style={[styles.monoRow, k < total - 1 && styles.monoDivider]}
-                      onPress={() => void readAgain(r.lineId)}
-                      disabled={busy}
-                      accessibilityRole="button"
-                      ph-label="reading_monologue_retry_from">
-                      <Text style={styles.monoRowText}>{`${k + 1}. ${r.text}`}</Text>
-                      <Text style={styles.monoTagMissed}>{`${statusLabel.missed} · ${t('reading.monologueRetryFrom')}`}</Text>
-                    </Pressable>
-                  ) : (
-                    <View key={r.lineId} style={[styles.monoRow, k < total - 1 && styles.monoDivider]}>
-                      <Text style={styles.monoRowText}>{`${k + 1}. ${r.text}`}</Text>
-                      <Text style={styles.monoTag}>{statusLabel[r.status]}</Text>
-                    </View>
-                  ),
-                )}
-              </View>
-            )}
-            {rating}
-            {ratingCard}
-            {completed && <InviteShareRow />}
+          );
+        })}
+      </View>
+    );
+  } else if (different.kind === 'waiting') comparison = note(t('reading.differentWaiting'));
+  else if (different.kind === 'later') comparison = note(t('reading.differentLater'), 'wifi-off');
+  else if (different.kind === 'ready' && different.lines.length > 0) {
+    const textOf = (lineId: string) => run.lines[run.lineIds.indexOf(lineId)]?.text ?? '';
+    comparison = (
+      <View style={styles.resultCard}>
+        <View style={styles.diffHead}>
+          <Text style={styles.diffTitle}>{t('reading.differentTitle')}</Text>
+          <Text style={styles.diffCount}>{t('reading.differentCount', { count: different.lines.length })}</Text>
+        </View>
+        {different.lines.slice(0, 2).map((d) => (
+          <View key={d.line_id} style={styles.diffRow}>
+            <Text style={styles.doneMeta}>{t('reading.lineNo', { n: d.dialogue_no })}</Text>
+            <DiffText text={textOf(d.line_id)} different={d} />
           </View>
-        </DoneScreen>
-        {dialog}
-      </>
+        ))}
+        <TextButton tone="accent" label={t('reading.seeAll')} onPress={() => router.push('/reading/diff')} />
+      </View>
     );
   }
-  const readCount = readDialogueCount(run.lines, run.startIndex, run.endIndex);
-  const wholeScript = coversWholeScript(run.lines, run.startIndex, run.endIndex);
-  // 전체 듣기·핸즈프리는 말하지 않았으니 비교하지 않는다.
-  const listened = listenAll || handsFree;
-  const compared = compares && !listened;
-  const textOf = (lineId: string) => run.lines[run.lineIds.indexOf(lineId)]?.text ?? '';
+
+  const monoDescription = mono && (mono.missed > 0
+    ? t('reading.monologueMissed', { total, count: mono.missed })
+    : t('reading.monologueAllRead', { total }));
   return (
     <>
-      <DoneScreen mascot={MASCOT_IMG[donePose]} title={t('reading.completeTitle')} scriptName={script.title} onHome={goHome} homeDisabled={doneLocked} mascotTop scrollRef={scrollRef} footer={<>{reportRow}{readAgainButton}</>}>
+      <DoneScreen
+        mascot={MASCOT_IMG[noneHeard ? NOT_COUNTED_POSE : donePose]}
+        mascotMotion={noneHeard ? 'none' : undefined}
+        title={t(!monologue ? 'reading.completeTitle' : noneHeard ? 'reading.monologueNoneHeardTitle' : 'reading.monologueDoneTitle')}
+        scriptName={monologue ? undefined : script.title}
+        onHome={goHome}
+        homeDisabled={doneLocked}
+        mascotTop
+        scrollRef={scrollRef}
+        footer={<>{reportRow}{readAgainButton}</>}
+      >
         <View style={styles.doneBody}>
-          {summary(t('reading.doneLineStats', { roles, count: readCount, time: mmss(run.elapsedMs) }), completed ? nextStep : null)}
-          {!wholeScript && <Text style={styles.doneMeta}>{t('reading.donePartialNote')}</Text>}
+          {monologue && head(monoDescription ?? undefined)}
+          {summary(meta, completed ? nextStep : null)}
+          {!monologue && !coversWholeScript(run.lines, run.startIndex, run.endIndex) && (
+            <Text style={styles.doneMeta}>{t('reading.donePartialNote')}</Text>
+          )}
           {otherScript}
           {completed && !listened && <ReadingAfterCard sessionId={session.id} ready={pendingUploads === 0} part="coach" />}
+          {completed && monologue && (
+            <Button
+              size="md"
+              label={t('reading.recordForCoach')}
+              icon={<Feather name="video" size={16} color={palette.onAccent} />}
+              onPress={toCoach}
+              disabled={doneLocked}
+              style={styles.doneCoach}
+            />
+          )}
           {communityRows}
-          {listened ? (
-            note(t('reading.listenDoneNote'), 'info')
-          ) : !compared ? (
-            note(t('reading.noSttNote'), 'info')
-          ) : different.kind === 'waiting' ? (
-            note(t('reading.differentWaiting'))
-          ) : different.kind === 'later' ? (
-            note(t('reading.differentLater'), 'wifi-off')
-          ) : different.kind === 'ready' && different.lines.length > 0 ? (
-            <View style={styles.resultCard}>
-              <View style={styles.diffHead}>
-                <Text style={styles.diffTitle}>{t('reading.differentTitle')}</Text>
-                <Text style={styles.diffCount}>{t('reading.differentCount', { count: different.lines.length })}</Text>
-              </View>
-              {different.lines.slice(0, 2).map((d) => (
-                <View key={d.line_id} style={styles.diffRow}>
-                  <Text style={styles.doneMeta}>{t('reading.lineNo', { n: d.dialogue_no })}</Text>
-                  <DiffText text={textOf(d.line_id)} different={d} />
-                </View>
-              ))}
-              <TextButton tone="accent" label={t('reading.seeAll')} onPress={() => router.push('/reading/diff')} />
-            </View>
-          ) : null}
+          {comparison}
           {rating}
           {ratingCard}
           {/* 친구 초대(SOMA-865) — 센 회차로 끝났을 때만. 서버가 기능을 닫아 두었으면 그리지 않는다. */}

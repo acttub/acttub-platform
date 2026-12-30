@@ -4,7 +4,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -235,11 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [updateRequired, setUpdateRequired] = useState(false);
   const [maintenance, setMaintenance] = useState<MaintenanceNotice | null>(null);
   const [loginNotice, setLoginNotice] = useState<LoginNotice | null>(null);
-  const [consentEntrySession] = useState(() =>
-    createConsentEntrySession({
-      readEntry: (options) => api.consentEntry(options),
-    }),
-  );
+  const [consentEntrySession] = useState(() => createConsentEntrySession(api));
   const consentLoadGeneration = useRef(0);
   const profileLoadGeneration = useRef(0);
 
@@ -365,18 +360,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (me && generation === profileLoadGeneration.current && JSON.stringify(me) !== JSON.stringify(shown)) applyMe(me);
   }, [applyMe]);
 
-  useEffect(() => {
-    let active = true;
-    void Promise.all([loadTokens(), readPassedGate()]).then(([hasToken, passed]) => {
-      if (!active) return;
-      if (!hasToken) {
-        // 로그아웃한 폰에는 리마인드 알람이 없어야 한다. 옛 빌드가 로그인 없이 맞춰 둔 것도 걷는다.
-        void cancelReminders().catch(() => undefined);
-        setUser(null);
-        setStatus('signedOut');
-        return;
-      }
-      const stored = getStoredUser();
+  const enterAccount = useCallback(
+    (stored: AuthUser | null, passed?: MeResponse | null) => {
       setUser(stored);
       setStatus('signedIn');
       if (passed && passed.id === stored?.id) {
@@ -391,6 +376,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 갱신 응답에는 동의 목록이 없으므로 앱을 열 때 미결정 동의와 프로필을 직접 읽는다.
       void loadConsentEntry().catch(() => undefined);
       void reloadProfile();
+    },
+    [applyMe, loadConsentEntry, openConsentGate, recheckConsentEntryQuietly, recheckMeQuietly, reloadProfile],
+  );
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([loadTokens(), readPassedGate()]).then(([hasToken, passed]) => {
+      if (!active) return;
+      if (!hasToken) {
+        // 로그아웃한 폰에는 리마인드 알람이 없어야 한다. 옛 빌드가 로그인 없이 맞춰 둔 것도 걷는다.
+        void cancelReminders().catch(() => undefined);
+        setUser(null);
+        setStatus('signedOut');
+        return;
+      }
+      enterAccount(getStoredUser(), passed);
     });
     const unsubTokens = onTokensCleared(() => {
       // 로그아웃과 탈퇴도 여기로 온다. 서버가 세션을 끊어 나가는 폰에도 푸시 토큰과 리마인드 알람이 없어야 한다.
@@ -426,10 +427,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsubStoredUser = onStoredUserChanged((nextUser) => {
       forgetAccount();
       resetConsentEntry();
-      setUser(nextUser);
-      setStatus('signedIn');
-      void loadConsentEntry().catch(() => undefined);
-      void reloadProfile();
+      enterAccount(nextUser);
     });
     return () => {
       active = false;
@@ -443,7 +441,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubDeactivated();
       unsubStoredUser();
     };
-  }, [applyMe, loadConsentEntry, openConsentGate, profileStatusRef, recheckConsentEntryQuietly, recheckMeQuietly, reloadProfile, resetConsentEntry, resetProfile]);
+  }, [consentEntrySession, enterAccount, loadConsentEntry, profileStatusRef, reloadProfile, resetConsentEntry, resetProfile]);
 
   // 푸시 토큰 등록은 보호 기능이다. 동의와 프로필이 끝난 뒤에만 서버가 받으므로, 게이트를
   // 통과한 순간과 (게이트가 이미 끝난 회원은) 앱을 열 때 등록한다. 서버의 알림 토글을 읽어
@@ -544,13 +542,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resetConsentEntry();
       setSignup(null);
       setLoginNotice(null);
-      setUser(pair.user);
-      setStatus('signedIn');
-      void loadConsentEntry().catch(() => undefined);
-      void reloadProfile();
+      enterAccount(pair.user);
       return true;
     },
-    [loadConsentEntry, reloadProfile, resetConsentEntry],
+    [enterAccount, resetConsentEntry],
   );
 
   const signInWith = useCallback(
@@ -685,56 +680,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearLoginNotice = useCallback(() => setLoginNotice(null), []);
 
-  const value = useMemo(
-    () => ({
-      status,
-      user,
-      consentEntry,
-      consentBlocked,
-      profile,
-      signup,
-      updateRequired,
-      maintenance,
-      recheckMaintenance,
-      loginNotice,
-      clearLoginNotice,
-      signInWith,
-      submitSignup,
-      reloadSignupDocuments,
-      cancelSignup,
-      signOut,
-      deleteAccount,
-      refreshConsentEntry,
-      reloadProfile,
-      saveProfile,
-      setMe: applyMe,
-      closeAccountUnder14,
-    }),
-    [
-      status,
-      user,
-      consentEntry,
-      consentBlocked,
-      profile,
-      signup,
-      updateRequired,
-      maintenance,
-      recheckMaintenance,
-      loginNotice,
-      clearLoginNotice,
-      signInWith,
-      submitSignup,
-      reloadSignupDocuments,
-      cancelSignup,
-      signOut,
-      deleteAccount,
-      refreshConsentEntry,
-      reloadProfile,
-      saveProfile,
-      applyMe,
-      closeAccountUnder14,
-    ],
-  );
+  const value: AuthContextValue = {
+    status,
+    user,
+    consentEntry,
+    consentBlocked,
+    profile,
+    signup,
+    updateRequired,
+    maintenance,
+    recheckMaintenance,
+    loginNotice,
+    clearLoginNotice,
+    signInWith,
+    submitSignup,
+    reloadSignupDocuments,
+    cancelSignup,
+    signOut,
+    deleteAccount,
+    refreshConsentEntry,
+    reloadProfile,
+    saveProfile,
+    setMe: applyMe,
+    closeAccountUnder14,
+  };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -10,23 +10,14 @@
  * 한계: 내려받기 전에 메모리(Device.totalMemory)로 거르지 않는다 — 기준값을 저사양 기기에서 재지 않았다.
  * 재서 정하면 readAppVoiceSupport 가 표시를 읽기 전에 기준 아래를 unsupported 로 돌려주면 된다.
  */
+import { deviceStorage, type DeviceStorage } from '../device-storage.ts';
+
 /** 값은 「1@앱 버전」, 안내를 봤으면 「noticed@앱 버전」. 버전이 없는 옛 값은 다른 버전의 것으로 본다. */
 export const APP_VOICE_UNSUPPORTED_KEY = 'acttub.reading.appVoiceUnsupported';
 export const MODEL_LOAD_STARTED_KEY = 'acttub.reading.modelLoadStarted';
 /** 이어서 어긋난 횟수. 한 번이라도 다 올리면 지운다. */
 export const MODEL_LOAD_FAILURES_KEY = 'acttub.reading.modelLoadFailures';
 const FAILURES_TO_GIVE_UP = 2;
-
-type Storage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-  removeItem(key: string): Promise<void>;
-};
-
-function defaultStorage(): Storage {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('@react-native-async-storage/async-storage').default as Storage;
-}
 
 function appVersion(): string {
   try {
@@ -51,7 +42,7 @@ function inTurn<T>(work: () => Promise<T>, fallback: T): Promise<T> {
 let loading = false;
 
 /** 어긋난 것을 한 번 세고, 이어서 두 번째면 못 쓰는 기기로 굳힌다. 굳혔으면 true. */
-async function countFailure(storage: Storage, version: string): Promise<boolean> {
+async function countFailure(storage: DeviceStorage, version: string): Promise<boolean> {
   const failures = Number((await storage.getItem(MODEL_LOAD_FAILURES_KEY)) ?? 0) + 1;
   await storage.removeItem(MODEL_LOAD_STARTED_KEY);
   if (failures < FAILURES_TO_GIVE_UP) {
@@ -64,7 +55,9 @@ async function countFailure(storage: Storage, version: string): Promise<boolean>
 }
 
 /** 표시를 읽는다. 지난 실행에서 끝 표시 없이 남은 불러오기는 여기서 센다. 못 읽으면 쓸 수 있는 것으로 본다. */
-export function readAppVoiceSupport(storage: Storage = defaultStorage(), version: string = appVersion()): Promise<AppVoiceSupport> {
+export function readAppVoiceSupport(): Promise<AppVoiceSupport> {
+  const storage = deviceStorage();
+  const version = appVersion();
   return inTurn<AppVoiceSupport>(async () => {
     const flag = await storage.getItem(APP_VOICE_UNSUPPORTED_KEY);
     if (flag) {
@@ -81,7 +74,8 @@ export function readAppVoiceSupport(storage: Storage = defaultStorage(), version
   }, { unsupported: false });
 }
 
-export function markModelLoadStarted(storage: Storage = defaultStorage()): Promise<void> {
+export function markModelLoadStarted(): Promise<void> {
+  const storage = deviceStorage();
   loading = true;
   return inTurn(() => storage.setItem(MODEL_LOAD_STARTED_KEY, '1'), undefined);
 }
@@ -90,7 +84,9 @@ export function markModelLoadStarted(storage: Storage = defaultStorage()): Promi
  * 불러오기가 끝났다 — ready 는 다 올렸다, broken 은 모델을 못 올렸다, stopped 는 그 밖의 까닭(네트워크·저장 공간)으로 그만뒀다.
  * broken 이 이어서 두 번째면 이 기기를 못 쓰는 기기로 굳히고 true 를 준다.
  */
-export function markModelLoadEnded(outcome: 'ready' | 'broken' | 'stopped', storage: Storage = defaultStorage(), version: string = appVersion()): Promise<boolean> {
+export function markModelLoadEnded(outcome: 'ready' | 'broken' | 'stopped'): Promise<boolean> {
+  const storage = deviceStorage();
+  const version = appVersion();
   loading = false;
   return inTurn(async () => {
     if (outcome === 'broken') return countFailure(storage, version);
@@ -100,7 +96,9 @@ export function markModelLoadEnded(outcome: 'ready' | 'broken' | 'stopped', stor
   }, false);
 }
 
-export function markAppVoiceNoticed(storage: Storage = defaultStorage(), version: string = appVersion()): Promise<void> {
+export function markAppVoiceNoticed(): Promise<void> {
+  const storage = deviceStorage();
+  const version = appVersion();
   return inTurn(() => storage.setItem(APP_VOICE_UNSUPPORTED_KEY, `noticed@${version}`), undefined);
 }
 

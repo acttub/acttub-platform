@@ -32,21 +32,22 @@ test('보상형 광고(SOMA-1067) — dev·개발 빌드는 Google 테스트 단
   }
 });
 
-test('지급 확인은 간격마다 묻고 확인되면 멈춘다 — 전체 약 10초, 묻기 실패는 다음 간격에 다시', async () => {
+test('지급 확인은 간격마다 묻고 확인되면 멈춘다 — 전체 약 10초, 묻기 실패는 다음 간격에 다시', async (t) => {
   assert.equal(REWARD_CONFIRM_DELAYS_MS.reduce((sum, ms) => sum + ms, 0), 10_000);
   const waited = [];
-  const wait = async (ms) => {
+  t.mock.method(globalThis, 'setTimeout', (resolve, ms) => {
     waited.push(ms);
-  };
+    resolve();
+  });
   let calls = 0;
   const answers = [Promise.reject(new Error('offline')), Promise.resolve(false), Promise.resolve(true)];
   answers[0].catch(() => {});
-  assert.equal(await confirmReward(() => answers[calls++], wait), true);
+  assert.equal(await confirmReward(() => answers[calls++]), true);
   assert.equal(calls, 3);
   assert.deepEqual(waited, [1000, 1500, 2000]);
 
   waited.length = 0;
-  assert.equal(await confirmReward(async () => false, wait), false);
+  assert.equal(await confirmReward(async () => false), false);
   assert.deepEqual(waited, [...REWARD_CONFIRM_DELAYS_MS]);
 });
 
@@ -88,10 +89,10 @@ test('앱 밖으로 여는 링크는 http(s)만', () => {
 });
 
 test('네이티브 모듈이 없으면(테스트·Expo Go) AdMob 초기화는 조용히 끝나고 배너 모듈은 없다', async () => {
-  const { initAdMob, loadBannerModule } = await import('../lib/ads-native.ts');
+  const { initAdMob, loadAdModule } = await import('../lib/ads-native.ts');
   await initAdMob();
   await initAdMob();
-  assert.equal(loadBannerModule(), null);
+  assert.equal(loadAdModule(), null);
 });
 
 test('성인(만 19세 이상)은 등급 T, 나머지 설정은 기본', () => {
@@ -233,4 +234,84 @@ test('목록 광고는 무료로 확인된, 첫 사용자가 아닌 사람에게
   assert.equal(nativeListAllowed({ firstTime: 'first', billing: 'free' }), false);
   assert.equal(nativeListAllowed({ firstTime: 'practiced', billing: 'pro' }), false);
   assert.equal(nativeListAllowed({ firstTime: 'practiced', billing: 'unknown' }), false);
+});
+
+test('광고 단위는 iOS·안드로이드와 환경·광고 종류별로 정해진 번호를 쓴다', () => {
+  // 같은 종류의 배너 안에서 칸이 옮겨져도 잘못된 운영 단위로 나가지 않게 칸과 번호를 함께 고정한다.
+  const banners = {
+    browse: ['auditions_top', 'admissions_top', 'admission_detail_top', 'reading_tab_top', 'challenges_tab_top',
+      'challenge_detail_top', 'archive_top', 'saved_videos_top', 'home_top', 'profile_top', 'settings_top',
+      'notifications_top', 'line_search_top'],
+    practice: ['analyzing_wait', 'voice_prepare_wait', 'upload_wait', 'coaching_done', 'challenge_upload_done',
+      'analyzing_wait_full', 'reading_done_full', 'coaching_done_full'],
+    community: ['community_list_top'],
+  };
+  assert.deepEqual(Object.values(banners).flat().sort(), Object.keys(AD_SLOTS).sort());
+
+  const testPublisher = 'ca-app-pub-3940256099942544/';
+  const livePublisher = 'ca-app-pub-9577213564323927/';
+  for (const [platform, units] of Object.entries({
+    ios: {
+      test: ['2934735716', '4411468910', '1712485313', '3986624511'],
+      live: ['1451627437', '5577074271', '7310458774'],
+      browse: '1716368279', practice: '7335440742', community: '7192056232',
+    },
+    android: {
+      test: ['6300978111', '1033173712', '5224354917', '2247696110'],
+      live: ['8017035783', '9500328217', '6923445965'],
+      browse: '4474393553', practice: '9961604084', community: '3029449947',
+    },
+  })) {
+    for (const [url, live] of [[undefined, false], ['https://dev.acttub.com', false], ['https://acttub.com', true]]) {
+      for (const [phase, slots] of Object.entries(banners)) {
+        for (const slot of slots) {
+          assert.equal(bannerUnitFor(slot, platform, url), live ? livePublisher + units[phase] : testPublisher + units.test[0]);
+        }
+      }
+      const ids = [interstitialUnitFor, rewardedUnitFor, nativeUnitFor].map((unit) => unit(platform, url));
+      assert.deepEqual(ids, live ? units.live.map((id) => livePublisher + id) : units.test.slice(1).map((id) => testPublisher + id));
+    }
+  }
+});
+
+test('시작 전에 고른 나이부터 설정하고 초기화 중 바뀐 나이는 초기화 뒤 적용한다', async (t) => {
+  const calls = [];
+  const native = await import('../lib/ads-native.ts?age');
+  const before = globalThis.require;
+  t.after(() => {
+    if (before === undefined) delete globalThis.require;
+    else globalThis.require = before;
+  });
+  const gate = Promise.withResolvers();
+  const mobileAds = {
+    setRequestConfiguration: async (config) => { calls.push(config); },
+    initialize: () => { calls.push('초기화'); return gate.promise; },
+  };
+  globalThis.require = (name) => {
+    assert.equal(name, 'react-native-google-mobile-ads');
+    return { default: () => mobileAds };
+  };
+
+  const stop = native.subscribeAdMobReady(() => calls.push('구독 해제됨'));
+  native.subscribeAdMobReady(() => calls.push('준비'));
+  stop();
+  const config = (birthday) => adRequestConfigFor(birthday, '2026-12-26');
+  await native.setAdRequestConfig(config('1995-01-01'));
+  assert.deepEqual(calls, []);
+  const start = native.initAdMob();
+  assert.equal(start, native.initAdMob());
+  const changed = native.setAdRequestConfig(config('2019-12-26'));
+  assert.equal(native.nonPersonalizedAdsOnly(), true);
+  await Promise.resolve();
+  const adult = { maxAdContentRating: 'T', tagForUnderAgeOfConsent: false, tagForChildDirectedTreatment: false };
+  assert.deepEqual(calls, [adult, '초기화']);
+  assert.equal(native.isAdMobReady(), false);
+  gate.resolve();
+  await Promise.all([start, changed]);
+  assert.equal(native.isAdMobReady(), true);
+  await native.setAdRequestConfig(config(null));
+  assert.deepEqual(calls, [adult, '초기화', '준비',
+    { maxAdContentRating: 'G', tagForUnderAgeOfConsent: true, tagForChildDirectedTreatment: true },
+    { maxAdContentRating: 'G', tagForUnderAgeOfConsent: true, tagForChildDirectedTreatment: false },
+  ]);
 });

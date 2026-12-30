@@ -1,7 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+
+import { Keyboard, Platform } from 'react-native';
 
 import LineNewScreen from '@/app/line-new';
 import { logEvent } from '@/lib/analytics';
+import { getAppConfig, setAppConfig } from '@/lib/app-config';
 import { api } from '@/lib/api';
 
 const mockRouter = { back: jest.fn(), replace: jest.fn() };
@@ -57,6 +60,7 @@ test('세 단계(대사 → 작품·인물·메모 → 기간)로 등록하고 �
   await fireEvent.press(next());
 
   expect(screen.getByText('3 / 3')).toBeOnTheScreen();
+  expect(screen.getByRole('radio', { name: '7일' })).toBeSelected();
   await fireEvent.press(screen.getByRole('radio', { name: '14일' }));
   expect(screen.getByRole('radio', { name: '14일' })).toBeSelected();
   await fireEvent.press(cta());
@@ -128,4 +132,57 @@ test('게스트는 회원만 이용할 수 있다고 안내받는다', async () 
   await toLastStep();
   await fireEvent.press(cta());
   expect(await screen.findByText('챌린지는 회원만 이용할 수 있어요.')).toBeOnTheScreen();
+});
+
+test('같은 순간 두 번 눌러도 한 번만 등록하고 404 뒤 같은 내용만 같은 번호를 쓴다', async () => {
+  createChallenge.mockRejectedValue(httpError(404));
+  await render(<LineNewScreen />);
+  await fill('잘 지내');
+  await toLastStep();
+  const button = cta();
+  await act(async () => {
+    button.props.onClick();
+    button.props.onClick();
+  });
+  expect(createChallenge).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText('챌린지를 열지 못했어요.')).toBeOnTheScreen();
+  await fireEvent.press(cta());
+  await fireEvent.press(screen.getByRole('radio', { name: '14일' }));
+  await fireEvent.press(cta());
+  expect(createChallenge.mock.calls.map(([body]) => body.request_id)).toEqual(['req-1', 'req-1', 'req-2']);
+});
+
+test('기간을 서버가 정한 대로 보여 주고 고른 기간으로 등록한다', async () => {
+  const original = getAppConfig();
+  try {
+    setAppConfig({ ...original, challenge: { ...original.challenge, durationsDays: [7, 21] } });
+    createChallenge.mockResolvedValueOnce({ id: 'c1' });
+    await render(<LineNewScreen />);
+    await fill();
+    await toLastStep();
+    expect(screen.queryByRole('radio', { name: '14일' })).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('radio', { name: '21일' }));
+    await fireEvent.press(cta());
+    expect(createChallenge).toHaveBeenCalledWith(expect.objectContaining({ duration_days: 21 }));
+  } finally {
+    setAppConfig(original);
+  }
+});
+
+test('키보드가 올라오면 대사 입력칸과 다음 버튼을 함께 올린다', async () => {
+  const listen = jest.spyOn(Keyboard, 'addListener');
+  try {
+    await render(<LineNewScreen />);
+    const show = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    await act(async () => {
+      for (const [name, fn] of listen.mock.calls) {
+        if (name === show) fn({ endCoordinates: { height: 300, screenY: 10000 } } as never);
+      }
+    });
+    const keyboardSpace = next().parent?.parent;
+    expect(keyboardSpace).toHaveStyle({ paddingBottom: 300 });
+    expect(keyboardSpace).toContainElement(screen.getByPlaceholderText(PH));
+  } finally {
+    listen.mockRestore();
+  }
 });

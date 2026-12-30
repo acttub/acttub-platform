@@ -1,20 +1,17 @@
+import type { AuthUser } from './api.ts';
+import { parseStoredObject } from './device-settings.ts';
+
 export const AUTH_CREDENTIAL_SCHEMA_VERSION = 1;
 export const AUTH_CREDENTIAL_KEY = 'acttub.authCredentials';
 export const LEGACY_ACCESS_KEY = 'acttub.accessToken';
 export const LEGACY_REFRESH_KEY = 'acttub.refreshToken';
 export const LEGACY_USER_KEY = 'acttub.authUser';
 
-export type AuthCredentialUser = {
-  id: string;
-  email: string | null;
-  status: 'active' | 'deactivated';
-};
-
 export type AuthCredentialRecord = {
   schemaVersion: number;
   accessToken: string;
   refreshToken: string;
-  user: AuthCredentialUser;
+  user: AuthUser;
 };
 
 export type AuthCredentialStorage = {
@@ -34,21 +31,12 @@ export type PendingClearMark = {
 
 const NO_MARK: PendingClearMark = { isSet: async () => false, set: async () => undefined, remove: async () => undefined };
 
-const ALL_KEYS = [
-  AUTH_CREDENTIAL_KEY,
-  LEGACY_ACCESS_KEY,
-  LEGACY_REFRESH_KEY,
-  LEGACY_USER_KEY,
-] as const;
-const LEGACY_KEYS = [
-  LEGACY_ACCESS_KEY,
-  LEGACY_REFRESH_KEY,
-  LEGACY_USER_KEY,
-] as const;
+const LEGACY_KEYS = [LEGACY_ACCESS_KEY, LEGACY_REFRESH_KEY, LEGACY_USER_KEY] as const;
+const ALL_KEYS = [AUTH_CREDENTIAL_KEY, ...LEGACY_KEYS];
 
-function isUser(value: unknown): value is AuthCredentialUser {
+function isUser(value: unknown): value is AuthUser {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const candidate = value as Partial<AuthCredentialUser>;
+  const candidate = value as Partial<AuthUser>;
   return (
     typeof candidate.id === 'string' &&
     candidate.id.length > 0 &&
@@ -82,47 +70,30 @@ export function readJwtSubject(token: string): string | null {
   const parts = token.split('.');
   if (parts.length !== 3 || !parts[1]) return null;
   try {
-    const decodedPayload = decodeBase64Url(parts[1]);
-    if (decodedPayload === null) return null;
-    const payload = JSON.parse(decodedPayload) as unknown;
-    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return null;
-    const subject = (payload as { sub?: unknown }).sub;
+    const subject = parseStoredObject(decodeBase64Url(parts[1]))?.sub;
     return typeof subject === 'string' && subject.length > 0 ? subject : null;
   } catch {
     return null;
   }
 }
 
-function parseUser(raw: string | null): AuthCredentialUser | null {
-  if (!raw) return null;
-  try {
-    const value = JSON.parse(raw) as unknown;
-    return isUser(value) ? value : null;
-  } catch {
-    return null;
-  }
+function parseRecord(raw: string): AuthCredentialRecord | null {
+  const value = parseStoredObject(raw);
+  if (
+    value?.schemaVersion !== AUTH_CREDENTIAL_SCHEMA_VERSION ||
+    typeof value.accessToken !== 'string' ||
+    value.accessToken.length === 0 ||
+    typeof value.refreshToken !== 'string' ||
+    value.refreshToken.length === 0 ||
+    !isUser(value.user) ||
+    readJwtSubject(value.accessToken) !== value.user.id
+  ) return null;
+  return value as AuthCredentialRecord;
 }
 
-function parseRecord(raw: string): AuthCredentialRecord | null {
-  try {
-    const value = JSON.parse(raw) as unknown;
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
-    const candidate = value as Partial<AuthCredentialRecord>;
-    if (
-      candidate.schemaVersion !== AUTH_CREDENTIAL_SCHEMA_VERSION ||
-      typeof candidate.accessToken !== 'string' ||
-      candidate.accessToken.length === 0 ||
-      typeof candidate.refreshToken !== 'string' ||
-      candidate.refreshToken.length === 0 ||
-      !isUser(candidate.user) ||
-      readJwtSubject(candidate.accessToken) !== candidate.user.id
-    ) {
-      return null;
-    }
-    return candidate as AuthCredentialRecord;
-  } catch {
-    return null;
-  }
+/** 사용자를 새로 확인한 경우 이전 계정의 이메일과 상태는 넘기지 않는다. */
+function userFromSubject(id: string): AuthUser {
+  return { id, email: null, status: 'active' };
 }
 
 export function createAuthCredentialStore(storage: AuthCredentialStorage, pendingClear: PendingClearMark = NO_MARK) {
@@ -146,7 +117,7 @@ export function createAuthCredentialStore(storage: AuthCredentialStorage, pendin
   async function save(
     accessToken: string,
     refreshToken: string,
-    user: AuthCredentialUser,
+    user: AuthUser,
   ): Promise<AuthCredentialRecord> {
     const record: AuthCredentialRecord = {
       schemaVersion: AUTH_CREDENTIAL_SCHEMA_VERSION,
@@ -154,10 +125,11 @@ export function createAuthCredentialStore(storage: AuthCredentialStorage, pendin
       refreshToken,
       user,
     };
-    if (parseRecord(JSON.stringify(record)) === null) {
+    const raw = JSON.stringify(record);
+    if (parseRecord(raw) === null) {
       throw new Error('유효한 인증 credential을 저장할 수 없습니다.');
     }
-    await storage.setItem(AUTH_CREDENTIAL_KEY, JSON.stringify(record));
+    await storage.setItem(AUTH_CREDENTIAL_KEY, raw);
     // 새 로그인이 옛 토큰을 덮었다. 표시가 남으면 다음에 켤 때 이 로그인을 지운다.
     await pendingClear.remove().catch(() => undefined);
     await removeKeys(LEGACY_KEYS);
@@ -167,20 +139,13 @@ export function createAuthCredentialStore(storage: AuthCredentialStorage, pendin
   async function saveRefreshed(
     accessToken: string,
     refreshToken: string,
-    currentUser: AuthCredentialUser,
+    currentUser: AuthUser,
   ): Promise<AuthCredentialRecord> {
     const subject = readJwtSubject(accessToken);
     if (!subject) {
       throw new Error('refresh credential의 사용자 정보를 확인할 수 없습니다.');
     }
-    const refreshedUser =
-      subject === currentUser.id
-        ? currentUser
-        : {
-            id: subject,
-            email: null,
-            status: 'active' as const,
-          };
+    const refreshedUser = subject === currentUser.id ? currentUser : userFromSubject(subject);
     return save(accessToken, refreshToken, refreshedUser);
   }
 
@@ -197,11 +162,7 @@ export function createAuthCredentialStore(storage: AuthCredentialStorage, pendin
       return null;
     }
 
-    const [accessToken, refreshToken, storedUser] = await Promise.all([
-      storage.getItem(LEGACY_ACCESS_KEY),
-      storage.getItem(LEGACY_REFRESH_KEY),
-      storage.getItem(LEGACY_USER_KEY),
-    ]);
+    const [accessToken, refreshToken, storedUser] = await Promise.all(LEGACY_KEYS.map((key) => storage.getItem(key)));
     if (accessToken === null && refreshToken === null && storedUser === null) return null;
     if (!accessToken || !refreshToken) {
       await clear();
@@ -209,16 +170,8 @@ export function createAuthCredentialStore(storage: AuthCredentialStorage, pendin
     }
 
     const subject = readJwtSubject(accessToken);
-    const legacyUser = parseUser(storedUser);
-    const user =
-      legacyUser ??
-      (subject
-        ? {
-            id: subject,
-            email: null,
-            status: 'active' as const,
-          }
-        : null);
+    const legacyUser = parseStoredObject(storedUser);
+    const user = isUser(legacyUser) ? legacyUser : subject ? userFromSubject(subject) : null;
     if (!user || subject !== user.id) {
       await clear();
       return null;

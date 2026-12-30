@@ -2,8 +2,6 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import { trackTemporaryDeviceFile } from '@/lib/account-files';
 
-import type { VideoDeps } from './share.ts';
-
 const SHARE_FILE_PREFIX = 'acttub-share-';
 
 /**
@@ -21,19 +19,18 @@ function removeOldShareFiles(): void {
 }
 
 /** 재생 주소의 영상을 임시 폴더로 받는다. */
-export const videoDeps: VideoDeps = {
-  download: async (url) => {
-    removeOldShareFiles();
-    const target = new File(Paths.cache, `${SHARE_FILE_PREFIX}${Date.now()}.mp4`);
-    const file = await File.downloadFileAsync(url, target);
-    await trackTemporaryDeviceFile(file.uri);
-    return { uri: file.uri, size: typeof file.size === 'number' ? file.size : null };
-  },
-  remove: (uri) => {
-    try {
-      new File(uri).delete();
-    } catch {
-      // 임시 파일이라 못 지워도 OS 가 캐시를 비운다.
-    }
-  },
-};
+export async function downloadShareVideo(url: string) {
+  removeOldShareFiles();
+  const target = new File(Paths.cache, `${SHARE_FILE_PREFIX}${Date.now()}.mp4`);
+  const file = await File.downloadFileAsync(url, target);
+  await trackTemporaryDeviceFile(file.uri);
+  return { uri: file.uri, size: typeof file.size === 'number' ? file.size : null };
+}
+
+export function removeShareFile(uri: string): void {
+  try {
+    new File(uri).delete();
+  } catch {
+    // 임시 파일이라 못 지워도 OS 가 캐시를 비운다.
+  }
+}

@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { AppState, Linking, Platform, ScrollView, Share } from 'react-native';
 
 import ReadingPlay from '@/app/reading/play';
-import { hasMicPermission, micPermissionGranted } from '@/hooks/use-reading-mic';
+import { requestMicPermission, micPermissionState } from '@/hooks/use-reading-mic';
 import { detectSttPolicy } from '@/hooks/use-reading-stt';
 import { logEvent } from '@/lib/analytics';
 import { logAdvance } from '@/lib/reading/advance-log';
@@ -14,9 +14,8 @@ import { ApiError } from '@/lib/api-request';
 import { currentNetworkType } from '@/lib/reading/network';
 import { deleteDeviceFile } from '@/lib/account-files';
 import { enqueueLineRecording, onRecordingQueueChange, pendingRecordingUploads, recordingAttempts, retryRecordingUploads } from '@/lib/reading/recording-runner';
-import { getLastRunReview, resetReadingState, setCurrentSession, updateCurrent } from '@/lib/reading/store';
+import { getLastRunReview, resetReadingState, setCurrentSession } from '@/lib/reading/store';
 import { setFirstReadingSession } from '@/lib/reading/first-reading';
-import { takeContinueOrigin } from '@/lib/practice/session-state';
 import { activeVariant, missingModelBytes, removeDownloadedAssets } from '@/lib/reading/tts/assets';
 import { hasDeviceVoice, speakWithDevice, stopDeviceVoice } from '@/lib/reading/tts/device-voice';
 import { readingPlaybackRate } from '@/lib/reading/tts/playback-rate';
@@ -29,11 +28,11 @@ import { exampleLineUri, loadExampleAudio, prefetchExampleLines } from '@/lib/re
 import type { SessionDetail } from '@/lib/reading/types';
 import type { VadEvent } from '@/lib/reading/vad';
 
-import { closeModalOf, openFixtureScript, scriptDetail, sessionDetail, TWO_ROLE_LINES } from './fixtures';
+import { openFixtureScript, scriptDetail, sessionDetail, TWO_ROLE_LINES } from './fixtures';
 import { markFirstUseDone } from '@/lib/practice/first-use-graduation';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
-  const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
+  const storage = jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock');
   return { __esModule: true, default: storage };
 });
 const mockRouter = { replace: jest.fn(), push: jest.fn(), dismissTo: jest.fn() };
@@ -81,8 +80,8 @@ const mockStt = {
   failed: jest.fn(),
 };
 jest.mock('@/hooks/use-reading-mic', () => ({
-  hasMicPermission: jest.fn(),
-  micPermissionGranted: jest.fn(),
+  requestMicPermission: jest.fn(),
+  micPermissionState: jest.fn(),
   useReadingMic: () => mockMic,
 }));
 jest.mock('@/hooks/use-reading-stt', () => ({ detectSttPolicy: jest.fn(), useReadingStt: () => mockStt }));
@@ -148,7 +147,7 @@ jest.mock('expo-file-system', () => ({
   },
 }));
 
-const queue = { prime: jest.fn(), first: jest.fn(), take: jest.fn(), make: jest.fn(), cancel: jest.fn(), forget: jest.fn() };
+const queue = { prime: jest.fn(), settled: jest.fn(), take: jest.fn(), make: jest.fn(), cancel: jest.fn(), forget: jest.fn() };
 let mic: Listener | null = null;
 let recognizer: Listener | null = null;
 let appStateListeners: ((state: string) => void)[] = [];
@@ -170,8 +169,8 @@ beforeEach(async () => {
     appStateListeners.push(fn as (state: string) => void);
     return { remove: () => (appStateListeners = appStateListeners.filter((l) => l !== fn)) } as never;
   });
-  jest.mocked(hasMicPermission).mockResolvedValue(true);
-  jest.mocked(micPermissionGranted).mockResolvedValue(true);
+  jest.mocked(requestMicPermission).mockResolvedValue('granted');
+  jest.mocked(micPermissionState).mockResolvedValue('granted');
   jest.mocked(detectSttPolicy).mockResolvedValue({ kind: 'typing', reason: 'unavailable' });
   jest.mocked(api.getCloudVoiceStatus).mockRejectedValue(new Error('offline'));
   jest.mocked(hasDeviceVoice).mockResolvedValue(true);
@@ -190,7 +189,7 @@ beforeEach(async () => {
   jest.mocked(tts.play).mockResolvedValue(undefined);
   jest.mocked(tts.speak).mockResolvedValue(undefined);
   jest.mocked(tts.createQueueFor).mockReturnValue(queue as never);
-  queue.first.mockResolvedValue(undefined);
+  queue.settled.mockResolvedValue(undefined);
   queue.take.mockResolvedValue('file:///speech.wav');
   queue.make.mockResolvedValue(null);
   mockMic.start.mockImplementation(async (onEvent: Listener['onEvent']) => {
@@ -542,7 +541,7 @@ test('녹음을 남기지 못하는 인식기면 녹음기로 받는다', async 
 });
 
 test('마이크 권한이 없으면 안내하고, 설정에서 켜고 돌아오면 이어서 시작한다', async () => {
-  jest.mocked(hasMicPermission).mockResolvedValue(false);
+  jest.mocked(requestMicPermission).mockResolvedValue('blocked');
   const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
   await startPlay({}, undefined, { begin: false });
 
@@ -550,7 +549,7 @@ test('마이크 권한이 없으면 안내하고, 설정에서 켜고 돌아오�
   await fireEvent.press(screen.getByText('설정 열기'));
   expect(openSettings).toHaveBeenCalledTimes(1);
 
-  jest.mocked(micPermissionGranted).mockResolvedValueOnce(false);
+  jest.mocked(micPermissionState).mockResolvedValueOnce('blocked');
   await act(async () => appStateListeners.forEach((l) => l('active')));
   expect(screen.getByText('마이크 권한이 필요해요')).toBeOnTheScreen();
 
@@ -563,7 +562,7 @@ test('마이크 권한이 없으면 안내하고, 설정에서 켜고 돌아오�
 });
 
 test('마이크 안내에서 나가면 대본 상세로 간다', async () => {
-  jest.mocked(hasMicPermission).mockResolvedValue(false);
+  jest.mocked(requestMicPermission).mockResolvedValue('blocked');
   const server = await startPlay({}, undefined, { begin: false });
 
   await fireEvent.press(await screen.findByText('나가기'));
@@ -1258,6 +1257,25 @@ test('목소리가 없고 Wi-Fi 가 아니면 용량을 묻고, 받지 않으면
   expect(await screen.findByText(ME)).toBeOnTheScreen();
   expect(speakWithDevice).toHaveBeenCalledWith('응, 늦어서 미안해.', 'F1', { locale: 'ko-KR' });
   expect(tts.ensureReady).not.toHaveBeenCalled();
+});
+
+test.each(['cellular', 'unknown'] as const)('%s에서 처음 시작하면 남은 크기를 소수점 한 자리까지 묻는다', async (network) => {
+  jest.mocked(missingModelBytes).mockReturnValue(398_075_273);
+  jest.mocked(currentNetworkType).mockResolvedValue(network);
+  await startPlay(PARTNER_FIRST, undefined, { begin: false });
+
+  expect(await screen.findByText('상대역 목소리를 내려받을까요?')).toBeOnTheScreen();
+  expect(screen.getByText('Wi-Fi가 아니에요. 약 379.6MB를 한 번 내려받아요. 지금 받지 않으면 상대 대사를 기기 기본 목소리로 읽어요.')).toBeOnTheScreen();
+});
+
+test('Wi-Fi에서 처음 시작하면 내려받기를 묻지 않는다', async () => {
+  jest.mocked(missingModelBytes).mockReturnValue(398_075_273);
+  jest.mocked(currentNetworkType).mockResolvedValue('wifi');
+  await startPlay(PARTNER_FIRST);
+
+  expect(await screen.findByText(ME)).toBeOnTheScreen();
+  expect(screen.queryByText('상대역 목소리를 내려받을까요?')).not.toBeOnTheScreen();
+  expect(tts.ensureReady).toHaveBeenCalled();
 });
 
 test('목소리 모델을 다 받아 둔 기기는 이동통신이어도 내려받기를 묻지 않는다(SOMA-772)', async () => {
@@ -2265,12 +2283,12 @@ test('시작 전에는 대사 보기·다음 버튼 대신 [시작]만 있어 �
 });
 
 test('목소리를 준비하는 중에 화면을 떠나면 마이크를 확인하지 않는다', async () => {
-  let micAnswer: (ok: boolean) => void = () => undefined;
-  jest.mocked(hasMicPermission).mockImplementation(() => new Promise((resolve) => (micAnswer = resolve)));
+  let micAnswer: (ok: 'granted') => void = () => undefined;
+  jest.mocked(requestMicPermission).mockImplementation(() => new Promise((resolve) => (micAnswer = resolve)));
   await startPlay({}, undefined, { begin: false });
   await screen.unmount();
 
-  await act(async () => micAnswer(true));
+  await act(async () => micAnswer('granted'));
   expect(detectSttPolicy).not.toHaveBeenCalled();
 });
 
@@ -2447,7 +2465,7 @@ test('말이 끝나면 지금 내 줄 카드도 원문을 펼치고 「다 말�
 
 test('지나간 대사를 누르면 상대 목소리를 멈추고 그 줄부터 다시 하며 안내를 띄운다 — 녹음 규칙은 [이전]과 같다(SOMA-785)', async () => {
   jest.mocked(tts.play).mockImplementation(() => new Promise<void>(() => undefined));
-  const server = await startPlay();
+  await startPlay();
   await screen.findByText('듣는 중');
   await speechEnds();
   await waitFor(() => expect(tts.play).toHaveBeenCalledTimes(1));
@@ -3308,7 +3326,7 @@ test('SOMA-951: 기기 목소리에서 「!」뿐인 상대 줄은 목소리 없
 });
 
 test('자동 넘김(SOMA-954): 마이크 권한이 없어도 시작하고, 내 차례에는 마이크 없이 기본 2초 쉰 뒤 상대 대사로 넘어간다', async () => {
-  jest.mocked(hasMicPermission).mockResolvedValue(false);
+  jest.mocked(requestMicPermission).mockResolvedValue('blocked');
   await startPlay({ advance: 'timed', record: false }, undefined, { begin: false });
 
   expect(await screen.findByText('속으로 말해 보세요')).toBeOnTheScreen();
@@ -3322,12 +3340,12 @@ test('자동 넘김(SOMA-954): 마이크 권한이 없어도 시작하고, 내 �
 test('전체 듣기·자동 넘김 회차는 녹음·음성 인식 권한을 묻지 않는다(11/1 폰에서 권한 창이 세 번 떴다)', async () => {
   await startPlay({ advance: 'timed', record: false }, undefined, { begin: false });
   expect(await screen.findByText('속으로 말해 보세요')).toBeOnTheScreen();
-  expect(hasMicPermission).not.toHaveBeenCalled();
+  expect(requestMicPermission).not.toHaveBeenCalled();
   expect(detectSttPolicy).not.toHaveBeenCalled();
 });
 
 test('전체 듣기(1.1.1): 내 배역이 없는 회차는 마이크 없이 첫 대사부터 앱이 읽는다', async () => {
-  jest.mocked(hasMicPermission).mockResolvedValue(false);
+  jest.mocked(requestMicPermission).mockResolvedValue('blocked');
   await startPlay({ my_character_ids: [], my_character_names: [], advance: 'manual', record: false }, undefined, { begin: false });
 
   await waitFor(() => expect(queue.take).toHaveBeenCalledWith(expect.objectContaining({ text: '오늘 왔구나.' })));

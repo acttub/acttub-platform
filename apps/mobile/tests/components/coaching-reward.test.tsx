@@ -27,13 +27,12 @@ jest.mock('@/lib/api', () => ({
   api: { coachingRewardStatus: jest.fn(), coachingRewardGranted: jest.fn() },
 }));
 jest.mock('@/lib/full-screen-ad', () => ({ showRewarded: jest.fn() }));
-jest.mock('@/lib/ads', () => ({
-  ...jest.requireActual('@/lib/ads'),
-  // 시간 간격 없이 곧바로 묻는다.
-  confirmReward: jest.fn((check: () => Promise<boolean>) =>
-    jest.requireActual('@/lib/ads').confirmReward(check, () => Promise.resolve(), [0, 0]),
-  ),
-}));
+jest.mock('@/lib/ads', () => {
+  const ads = jest.requireActual('@/lib/ads');
+  // 이 시험의 모듈에서만 실제 지급 확인을 두 번, 대기 없이 실행한다.
+  ads.REWARD_CONFIRM_DELAYS_MS.splice(0, Infinity, 0, 0);
+  return { ...ads, confirmReward: jest.fn(ads.confirmReward) };
+});
 
 const status = api.coachingRewardStatus as jest.Mock;
 const granted = api.coachingRewardGranted as jest.Mock;

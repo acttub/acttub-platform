@@ -4,14 +4,6 @@
  */
 export type NetworkType = 'wifi' | 'cellular' | 'none' | 'unknown';
 
-export type DownloadPrompt = { ask: false } | { ask: true; sizeLabel: string };
-
 export function formatMegabytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
-}
-
-export function modelDownloadPrompt(input: { assetsPresent: boolean; networkType: NetworkType; bytes: number }): DownloadPrompt {
-  if (input.assetsPresent) return { ask: false };
-  if (input.networkType === 'wifi') return { ask: false };
-  return { ask: true, sizeLabel: formatMegabytes(input.bytes) };
 }

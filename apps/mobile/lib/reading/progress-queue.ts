@@ -11,18 +11,17 @@
  */
 import { errorCode } from '../api-request.ts';
 import { isPermanentFailure } from '../stored-queue.ts';
+import { settleWithin } from './turn-close.ts';
 import type { ProgressBody, ProgressResponse } from './types.ts';
 
 export type ProgressPayload = Omit<ProgressBody, 'progress_seq'>;
 
-export type ProgressQueueDependencies = {
+type ProgressQueueDependencies = {
   send: (body: ProgressBody) => Promise<ProgressResponse>;
   /** 서버가 이미 아는 순번. 이어하기는 회차의 progress_seq 부터 잇는다. */
   initialSeq?: number;
-  retryDelayMs?: number;
   /** 마지막으로 보낸 뒤 이만큼은 모았다가 한 번에 보낸다. 완료와 flush·나가기는 기다리지 않는다. */
   holdMs?: () => number;
-  maxRetryDelayMs?: number;
   /** 409 session_closed — 회차가 끝났다. 화면이 안내한다. */
   onClosed?: () => void;
   /** 첫 저장 전에 기다린다 — 같은 회차의 앞 큐가 보내던 요청이 끝난 뒤에 보낸다. */
@@ -47,13 +46,10 @@ export function createProgressQueue(deps: ProgressQueueDependencies) {
   /** 이 큐가 저장에 성공한 줄의 말한 것. */
   const saved = new Map<string, string>();
   const waiters: (() => void)[] = [];
-  const baseDelay = deps.retryDelayMs ?? 2_000;
-  const maxDelay = deps.maxRetryDelayMs ?? 30_000;
 
   function settleWaiters() {
     if (pending !== null || inFlight) return;
-    const list = waiters.splice(0);
-    for (const w of list) w();
+    for (const resolve of waiters.splice(0)) resolve();
   }
 
   function cancelTimer(): void {
@@ -112,7 +108,7 @@ export function createProgressQueue(deps: ProgressQueueDependencies) {
         // 다시 시도 — 그사이 새 위치가 들어왔으면 그것이 이긴다.
         pending ??= payload;
         attempt += 1;
-        drainAfter(Math.min(maxDelay, baseDelay * 2 ** (attempt - 1)));
+        drainAfter(Math.min(30_000, 2_000 * 2 ** (attempt - 1)));
       }
     } finally {
       inFlight = false;
@@ -201,8 +197,8 @@ export function trackLeavingSave(work: Promise<unknown>): void {
   leaving.add(p);
 }
 
-/** 아직 나가는 중인 저장이 있으면 그것들이 끝날 때(최대 capMs), 없으면 null. */
-export function leavingSavesSettled(capMs = 8_000): Promise<void> | null {
+/** 아직 나가는 중인 저장이 있으면 그것들이 끝날 때(최대 8초), 없으면 null. */
+export function leavingSavesSettled(): Promise<void> | null {
   if (leaving.size === 0) return null;
-  return Promise.race([Promise.all([...leaving]).then(() => undefined), new Promise<void>((r) => setTimeout(r, capMs))]);
+  return settleWithin(Promise.all(leaving).then(() => undefined), 8_000, undefined);
 }

@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { Dimensions, FlatList, Platform, StyleSheet } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Dimensions, FlatList, Platform } from 'react-native';
 
 import ChallengePlayScreen from '@/app/challenge-play';
 import { logEvent } from '@/lib/analytics';
@@ -51,8 +50,8 @@ jest.mock('expo-video', () => ({
 }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 const mockSystemShare = jest.fn();
+jest.mock('@/lib/challenge/share-files', () => ({ downloadShareVideo: jest.fn(), removeShareFile: jest.fn() }));
 jest.mock('@/lib/challenge/share-native', () => ({
-  videoDeps: { download: jest.fn(), remove: jest.fn() },
   isInstagramInstalled: jest.fn(async () => true),
   instagramStoreUrl: jest.fn(() => null),
   shareVideoToInstagramStory: jest.fn(),
@@ -777,6 +776,30 @@ describe('좋아요·저장', () => {
     await fireEvent.press(screen.getByRole('button', { name: '좋아요' }));
     expect(mocked.likeEntry).toHaveBeenLastCalledWith('e1', false);
     expect(await screen.findByText('6')).toBeOnTheScreen();
+  });
+
+  test('저장 답이 오기 전 다시 눌러도 한 번만 보내고 실패하면 저장만 되돌린다', async () => {
+    await renderFeed();
+    let fail!: () => void;
+    mocked.saveEntry.mockReturnValueOnce(new Promise((_, reject) => {
+      fail = () => reject(serverError(404, 'entry_not_found'));
+    }));
+    mocked.likeEntry.mockResolvedValueOnce({ liked: true, like_count: 7 });
+    const save = () => screen.getByRole('button', { name: '저장' });
+    await fireEvent.press(save());
+    expect(screen.getByTestId('saved-bookmark')).toBeOnTheScreen();
+    await fireEvent.press(save());
+    expect(mocked.saveEntry.mock.calls).toEqual([['e1', true]]);
+    await fireEvent.press(screen.getByRole('button', { name: '좋아요' }));
+    expect(await screen.findByText('7')).toBeOnTheScreen();
+    await act(async () => fail());
+    expect(await screen.findByText('이 영상은 더 이상 볼 수 없어요.')).toBeOnTheScreen();
+    expect(screen.queryByTestId('saved-bookmark')).not.toBeOnTheScreen();
+    expect(screen.getByText('7')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('확인'));
+    mocked.saveEntry.mockResolvedValueOnce({ saved: true });
+    await fireEvent.press(save());
+    expect(mocked.saveEntry.mock.calls).toEqual([['e1', true], ['e1', true]]);
   });
 
   test('앞 영상의 좋아요가 아직 가는 중이어도 다음 영상의 좋아요와 저장이 버려지지 않는다', async () => {

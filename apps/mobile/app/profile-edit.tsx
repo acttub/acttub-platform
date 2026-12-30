@@ -3,10 +3,10 @@ import { Image } from 'expo-image';
 import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
 import { pt } from '@/components/ui/anchored-menu';
+import { Screen } from '@/components/ui/screen';
 import { DefaultAvatar } from '@/components/ui/default-avatar';
 import { InlineErrorLine } from '@/components/ui/inline-error';
 import { StatusScreen } from '@/components/ui/status-screen';
@@ -16,7 +16,7 @@ import { useAuth } from '@/lib/auth';
 import { LoadingText } from '@/components/ui/loading-text';
 import { translate as t, translateList } from '@/lib/i18n';
 import { DIRECTION_VALUES, EXPERIENCE_VALUES, GOAL_VALUES } from '@/lib/profile-form';
-import { DIRECTION_LABEL_KEYS, GENDER_LABEL_KEYS, type ProfileEditField } from '@/lib/profile-labels';
+import { DIRECTION_LABEL_KEYS, GENDER_LABEL_KEYS, PROFILE_FIELDS } from '@/lib/profile-labels';
 import { pickAndUploadProfilePhoto, removeProfilePhoto } from '@/lib/profile-photo-upload';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { signedImage } from '@/lib/signed-image';
@@ -41,11 +41,12 @@ export default function ProfileEditScreen() {
   const me = profile.me;
   const p = me?.profile ?? null;
 
-  const changePhoto = async () => {
-    setPhotoBusy('pick');
+  const changePhoto = async (action: 'pick' | 'remove') => {
+    setPhotoBusy(action === 'pick' ? 'pick' : 'upload');
     setPhotoError(null);
+    const change = action === 'pick' ? () => pickAndUploadProfilePhoto(() => setPhotoBusy('upload')) : removeProfilePhoto;
     try {
-      const next = await pickAndUploadProfilePhoto(() => setPhotoBusy('upload'));
+      const next = await change();
       if (next) setMe(next);
     } catch (cause) {
       setPhotoError(cause instanceof Error ? cause.message : t('profileName.photoFail'));
@@ -53,21 +54,10 @@ export default function ProfileEditScreen() {
     setPhotoBusy(null);
   };
 
-  const removePhoto = async () => {
-    setPhotoBusy('upload');
-    setPhotoError(null);
-    try {
-      setMe(await removeProfilePhoto());
-    } catch (cause) {
-      setPhotoError(cause instanceof Error ? cause.message : t('profileName.photoFail'));
-    }
-    setPhotoBusy(null);
-  };
-
+  const header = <Stack.Screen options={{ title: t('profileName.editTitle') }} />;
   if (!me) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
-        <Stack.Screen options={{ title: t('profileName.editTitle') }} />
+      <Screen header={header} edges={['bottom']}>
         {profile.status === 'error' ? (
           <StatusScreen
             title={t('profileName.loadFail')}
@@ -77,51 +67,42 @@ export default function ProfileEditScreen() {
         ) : (
           <SkeletonRows count={5} avatar={false} card={false} />
         )}
-      </SafeAreaView>
+      </Screen>
     );
   }
 
   const goals = translateList('profileName.goalOptions');
   const careers = translateList('profileName.careerOptions');
-  const rows: { field: ProfileEditField; label: string; value: string }[] = [
-    { field: 'name', label: t('profileName.nicknameLabel'), value: p?.name ?? '' },
-    { field: 'bio', label: t('profileName.rowBio'), value: p?.bio?.trim() ?? '' },
-    { field: 'birth', label: t('profileName.birthLabel'), value: p?.birth_date ?? '' },
-    { field: 'gender', label: t('profileName.genderLabel'), value: p?.gender ? t(GENDER_LABEL_KEYS[p.gender]) : '' },
-    { field: 'goal', label: t('profileName.rowGoal'), value: p?.goal ? (goals[GOAL_VALUES.indexOf(p.goal)] ?? '') : '' },
-    {
-      field: 'career',
-      label: t('profileName.careerLabel'),
-      value: p?.experience ? (careers[EXPERIENCE_VALUES.indexOf(p.experience)] ?? '') : '',
-    },
-    {
-      field: 'directions',
-      label: t('profileName.rowDirections'),
-      value: DIRECTION_VALUES.filter((d) => p?.directions.includes(d))
-        .map((d) => t(DIRECTION_LABEL_KEYS[d]))
-        .join(', '),
-    },
-  ];
+  const values = {
+    name: p?.name ?? '',
+    bio: p?.bio?.trim() ?? '',
+    birth: p?.birth_date ?? '',
+    gender: p?.gender ? t(GENDER_LABEL_KEYS[p.gender]) : '',
+    goal: p?.goal ? (goals[GOAL_VALUES.indexOf(p.goal)] ?? '') : '',
+    career: p?.experience ? (careers[EXPERIENCE_VALUES.indexOf(p.experience)] ?? '') : '',
+    directions: DIRECTION_VALUES.filter((d) => p?.directions.includes(d))
+      .map((d) => t(DIRECTION_LABEL_KEYS[d]))
+      .join(', '),
+  };
   const photoUri = p?.photo_url ?? null;
 
   const editPhoto = (e?: GestureResponderEvent) => {
     if (!photoUri) {
-      void changePhoto();
+      void changePhoto('pick');
       return;
     }
     void sheet({
       anchor: pt(e),
       title: t('profileName.photoLabel'),
       actions: [
-        { label: t('profileName.photoMenuChange'), icon: 'image', onPress: () => void changePhoto() },
-        { label: t('profileName.photoRemove'), icon: 'trash-2', destructive: true, onPress: () => void removePhoto() },
+        { label: t('profileName.photoMenuChange'), icon: 'image', onPress: () => void changePhoto('pick') },
+        { label: t('profileName.photoRemove'), icon: 'trash-2', destructive: true, onPress: () => void changePhoto('remove') },
       ],
     });
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <Stack.Screen options={{ title: t('profileName.editTitle') }} />
+    <Screen header={header} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.body}>
         <View style={styles.summary}>
           <View style={styles.summaryTop}>
@@ -138,42 +119,36 @@ export default function ProfileEditScreen() {
               <Text style={styles.photoLink}>{t('profileName.editPhoto')}</Text>
             </Pressable>
             <View style={styles.summaryText}>
-              <Text style={styles.summaryName} numberOfLines={1}>{p?.name ?? ''}</Text>
-              <Text style={[styles.summaryBio, !p?.bio?.trim() && styles.summaryBioEmpty]} numberOfLines={2}>{p?.bio?.trim() || t('profileName.editBioEmpty')}</Text>
+              <Text style={styles.summaryName} numberOfLines={1}>{values.name}</Text>
+              <Text style={[styles.summaryBio, !values.bio && styles.summaryBioEmpty]} numberOfLines={2}>{values.bio || t('profileName.editBioEmpty')}</Text>
               <View style={styles.chipRow}>
-                {!!p?.birth_date && (
-                  <View style={styles.chip}>
-                    <Feather name="gift" size={12} color={palette.iconFaint} />
-                    <Text style={styles.chipText}>{p.birth_date.replace(/-/g, '.')}</Text>
-                  </View>
-                )}
-                {!!p?.gender && (
-                  <View style={styles.chip}>
-                    <Feather name="user" size={12} color={palette.iconFaint} />
-                    <Text style={styles.chipText}>{t(GENDER_LABEL_KEYS[p.gender])}</Text>
-                  </View>
-                )}
+                {values.birth ? chip('gift', values.birth.replace(/-/g, '.')) : null}
+                {p?.gender ? chip('user', values.gender) : null}
               </View>
             </View>
           </View>
           {photoError && <InlineErrorLine message={photoError} />}
         </View>
 
-        {rows.map((row, i) => (
-          <Pressable
-            ph-label={`profile_edit_${row.field}`}
-            key={row.field}
-            style={({ pressed }) => [styles.row, i > 0 && styles.divider, pressed && styles.pressed]}
-            onPress={() => router.push({ pathname: '/profile-edit-item', params: { field: row.field } })}
-            accessibilityRole="button"
-            accessibilityLabel={`${row.label} ${row.value}`}>
-            <Text style={styles.rowLabel}>{row.label}</Text>
-            <Text style={[styles.rowValue, row.field === 'bio' && !row.value && styles.rowEmpty]} numberOfLines={1}>
-              {row.value || (row.field === 'bio' ? t('profileName.editBioRowEmpty') : '')}
-            </Text>
-            <Feather name="chevron-right" size={18} color={palette.iconFaint} />
-          </Pressable>
-        ))}
+        {PROFILE_FIELDS.map(({ field, title }, i) => {
+          const label = t(title);
+          const value = values[field];
+          return (
+            <Pressable
+              ph-label={`profile_edit_${field}`}
+              key={field}
+              style={({ pressed }) => [styles.row, i > 0 && styles.divider, pressed && styles.pressed]}
+              onPress={() => router.push({ pathname: '/profile-edit-item', params: { field } })}
+              accessibilityRole="button"
+              accessibilityLabel={`${label} ${value}`}>
+              <Text style={styles.rowLabel}>{label}</Text>
+              <Text style={[styles.rowValue, field === 'bio' && !value && styles.rowEmpty]} numberOfLines={1}>
+                {value || (field === 'bio' ? t('profileName.editBioRowEmpty') : '')}
+              </Text>
+              <Feather name="chevron-right" size={18} color={palette.iconFaint} />
+            </Pressable>
+          );
+        })}
         {/* 포트폴리오(account.portfolio) — 가입 때 받는 여섯 항목과 다른 기능. 들어갈 길이 여기뿐이다. */}
         <Pressable
           style={({ pressed }) => [styles.row, styles.divider, pressed && styles.pressed]}
@@ -185,12 +160,20 @@ export default function ProfileEditScreen() {
         </Pressable>
       </ScrollView>
       {dialog}
-    </SafeAreaView>
+    </Screen>
+  );
+}
+
+function chip(icon: 'gift' | 'user', value: string) {
+  return (
+    <View style={styles.chip}>
+      <Feather name={icon} size={12} color={palette.iconFaint} />
+      <Text style={styles.chipText}>{value}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { paddingHorizontal: space.gutter, paddingTop: space[4], paddingBottom: space[8] },
   summary: { gap: space[3], padding: space[4], marginBottom: space[2], borderRadius: radius.lg, backgroundColor: palette.bgSubtle },
   summaryTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space[4] },

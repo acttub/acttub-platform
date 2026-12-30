@@ -23,14 +23,14 @@ import { COMMENT_MAX } from '../lib/challenge/types.ts';
 const apiError = (status, code) => Object.assign(new Error(code ?? String(status)), { status, code });
 
 test('challenge.react: 좋아요는 눌린 즉시 표시가 바뀌고 서버가 실패하면 되돌린다', () => {
-  const before = { liked: false, likeCount: 5 };
+  const before = { liked: false, like_count: 5 };
   const after = optimisticLike(before);
 
-  assert.deepEqual(after, { liked: true, likeCount: 6 });
+  assert.deepEqual(after, { liked: true, like_count: 6 });
   // 다시 누르면 꺼지고 수가 준다(멱등하게 보인다).
-  assert.deepEqual(optimisticLike(after), { liked: false, likeCount: 5 });
+  assert.deepEqual(optimisticLike(after), { liked: false, like_count: 5 });
   // 0에서 취소해도 음수가 되지 않는다.
-  assert.deepEqual(optimisticLike({ liked: true, likeCount: 0 }), { liked: false, likeCount: 0 });
+  assert.deepEqual(optimisticLike({ liked: true, like_count: 0 }), { liked: false, like_count: 0 });
 });
 
 test('challenge.react: 자기 참여작에는 좋아요·저장을 하지 않는다', () => {

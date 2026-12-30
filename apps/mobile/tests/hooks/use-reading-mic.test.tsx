@@ -3,7 +3,7 @@ import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from '
 
 import { Platform } from 'react-native';
 
-import { hasMicPermission, micPermissionGranted, micPermissionState, requestMicPermission, useReadingMic } from '@/hooks/use-reading-mic';
+import { micPermissionState, requestMicPermission, useReadingMic } from '@/hooks/use-reading-mic';
 import type { VadEvent } from '@/lib/reading/vad';
 
 const mockRecorder = {
@@ -54,9 +54,9 @@ async function sound(db: number, ms: number) {
   await act(async () => jest.advanceTimersByTime(ms));
 }
 
-describe('hasMicPermission', () => {
+describe('연습 시작 시 권한 요청', () => {
   test('이미 허락했으면 묻지 않고 true', async () => {
-    expect(await hasMicPermission()).toBe(true);
+    expect((await requestMicPermission()) === 'granted').toBe(true);
     expect(requestRecordingPermissionsAsync).not.toHaveBeenCalled();
   });
 
@@ -64,15 +64,15 @@ describe('hasMicPermission', () => {
     jest.mocked(getRecordingPermissionsAsync).mockResolvedValue(permission(false));
     jest.mocked(requestRecordingPermissionsAsync).mockResolvedValueOnce(permission(true)).mockResolvedValueOnce(permission(false));
 
-    expect(await hasMicPermission()).toBe(true);
-    expect(await hasMicPermission()).toBe(false);
+    expect((await requestMicPermission()) === 'granted').toBe(true);
+    expect((await requestMicPermission()) === 'granted').toBe(false);
   });
 
   test('거절해서 다시 물을 수 없으면 요청이 바로 거절로 돌아와 false', async () => {
     jest.mocked(getRecordingPermissionsAsync).mockResolvedValue(permission(false, false));
     jest.mocked(requestRecordingPermissionsAsync).mockResolvedValue(permission(false, false));
 
-    expect(await hasMicPermission()).toBe(false);
+    expect((await requestMicPermission()) === 'granted').toBe(false);
   });
 
   // 안드로이드에서 「이번만 허용」이 끝나면 조회는 canAskAgain=false 지만 요청하면 OS 창이 다시 뜬다(10/28 폰 확인).
@@ -80,13 +80,13 @@ describe('hasMicPermission', () => {
     jest.mocked(getRecordingPermissionsAsync).mockResolvedValue(permission(false, false));
     jest.mocked(requestRecordingPermissionsAsync).mockResolvedValue(permission(true));
 
-    expect(await hasMicPermission()).toBe(true);
+    expect((await requestMicPermission()) === 'granted').toBe(true);
     expect(requestRecordingPermissionsAsync).toHaveBeenCalledTimes(1);
   });
 
   test('권한을 읽지 못하면 false', async () => {
     jest.mocked(getRecordingPermissionsAsync).mockRejectedValue(new Error('no module'));
-    expect(await hasMicPermission()).toBe(false);
+    expect((await requestMicPermission()) === 'granted').toBe(false);
   });
 });
 
@@ -111,17 +111,17 @@ describe('requestMicPermission · micPermissionState', () => {
   });
 });
 
-describe('micPermissionGranted', () => {
+describe('설정에서 돌아올 때 권한 조회', () => {
   test('지금 권한만 본다', async () => {
-    expect(await micPermissionGranted()).toBe(true);
+    expect((await micPermissionState()) === 'granted').toBe(true);
     jest.mocked(getRecordingPermissionsAsync).mockResolvedValue(permission(false));
-    expect(await micPermissionGranted()).toBe(false);
+    expect((await micPermissionState()) === 'granted').toBe(false);
     expect(requestRecordingPermissionsAsync).not.toHaveBeenCalled();
   });
 
   test('권한을 읽지 못하면 false', async () => {
     jest.mocked(getRecordingPermissionsAsync).mockRejectedValue(new Error('no module'));
-    expect(await micPermissionGranted()).toBe(false);
+    expect((await micPermissionState()) === 'granted').toBe(false);
   });
 });
 

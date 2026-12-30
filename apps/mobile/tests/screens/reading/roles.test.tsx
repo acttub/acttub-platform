@@ -288,11 +288,29 @@ test('앱을 내리면 미리 듣기를 멈춘다', async () => {
   await fireEvent.press(previewButtons()[0]);
   expect(await screen.findByText('미리 듣는 중…')).toBeOnTheScreen();
 
+  jest.mocked(engine.stop).mockClear();
   await act(async () => appStateListeners.forEach((l) => l('active')));
   expect(screen.getByText('미리 듣는 중…')).toBeOnTheScreen();
+  expect(engine.stop).not.toHaveBeenCalled();
   await act(async () => appStateListeners.forEach((l) => l('background')));
   expect(screen.queryByText('미리 듣는 중…')).not.toBeOnTheScreen();
-  expect(engine.stop).toHaveBeenCalled();
+  expect(engine.stop).toHaveBeenCalledTimes(1);
+});
+
+test.each(['inactive', 'background'])('미리 듣기 준비 중 앱이 %s가 되면 늦게 준비된 소리를 틀지 않는다', async (state) => {
+  let ready: () => void = () => undefined;
+  jest.mocked(engine.ensureReady).mockImplementationOnce(() => new Promise<void>((resolve) => (ready = resolve)));
+  await show();
+  await fireEvent.press(previewButtons()[0]);
+  await waitFor(() => expect(engine.ensureReady).toHaveBeenCalled());
+  jest.mocked(engine.stop).mockClear();
+
+  await act(async () => appStateListeners.forEach((listener) => listener(state)));
+  expect(engine.stop).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('미리 듣는 중…')).not.toBeOnTheScreen();
+  await act(async () => ready());
+  expect(engine.preview).not.toHaveBeenCalled();
+  expect(engine.play).not.toHaveBeenCalled();
 });
 
 test('자동 목소리를 받을 수 없는 배역은 미리 듣기를 하지 않는다', async () => {

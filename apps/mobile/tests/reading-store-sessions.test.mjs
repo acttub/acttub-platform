@@ -1,60 +1,47 @@
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import { beforeEach, test } from 'node:test';
 
-// store 는 무설치 node 에서도 읽히도록 AsyncStorage·api 를 함수 안에서 require 한다. 앱(Metro)의 require 자리를
-// 전역 require 로 채워 기기 저장소와 리딩 API 를 기억 속 가짜로 바꾼다. 대본 삭제 뒤의 합성 음성 정리도 가짜로 받는다.
+import { memoryStorage, stubModules } from './helpers/stub-modules.mjs';
+
 globalThis.__storeTest = { removedSpeech: [] };
 const t = globalThis.__storeTest;
-const storage = new Map();
+const memory = memoryStorage();
+const storage = memory.values;
 const failing = { get: false, set: false };
 const apiCalls = [];
 const replies = {};
-globalThis.require = (id) => {
-  if (id === '@react-native-async-storage/async-storage') {
-    return {
-      default: {
-        getItem: async (key) => {
-          if (failing.get) throw new Error('storage locked');
-          return storage.get(key) ?? null;
-        },
-        setItem: async (key, value) => {
-          if (failing.set) throw new Error('disk full');
-          storage.set(key, value);
-        },
-      },
-    };
-  }
-  if (id === '../api') {
-    return {
-      api: new Proxy({}, {
-        get: (_target, name) => async (...args) => {
-          apiCalls.push([name, ...args]);
-          const reply = replies[name];
-          if (reply instanceof Error) throw reply;
-          return typeof reply === 'function' ? reply(...args) : reply;
-        },
-      }),
-    };
-  }
-  throw new Error(`unexpected require: ${id}`);
+
+t.device = {
+  getItem: async (key) => {
+    if (failing.get) throw new Error('storage locked');
+    return memory.getItem(key);
+  },
+  setItem: async (key, value) => {
+    if (failing.set) throw new Error('disk full');
+    await memory.setItem(key, value);
+  },
 };
-registerHooks({
-  resolve(specifier, context, next) {
-    if (specifier === '../account-files' && context.parentURL?.endsWith('/reading/store.ts')) {
-      const source = `export async function deleteSpeechFilesOfScript(id) {
-        if (globalThis.__storeTest.speechFails) throw new Error('fs');
-        globalThis.__storeTest.removedSpeech.push(id);
-      }`;
-      return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
-    }
-    if (specifier === './recording-runner' && context.parentURL?.endsWith('/reading/store.ts')) {
-      const source = 'export async function flushRecordingUploads() { globalThis.__storeTest.flushed = (globalThis.__storeTest.flushed ?? 0) + 1; }';
-      return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
-    }
-    return next(specifier, context);
+stubModules({
+  '../device-storage.ts': 'export const deviceStorage = () => globalThis.__storeTest.device;',
+  '../account-files': `export async function deleteSpeechFilesOfScript(id) {
+    if (globalThis.__storeTest.speechFails) throw new Error('fs');
+    globalThis.__storeTest.removedSpeech.push(id);
+  }`,
+  './recording-runner': 'export async function flushRecordingUploads() { globalThis.__storeTest.flushed = (globalThis.__storeTest.flushed ?? 0) + 1; }',
+});
+const api = new Proxy({}, {
+  get: (_target, name) => async (...args) => {
+    apiCalls.push([name, ...args]);
+    const reply = replies[name];
+    if (reply instanceof Error) throw reply;
+    return typeof reply === 'function' ? reply(...args) : reply;
   },
 });
+// 앱에서 지연해서 부르는 require 자리다.
+globalThis.require = (id) => {
+  assert.equal(id, '../api');
+  return { api };
+};
 const store = await import('../lib/reading/store.ts');
 
 const PREFS_KEY = 'acttub.reading.devicePrefs';
@@ -90,7 +77,6 @@ function session(over = {}) {
 }
 
 beforeEach(() => {
-  store.configureScriptTransport(null);
   store.resetReadingState();
   storage.clear();
   failing.get = false;
@@ -101,7 +87,7 @@ beforeEach(() => {
   t.speechFails = false;
 });
 
-test('가짜 서버를 넣지 않으면 대본·회차 요청을 리딩 API 로 보낸다', async () => {
+test('대본·회차 요청을 리딩 API 로 보낸다', async () => {
   Object.assign(replies, {
     listReadingScripts: { scripts: [], total_count: 0, in_progress_count: 0 },
     getReadingScript: () => detail(),
@@ -216,6 +202,48 @@ test('제목·배역 고치기는 준 항목만 보내고, 목소리는 키가 �
     ['other', { title: '남의 것' }],
   ]);
   assert.equal(store.getCurrent().title, '여름');
+});
+
+test('고치지 않은 칸은 빼되 직접 비운 목소리와 줄 글의 공백 처리 방식은 지킨다', async () => {
+  await store.updateScriptMeta('s2', {
+    title: undefined,
+    characters: [{ id: 'c1', name: undefined }, { id: 'c2', voice_preset: undefined }],
+  });
+  await store.editScriptLine('s2', 'l1', { text: ' 한 줄 ', kind: undefined, characterId: undefined });
+  await store.splitScriptLine('s2', 'l1', '  앞 ', '  뒤 ');
+  await store.insertScriptLineAfter('s2', 'l1', { kind: 'direction', characterId: 'c1', text: '  퇴장 ' });
+  assert.deepEqual(apiCalls, [
+    ['updateReadingScript', 's2', { characters: [{ id: 'c1' }, { id: 'c2', voice_preset: null }] }],
+    ['updateReadingScriptLine', 's2', 'l1', { text: ' 한 줄 ' }],
+    ['splitReadingScriptLine', 's2', 'l1', { first_text: '앞', second_text: '뒤' }],
+    ['insertReadingScriptLineAfter', 's2', 'l1', { kind: 'direction', text: '퇴장' }],
+  ]);
+});
+
+test('수정 응답이 오기 전에 다른 대본을 열면 새 대본과 기기 설정을 지킨다', async () => {
+  await store.openScript(detail());
+  const pending = Promise.withResolvers();
+  replies.deleteReadingScriptLine = () => pending.promise;
+  const saving = store.deleteScriptLine('s1', 'l1');
+  const other = await store.openScript(detail({ id: 's2', title: '두 번째' }));
+  pending.resolve(detail({ title: '첫 번째' }));
+  assert.equal((await saving).title, '첫 번째');
+  assert.equal(store.getCurrent(), other);
+  assert.equal(storage.has(PREFS_KEY), false);
+});
+
+test('대본·회차 삭제를 거절하면 현재 내용과 기기 설정, 음성 파일을 보존한다', async () => {
+  await store.openScript(detail());
+  await store.updateCurrent({ maskMode: 'mine' });
+  store.setCurrentSession(session());
+  const before = storage.get(PREFS_KEY);
+  replies.deleteReadingScript = replies.deleteReadingSession = new Error('offline');
+  await assert.rejects(store.deleteScript('s1'), /offline/);
+  await assert.rejects(store.deleteSession('r1'), /offline/);
+  assert.equal(store.getCurrent().id, 's1');
+  assert.equal(store.getCurrentSession().id, 'r1');
+  assert.equal(storage.get(PREFS_KEY), before);
+  assert.deepEqual(t.removedSpeech, []);
 });
 
 test('줄 고치기는 바꾼 항목만 보내고, 다른 대본이면 현재 대본을 건드리지 않는다', async () => {

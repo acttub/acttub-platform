@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { runTask } from '@/lib/run-task';
+import { useLockedTask } from '@/components/reading/use-save';
 import { Button } from '@/components/ui/buttons';
 import { InlineErrorLine } from '@/components/ui/inline-error';
 import { palette } from '@/constants/palette';
@@ -18,6 +18,15 @@ import { getCurrent } from '@/lib/reading/store';
 import { newRequestId } from '@/lib/request-id';
 import { voiceCoachCardState } from '@/lib/reading/voice-coaching';
 
+// 처음 표시할 때와 조회가 끝나기 전에 누를 때 모두 확인한다. 실패하면 무료로 본다.
+function readPro(onRead?: (paid: boolean) => void) {
+  const result = (paid: boolean) => {
+    onRead?.(paid);
+    return paid;
+  };
+  return Promise.resolve().then(() => api.billingMe()).then((me) => result(me?.pro === true), () => result(false));
+}
+
 /**
  * 리딩 완료 화면의 다음 걸음 — 위에 크게 「방금 읽은 대본으로 코칭도 받아볼까요?」(무료, SOMA-791),
  * 아래 작은 줄 「발음 보고서 받기 PRO」(SOMA-606). 코칭 카드는 서버가 available 을 줄 때만 보인다(404·오류·거짓은 숨김).
@@ -31,17 +40,16 @@ export function ReadingAfterCard({ sessionId, ready, part }: { sessionId: string
   const wantCoach = part !== 'report';
   const wantReport = part !== 'coach';
   const router = useRouter();
-  const [coachOn, setCoachOn] = useState(false);
+  const [coach, setCoach] = useState(() => voiceCoachCardState(null));
   const [reportOn, setReportOn] = useState(false);
   /** Pro 인가 — 모르면 null(받는 중·실패). 실패하면 무료로 본다. */
   const [pro, setPro] = useState<boolean | null>(null);
-  const [openPracticeId, setOpenPracticeId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestIdRef = useRef<string | null>(null);
-  const lockRef = useRef(false);
+  const runCoach = useLockedTask();
   /** 구독 상태를 확인하는 동안 다시 눌러도 화면이 두 번 열리지 않게 막는다. */
-  const reportLockRef = useRef(false);
+  const runReport = useLockedTask();
 
   useEffect(() => {
     if (!ready) return;
@@ -50,86 +58,60 @@ export function ReadingAfterCard({ sessionId, ready, part }: { sessionId: string
     if (wantCoach) {
       Promise.resolve().then(() => api.getReadingVoiceCoaching(sessionId)).then(
         (result) => {
-          const card = voiceCoachCardState(result);
-          if (!alive) return;
-          setCoachOn(card.show);
-          setOpenPracticeId(card.practiceId);
+          if (alive) setCoach(voiceCoachCardState(result));
         },
         () => undefined,
       );
     }
     if (wantReport) {
       setReportOn(true);
-      Promise.resolve().then(() => api.billingMe()).then(
-        (me) => {
-          if (alive) setPro(me?.pro === true);
-        },
-        () => {
-          if (alive) setPro(false);
-        },
-      );
+      void readPro((paid) => {
+        if (alive) setPro(paid);
+      });
     }
     return () => {
       alive = false;
     };
   }, [ready, sessionId, wantCoach, wantReport]);
 
-  const startCoaching = async () => {
-    if (lockRef.current) return;
-    lockRef.current = true;
-    setStarting(true);
-    setError(null);
-    await runTask(
-      async () => {
-        if (openPracticeId) {
-          router.push({ pathname: '/coach', params: { practiceId: openPracticeId } });
-          return;
-        }
-        requestIdRef.current = requestIdRef.current ?? newRequestId();
-        const practice = await startWithoutVideo({ request_id: requestIdRef.current, reading_session_id: sessionId });
-        // 연습 탭 대본 단계 ③(코칭 받기) — 묶음 id 를 알아 코치 메모를 그 묶음에서 찾는다(lib/practice/scene-takes).
-        const readingScript = getCurrent();
-        if (readingScript) void markSceneCoached(currentFirstUseOwner(), readingScript.id, practice.root_id);
-        // 분석을 기다릴 것이 없어 회차 id 없이 연다 — 코치 화면이 방금 든 회차로 바로 대화한다.
-        router.push({ pathname: '/coach', params: { purpose: 'reading' } });
-      },
-      (e) => {
-        const code = (e as { code?: unknown } | null)?.code;
-        setError(code === 'reading_voice_not_enough_audio' ? t('reading.voiceCoachNotEnough') : t('reading.voiceCoachFailed'));
-      },
-      () => {
-        lockRef.current = false;
-        setStarting(false);
-      },
-    );
-  };
+  const startCoaching = () => runCoach(
+    async () => {
+      setStarting(true);
+      setError(null);
+      if (coach.practiceId) {
+        router.push({ pathname: '/coach', params: { practiceId: coach.practiceId } });
+        return;
+      }
+      requestIdRef.current = requestIdRef.current ?? newRequestId();
+      const practice = await startWithoutVideo({ request_id: requestIdRef.current, reading_session_id: sessionId });
+      // 연습 탭 대본 단계 ③(코칭 받기) — 묶음 id 를 알아 코치 메모를 그 묶음에서 찾는다(lib/practice/scene-takes).
+      const readingScript = getCurrent();
+      if (readingScript) void markSceneCoached(currentFirstUseOwner(), readingScript.id, practice.root_id);
+      // 분석을 기다릴 것이 없어 회차 id 없이 연다 — 코치 화면이 방금 든 회차로 바로 대화한다.
+      router.push({ pathname: '/coach', params: { purpose: 'reading' } });
+    },
+    (e) => {
+      const code = (e as { code?: unknown } | null)?.code;
+      setError(code === 'reading_voice_not_enough_audio' ? t('reading.voiceCoachNotEnough') : t('reading.voiceCoachFailed'));
+    },
+    () => setStarting(false),
+  );
 
-  const openReport = async () => {
-    if (reportLockRef.current) return;
-    reportLockRef.current = true;
-    await runTask(
-      async () => {
-        let isPro = pro;
-        if (isPro === null) {
-          isPro = await Promise.resolve().then(() => api.billingMe()).then((me) => me?.pro === true, () => false);
-          setPro(isPro);
-        }
-        if (!isPro) {
-          logEvent('reading_pron_report_locked', {});
-          router.push({ pathname: '/pro', params: { from: 'pron' } });
-          return;
-        }
-        router.push({ pathname: '/reading/pronunciation', params: { sessionId } });
-      },
-      (error) => { throw error; },
-      () => reportLockRef.current = false,
-    );
-  };
+  const openReport = () => runReport(async () => {
+    const isPro = pro ?? await readPro();
+    if (pro === null) setPro(isPro);
+    if (!isPro) {
+      logEvent('reading_pron_report_locked', {});
+      router.push({ pathname: '/pro', params: { from: 'pron' } });
+      return;
+    }
+    router.push({ pathname: '/reading/pronunciation', params: { sessionId } });
+  });
 
-  if (!(wantCoach && coachOn) && !(wantReport && reportOn)) return null;
+  if (!(wantCoach && coach.show) && !(wantReport && reportOn)) return null;
   return (
     <View style={styles.wrap}>
-      {wantCoach && coachOn && (
+      {wantCoach && coach.show && (
         <View style={styles.card}>
           <Text style={styles.title}>{t('reading.voiceCoachTitle')}</Text>
           <Text style={styles.sub}>{t('reading.voiceCoachSub')}</Text>

@@ -2,8 +2,9 @@ import Feather from '@expo/vector-icons/Feather';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Screen } from '@/components/ui/screen';
 import { AdSlot } from '@/components/ad-slot';
 import { LoadingText } from '@/components/ui/loading-text';
 import { useAppDialog, type DialogAction } from '@/components/app-dialog';
@@ -40,23 +41,19 @@ import {
   rankEntries,
   rankingNotice,
   ranksHidden,
-  type BrowseFailure,
   type RankedEntry,
   isCursorExpired,
 } from '@/lib/challenge/browse';
 import { detailHeader, type DetailMenuItem } from '@/lib/challenge/menu';
-import { ChallengeReportSheet } from '@/components/challenge-report-sheet';
+import { ChallengeReportSheet, submitChallengeReport } from '@/components/challenge-report-sheet';
 import { hasFinishedFirstChallenge } from '@/lib/challenge/intro-state';
-import { buildReportBody, reportDoneMessage, reportFailure, reportFailureMessage } from '@/lib/challenge/moderation';
+import { destructivePrompt } from '@/lib/challenge/moderation';
 import { openChallengeRecording } from '@/lib/challenge/perform';
-import type { ChallengeDetail, EntrySort, ReportReason } from '@/lib/challenge/types';
-import { enteredChallengeIds } from '@/lib/challenge/entered';
+import type { ChallengeDetail, EntrySort } from '@/lib/challenge/types';
+import { loadEntered } from '@/lib/challenge/entered';
 import { openEntry } from '@/lib/challenge/opening';
-import { newRequestId } from '@/lib/request-id';
 import { postedAtLabel } from '@/lib/time-label';
 import { translate as t } from '@/lib/i18n';
-
-type Ranked = RankedEntry;
 
 /**
  * A17 대사 상세·랭킹(challenge.browse).
@@ -94,21 +91,12 @@ export default function ChallengeDetailScreen() {
   // 나만 보기로 올린 참여작은 공개 수에 안 잡힌다 — 내가 이미 참여했으면 「첫 번째로 참여해 보세요」 대신 다른 배우 기준으로 말한다(SOMA-995).
   // 촬영·올리기에서 돌아왔을 때도 맞도록 화면에 들어올 때마다 다시 읽는다.
   const [entered, setEntered] = useState(false);
-  useFocusEffect(
-    useCallback(() => {
-      if (!id) return undefined;
-      let live = true;
-      void enteredChallengeIds().then((ids) => {
-        if (live) setEntered(ids.has(id));
-      });
-      return () => {
-        live = false;
-      };
-    }, [id]),
-  );
+  useFocusEffect(useCallback(() => {
+    if (id) return loadEntered((ids) => setEntered(ids.has(id)));
+  }, [id]));
 
   const fetchEntries = useCallback(
-    async (cursor?: string): Promise<Page<Ranked>> => {
+    async (cursor?: string): Promise<Page<RankedEntry>> => {
       if (!id) return { items: [], next: null };
       if (cursor) {
         const list = await screenApi.listChallengeEntries(id, { sort, cursor });
@@ -144,13 +132,7 @@ export default function ChallengeDetailScreen() {
   /** 참여작이 없는 자기 챌린지만 지운다. 지우면 목록·상세에서 사라진다(행은 남는다). */
   const remove = async () => {
     if (!challenge) return;
-    const ok = await confirm({
-      title: t('challenges.deleteTitle'),
-      message: t('challenges.deleteBody'),
-      confirmLabel: t('challenges.deleteConfirm'),
-      destructive: true,
-    });
-    if (!ok) return;
+    if (!(await confirm(destructivePrompt('challenge')))) return;
     try {
       await api.deleteChallenge(challenge.id);
       logEvent('challenge_deleted', { id: challenge.id });
@@ -161,21 +143,6 @@ export default function ChallengeDetailScreen() {
         title: t('challenges.deleteFailTitle'),
         message: failure.kind === 'other' ? t('challenges.deleteHasEntries') : browseFailureMessage(failure),
       });
-    }
-  };
-
-  /** 부적절한 대사는 챌린지 자체를 신고한다 — 신고가 쌓이면 운영이 본다(즉시 숨기지 않는다). */
-  const sendReport = async (reason: ReportReason, note: string) => {
-    setReportOpen(false);
-    if (!challenge) return;
-    try {
-      await api.createReport(
-        buildReportBody({ requestId: newRequestId(), target: 'challenge', targetId: challenge.id, reason, note }),
-      );
-      logEvent('challenge_report', { reason, target: 'challenge' });
-      void alert({ title: t('videoReport.doneTitle'), message: reportDoneMessage('challenge') });
-    } catch (e) {
-      void alert({ title: t('videoReport.failTitle'), message: reportFailureMessage(reportFailure(e)) });
     }
   };
 
@@ -204,15 +171,15 @@ export default function ChallengeDetailScreen() {
 
   if (error && !challenge) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <Screen header={null} edges={['bottom']}>
         <Stack.Screen options={{ headerShown: true, title: t(detailTitleKey(null)), headerRight: () => null }} />
-        <ChallengeLoadFail failure={error} onRetry={() => void refresh()} onLeave={() => router.dismissTo('/challenges')} />
-      </SafeAreaView>
+        <ChallengeLoadFail failure={error} onRetry={() => void refresh()} />
+      </Screen>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <Screen header={null} edges={['bottom']}>
       <Stack.Screen
         options={{
           headerShown: true,
@@ -296,10 +263,7 @@ export default function ChallengeDetailScreen() {
                 ph-label="challenge_detail_entry"
                 key={entry.id}
                 style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
-                onPress={() => {
-                  openEntry(entry);
-                  router.push({ pathname: '/challenge-play', params: { id: challenge.id, entryId: entry.id } });
-                }}
+                onPress={() => router.push(openEntry(entry, challenge.id))}
                 accessibilityRole="button">
                 <View style={styles.rankCell}>
                   {!hideRanks && entry.displayRank !== null ? (
@@ -363,10 +327,13 @@ export default function ChallengeDetailScreen() {
         visible={reportOpen}
         target="challenge"
         onClose={() => setReportOpen(false)}
-        onSubmit={(reason, note) => void sendReport(reason, note)}
+        onSubmit={(reason, note) => {
+          setReportOpen(false);
+          if (challenge) void submitChallengeReport({ type: 'challenge', id: challenge.id }, reason, note, alert);
+        }}
       />
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
@@ -378,7 +345,6 @@ const styles = StyleSheet.create({
   flush: { paddingHorizontal: 0 },
   moreBtn: { alignItems: 'center', paddingVertical: space[3] },
   moreText: { ...type.body2Bold, color: palette.blueDeep },
-  safe: { flex: 1, backgroundColor: palette.bg },
   content: { paddingHorizontal: space.gutter, paddingTop: space[4], paddingBottom: space[6], gap: space[3] },
   guide: { ...type.body2, color: palette.textSub },
   lineTalk: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3], paddingHorizontal: space[4], borderRadius: radius.md, backgroundColor: palette.bgSoft },

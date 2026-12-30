@@ -4,7 +4,8 @@ import { useCallback, useRef, useState } from 'react';
 
 import { disposeAudioPlayer } from '@/lib/audio-dispose';
 import { isPlaybackExpired } from '@/lib/reading/session-cards';
-import type { SessionRecording } from '@/lib/reading/types';
+import { fetchSession } from '@/lib/reading/store';
+import type { SessionDetail, SessionRecording } from '@/lib/reading/types';
 
 /** 구간만 들을 때 재생 위치를 보는 간격. */
 const RANGE_TICK_MS = 50;
@@ -15,6 +16,14 @@ export type PlayOptions = {
   /** 끝까지 틀었을 때. 없으면 멈춘다. */
   onDone?: () => void;
 };
+
+/** 만료된 재생 주소는 남은 답에도 그대로라 회차를 새로 받는다. 못 받으면 화면에 있던 목록은 둔다. */
+export async function refreshRecordings(id: string | undefined, received: (session: SessionDetail) => void) {
+  if (!id) return [];
+  const detail = await fetchSession(id);
+  if (detail) received(detail);
+  return detail?.recordings ?? [];
+}
 
 /**
  * 회차에 올라간 내 녹음 하나를 튼다 — 회차 상세, 다르게 말한 대사, 발음 보고서가 함께 쓴다.

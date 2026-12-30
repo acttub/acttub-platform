@@ -6,22 +6,19 @@ import { setFirstTimeState } from '@/lib/practice/first-time';
 import { SpotlightHost } from '@/components/spotlight-guide';
 import { useCloudVoice } from '@/hooks/use-cloud-voice';
 import { ApiError } from '@/lib/api-request';
+import { rememberRead, resetLastReads } from '@/lib/last-reads';
 import { hasSeenReadingTutorial, hasSeenSpotlight, markReadingTutorialSeen, markSpotlightSeen } from '@/lib/guide-state';
 import { deleteScript, listScripts, listSessions, loadIntoCurrent, updateScriptMeta } from '@/lib/reading/store';
 import type { ScriptCard } from '@/lib/reading/types';
 import { rememberSkeletonHints } from '@/lib/skeleton-hint';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn() };
-let mockFocusEffect: () => void | (() => void) = () => undefined;
 
 jest.mock('expo-router', () => {
   const { useEffect } = require('react');
   return {
     useRouter: () => mockRouter,
-    useFocusEffect: (effect: () => void | (() => void)) => {
-      mockFocusEffect = effect;
-      useEffect(effect, [effect]);
-    },
+    useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
   };
 });
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
@@ -116,6 +113,23 @@ test('대본 카드마다 배역·대사 수·상태를 보여 준다', async ()
   expect(screen.queryByText('고품질 AI 목소리로 리딩해요')).not.toBeOnTheScreen();
   // 연습 탭 한 페이지 — 큰 제목은 「연습」
   expect(screen.getByRole('header', { name: '연습' })).toBeOnTheScreen();
+});
+
+test('상세에서 돌아온 첫 화면은 목록을 다시 받기 전에도 방금 읽은 줄과 끝낸 회차 수를 보여 준다', async () => {
+  await render(<ReadingList />);
+  expect(await screen.findByTestId('practice-row-status-s1')).toHaveTextContent(/^대사 익히는 중$/);
+  expect(screen.getByTestId('practice-row-status-s3')).toHaveTextContent('리딩 끝 · 찍을 차례');
+
+  try {
+    rememberRead('readingSessions:s1', { sessions: [{ status: 'in_progress', progress: { done: 0, total: 22 } }] });
+    rememberRead('readingSessions:s3', { sessions: [{ status: 'completed' }, { status: 'in_progress' }, { status: 'completed' }] });
+    await screen.rerender(<ReadingList />);
+    expect(listScripts).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('practice-row-status-s1')).toHaveTextContent('대사 익히는 중 · 22줄 중 0줄');
+    expect(screen.getByTestId('practice-row-status-s3')).toHaveTextContent('리딩 2번 · 찍을 차례');
+  } finally {
+    resetLastReads();
+  }
 });
 
 test('이어 읽을 회차가 있어도 카드는 없고(12/8), 그 대본 줄에 「연습하기」 하나 — 이어 읽기는 맨 위 액티 권유 한 줄이 맡는다(SOMA-1299)', async () => {

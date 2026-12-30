@@ -1,15 +1,14 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { runTask } from '@/lib/run-task';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { InlineErrorLine } from '@/components/ui/inline-error';
+import { Screen } from '@/components/ui/screen';
 import { StepHeader } from '@/components/ui/step-header';
 import { TextField } from '@/components/ui/text-field';
 import { KeyboardLift } from '@/components/keyboard-lift';
@@ -22,16 +21,16 @@ import {
   createFailure,
   createFailureMessage,
   draftOverflow,
-  normalizeChallengeLine,
   emptyChallengeDraft,
   fingerprintOf,
   stepComplete,
   type ChallengeDraft,
 } from '@/lib/challenge/create';
+import { codePoints, normalizeChallengeLine } from '@/lib/challenge/text';
 import { LINE_MAX } from '@/lib/challenge/types';
 import { getAppConfig } from '@/lib/app-config';
 import { translate as t } from '@/lib/i18n';
-import { attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id';
+import { useChallengeSubmit } from '@/lib/challenge/use-submit';
 
 /**
  * A16.2 새 대사 등록(challenge.create, pen C4.x) — 세 단계(대사 → 작품·인물·메모 → 기간)를 한 요청으로 만든다.
@@ -45,47 +44,24 @@ export default function LineNewScreen() {
   const params = useLocalSearchParams<{ line?: string }>();
   const [draft, setDraft] = useState<ChallengeDraft>({ ...emptyChallengeDraft, line: params.line ?? '' });
   const [step, setStep] = useState<0 | 1 | 2>(0);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const attemptRef = useRef<RequestAttempt | null>(null);
-  const lockRef = useRef(false);
+  const { submitting, locked, send, error } = useChallengeSubmit(fingerprintOf, createFailure, createFailureMessage);
 
   const set = (patch: Partial<ChallengeDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const overflow = draftOverflow(draft);
   const canNext = stepComplete(draft, step);
 
-  const submit = async () => {
-    if (lockRef.current || submitting) return;
-    lockRef.current = true;
-    setSubmitting(true);
-    setError(null);
-    await runTask(
-      async () => {
-        const body = buildCreateBody('pending', draft);
-        const attempt = attemptFor(attemptRef.current, fingerprintOf(body), newRequestId);
-        attemptRef.current = attempt;
-        const challenge = await api.createChallenge({ ...body, request_id: attempt.requestId });
-        logEvent('challenge_created', { duration: draft.durationDays });
-        // 등록 완료는 대화상자 대신 상세 아래 어두운 안내줄(C4.7)로 알린다.
-        router.replace({ pathname: '/challenge-detail', params: { id: challenge.id, opened: '1' } });
-      },
-      (e) => {
-        const failure = createFailure(e);
-        // 같은 id 에 다른 본문이면 id 를 버리고 다음 시도에서 새로 만든다.
-        if (failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
-        setError(createFailureMessage(failure));
-      },
-      () => {
-        lockRef.current = false;
-        setSubmitting(false);
-      },
-    );
-  };
-
   const next = () => {
     if (!canNext) return;
-    if (step < 2) setStep((step + 1) as 1 | 2);
-    else void submit();
+    if (step < 2) return setStep((step + 1) as 1 | 2);
+    if (locked()) return;
+    void send(
+      () => buildCreateBody('pending', draft),
+      async (body) => {
+        const challenge = await api.createChallenge(body);
+        logEvent('challenge_created', { duration: draft.durationDays });
+        router.replace({ pathname: '/challenge-detail', params: { id: challenge.id, opened: '1' } });
+      },
+    );
   };
   const back = () => {
     if (step > 0) setStep((step - 1) as 0 | 1);
@@ -103,7 +79,7 @@ export default function LineNewScreen() {
   }, [step]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <Screen header={null}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={styles.header} testID="line-new-header">
         <StepHeader step={step + 1} total={3} onBack={back} />
@@ -138,7 +114,7 @@ export default function LineNewScreen() {
                 </>
               )}
               <Text style={[styles.counter, overflow === 'line' && styles.counterOver]}>
-                {t('lineNew.counter', { count: [...normalizeChallengeLine(draft.line)].length, max: LINE_MAX })}
+                {t('lineNew.counter', { count: codePoints(normalizeChallengeLine(draft.line)), max: LINE_MAX })}
               </Text>
             </View>
           </>
@@ -204,12 +180,11 @@ export default function LineNewScreen() {
         />
       </CtaBar>
       </KeyboardLift>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   // iOS 모달(pageSheet)은 위 안전 영역이 0이라 SafeAreaView만으로는 닫기 버튼이 시트 위 끝에 붙는다.
   header: { paddingTop: space[3] },
   content: { paddingHorizontal: space.gutter, paddingTop: space[5], paddingBottom: space[10], gap: space[3] },

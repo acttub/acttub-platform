@@ -7,8 +7,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance,
 
 import * as DocumentPicker from 'expo-document-picker';
 
+import { useLockedTask } from '@/components/reading/use-save';
 import { runTask } from '@/lib/run-task';
-import { useLatestRef } from '@/hooks/use-latest-ref';
 import { InviteLine } from '@/components/invite-card';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { palette } from '@/constants/palette';
@@ -24,7 +24,6 @@ import { UnderlineTabs } from '@/components/ui/underline-tabs';
 import { isSplitFailure } from '@/lib/reading/redesign-748';
 import { radius, space, type } from '@/constants/tokens';
 import { discardDeviceFiles, trackTemporaryDeviceFile } from '@/lib/account-files';
-import { api } from '@/lib/api';
 import { scriptErrorMessage } from '@/lib/reading/script-errors';
 import {
   importAlert,
@@ -36,7 +35,6 @@ import {
   type ImportInput,
   type ImportStop,
   type PickedScriptFile,
-  type ScriptImportDeps,
 } from '@/lib/reading/script-import';
 import {
   formatFileSize,
@@ -46,13 +44,7 @@ import {
   type ScriptTab,
 } from '@/lib/reading/script-input';
 import { deleteScript, listScripts, loadIntoCurrent } from '@/lib/reading/store';
-import { isMonologue } from '@/lib/reading/monologue';
-import { isGroupCharacter } from '@/lib/reading/session-plan';
-import { MonologueNameDialog } from '@/components/monologue-name-dialog';
-import { SamplePickerBody, useSamplePicker } from '@/components/reading/sample-picker';
-import { newRequestId } from '@/lib/request-id';
-import { useFirstReading } from '@/hooks/use-first-reading';
-import { FIRST_READING_HREF } from '@/lib/reading/first-reading';
+import { SamplePickerBody, useSamplePicker, useSavedScript } from '@/components/reading/sample-picker';
 import { translate as t } from '@/lib/i18n';
 import { logEvent } from '@/lib/analytics';
 
@@ -77,25 +69,9 @@ const PICKER_TYPES = [
   'application/octet-stream',
 ];
 
-const DEPS: ScriptImportDeps = {
-  import: {
-    start: (body) => api.importScript(body),
-    get: (id) => api.getScriptImport(id),
-    now: () => Date.now(),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  },
-  upload: {
-    create: (body) => api.createScriptUpload(body),
-    put: async (url, uri, contentType) => {
-      const upload = await api.startUploadToUrl(url, uri, contentType).result;
-      if (upload.kind !== 'uploaded') throw new Error('cancelled');
-    },
-    complete: (id) => api.completeScriptUpload(id),
-  },
-  newRequestId,
-};
-
-type Resume = { kind: 'import'; input: ImportInput; flags: ImportFlags } | { kind: 'upload'; file: PickedScriptFile };
+type Submission = { input: ImportInput; flags: ImportFlags };
+type Resume = ({ kind: 'import' } & Submission) | { kind: 'upload'; file: PickedScriptFile };
+type Replacement = { id: string; title: string };
 
 /** R2 위 팝업 하나. iOS 는 닫히는 모달 위에 새 모달을 띄우지 못해 모든 장을 한 모달에 그린다. */
 type Popup =
@@ -108,14 +84,13 @@ type Popup =
   /** pen 「대본을 못 나눴어요」 — 화면 전체로 보이고 [다시 시도]·[직접 붙여 넣기]를 준다. */
   | { kind: 'failed'; message: string; resume: Resume }
   /** flags 는 [새로 넣기]·[그래도 나누기]가 다시 보낼 때 붙일 것이다. */
-  | { kind: 'duplicate'; title: string; input: ImportInput; flags: ImportFlags } // R2.7
-  | { kind: 'not_script'; input: ImportInput; flags: ImportFlags } // R2.8
+  | (({ kind: 'duplicate'; title: string } | { kind: 'not_script' }) & Submission) // R2.7·R2.8
   /** pen WLdNc 「무료는 대본 3개까지 보관해요」(SOMA-818) — 서버가 403 free_script_limit 을 줄 때만. */
   | { kind: 'free_limit'; resume: Resume; busy: boolean }
   /** 보관한 대본이 둘 이상이면 지울 대본을 먼저 고른다(무료 3개). */
-  | { kind: 'free_pick'; resume: Resume; scripts: { id: string; title: string }[] }
+  | { kind: 'free_pick'; resume: Resume; scripts: Replacement[] }
   /** pen K7q5Vk 「지금 대본과 바꾸기」 확인 — 지우면 그 대본의 연습 기록도 함께 지워진다. */
-  | { kind: 'free_replace'; resume: Resume; scriptId: string; title: string; busy: boolean };
+  | { kind: 'free_replace'; resume: Resume; script: Replacement; busy: boolean };
 
 export default function ReadingNew() {
   const router = useRouter();
@@ -123,10 +98,9 @@ export default function ReadingNew() {
   // 연습 탭 「대사 익히기」에서 대본 없이 오면(start=sample) 예시 대본 고르기를 펼친 채 연다(SOMA-1269).
   const { sample = '', pick, start } = useLocalSearchParams<{ sample?: string; pick?: string; start?: string }>();
   // 첫 리딩(리딩을 한 번도 끝내지 않은 계정)이면 나눈 뒤 목소리·대본 상세를 건너뛰고 배역 고르기로 간다(10/29). 확인 전이면 기존 흐름.
-  const firstReadingRef = useLatestRef(useFirstReading());
+  const { openSaved, nameDialog, naming } = useSavedScript('new');
   const [input, dispatch] = useReducer(scriptInputReducer, sample, initialScriptInput);
   const [popup, setPopup] = useState<Popup | null>(null);
-  const [naming, setNaming] = useState<{ scriptId: string; characterId: string } | null>(null);
   // 붙여넣은 대본 나가기 확인(11/2 QA) — 물어본 이동과, 떠나도 된다는 표시.
   const navigation = useNavigation();
   const [leaveAsk, setLeaveAsk] = useState<Parameters<typeof navigation.dispatch>[0] | null>(null);
@@ -135,17 +109,16 @@ export default function ReadingNew() {
   const pending = pendingScript(input);
   // 화면을 떠나면 묻기를 멈추고, 떠난 뒤에 끝난 나누기가 다른 화면에서 router.replace 하지 않게 한다.
   const life = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    life.current = controller;
-    return () => controller.abort();
-  }, []);
-
   // 고른 파일의 복사본은 다시 올릴 수 있어(script_upload_used) 이 화면에 있는 동안 두고, 떠날 때 지운다. 앱이 꺼지면 다음에 켤 때 지운다.
   const pickedFiles = useRef<string[]>([]);
   useEffect(() => {
+    const controller = new AbortController();
+    life.current = controller;
     const picked = pickedFiles.current;
-    return () => void discardDeviceFiles(picked);
+    return () => {
+      controller.abort();
+      void discardDeviceFiles(picked);
+    };
   }, []);
 
   const failWith = (error: unknown) =>
@@ -168,12 +141,14 @@ export default function ReadingNew() {
   };
 
   // 「대본 하나 지우고 넣기」 — 보관 중인 대본(무료는 3개까지)을 읽는다. 하나면 바로 확인을 묻고, 둘 이상이면 지울 대본을 고르게 한다.
+  const confirmReplace = (resume: Resume, script: Replacement) =>
+    setPopup({ kind: 'free_replace', resume, script, busy: false });
   const askReplace = async (resume: Resume) => {
     setPopup({ kind: 'free_limit', resume, busy: true });
     try {
-      const scripts = (await listScripts()).scripts.map(({ id, title }) => ({ id, title }));
+      const { scripts } = await listScripts();
       if (scripts.length === 0) return setPopup(null);
-      if (scripts.length === 1) return setPopup({ kind: 'free_replace', resume, scriptId: scripts[0].id, title: scripts[0].title, busy: false });
+      if (scripts.length === 1) return confirmReplace(resume, scripts[0]);
       setPopup({ kind: 'free_pick', resume, scripts });
     } catch (error) {
       failWith(error);
@@ -181,10 +156,10 @@ export default function ReadingNew() {
   };
 
   // 지우고 새 대본 넣기 — 지운 뒤 같은 입력으로 다시 나눈다.
-  const replaceAndRetry = async (popup: { resume: Resume; scriptId: string; title: string }) => {
-    setPopup({ kind: 'free_replace', ...popup, busy: true });
+  const replaceAndRetry = async (popup: Extract<Popup, { kind: 'free_replace' }>) => {
+    setPopup({ ...popup, busy: true });
     try {
-      await deleteScript(popup.scriptId);
+      await deleteScript(popup.script.id);
     } catch (error) {
       return setPopup({ kind: 'alert', title: t('reading.deleteFailTitle'), message: scriptErrorMessage(error) });
     }
@@ -200,7 +175,6 @@ export default function ReadingNew() {
     const result = await runScriptImport(
       next,
       flags,
-      DEPS,
       (uploadId) => {
         if (next.kind === 'file') input = { ...next, uploadId };
         dispatch({ type: 'fileUploaded', uploadId });
@@ -215,30 +189,21 @@ export default function ReadingNew() {
     if (!saved) return failToOpen();
     setLeaveOk(true); // 대본이 저장됐다 — 이제 떠나도 사라질 게 없다.
     setPopup(null);
-    // 이름 없는 독백은 누구의 대사인지 이름부터 받는다(SOMA-597). 닫으면 대본 상세로.
-    const solo = saved.characters.filter((c) => !isGroupCharacter(c));
-    if (isMonologue(saved.characters) && solo[0].unnamed) return setNaming({ scriptId: saved.id, characterId: solo[0].id });
-    if (firstReadingRef.current) return router.replace(FIRST_READING_HREF);
-    // 나눈 뒤 목소리 정하기(2단계)를 거친다. 목소리는 자동으로 골라 둔 채 열리고, 저장하면 목소리 화면이
-    // 대본 상세로 넘긴다.
-    router.replace({ pathname: '/reading/roles', params: { from: 'new' } });
+    openSaved(saved);
   };
 
   /** 올리고 읽힌 파일이면 [다음]이 보낼 입력을 돌려준다. 실패·읽기 자리 없음은 팝업을 띄우고 null. */
   const upload = async (file: PickedScriptFile): Promise<ImportInput | null> => {
     dispatch({ type: 'fileReading', file });
-    const result = await uploadScriptFile(file, DEPS.upload);
-    if (result.kind === 'uploaded') {
+    const result = await uploadScriptFile(file);
+    if (result.kind === 'uploaded' || result.kind === 'unread') {
       dispatch({ type: 'fileUploaded', uploadId: result.uploadId });
-      return { kind: 'file', file, uploadId: result.uploadId };
-    }
-    if (result.kind === 'unread') {
-      dispatch({ type: 'fileUploaded', uploadId: result.uploadId });
+      if (result.kind === 'uploaded') return { kind: 'file', file, uploadId: result.uploadId };
       await showStop({ kind: 'busy' }, { kind: 'upload', file });
-      return null;
+    } else {
+      dispatch({ type: 'fileFailed' });
+      await showStop(result, { kind: 'upload', file });
     }
-    dispatch({ type: 'fileFailed' });
-    await showStop(result, { kind: 'upload', file });
     return null;
   };
 
@@ -280,7 +245,7 @@ export default function ReadingNew() {
   const [makeOpen, setMakeOpen] = useState(start === 'sample');
   const [makeChoice, setMakeChoice] = useState<'sample' | 'make' | null>(start === 'sample' ? 'sample' : null);
   const picker = useSamplePicker({
-    onNeedName: setNaming,
+    openSaved,
     // 서버 예시를 못 받았을 때의 내장 예시 — 그 글을 글 붙여넣기 칸에 채워 기존 저장 흐름을 탄다.
     onLocal: (id) => {
       setMakeOpen(false);
@@ -299,8 +264,9 @@ export default function ReadingNew() {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const pasteRef = useRef<TextInputInstance>(null);
   // 「다음」을 빠르게 두 번 눌러도 대본을 한 번만 나눈다.
-  const splitLock = useRef(false);
+  const submitOnce = useLockedTask();
   const checking = popup?.kind === 'checking';
+  const duplicate = popup?.kind === 'duplicate';
   // 무료 대본 한도 팝업이 몇 번 떴고 무엇을 골랐는지 남긴다(11/27). 지울 대본을 읽는 동안(busy) 다시 그려져도 한 번만 센다.
   const freeLimitOpen = popup?.kind === 'free_limit';
   const freeLimitActed = useRef(false);
@@ -431,7 +397,7 @@ export default function ReadingNew() {
         {!makeOpen && (input.tab === 'paste' || file.kind === 'ready') && (
           <View style={styles.titleField}>
             <TextField
-            charset="loose"
+              charset="loose"
               label={t('reading.newTitleLabel')}
               value={title}
               onChangeText={(next) => dispatch({ type: 'title', title: next })}
@@ -487,9 +453,7 @@ export default function ReadingNew() {
                 pasteRef.current?.focus();
                 return;
               }
-              if (!pending || splitLock.current) return;
-              splitLock.current = true;
-              void split(pending, { title }).finally(() => (splitLock.current = false));
+              if (pending) void submitOnce(() => split(pending, { title }));
             }}
             loading={checking}
             loadingLabel={t('loadingText.checking')}
@@ -500,13 +464,7 @@ export default function ReadingNew() {
       </CtaBar>
 
       {picker.dialog}
-      <MonologueNameDialog
-        target={naming}
-        onClose={() => {
-          setNaming(null);
-          router.replace(firstReadingRef.current ? FIRST_READING_HREF : '/reading/detail');
-        }}
-      />
+      {nameDialog}
       <DialogModal visible={!!leaveAsk && !leaveOk} onRequestClose={() => setLeaveAsk(null)}>
         <DialogCard title={t('reading.pasteLeaveTitle')} message={t('reading.pasteLeaveBody')}>
           <DialogButtons
@@ -528,15 +486,18 @@ export default function ReadingNew() {
             <DialogButtons confirmLabel={t('common.confirm')} onConfirm={() => setPopup(null)} />
           </DialogCard>
         )}
-        {popup?.kind === 'duplicate' && (
-          <DialogCard title={t('reading.duplicateTitle')} message={t('reading.duplicateBody', { title: popup.title })}>
+        {(duplicate || popup?.kind === 'not_script') && (
+          <DialogCard
+            key={popup.kind}
+            title={t(duplicate ? 'reading.duplicateTitle' : 'reading.notScriptTitle')}
+            message={duplicate ? t('reading.duplicateBody', { title: popup.title }) : t('reading.notScriptBody')}>
             <DialogButtons
-              cancelLabel={t('reading.duplicateNew')}
+              cancelLabel={t(duplicate ? 'reading.duplicateNew' : 'reading.notScriptSplit')}
               onCancel={() => void split(popup.input, popup.flags)}
-              confirmLabel={t('reading.duplicateOpen')}
+              confirmLabel={t(duplicate ? 'reading.duplicateOpen' : 'reading.notScriptRepick')}
               onConfirm={() => {
                 setPopup(null);
-                router.replace('/reading/detail');
+                if (duplicate) router.replace('/reading/detail');
               }}
             />
           </DialogCard>
@@ -580,7 +541,7 @@ export default function ReadingNew() {
                   key={script.id}
                   style={({ pressed }) => [styles.pickRow, pressed && styles.pressed]}
                   accessibilityRole="button"
-                  onPress={() => setPopup({ kind: 'free_replace', resume: popup.resume, scriptId: script.id, title: script.title, busy: false })}>
+                  onPress={() => confirmReplace(popup.resume, script)}>
                   <Text style={styles.pickText} numberOfLines={1}>{script.title}</Text>
                 </Pressable>
               ))}
@@ -589,7 +550,7 @@ export default function ReadingNew() {
           </DialogCard>
         )}
         {popup?.kind === 'free_replace' && (
-          <DialogCard title={t('pro.replaceTitle', { title: popup.title })} message={t('pro.replaceBody')}>
+          <DialogCard title={t('pro.replaceTitle', { title: popup.script.title })} message={t('pro.replaceBody')}>
             <DialogButtons
               cancelLabel={t('pro.replaceCancel')}
               onCancel={() => setPopup(null)}
@@ -597,16 +558,6 @@ export default function ReadingNew() {
               onConfirm={() => void replaceAndRetry(popup)}
               busy={popup.busy}
               destructive
-            />
-          </DialogCard>
-        )}
-        {popup?.kind === 'not_script' && (
-          <DialogCard title={t('reading.notScriptTitle')} message={t('reading.notScriptBody')}>
-            <DialogButtons
-              cancelLabel={t('reading.notScriptSplit')}
-              onCancel={() => void split(popup.input, popup.flags)}
-              confirmLabel={t('reading.notScriptRepick')}
-              onConfirm={() => setPopup(null)}
             />
           </DialogCard>
         )}

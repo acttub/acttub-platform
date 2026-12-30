@@ -1,10 +1,11 @@
 import { useVideoPlayer, type VideoPlayer } from 'expo-video';
 import { useCallback, useRef, useState } from 'react';
 
+import { videoKey } from '@/lib/challenge/entry-thumbs';
 import { fullVideoBuffer, limitVideoBuffer, nextVideoBuffer } from '@/lib/video-memory';
 
 /** 같은 영상인지 견줄 이름. 목록을 새로 받으면 같은 파일의 임시 주소도 서명이 바뀌므로 물음표 뒤를 뗀다. */
-const fileOf = (uri: string | null) => uri && uri.split('?')[0];
+const fileOf = (uri: string | null) => uri && videoKey(uri);
 
 const setup = (p: VideoPlayer) => {
   p.loop = true;

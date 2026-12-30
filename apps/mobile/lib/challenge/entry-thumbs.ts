@@ -13,7 +13,7 @@ import { limitVideoBuffer } from '@/lib/video-memory';
 const cache = new Map<string, VideoThumbnail>();
 let queue: Promise<unknown> = Promise.resolve();
 
-export const THUMB_AT_SEC = 0.5;
+const THUMB_AT_SEC = 0.5;
 const READY_TIMEOUT_MS = 6000;
 
 /** 영상을 가리키는 열쇠 — 받을 때마다 바뀌는 서명은 뺀다. */
@@ -65,10 +65,4 @@ function waitUntilLoaded(player: VideoPlayer): Promise<void> {
       resolve();
     }
   });
-}
-
-/** 테스트용 — 기억해 둔 썸네일을 비운다. */
-export function resetEntryThumbs(): void {
-  cache.clear();
-  queue = Promise.resolve();
 }

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import type { PressableProps } from 'react-native';
 
 import { PastLines } from '@/components/reading/line-view';
-import * as sessionPlan from '@/lib/reading/session-plan';
 import { createRun, recordSaid, type RunState } from '@/lib/reading/session-run';
 import type { SavedScript } from '@/lib/reading/store';
 
@@ -18,8 +18,11 @@ const past = (run: RunState, over: { masking?: boolean } = {}) => (
   <PastLines run={run} upTo={run.index} characters={NO_CHARACTERS} masking={false} compares onJump={onJump} {...over} />
 );
 
-/** 배역 이름은 묶음을 그릴 때 한 번씩 만든다. */
-const drawn = jest.spyOn(sessionPlan, 'roleLabel');
+// 말한 것만 바뀌면 컴파일러가 배역 이름은 재사용한다. 묶음마다 하나인 누름 영역을 그린 횟수를 센다.
+const native = jest.requireActual('react-native');
+const { Pressable } = native;
+const drawn = jest.fn((props: PressableProps) => <Pressable {...props} />);
+jest.spyOn(native, 'Pressable', 'get').mockReturnValue(drawn);
 beforeEach(() => jest.clearAllMocks());
 
 test('줄이 넘어가면 새로 지나간 대사만 그리고, 앞의 대사도 그대로 눌린다', async () => {

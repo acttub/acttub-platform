@@ -18,7 +18,7 @@ import { finishMonologueRun, livePosition, monologueChunks, monologueResults, se
 import { tooSoonAfterLineChange } from './next-tap-guard.ts';
 import type { ProgressPayload } from './progress-queue.ts';
 import { RECORDING_MAX_MS } from './recording-plan.ts';
-import { readDialogueCount, readMyDialogueCount, type DifferentView } from './session-results.ts';
+import { readDialogueCount, type DifferentView } from './session-results.ts';
 import {
   advance,
   applyLineEdit,
@@ -574,7 +574,7 @@ export function nextPlay(prev: PlayState, event: PlayEvent, now: number): [PlayS
     }
     // 전체 듣기는 내 배역이 없다 — 들은 대사 줄로 센다.
     const { lines, startIndex, endIndex, myRoles } = stopped;
-    const read = s.rules.listenAll ? readDialogueCount(lines, startIndex, endIndex) : readMyDialogueCount(lines, startIndex, endIndex, myRoles);
+    const read = readDialogueCount(lines, startIndex, endIndex, s.rules.listenAll ? undefined : myRoles);
     const counted = readingStopCounted(read);
     // 세지 않는 회차는 끝 화면이 센 마지막 읽은 줄 다음을 저장한다 — 이어 읽기 카드의 「K/N줄」이 끝 화면과 같아진다(10/29).
     if (!counted) effects.push({ do: 'save', body: stoppedProgressPayload(run, stopped) });

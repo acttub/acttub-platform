@@ -121,8 +121,6 @@ const page = (challenges: ChallengeCard[], over: { featured?: ChallengeCard | nu
 });
 
 const logged = (name: string) => (logEvent as jest.Mock).mock.calls.filter(([n]) => n === name).map(([, p]) => p);
-/** 아이콘 글리프가 이름 앞에 붙는 버튼은 보이는 글자로 끝나는지로 찾는다. */
-const endsWith = (label: string) => new RegExp(`${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
 
 beforeEach(async () => {
   jest.clearAllMocks();

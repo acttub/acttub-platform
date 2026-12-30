@@ -1,5 +1,4 @@
 import { Tabs } from 'expo-router';
-import React from 'react';
 
 import { tabButton, tabIcon, useTabBarStyle } from '@/components/ui/tab-bar';
 import { useHideTabBarForFirstUser } from '@/hooks/use-first-time-user';

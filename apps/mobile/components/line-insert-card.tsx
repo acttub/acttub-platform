@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
+import { useScriptSave } from '@/components/reading/use-save';
 import { Button, TextButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
 import { InlineErrorLine } from '@/components/ui/inline-error';
@@ -34,22 +35,13 @@ export function LineInsertCard({
   const [speaker, setSpeaker] = useState<string>(() => defaultInsertSpeaker(characters.map((c) => c.id), lineCharacterId));
   const [text, setText] = useState('');
   const readable = useReadableInput(setText, 'loose');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, save } = useScriptSave(lineErrorMessage, { unmountOnSave: true });
   const draft = { speaker, text };
 
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const line = insertLineOf(draft);
-      await insertScriptLineAfter(scriptId, lineId, line);
-      onClose(true);
-    } catch (e) {
-      setError(lineErrorMessage(e));
-      setBusy(false);
-    }
-  };
+  const submit = () => save(async () => {
+    await insertScriptLineAfter(scriptId, lineId, insertLineOf(draft));
+    onClose(true);
+  });
 
   const chip = (value: string, label: string) => (
     <Chip key={value} size="sm" role="radio" label={label} selected={speaker === value} disabled={busy} onPress={() => setSpeaker(value)} />
@@ -78,7 +70,7 @@ export function LineInsertCard({
       {error && <InlineErrorLine message={error} />}
       <View style={styles.buttons}>
         <TextButton label={t('common.cancel')} onPress={() => onClose(false)} disabled={busy} />
-        <Button size="sm" label={t('reading.lineInsertSave')} onPress={() => void save()} disabled={off} loading={busy} loadingLabel={t('loadingText.saving')} />
+        <Button size="sm" label={t('reading.lineInsertSave')} onPress={() => void submit()} disabled={off} loading={busy} loadingLabel={t('loadingText.saving')} />
       </View>
     </View>
   );

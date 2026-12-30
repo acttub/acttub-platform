@@ -13,7 +13,7 @@ export function sceneAt<T extends SceneSpan>(scenes: readonly T[], lineIds: read
 }
 
 /** 장면 이름. 제목이 없으면 「장면 N」. */
-export function sceneName(scene: SceneSpan, t: Translate): string {
+export function sceneName(scene: Pick<SceneSpan, 'no' | 'title'>, t: Translate): string {
   return scene.title ?? t('reading.rangeScene', { n: scene.no });
 }
 

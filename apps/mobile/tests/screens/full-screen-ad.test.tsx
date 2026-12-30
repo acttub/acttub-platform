@@ -297,3 +297,57 @@ describe('useFullScreenAd', () => {
     expect(mockAds).toHaveLength(0);
   });
 });
+
+test('보상형은 불러온 뒤 확인창이 닫히는 동안 실패하면 뒤늦게 띄우지 않는다', async () => {
+  const gate = Promise.withResolvers<void>();
+  const beforeShow = jest.fn(() => gate.promise);
+  const result = showRewarded('unit', true, { userId: 'me', customData: 'req' }, 8000, { beforeShow });
+  const ad = mockRewarded[0];
+  expect(beforeShow).toHaveBeenCalledTimes(1);
+  expect(ad.show).not.toHaveBeenCalled();
+  ad.listeners.get('error')?.();
+  await expect(result).resolves.toBe('failed');
+  expect(ad.listeners.size).toBe(0);
+  gate.resolve();
+  await Promise.resolve();
+  expect(ad.show).not.toHaveBeenCalled();
+});
+
+test('보상은 닫기 전에 받은 신호만 세고, 시간 제한은 띄운 광고를 닫지 않는다', async () => {
+  jest.useFakeTimers();
+  try {
+    mockRewardBehavior = 'never';
+    const result = showRewarded('unit', false, { userId: 'me', customData: 'req' });
+    const ad = mockRewarded[0];
+    ad.show.mockImplementation(() => Promise.resolve());
+    const lateReward = ad.listeners.get('rewarded_earned_reward');
+    ad.listeners.get('rewarded_loaded')?.();
+    await Promise.resolve();
+    expect(ad.show).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(8001);
+    expect(ad.listeners.size).toBe(5);
+    ad.listeners.get('closed')?.();
+    lateReward?.();
+    await expect(result).resolves.toBe('closed');
+    expect(ad.listeners.size).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('전면 광고는 닫힘을 알리기 전에 모든 구독을 푼다. 구독 하나가 실패해도 끝까지 푼다', async () => {
+  mockBehavior = 'never';
+  const calls: string[] = [];
+  const onDone = () => calls.push('끝');
+  const result = showInterstitial('unit', true, 4000, { onDone });
+  const ad = mockAds[0];
+  const remove = ad.listeners.delete.bind(ad.listeners);
+  jest.spyOn(ad.listeners, 'delete').mockImplementation((key) => {
+    calls.push(key);
+    if (key === 'opened') throw new Error('이미 해제됨');
+    return remove(key);
+  });
+  ad.listeners.get('loaded')?.();
+  await expect(result).resolves.toBe('shown');
+  expect(calls).toEqual(['loaded', 'opened', 'clicked', 'closed', 'error', '끝']);
+});

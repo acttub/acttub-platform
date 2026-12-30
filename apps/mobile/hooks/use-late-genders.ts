@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 
+import * as engine from '@/lib/reading/tts/engine';
+import type { VoiceEngine } from '@/lib/reading/voice-set';
 import { refreshCurrent, type SavedScript } from '@/lib/reading/store';
 
 const WAIT_MS = 2_000;
@@ -27,4 +29,15 @@ export function useLateGenders(script: SavedScript | null, waiting: boolean, onF
     }, WAIT_MS);
     return () => clearTimeout(timer);
   }, [pending, reads, onFilled]);
+}
+
+/**
+ * 목소리 고르기와 구간 고르기에 들어오면 상대역을 미리 준비한다. 이미 받은 모델은 메모리에 올리고,
+ * 없으면 기기 목소리로 읽을 때 Wi-Fi에서만 받는다. 예시는 미리 만든 음성이 있어 받지 않는다.
+ * 서버 답을 기다리면 받기와 엇갈려 예시인지는 대본의 입력 경로로 정한다.
+ */
+export function holdReadingVoice(fromSample: boolean, choice: () => Promise<VoiceEngine>) {
+  const release = engine.hold();
+  if (!fromSample) void engine.prepareInBackground(choice().then((e) => e === 'device'));
+  return release;
 }

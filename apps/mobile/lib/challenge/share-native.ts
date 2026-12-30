@@ -7,7 +7,6 @@ import { shareKakaoFeed } from '../../modules/kakao-share/index.ts';
 import { INSTAGRAM_STORE_URL, ShareError } from './share.ts';
 
 export { shareKakaoFeed };
-export { videoDeps } from './share-files.ts';
 
 /**
  * 공유 시트의 네이티브 연결(SOMA-819). 판단은 `share.ts` 가 하고 여기는 모듈 호출만 한다.

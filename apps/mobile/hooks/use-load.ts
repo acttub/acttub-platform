@@ -9,6 +9,7 @@ type Slot<T> = { key: unknown; data: T | null; error: unknown };
  * 화면에 올 때마다 받는 것은 `useFocusLoad`, 쪽으로 나눠 받는 목록은 `usePagedList` 다.
  *
  * `data` 는 아직 받지 못했으면 null 이다. 다시 받는 동안과 다시 받다 실패했을 때는 보던 것이 남고 `error` 만 바뀐다.
+ * 거절값이 null·undefined이면 `error`에 true를 남겨 기다림과 구별한다. Error가 아니므로 화면의 기본 오류 문구를 쓴다.
  * `reload` 는 받은 것을, 실패했거나 그사이 다시 불렸으면 null 을 준다.
  */
 export function useLoad<T, Key>(key: Key, load: (key: NonNullable<Key>) => Promise<T>) {
@@ -40,7 +41,7 @@ export function useLoad<T, Key>(key: Key, load: (key: NonNullable<Key>) => Promi
         change(() => ({ data }));
       },
       (error) => {
-        if (round.current === asked) change(() => ({ error }));
+        if (round.current === asked) change(() => ({ error: error ?? true }));
       },
     );
     return received;

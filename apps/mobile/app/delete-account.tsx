@@ -1,13 +1,13 @@
 import { Stack, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
 import { DangerButton, SecondaryButton } from '@/components/ui/buttons';
 import { Checkbox } from '@/components/ui/checkbox';
 import { CtaBar } from '@/components/ui/cta-bar';
-import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
+import { useLoad } from '@/hooks/use-load';
 import { openStoreSubscriptions } from '@/hooks/use-store-purchase';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -40,21 +40,12 @@ export default function DeleteAccountScreen() {
   const { confirm, alert, dialog } = useAppDialog();
   const [working, setWorking] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [storeActive, setStoreActive] = useState(false);
 
   // 결제가 닫힌 서버·게스트·네트워크 오류면 링크만 숨긴다 — 안내 문구는 그대로 보인다.
-  useEffect(() => {
-    let live = true;
-    api
-      .billingMe()
-      .then((me) => {
-        if (live) setStoreActive(storeSubscribed(me));
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, []);
+  const { data: storeActive } = useLoad('billing', async () => {
+    const me = await api.billingMe();
+    return storeSubscribed(me);
+  });
 
   const run = async () => {
     const ok = await confirm({
@@ -85,9 +76,8 @@ export default function DeleteAccountScreen() {
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/settings'));
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <Screen title={t('deleteAccount.screenTitle')} edges={['top']} back={{ onPress: leave, disabled: working }}>
       <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader title={t('deleteAccount.screenTitle')} left={<NavBackButton onPress={leave} disabled={working} />} />
       <ScrollView contentContainerStyle={styles.body}>
         <Text style={styles.title}>{t('deleteAccount.title')}</Text>
         {!!user?.email && <Text style={styles.account}>{user.email}</Text>}
@@ -141,7 +131,7 @@ export default function DeleteAccountScreen() {
         <SecondaryButton label={t('deleteAccount.keep')} onPress={leave} disabled={working} />
       </CtaBar>
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
@@ -164,7 +154,6 @@ function Bullet({ children }: { children: React.ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[6], gap: space[4] },
   title: { ...type.title2, color: palette.text },
   account: { ...type.caption, color: palette.textMeta, marginTop: -space[3] },

@@ -3,29 +3,8 @@ import test from 'node:test';
 
 import { AUDIOEND_WAIT_MS, createRecordingTracker } from '../lib/reading/stt-recordings.ts';
 
-
-/** 가짜 시계 — setTimeout 을 손으로 흘린다. */
-function fakeTimers() {
-  let now = 0;
-  let seq = 0;
-  const pending = new Map();
-  return {
-    setTimeout: (fn, ms) => {
-      const id = ++seq;
-      pending.set(id, { at: now + ms, fn });
-      return id;
-    },
-    clearTimeout: (id) => pending.delete(id),
-    advance: (ms) => {
-      now += ms;
-      for (const [id, t] of [...pending]) if (t.at <= now) { pending.delete(id); t.fn(); }
-    },
-  };
-}
-
 test('reading.recording: 떼어 낸 녹음은 audioend 가 오면 그 파일로 끝난다', async () => {
-  const timers = fakeTimers();
-  const rec = createRecordingTracker(timers);
+  const rec = createRecordingTracker();
   rec.begin(true);
   rec.stopping();
   const uri = rec.detach();
@@ -34,8 +13,7 @@ test('reading.recording: 떼어 낸 녹음은 audioend 가 오면 그 파일로 
 });
 
 test('reading.recording: 떼어 낸 뒤 다음 줄을 시작해도 앞 줄 audioend 는 앞 줄 녹음으로 간다', async () => {
-  const timers = fakeTimers();
-  const rec = createRecordingTracker(timers);
+  const rec = createRecordingTracker();
   rec.begin(true);
   rec.stopping();
   const first = rec.detach();
@@ -49,8 +27,7 @@ test('reading.recording: 떼어 낸 뒤 다음 줄을 시작해도 앞 줄 audio
 });
 
 test('reading.recording: 떼어 낸 녹음은 화면 정리(discard)가 가져가지 못한다', async () => {
-  const timers = fakeTimers();
-  const rec = createRecordingTracker(timers);
+  const rec = createRecordingTracker();
   rec.begin(true);
   rec.stopping();
   const uri = rec.detach();
@@ -59,19 +36,18 @@ test('reading.recording: 떼어 낸 녹음은 화면 정리(discard)가 가져�
   assert.equal(await uri, 'file://line-1.wav');
 });
 
-test('reading.recording: audioend 가 안 오면 기다리다 놓는다', async () => {
-  const timers = fakeTimers();
-  const rec = createRecordingTracker(timers);
+test('reading.recording: audioend 가 안 오면 기다리다 놓는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rec = createRecordingTracker();
   rec.begin(true);
   rec.stopping();
   const uri = rec.detach();
-  timers.advance(AUDIOEND_WAIT_MS);
+  t.mock.timers.tick(AUDIOEND_WAIT_MS);
   assert.equal(await uri, null);
 });
 
 test('reading.recording: 이미 audioend 가 왔으면 바로 준다, persist 가 아니면 녹음이 없다', async () => {
-  const timers = fakeTimers();
-  const rec = createRecordingTracker(timers);
+  const rec = createRecordingTracker();
   rec.begin(true);
   rec.stopping();
   rec.audioEnd('file://early.wav');
@@ -81,13 +57,13 @@ test('reading.recording: 이미 audioend 가 왔으면 바로 준다, persist �
   assert.equal(await rec.detach(), null);
 });
 
-test('reading.recording: 기다리다 놓은 줄의 audioend 가 늦게 와도 다음 줄 녹음에 붙지 않는다', async () => {
-  const timers = fakeTimers();
-  const rec = createRecordingTracker(timers);
+test('reading.recording: 기다리다 놓은 줄의 audioend 가 늦게 와도 다음 줄 녹음에 붙지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rec = createRecordingTracker();
   rec.begin(true);
   rec.stopping();
   const first = rec.detach();
-  timers.advance(AUDIOEND_WAIT_MS);
+  t.mock.timers.tick(AUDIOEND_WAIT_MS);
   assert.equal(await first, null);
   rec.begin(true);
   rec.audioEnd('file://late-line-1.wav');

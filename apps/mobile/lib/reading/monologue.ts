@@ -8,6 +8,7 @@
  */
 import { getAppConfig } from '../app-config.ts';
 import { replaceBracketed } from './bracketed.ts';
+import { individualCharacters } from './session-plan.ts';
 import type { RunState } from './session-run.ts';
 import { isComparable, outsideDirections } from './spoken-chars.ts';
 
@@ -26,7 +27,7 @@ const CELLS_MAX = 4_000_000;
 
 /** 배역이 하나뿐인 대본인가 — 함께 말하는 줄의 묶음 배역은 세지 않는다. */
 export function isMonologue(characters: { member_ids?: string[] }[]): boolean {
-  return characters.filter((c) => !(c.member_ids?.length)).length === 1;
+  return individualCharacters(characters).length === 1;
 }
 
 type Unit = { sentence: number; ch: string };

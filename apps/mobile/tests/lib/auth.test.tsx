@@ -178,6 +178,17 @@ const show = async () => {
 };
 const seen = (text: string) => expect(screen.getByText(text)).toBeOnTheScreen();
 
+function expectAccountReads(count: number) {
+  const consent = apiMock.consentEntry.mock.invocationCallOrder;
+  const profile = apiMock.me.mock.invocationCallOrder;
+  expect(consent).toHaveLength(count);
+  expect(profile).toHaveLength(count);
+  for (let i = 0; i < count; i++) {
+    expect(consent[i]).toBeLessThan(profile[i]);
+    if (i > 0) expect(profile[i - 1]).toBeLessThan(consent[i]);
+  }
+}
+
 let appStateHandler: ((next: string) => void) | null;
 beforeEach(async () => {
   jest.clearAllMocks();
@@ -210,6 +221,7 @@ test('저장된 세션이면 동의 판정과 프로필을 읽고, 게이트를 
   seen('user:user-1');
   seen('consent:allowed');
   seen('profile:complete:member-1');
+  expectAccountReads(1);
   expect(saveUserName).toHaveBeenCalledWith('민지');
   expect(identifySignupAttributionAccount).toHaveBeenLastCalledWith('member-1');
   expect(setAnalyticsUserId).toHaveBeenLastCalledWith('member-1');
@@ -283,6 +295,7 @@ test('이미 있는 계정으로 로그인하면 토큰을 저장하고 로그�
 
   expect(apiMock.login).toHaveBeenCalledWith({ provider: 'google', id_token: 'id-token' });
   expect(tokens).toMatchObject({ access: 'a', refresh: 'r', user: USER });
+  expectAccountReads(1);
   expect(setProviderNameHint).toHaveBeenCalledWith('구글이름');
   expect(lastProviderStore.remember).toHaveBeenCalledWith('google');
   seen('status:signedIn');
@@ -536,6 +549,7 @@ test('저장된 계정이 다른 계정으로 바뀌면 앞 계정의 것을 비
   expect(clearAccountCache).toHaveBeenCalledTimes(1);
   expect(setAnalyticsUserId).toHaveBeenCalledWith(null);
   expect(setAnalyticsUserId).toHaveBeenLastCalledWith('member-2');
+  expectAccountReads(2);
   expect(currentFirstUseOwner()).toBe('member-2');
 });
 

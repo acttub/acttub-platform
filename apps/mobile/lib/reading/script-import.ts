@@ -2,18 +2,20 @@
  * 대본 넣기(R2)의 서버 나누기(reading.script). 기기는 글이나 파일을 보내고 서버가 그 요청 안에서 배역·대사를 나눠 저장한다.
  * 기기 파서는 없다: 서버가 실패하면 R2.12 를 띄우고 넣은 것은 R2에 남는다.
  *
- * 화면이 고를 팝업은 결과(ImportResult) 하나로 정해진다. 네트워크·저장소는 deps 로 받아 node 테스트가 가짜를 넣는다.
+ * 화면이 고를 팝업은 결과(ImportResult) 하나로 정해진다.
  */
-import { errorCode, errorStatus } from '../api-request.ts';
+import { api } from '@/lib/api';
+import { newRequestId } from '../request-id.ts';
+import { errorStatus, failures } from '../api-request.ts';
 import { translate as t } from '../i18n.ts';
 import { isScriptFileTooLarge } from './file-input.ts';
 import { scriptErrorMessage } from './script-errors.ts';
 import type { ImportScriptBody, ImportTicket, ScriptImport, ScriptImportFailure, ScriptSource, ScriptUpload } from './types.ts';
 
 /** 접수 답에 끝난 상태가 없을 때 작업을 묻는 간격. 서버 한도(회원당 분당 60회)에 맞춘다. */
-export const POLL_MS = 1_000;
+const POLL_MS = 1_000;
 /** 앱이 기다리는 끝. 그때까지 끝나지 않으면 R2.12 로 끝낸다. */
-export const IMPORT_TIMEOUT_MS = 120_000;
+const IMPORT_TIMEOUT_MS = 120_000;
 
 export type PickedScriptFile = { uri: string; name: string; size: number };
 
@@ -31,21 +33,31 @@ export type ImportFlags = { allowDuplicate?: boolean; skipScriptCheck?: boolean;
 /** 서버가 받는 제목 길이. 넘으면 422 라 기기가 자른다. */
 export const TITLE_MAX = 200;
 
-/** 나누기가 저장까지 가지 못한 이유. 화면 팝업 하나에 대응한다. */
+// [확인] 하나로 끝나는 알림의 제목과 본문. 실제 번역은 표시할 때 읽는다.
+const ALERTS = {
+  file_too_large: ['reading.readFail', 'reading.fileTooLarge'],
+  file_unreadable: ['reading.readFail', 'reading.fileUnreadable'],
+  no_characters: ['reading.noCharactersTitle', 'reading.noCharactersBody'],
+  daily_limit: ['reading.dailyLimitTitle', 'reading.dailyLimitBody'],
+  too_long: ['reading.tooLongTitle', 'reading.tooLongBody'],
+  script_limit: ['reading.scriptLimitTitle', 'reading.scriptLimitBody'],
+  busy: ['reading.busyTitle', 'errors.rateLimited'],
+  upload_used: ['reading.importFailTitle', 'errors.network'],
+  not_allowed: ['reading.importFailTitle', 'errors.forbidden'],
+} as const;
+
+/** 중복·대본 아님·무료 한도는 각자 다른 선택지를 보인다. */
 export type ImportStop =
-  | { kind: 'not_allowed' } // 403 나누기 동의 없음(개인정보 v9 이전). 따로 묻지 않고 알리기만 한다
-  | { kind: 'daily_limit' } // R2.15
-  | { kind: 'file_too_large' } // R2.4
-  | { kind: 'file_unreadable' } // R2.4
-  | { kind: 'duplicate'; scriptId: string } // R2.7
-  | { kind: 'not_script' } // R2.8
-  | { kind: 'no_characters' } // R2.13
-  | { kind: 'too_long' } // R2.12
-  | { kind: 'script_limit' } // R2.12
-  | { kind: 'free_limit' } // 무료 대본 3개(SOMA-818, pen WLdNc). 서버 무료 한도 플래그가 켜졌을 때만 온다
-  | { kind: 'busy' } // R2.12, 서버의 읽기 자리가 없다. 올린 파일은 그대로 두고 [다음]에서 다시 읽는다
-  | { kind: 'upload_used' } // 이미 대본이 된 원본. runScriptImport 가 다시 올려 한 번 더 보낸다
-  | { kind: 'error'; message: string }; // R2.12 공용
+  | { kind: keyof typeof ALERTS | 'not_script' | 'free_limit' }
+  | { kind: 'duplicate'; scriptId: string }
+  | { kind: 'error'; message: string };
+
+export function importAlert(stop: ImportStop): { title: string; message: string } | null {
+  if (stop.kind === 'error') return { title: t('reading.importFailTitle'), message: stop.message };
+  if (stop.kind === 'duplicate' || stop.kind === 'not_script' || stop.kind === 'free_limit') return null;
+  const [title, message] = ALERTS[stop.kind];
+  return { title: t(title), message: t(message) };
+}
 
 /** cancelled 는 화면을 떠나 기다리기를 그만둔 것이다. 화면은 아무것도 바꾸지 않는다. */
 export type ImportResult = { kind: 'saved'; scriptId: string } | { kind: 'cancelled' } | ImportStop;
@@ -71,25 +83,27 @@ export function retryFlags(stop: ImportStop): ImportFlags | null {
   return null;
 }
 
-const STOP_BY_CODE: Record<string, ImportStop> = {
-  script_split_consent_required: { kind: 'not_allowed' },
-  script_split_daily_limit: { kind: 'daily_limit' },
-  script_file_too_large: { kind: 'file_too_large' },
-  script_file_unreadable: { kind: 'file_unreadable' },
-  script_too_long: { kind: 'too_long' },
-  script_limit: { kind: 'script_limit' },
-  free_script_limit: { kind: 'free_limit' },
-  script_upload_busy: { kind: 'busy' },
-  script_upload_used: { kind: 'upload_used' },
-  // 404 의 detail 은 코드 글자라 그대로 보이면 안 된다. 원본이 없어졌으면 파일을 다시 고르게, 작업이 없어졌으면 공용 문구.
-  script_upload_not_found: { kind: 'file_unreadable' },
-};
+const failureKind = failures({
+  script_split_consent_required: 'not_allowed',
+  script_split_daily_limit: 'daily_limit',
+  script_file_too_large: 'file_too_large',
+  script_file_unreadable: 'file_unreadable',
+  script_too_long: 'too_long',
+  script_limit: 'script_limit',
+  free_script_limit: 'free_limit',
+  script_upload_busy: 'busy',
+  script_upload_used: 'upload_used',
+  // 404의 코드 글자를 보이지 않는다. 원본이 없으면 파일을 다시 고르게 하고 작업이 없으면 공용 문구.
+  script_upload_not_found: 'file_unreadable',
+  import_not_found: 'missing',
+});
 
-/** 요청 오류 → 멈춤. 사유 코드가 없는 오류는 요청 계층의 문구 그대로 R2.12 다. */
-export function stopOf(error: unknown): ImportStop {
-  const code = errorCode(error) ?? '';
-  if (code === 'import_not_found') return { kind: 'error', message: t('errors.network') };
-  return STOP_BY_CODE[code] ?? { kind: 'error', message: scriptErrorMessage(error) };
+const networkFailure = (): ImportStop => ({ kind: 'error', message: t('errors.network') });
+
+function stopOf(error: unknown): ImportStop {
+  const kind = failureKind(error);
+  if (kind === 'missing') return networkFailure();
+  return kind === 'other' ? { kind: 'error', message: scriptErrorMessage(error) } : { kind };
 }
 
 const STOP_BY_FAILURE: Record<ScriptImportFailure, () => ImportStop> = {
@@ -97,18 +111,11 @@ const STOP_BY_FAILURE: Record<ScriptImportFailure, () => ImportStop> = {
   no_characters: () => ({ kind: 'no_characters' }),
   script_too_long: () => ({ kind: 'too_long' }),
   script_limit: () => ({ kind: 'script_limit' }),
-  failed: () => ({ kind: 'error', message: t('errors.network') }),
-};
-
-export type ImportDeps = {
-  start: (body: ImportScriptBody) => Promise<ImportTicket>;
-  get: (importId: string) => Promise<ScriptImport>;
-  now: () => number;
-  sleep: (ms: number) => Promise<void>;
+  failed: networkFailure,
 };
 
 /** 끝난 작업이면 그 결과, 아니면 null. */
-function outcomeOf(job: Pick<ImportTicket, 'status' | 'script_id' | 'failure'>): ImportResult | null {
+function outcomeOf(job: ImportTicket | ScriptImport): ImportResult | null {
   if (job.status === 'succeeded' && job.script_id) return { kind: 'saved', scriptId: job.script_id };
   if (job.status === 'failed') return STOP_BY_FAILURE[job.failure ?? 'failed']();
   return null;
@@ -118,25 +125,25 @@ function outcomeOf(job: Pick<ImportTicket, 'status' | 'script_id' | 'failure'>):
  * 접수하고 결과를 받는다. 접수 답에 끝난 상태가 있으면 그대로 끝낸다. 없거나 나누는 중이면(접수만 하는 옛 서버, 앞서 보낸 같은
  * 요청을 아직 나누는 중) 끝날 때까지 묻는다. 묻다가 연결이 끊겨도 시간 초과까지 계속 묻는다.
  */
-export async function runImport(body: ImportScriptBody, deps: ImportDeps, signal?: AbortSignal): Promise<ImportResult> {
+export async function runImport(body: ImportScriptBody, signal?: AbortSignal): Promise<ImportResult> {
   // 떠난 뒤에도 접수는 한다 — 파일 읽기를 기다리는 사이 뒤로 가도 대본은 저장돼야 한다(10-27). 묻기만 멈춘다.
-  const deadline = deps.now() + IMPORT_TIMEOUT_MS;
+  const deadline = Date.now() + IMPORT_TIMEOUT_MS;
   let ticket: ImportTicket;
   try {
-    ticket = await deps.start(body);
+    ticket = await api.importScript(body);
   } catch (error) {
     return stopOf(error);
   }
   if (ticket.duplicate_script_id) return { kind: 'duplicate', scriptId: ticket.duplicate_script_id };
-  if (!ticket.import_id) return STOP_BY_FAILURE.failed();
+  if (!ticket.import_id) return networkFailure();
   let done = outcomeOf(ticket);
   // 첫 물음은 바로 하고, 그다음부터 간격을 둔다.
   for (let wait = 0; !done; wait = POLL_MS) {
-    if (deps.now() + wait > deadline) return STOP_BY_FAILURE.failed();
-    if (wait) await deps.sleep(wait);
+    if (Date.now() + wait > deadline) return networkFailure();
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
     if (signal?.aborted) return { kind: 'cancelled' };
     try {
-      done = outcomeOf(await deps.get(ticket.import_id));
+      done = outcomeOf(await api.getScriptImport(ticket.import_id));
     } catch (error) {
       if (!isTransient(error)) return stopOf(error);
     }
@@ -150,43 +157,36 @@ function isTransient(error: unknown): boolean {
   return status === null || status === 0 || status === 429 || status >= 500;
 }
 
-export type UploadDeps = {
-  create: (body: { file_name: string; byte_size: number }) => Promise<ScriptUpload>;
-  put: (uploadUrl: string, uri: string, contentType: string) => Promise<void>;
-  complete: (uploadId: string) => Promise<void>;
-};
-
 export type UploadResult = { kind: 'uploaded'; uploadId: string } | { kind: 'unread'; uploadId: string } | ImportStop;
 
 /**
  * 고른 파일을 올리고 서버가 글자를 뽑게 한다(올릴 자리 → PUT → 읽기). 50MB 넘는 파일은 올리지 않는다.
  * 형식·글자 문제는 서버가 답한다(R2.4). 읽기 자리가 없으면(429) 올린 것은 두고 unread 다 — [다음]이 다시 읽는다.
  */
-export async function uploadScriptFile(file: PickedScriptFile, deps: UploadDeps): Promise<UploadResult> {
+export async function uploadScriptFile(file: PickedScriptFile): Promise<UploadResult> {
   if (isScriptFileTooLarge(file.size)) return { kind: 'file_too_large' };
   let upload: ScriptUpload;
   try {
-    upload = await deps.create({ file_name: file.name, byte_size: file.size });
+    upload = await api.createScriptUpload({ file_name: file.name, byte_size: file.size });
   } catch (error) {
     return stopOf(error);
   }
   try {
-    await deps.put(upload.upload_url, file.uri, upload.content_type);
+    const put = await api.startUploadToUrl(upload.upload_url, file.uri, upload.content_type).result;
+    if (put.kind !== 'uploaded') return networkFailure();
   } catch {
     // 저장소 PUT 의 오류에는 사유 코드가 없다(공용 업로드 문구·기기 영어 메시지). R2.12 공용 문구로 접는다.
-    return { kind: 'error', message: t('errors.network') };
+    return networkFailure();
   }
   const uploadId = upload.upload_id;
   try {
-    await deps.complete(uploadId);
+    await api.completeScriptUpload(uploadId);
     return { kind: 'uploaded', uploadId };
   } catch (error) {
     const stop = stopOf(error);
     return stop.kind === 'busy' ? { kind: 'unread', uploadId } : stop;
   }
 }
-
-export type ScriptImportDeps = { import: ImportDeps; upload: UploadDeps; newRequestId: () => string };
 
 /**
  * [다음] 한 번. 파일은 먼저 읽기를 다시 부른다(읽은 원본이면 서버가 바로 204 — 고를 때 읽기 자리가 없던 파일도 여기서 읽힌다).
@@ -195,52 +195,22 @@ export type ScriptImportDeps = { import: ImportDeps; upload: UploadDeps; newRequ
 export async function runScriptImport(
   input: ImportInput,
   flags: ImportFlags,
-  deps: ScriptImportDeps,
   onUploaded: (uploadId: string) => void,
   signal?: AbortSignal,
 ): Promise<ImportResult> {
   if (signal?.aborted) return { kind: 'cancelled' };
-  if (input.kind === 'text') return runImport(importBody(input, flags, deps.newRequestId()), deps.import, signal);
+  const submit = (next: ImportInput) => runImport(importBody(next, flags, newRequestId()), signal);
+  if (input.kind === 'text') return submit(input);
   try {
-    await deps.upload.complete(input.uploadId);
+    await api.completeScriptUpload(input.uploadId);
   } catch (error) {
     return stopOf(error);
   }
-  const result = await runImport(importBody(input, flags, deps.newRequestId()), deps.import, signal);
+  const result = await submit(input);
   if (result.kind !== 'upload_used') return result;
-  const again = await uploadScriptFile(input.file, deps.upload);
+  const again = await uploadScriptFile(input.file);
   if (again.kind === 'unread') return { kind: 'busy' };
   if (again.kind !== 'uploaded') return again;
   onUploaded(again.uploadId);
-  return runImport(importBody({ ...input, uploadId: again.uploadId }, flags, deps.newRequestId()), deps.import, signal);
-}
-
-/** [확인] 하나짜리 알림의 글(R2.4·R2.12·R2.13·R2.15). 중복·대본 아님·무료 한도는 버튼이 다른 팝업이라 null. */
-export function importAlert(stop: ImportStop): { title: string; message: string } | null {
-  switch (stop.kind) {
-    case 'duplicate':
-    case 'not_script':
-    case 'free_limit':
-      return null;
-    case 'file_too_large':
-      return { title: t('reading.readFail'), message: t('reading.fileTooLarge') };
-    case 'file_unreadable':
-      return { title: t('reading.readFail'), message: t('reading.fileUnreadable') };
-    case 'no_characters':
-      return { title: t('reading.noCharactersTitle'), message: t('reading.noCharactersBody') };
-    case 'daily_limit':
-      return { title: t('reading.dailyLimitTitle'), message: t('reading.dailyLimitBody') };
-    case 'too_long':
-      return { title: t('reading.tooLongTitle'), message: t('reading.tooLongBody') };
-    case 'script_limit':
-      return { title: t('reading.scriptLimitTitle'), message: t('reading.scriptLimitBody') };
-    case 'busy':
-      return { title: t('reading.busyTitle'), message: t('errors.rateLimited') };
-    case 'upload_used':
-      return { title: t('reading.importFailTitle'), message: t('errors.network') };
-    case 'not_allowed':
-      return { title: t('reading.importFailTitle'), message: t('errors.forbidden') };
-    case 'error':
-      return { title: t('reading.importFailTitle'), message: stop.message };
-  }
+  return submit({ ...input, uploadId: again.uploadId });
 }

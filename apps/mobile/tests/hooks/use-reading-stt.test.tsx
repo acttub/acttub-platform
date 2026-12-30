@@ -94,6 +94,15 @@ describe('detectSttPolicy', () => {
     expect(recognizer.requestPermissionsAsync).not.toHaveBeenCalled();
   });
 
+  test('인식기가 없으면 권한 요청 결과와 관계없이 사용 불가를 돌려준다', async () => {
+    recognizer.isRecognitionAvailable.mockReturnValueOnce(false);
+    recognizer.getPermissionsAsync.mockResolvedValueOnce(permission(false));
+    recognizer.requestPermissionsAsync.mockResolvedValueOnce(permission(false));
+
+    await expect(detectSttPolicy()).resolves.toEqual({ kind: 'typing', reason: 'unavailable' });
+    expect(recognizer.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  });
+
   test('인식기가 없거나 확인이 실패하면 쓸 수 없다고 본다', async () => {
     recognizer.isRecognitionAvailable.mockReturnValueOnce(false);
     await expect(detectSttPolicy()).resolves.toEqual({ kind: 'typing', reason: 'unavailable' });

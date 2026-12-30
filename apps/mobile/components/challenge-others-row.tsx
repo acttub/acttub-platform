@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { cachedEntryThumb, loadEntryThumb, videoKey } from '@/lib/challenge/entry-thumbs';
 import type { ChallengeCard, EntryCard } from '@/lib/challenge/types';
 import { translate as t } from '@/lib/i18n';
+import { useLoad } from '@/hooks/use-load';
 import { useSeenOnce } from '@/hooks/use-seen-once';
 
 /** 한 줄에 싣는 참여작 수. 더 보려면 「전체 보기」로 상세에 간다. */
@@ -37,24 +38,14 @@ export function ChallengeOthersRow({
   onOpenAll: () => void;
   onOpenEntry: (entry: EntryCard) => void;
 }) {
-  const [entries, setEntries] = useState<EntryCard[] | null>(null);
-  const hasEntries = challenge.entry_count > 0;
   const seen = useSeenOnce();
-
-  useEffect(() => {
-    setEntries(null);
-    if (!seen || !hasEntries) return;
-    let alive = true;
-    api
-      .listChallengeEntries(challenge.id, { sort: 'likes' })
-      .then((r) => alive && setEntries(pickOthers(r.entries)))
-      .catch(() => alive && setEntries([]));
-    return () => {
-      alive = false;
-    };
-  }, [seen, challenge.id, challenge.entry_count, hasEntries]);
-
-  if (!hasEntries || (entries !== null && entries.length === 0)) return null;
+  const hasEntries = challenge.entry_count > 0;
+  const key = seen && hasEntries ? `${challenge.id}:${challenge.entry_count}` : null;
+  const { data: entries, error } = useLoad(key, async () => {
+    const page = await api.listChallengeEntries(challenge.id, { sort: 'likes' });
+    return pickOthers(page.entries);
+  });
+  if (!hasEntries || error != null || entries?.length === 0) return null;
 
   return (
     <View style={styles.wrap}>

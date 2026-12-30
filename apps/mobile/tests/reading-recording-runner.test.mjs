@@ -1,19 +1,22 @@
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
+import { Buffer } from 'node:buffer';
 import { beforeEach, mock, test } from 'node:test';
 
 import { ApiError } from '../lib/api-request.ts';
+import { memoryStorage, stubModules } from './helpers/stub-modules.mjs';
 
 // 녹음 올리기 배선은 그대로 돌리고 기기 저장소·파일·리딩 API·파일 삭제만 기억 속 가짜로 바꾼다.
 globalThis.__runnerTest = {};
 const s = globalThis.__runnerTest;
-const fakes = {
-  '@react-native-async-storage/async-storage': `const s = globalThis.__runnerTest;
-    export default {
-      getItem: async (k) => { if (s.storageFails) throw new Error('storage'); return s.storage.get(k) ?? null; },
-      setItem: async (k, v) => { s.storage.set(k, v); },
-      removeItem: async (k) => { s.storage.delete(k); },
-    };`,
+const storage = memoryStorage();
+globalThis.__recordingStorage = storage;
+const { getItem } = storage;
+storage.getItem = async (key) => {
+  if (s.storageFails) throw new Error('storage');
+  return getItem(key);
+};
+stubModules({
+  '@react-native-async-storage/async-storage': 'export default globalThis.__recordingStorage;',
   'expo-file-system': `const s = globalThis.__runnerTest;
     export class File {
       constructor(uri) { if (s.badUris.has(uri)) throw new Error('bad uri'); this.uri = uri; }
@@ -33,27 +36,20 @@ const fakes = {
       async uploadReadingRecording(sessionId, body) {
         s.uploads.push([sessionId, body]);
         // 실제 fetch 처럼 올리는 동안 파일 파트를 bytes() 로 읽는다.
-        s.sentBytes.push(await body.audio.bytes().catch(() => null));
+        const bytes = await body.audio.bytes().catch(() => null);
+        s.sentBytes.push(bytes?.slice() ?? null);
         if (s.uploadError) throw s.uploadError;
         return { id: 'rec1', line_id: body.line_id, attempt_no: body.attempt_no };
       },
     };`,
-};
-registerHooks({
-  resolve(specifier, context, next) {
-    if (context.parentURL?.endsWith('/reading/recording-runner.ts')) {
-      if (fakes[specifier]) return { url: `data:text/javascript,${encodeURIComponent(fakes[specifier])}`, shortCircuit: true };
-      if (specifier.startsWith('@/')) return next(new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href, context);
-    }
-    return next(specifier, context);
-  },
 });
 const runner = await import('../lib/reading/recording-runner.ts');
 
 const QUEUE_KEY = 'acttub.reading.recordingQueue';
 
 /** 소리가 작은 16비트 모노 WAV. */
-function quietWav(samples = 6000, amplitude = 300) {
+function quietWav(amplitude = 300) {
+  const samples = 6000;
   const bytes = new Uint8Array(44 + samples * 2);
   const view = new DataView(bytes.buffer);
   const tag = (at, text) => [...text].forEach((c, i) => (bytes[at + i] = c.charCodeAt(0)));
@@ -73,12 +69,6 @@ function quietWav(samples = 6000, amplitude = 300) {
   for (let i = 0; i < samples; i++) view.setInt16(44 + i * 2, i % 2 ? amplitude : -amplitude, true);
   return bytes;
 }
-const peakOf = (wav) => {
-  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-  let peak = 0;
-  for (let at = 44; at < wav.length; at += 2) peak = Math.max(peak, Math.abs(view.getInt16(at, true)));
-  return peak;
-};
 
 function input(over = {}) {
   return {
@@ -99,8 +89,9 @@ let heard = [];
 const stopHearing = runner.onRecordingQueueChange((n) => heard.push(n));
 
 beforeEach(() => {
+  storage.values.clear();
   Object.assign(s, {
-    storage: new Map(),
+    storage: storage.values,
     files: new Map(),
     badUris: new Set(),
     unreadable: false,
@@ -139,19 +130,22 @@ test('내 차례 녹음을 큐에 넣고 바로 올린 뒤 기기 파일을 지�
   assert.deepEqual([heard[0], heard.at(-1)], [1, 0]);
 });
 
-test('인식기가 남긴 작은 WAV 는 세기를 키워 다시 쓴 뒤 올린다', async () => {
-  const wav = quietWav();
-  s.files.set('file:///rec/l2.wav', wav);
+// 16비트 소리를 최대 6배, 목표 세기 0.1(32,768의 10%)까지만 키운다. 거의 무음이면 그대로 둔다.
+for (const [before, after] of [[300, 1800], [1600, 3277], [32, 32]]) {
+  test(`내 녹음은 올리기 전에 음량을 맞춘다 (${before} → ${after})`, async () => {
+    const uri = 'file:///rec/l2.wav';
+    s.files.set(uri, quietWav(before));
+    await runner.enqueueLineRecording(input({ uri, contentType: 'audio/wav' }));
+    await runner.flushRecordingUploads();
 
-  await runner.enqueueLineRecording(input({ uri: 'file:///rec/l2.wav', contentType: 'audio/wav' }));
-  await runner.flushRecordingUploads();
-
-  assert.deepEqual(s.rewritten.map(([uri]) => uri), ['file:///rec/l2.wav']);
-  assert.equal(peakOf(wav), 300);
-  assert.ok(peakOf(s.rewritten[0][1]) > 300);
-  const { audio } = s.uploads[0][1];
-  assert.deepEqual({ name: audio.name, type: audio.type }, { name: 'line.wav', type: 'audio/wav' });
-});
+    const expected = quietWav(after);
+    assert.equal(Buffer.from(s.sentBytes[0]).readInt16LE(44), -after, '전송한 WAV의 첫 표본');
+    assert.deepEqual(s.sentBytes, [expected]);
+    assert.deepEqual(s.rewritten, before === after ? [] : [[uri, expected]]);
+    const { audio } = s.uploads[0][1];
+    assert.deepEqual({ name: audio.name, type: audio.type }, { name: 'line.wav', type: 'audio/wav' });
+  });
+}
 
 test('WAV 를 읽지 못하면 세기를 맞추지 않고 그대로 올린다', async () => {
   s.files.set('file:///rec/l2.wav', quietWav());

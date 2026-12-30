@@ -15,7 +15,16 @@ export function turnChip(input: {
   listening: boolean;
   /** 핸즈프리(SOMA-954) — 내 차례에 마이크 없이 쉬고 넘어간다. */
   handsFree?: boolean;
+  monologue?: boolean;
 }): TurnChip {
+  if (input.monologue) {
+    // 독백은 한 번에 끝까지 녹음한다. 시작 전과 멈춘 동안에만 막대를 숨긴다.
+    if (input.hold === 'tip') return { icon: input.paused ? 'pause' : 'mic', label: t('reading.chipBeforeStart') };
+    if (input.paused) return { icon: 'pause', label: t('reading.pause') };
+    return input.listening
+      ? { icon: 'bars', label: t('reading.monologueRecording') }
+      : { icon: 'mic', label: t('reading.chipMicOpening') };
+  }
   if (input.hold === 'tip') return { icon: 'volume-2', label: t('reading.chipBeforeStart') };
   if (input.paused) return { icon: 'pause', label: t(input.interrupted ? 'reading.interruptedChip' : 'reading.pause') };
   if (!input.myTurn) {

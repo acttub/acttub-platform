@@ -4,9 +4,8 @@
  */
 import { ApiError, classifyUnprocessable } from '../api-request.ts';
 import { translate as t } from '../i18n.ts';
-import { SCRIPT_ERROR_CODES, type ScriptErrorCode } from './types.ts';
 
-const MESSAGE_KEY: Record<ScriptErrorCode, string> = {
+const MESSAGE_KEY = {
   script_too_long: 'reading.errorScriptTooLong',
   script_limit: 'reading.errorScriptLimit',
   no_characters: 'reading.noCharactersBody',
@@ -15,8 +14,10 @@ const MESSAGE_KEY: Record<ScriptErrorCode, string> = {
   session_limit: 'reading.errorSessionLimit',
 };
 
-export function isScriptErrorCode(code: unknown): code is ScriptErrorCode {
-  return typeof code === 'string' && (SCRIPT_ERROR_CODES as readonly string[]).includes(code);
+type ScriptErrorCode = keyof typeof MESSAGE_KEY;
+
+function isScriptErrorCode(code: unknown): code is ScriptErrorCode {
+  return typeof code === 'string' && Object.hasOwn(MESSAGE_KEY, code);
 }
 
 /** 오류(또는 기기 사전 검사의 코드 문자열)에서 사유 코드를 꺼낸다. 아니면 null. */
@@ -32,7 +33,6 @@ export function scriptErrorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return error instanceof Error && error.message ? error.message : t('errors.generic', { status: '?' });
 }
-
 
 /** 줄 고치기·나누기·아래에 추가가 거절된 까닭. 서버가 사유를 주지 않은 실패는 공용 저장 실패 문구다. */
 export function lineErrorMessage(error: unknown): string {

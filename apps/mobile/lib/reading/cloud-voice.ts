@@ -1,4 +1,5 @@
-import { deviceStorage as storage } from '../device-storage.ts';
+import { readSetting } from '../device-settings.ts';
+import { deviceStorage } from '../device-storage.ts';
 
 export type CloudVoiceConsent = 'granted' | 'denied' | 'undecided';
 
@@ -53,11 +54,12 @@ export function shouldSkipCloudVoiceForLine(error: CloudVoiceError): boolean {
 
 export async function loadCloudVoiceEnabled(): Promise<boolean> {
   // 기본은 켜짐(10/25 사용자 결정) — 끈 적이 있을 때만 끈다. 켜져 있어도 동의·서버 한도가 따로 막는다(shouldUseCloudVoice).
-  try { return (await storage().getItem(CLOUD_VOICE_KEY)) !== 'off'; } catch { return true; }
+  return (await readSetting(CLOUD_VOICE_KEY)) !== 'off';
 }
 
 export async function saveCloudVoiceEnabled(enabled: boolean): Promise<void> {
-  await storage().setItem(CLOUD_VOICE_KEY, enabled ? 'on' : 'off');
+  // 쓰기 오류는 동의 창에서 알려야 하므로 그대로 전달한다.
+  await deviceStorage().setItem(CLOUD_VOICE_KEY, enabled ? 'on' : 'off');
 }
 
 /** 동의 시트가 제목을 따로 보여 주므로 문서 첫 줄의 `# 제목` 은 떼고 본문만 그린다. */

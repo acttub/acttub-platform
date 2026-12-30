@@ -1,7 +1,8 @@
 import { fireEvent, screen } from '@testing-library/react-native';
 
-import { configureScriptTransport, openScript, resetReadingState, type ScriptTransport } from '@/lib/reading/store';
-import type { ProgressBody, ProgressResponse, ScriptCharacter, ScriptDetail, ScriptLineRecord, SessionCard, SessionDetail } from '@/lib/reading/types';
+import { api } from '@/lib/api';
+import { openScript, resetReadingState } from '@/lib/reading/store';
+import type { ProgressResponse, ScriptCharacter, ScriptDetail, SessionCard, SessionDetail } from '@/lib/reading/types';
 
 type LineSeed = [kind: 'dialogue', character: string, text: string] | [kind: 'direction' | 'scene', text: string];
 
@@ -24,7 +25,7 @@ export function scriptDetail(lines: LineSeed[], over: Partial<ScriptDetail> = {}
   }));
   const idOf = new Map(characters.map((c) => [c.name, c.id]));
   let dialogueNo = 0;
-  const records: ScriptLineRecord[] = lines.map((l, i) => ({
+  const records: ScriptDetail['lines'] = lines.map((l, i) => ({
     id: `l${i + 1}`,
     ordinal: i + 1,
     kind: l[0],
@@ -97,7 +98,10 @@ export function sessionDetail(over: Partial<SessionDetail> = {}): SessionDetail 
 /** 가짜 서버. 각 메서드는 jest.fn 이라 테스트가 응답을 바꾸고 받은 인자를 본다. */
 export function fakeServer(detail: ScriptDetail) {
   const server = {
-    list: jest.fn(async () => ({ scripts: [], total_count: 0, in_progress_count: 0 })),
+    // 첫 리딩 판단을 위해 화면 시험이 목록에 미리 정한 응답도 살린다.
+    list: jest.isMockFunction(api.listReadingScripts)
+      ? api.listReadingScripts
+      : jest.fn(async () => ({ scripts: [], total_count: 0, in_progress_count: 0 })),
     get: jest.fn(async () => detail),
     patch: jest.fn(async () => detail),
     patchLine: jest.fn(async () => detail),
@@ -107,7 +111,7 @@ export function fakeServer(detail: ScriptDetail) {
     remove: jest.fn(async () => undefined),
     startSession: jest.fn(async () => sessionDetail()),
     getSession: jest.fn(async () => sessionDetail()),
-    saveProgress: jest.fn(async (_sessionId: string, _body: ProgressBody): Promise<ProgressResponse> => ({
+    saveProgress: jest.fn(async (..._args: Parameters<typeof api.saveReadingProgress>): Promise<ProgressResponse> => ({
       current_line_id: null,
       elapsed_seconds: 0,
       progress_seq: 1,
@@ -116,8 +120,22 @@ export function fakeServer(detail: ScriptDetail) {
     })),
     listSessions: jest.fn(async () => ({ sessions: [] as SessionCard[] })),
     deleteSession: jest.fn(async () => undefined),
-  } satisfies ScriptTransport;
-  configureScriptTransport(server);
+  };
+  Object.assign(api, {
+    listReadingScripts: server.list,
+    getReadingScript: server.get,
+    updateReadingScript: server.patch,
+    updateReadingScriptLine: server.patchLine,
+    deleteReadingScriptLine: server.deleteLine,
+    splitReadingScriptLine: server.splitLine,
+    insertReadingScriptLineAfter: server.insertLineAfter,
+    deleteReadingScript: server.remove,
+    startReadingSession: server.startSession,
+    getReadingSession: server.getSession,
+    saveReadingProgress: server.saveProgress,
+    listReadingSessions: server.listSessions,
+    deleteReadingSession: server.deleteSession,
+  } satisfies Partial<typeof api>);
   return server;
 }
 

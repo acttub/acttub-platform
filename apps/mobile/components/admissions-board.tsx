@@ -61,6 +61,11 @@ type FilterAxis = keyof ReturnType<typeof availableFacets>;
  * `bottomSpace`는 목록 끝이 떠 있는 탭바에 가리지 않게 더 띄울 높이다.
  */
 export function AdmissionsBoard({ bottomSpace }: { bottomSpace: number }) {
+  return useAdmissionsBoard(bottomSpace);
+}
+
+// 입시 화면을 다시 그릴 때도 한국 날짜를 읽는다. 고정된 자식으로 두면 컴파일러가 어제의 목록을 재사용한다.
+export function useAdmissionsBoard(bottomSpace: number) {
   const router = useRouter();
   // 입시는 처음 열거나 직접 재시도할 때만 받는다. 다른 화면의 갱신으로 안내를 바꾸지 않는다.
   const { data: payload, error, reload } = useLoad('admissions', () => screenApi.admissions());

@@ -1,3 +1,4 @@
+import { isRecord, nonEmpty } from './voice-data.ts';
 import { currentLanguage } from '../i18n.ts';
 import { genderOfVoice, isKnownPreset, type VoiceGender, type VoicePreset } from './voices.ts';
 
@@ -63,9 +64,6 @@ const BUILT_IN: Record<VoiceEngine, Omit<VoiceSet, 'engine'>> = {
 };
 
 const builtIn = (engine: VoiceEngine): VoiceSet => ({ engine, ...BUILT_IN[engine] });
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 
 function parseSlots(value: unknown, gender: VoiceGender): VoiceSlot[] | null {
   if (!Array.isArray(value) || value.length !== 5) return null;

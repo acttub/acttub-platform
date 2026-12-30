@@ -55,11 +55,12 @@ test('reading.session: 녹음기의 dBFS 미터링을 RMS(0~1)로 바꾼다 — 
   assert.equal(meteringToRms(Number.NaN), 0);
 });
 
-test('reading.session: 음량 사건이 조용해진 뒤 끊겨도 마지막 값을 0.1초마다 다시 넣어 1.8초 뒤 넘긴다(SOMA-631)', async () => {
+test('reading.session: 음량 사건이 조용해진 뒤 끊겨도 마지막 값을 0.1초마다 다시 넣어 1.8초 뒤 넘긴다(SOMA-631)', async (t) => {
   const { createVolumeFeed } = await import('../lib/reading/vad.ts');
   let now = 0;
+  t.mock.method(Date, 'now', () => now);
   const events = [];
-  const feed = createVolumeFeed(createSilenceDetector(currentVad(), 0), (e) => events.push([e, now]), () => now);
+  const feed = createVolumeFeed(createSilenceDetector(currentVad(), 0), (e) => events.push([e, now]));
   // 안드로이드 인식기: 말하는 동안만 값이 오고, 조용해지면 한 번 낮은 값이 온 뒤 끊긴다
   for (now = 0; now <= 600; now += 80) feed.volume(0.5);
   now = 680;

@@ -2,13 +2,33 @@ import { File, Paths } from 'expo-file-system';
 
 import { api } from '@/lib/api';
 import { downloadFile } from '@/lib/reading/download-file';
-import { createExampleAudioLoader, exampleAudioFileName, type ExampleAudio } from '@/lib/reading/example-audio';
+import { exampleAudioFileName, normalizeExampleAudio, type ExampleAudio } from '@/lib/reading/example-audio';
 
-/** 앱 전체가 나눠 쓰는 예시 음성 기억(대본마다). */
-const loader = createExampleAudioLoader((scriptId) => api.getExampleAudio(scriptId));
+// 임시 주소가 살아 있는 동안만 대본마다 기억한다. 예시가 아닌 대본(null)도 매번 묻지 않는다.
+const MAX_AGE_MS = 10 * 60_000;
+const memo = new Map<string, { at: number; value: ExampleAudio | null }>();
+const inFlight = new Map<string, Promise<ExampleAudio | null>>();
 
-export function loadExampleAudio(scriptId: string, options: { fresh?: boolean } = {}): Promise<ExampleAudio | null> {
-  return loader.load(scriptId, options);
+/** 연습을 시작할 때(fresh)는 미리 듣기에서 받은 주소나 아직 오지 않은 답을 쓰지 않는다. */
+export function loadExampleAudio(scriptId: string, { fresh = false } = {}): Promise<ExampleAudio | null> {
+  if (!fresh) {
+    const hit = memo.get(scriptId);
+    if (hit && Date.now() - hit.at <= MAX_AGE_MS) return Promise.resolve(hit.value);
+    const pending = inFlight.get(scriptId);
+    if (pending) return pending;
+  }
+  const work = Promise.resolve()
+    .then(() => api.getExampleAudio(scriptId))
+    .then(normalizeExampleAudio, () => null)
+    .then((value) => {
+      memo.set(scriptId, { at: Date.now(), value });
+      return value;
+    })
+    .finally(() => {
+      if (inFlight.get(scriptId) === work) inFlight.delete(scriptId);
+    });
+  inFlight.set(scriptId, work);
+  return work;
 }
 
 /** 한 줄을 받는 데 이보다 오래 걸리면 그 줄은 기기 목소리로 읽는다 — 재생이 끝없이 매달리지 않게. */

@@ -9,15 +9,16 @@ import { speechLocaleFor } from '@/lib/reading/line-language';
 import { currentNetworkType } from '@/lib/reading/network';
 import { voicedParts } from '@/lib/reading/play-state';
 import { turnSpan, type RunState } from '@/lib/reading/session-run';
+import { partnerLines } from '@/lib/reading/tts/ahead-window';
 import { activeVariant, missingModelBytes, removeDownloadedAssets } from '@/lib/reading/tts/assets';
 import { hasDeviceVoice, speakWithDevice } from '@/lib/reading/tts/device-voice';
 import type { VoiceProgress } from '@/lib/reading/tts/download-progress';
 import * as tts from '@/lib/reading/tts/engine';
-import type { SpeechLine } from '@/lib/reading/tts/prefetch';
+import type { SpeechLine, SpeechQueue } from '@/lib/reading/tts/prefetch';
 import { playbackFailureFields, voiceErrorKind, type VoiceErrorKind } from '@/lib/reading/tts/voice-errors';
 import type { DialogueLine, ScriptLine } from '@/lib/reading/types';
 import { choosePartnerVoice, markModelLoadEnded, markModelLoadStarted, readAppVoiceSupport, type PartnerVoiceEngine } from '@/lib/reading/voice-capability';
-import { modelDownloadPrompt } from '@/lib/reading/voice-policy';
+import { formatMegabytes } from '@/lib/reading/voice-policy';
 
 /** 리딩 한 회차의 상대 목소리 — 무엇으로 읽을지 고르고(preparePartnerVoice), 상대 차례 하나를 읽는다(readPartnerTurn). */
 export type PartnerVoice = {
@@ -53,20 +54,6 @@ type PresetFor = (role: string) => string;
 
 function signatureOf(line: ScriptLine | undefined): string {
   return line?.type === 'dialogue' ? `${line.role}\n${line.text}` : '';
-}
-
-/** 구간의 상대 대사(줄 번호). */
-function partnerLines(run: RunState): number[] {
-  const out: number[] = [];
-  for (let i = run.startIndex; i <= run.endIndex; i++) {
-    const line = run.lines[i];
-    if (line?.type === 'dialogue' && !run.myRoles.includes(line.role)) out.push(i);
-  }
-  return out;
-}
-
-export function hasPartnerLines(run: RunState): boolean {
-  return partnerLines(run).length > 0;
 }
 
 /** 줄 하나를 소리 낼 조각들. 미리 만들기와 읽기가 같은 음성을 가리키도록 여기서만 짓는다. */
@@ -129,10 +116,9 @@ export async function preparePartnerVoice(input: VoicePrompts & {
     // 받아 둔 만큼은 빼고 남은 양으로 판단한다 — 다 받아 둔 기기는 이동통신이어도 묻지 않고, Wi-Fi 미리 받기가
     // 중간에 끊긴 기기에는 남은 양만 묻는다(SOMA-772).
     const missing = missingModelBytes(variant);
-    if (missing > 0) {
-      const prompt = modelDownloadPrompt({ assetsPresent: false, networkType: await currentNetworkType(), bytes: missing });
-      // 받지 않으면 이 회차는 기기 기본 목소리로 읽고, 다음에 다시 물어본다(플래그를 남기지 않는다).
-      if (prompt.ask && !(await input.askDownload(prompt.sizeLabel))) return { kind: 'ready', voice: fallback };
+    // 받지 않으면 이 회차만 기기 목소리로 읽고 다음에 다시 묻는다.
+    if (missing > 0 && (await currentNetworkType()) !== 'wifi' && !(await input.askDownload(formatMegabytes(missing)))) {
+      return { kind: 'ready', voice: fallback };
     }
     input.onProgress(null);
     try {
@@ -182,7 +168,7 @@ export async function readPartnerTurn(input: {
   voice: PartnerVoice;
   presetFor: PresetFor;
   /** 지금 줄부터 미리 만드는 큐. */
-  queue: () => tts.SpeechQueueHandle;
+  queue: () => SpeechQueue;
   stale: () => boolean;
   /** 이 줄을 실제로 내는 목소리를 알린다. */
   onVoice: (engine: PartnerVoiceEngine) => void;
@@ -231,7 +217,7 @@ export async function readPartnerTurn(input: {
    * 않게 한다(SOMA-937, Play 리뷰 「한 캐릭터를 중간중간 다른 성우가 읽음」). 준비돼 있지 않을 때만 기기 기본 목소리다.
    */
   const readWithoutCloud = async (part: SpeechLine, reason: 'missing' | 'play_failed'): Promise<boolean> => {
-    const to = tts.isReady() ? 'supertonic' : deviceVoice ? 'device_voice' : 'text_only';
+    const to = choosePartnerVoice({ cloud: false, appVoice: tts.isReady(), deviceVoice });
     logEvent('reading_line_voice_fallback', { engine, to, reason });
     if (to === 'supertonic') {
       onVoice('supertonic');

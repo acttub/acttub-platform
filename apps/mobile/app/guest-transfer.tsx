@@ -2,18 +2,16 @@ import Feather from '@expo/vector-icons/Feather';
 import { Stack, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { PrimaryButton, TextButton } from '@/components/ui/buttons';
 import { Checkbox } from '@/components/ui/checkbox';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { DialogButtons, DialogCard, DialogModal } from '@/components/ui/dialog';
-import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
-import { api } from '@/lib/api';
 import {
   DEFAULT_MEMORY_CHOICE,
   TRANSFER_CODE_LENGTH,
@@ -21,7 +19,6 @@ import {
   formatTransferCodeInput,
   isTransferCodeComplete,
   type MemoryChoice,
-  type TransferOutcome,
 } from '@/lib/guest-transfer';
 import { translate as t } from '@/lib/i18n';
 
@@ -35,50 +32,27 @@ import { translate as t } from '@/lib/i18n';
  */
 export default function GuestTransferScreen() {
   const router = useRouter();
-  const [transfer] = useState(() => createGuestTransfer({ send: (body) => api.transferGuestData(body) }));
+  const [transfer] = useState(createGuestTransfer);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-  const [choosing, setChoosing] = useState(false);
+  const [step, setStep] = useState<'code' | 'memory' | 'done'>('code');
+  const choosing = step === 'memory';
   const [choice, setChoice] = useState<MemoryChoice>(DEFAULT_MEMORY_CHOICE);
 
-  const handle = (outcome: TransferOutcome) => {
-    switch (outcome.kind) {
-      case 'transferred':
-        setChoosing(false);
-        setDone(true);
-        return;
-      case 'memory_choice_required':
-        setChoice(DEFAULT_MEMORY_CHOICE);
-        setChoosing(true);
-        return;
-      case 'code_not_found':
-        setError(t('guestTransfer.codeNotFound'));
-        break;
-      case 'rate_limited':
-        setError(t('guestTransfer.rateLimited'));
-        break;
-      case 'client_bug':
-        setError(t('guestTransfer.appBug'));
-        break;
-      default:
-        setError(outcome.message ?? t('guestTransfer.fail'));
+  const submit = async (memory?: MemoryChoice) => {
+    setBusy(true);
+    setError(null);
+    const outcome = memory ? await transfer.choose(memory) : await transfer.submit(code);
+    if (outcome.kind === 'transferred') {
+      setStep('done');
+    } else if (outcome.kind === 'memory_choice_required') {
+      setChoice(DEFAULT_MEMORY_CHOICE);
+      setStep('memory');
+    } else {
+      setStep('code');
+      setError(outcome.kind === 'retry' ? outcome.message ?? t('guestTransfer.fail') : t(ERROR_KEYS[outcome.kind]));
     }
-    setChoosing(false);
-  };
-
-  const submit = async () => {
-    setBusy(true);
-    setError(null);
-    handle(await transfer.submit(code));
-    setBusy(false);
-  };
-
-  const confirmChoice = async () => {
-    setBusy(true);
-    setError(null);
-    handle(await transfer.choose(choice));
     setBusy(false);
   };
 
@@ -86,25 +60,24 @@ export default function GuestTransferScreen() {
   const dismissChoice = () => {
     if (busy) return;
     transfer.dismiss();
-    setChoosing(false);
+    setStep('code');
   };
 
   const enterAnother = () => {
     setCode('');
     setError(null);
-    setDone(false);
+    setStep('code');
   };
 
   const ready = isTransferCodeComplete(code);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <Screen
+      title={t('guestTransfer.title')}
+      edges={['top']}
+      back={{ onPress: () => (router.canGoBack() ? router.back() : router.replace('/settings')) }}>
       <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader
-        title={t('guestTransfer.title')}
-        left={<NavBackButton onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))} />}
-      />
-      {done ? (
+      {step === 'done' ? (
         <>
           <View style={styles.doneBody}>
             <View style={styles.doneIcon}>
@@ -186,17 +159,22 @@ export default function GuestTransferScreen() {
             cancelLabel={t('guestTransfer.memoryClose')}
             onCancel={dismissChoice}
             confirmLabel={t('guestTransfer.memoryConfirm')}
-            onConfirm={() => void confirmChoice()}
+            onConfirm={() => void submit(choice)}
             busy={busy}
           />
         </DialogCard>
       </DialogModal>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
+const ERROR_KEYS = {
+  code_not_found: 'guestTransfer.codeNotFound',
+  rate_limited: 'guestTransfer.rateLimited',
+  client_bug: 'guestTransfer.appBug',
+};
+
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   content: { flexGrow: 1, paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[6], gap: space[4] },
   titleBlock: { gap: space[1.5] },
   heading: { ...type.title2, color: palette.text },

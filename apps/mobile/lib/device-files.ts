@@ -12,11 +12,8 @@
  * 파일 정리는 최선 노력이다 — 어느 동작도 던지지 않아 올리기와 탈퇴를 막지 않는다.
  * 네이티브 모듈 없이 성립하는 부분만 여기 산다(account-files.ts 가 저장소와 파일 삭제를 넣어 쓴다).
  */
-type Storage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-  removeItem(key: string): Promise<void>;
-};
+import { parseStoredObject } from './device-settings.ts';
+import type { DeviceStorage } from './device-storage.ts';
 
 export type DeviceFileEntries = { temporary: string[]; kept: string[] };
 
@@ -56,18 +53,12 @@ function uriList(value: unknown): string[] {
 }
 
 export function parseDeviceFiles(raw: string | null): DeviceFileEntries {
-  if (!raw) return { temporary: [], kept: [] };
-  try {
-    const value = JSON.parse(raw) as { temporary?: unknown; kept?: unknown } | null;
-    if (value === null || typeof value !== 'object') return { temporary: [], kept: [] };
-    return { temporary: uriList(value.temporary), kept: uriList(value.kept) };
-  } catch {
-    return { temporary: [], kept: [] };
-  }
+  const value = parseStoredObject(raw);
+  return { temporary: uriList(value?.temporary), kept: uriList(value?.kept) };
 }
 
 export function createDeviceFileLedger(dependencies: {
-  storage: Storage;
+  storage: DeviceStorage;
   /** 없는 파일이어도 던지지 않는다(멱등). 지우지 못하면 던진다. */
   deleteFile: (uri: string) => Promise<void>;
   fileExists: (uri: string) => Promise<boolean>;
@@ -110,26 +101,22 @@ export function createDeviceFileLedger(dependencies: {
     return failed;
   }
 
+  function track(kind: keyof DeviceFileEntries, uri: string): Promise<void> {
+    if (!isAppFile(uri)) return Promise.resolve();
+    return enqueue(async () => {
+      const entries = await read();
+      await write({ ...entries, [kind]: [...entries[kind], uri] });
+    });
+  }
+
   return {
     entries: read,
 
     /** 곧 지울 파일(줄인 사진·영상)을 만들자마자 적는다. */
-    trackTemporary(uri: string): Promise<void> {
-      if (!isAppFile(uri)) return Promise.resolve();
-      return enqueue(async () => {
-        const entries = await read();
-        await write({ ...entries, temporary: [...entries.temporary, uri] });
-      });
-    },
+    trackTemporary: (uri: string) => track('temporary', uri),
 
     /** 탈퇴 때까지 둘 파일(고르거나 찍은 영상의 원본 복사본)을 적는다. */
-    keep(uri: string): Promise<void> {
-      if (!isAppFile(uri)) return Promise.resolve();
-      return enqueue(async () => {
-        const entries = await read();
-        await write({ ...entries, kept: [...entries.kept, uri] });
-      });
-    },
+    keep: (uri: string) => track('kept', uri),
 
     /** 다 쓴 파일을 지우고 장부에서 뺀다. 지우지 못한 것은 임시 파일로 남아 다음 실행 때 지운다. */
     discard(uris: readonly (string | null | undefined)[]): Promise<void> {

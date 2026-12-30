@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState, type ComponentProps } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type ImageRequireSource } from 'react-native';
 
 import { SkeletonGroup, SkeletonLine } from '@/components/ui/skeleton';
@@ -21,21 +21,13 @@ const STEPS: { key: PracticeStepKey; title: string; sub: string; art: ImageRequi
 ];
 export { STEPS as PRACTICE_STEPS };
 
-/** 권하는 걸음에 맞는 액티 — 읽기는 대본 든 액티, 찍기는 슬레이트, 코칭은 물음표. */
-const SUGGEST_ART: Record<SuggestKind, ImageRequireSource> = {
-  start: MASCOT.reading,
-  reading: MASCOT.reading,
-  read: MASCOT.slate,
-  shot: MASCOT.coach,
-  coached: MASCOT.reading,
-};
-const SUGGEST_ICON: Record<SuggestKind, ComponentProps<typeof Feather>['name']> = {
-  start: 'plus',
-  reading: 'book-open',
-  read: 'video',
-  shot: 'message-circle',
-  coached: 'book-open',
-};
+// 권유와 대본 줄이 가리키는 같은 걸음. 다시 읽기는 연습 단계는 읽기지만 누름 기록에는 again으로 남긴다.
+export const PRACTICE_ACTIONS = {
+  reading: { step: 'read', action: 'read', label: 'practiceTab.rowGoRead', icon: 'book-open', art: MASCOT.reading },
+  read: { step: 'shoot', action: 'shoot', label: 'practiceTab.rowGoShoot', icon: 'video', art: MASCOT.slate },
+  shot: { step: 'coach', action: 'coach', label: 'practiceTab.rowGoCoach', icon: 'message-circle', art: MASCOT.coach },
+  coached: { step: 'read', action: 'again', label: 'practiceTab.rowGoAgain', icon: 'book-open', art: MASCOT.reading },
+} as const;
 
 /**
  * 연습 탭 맨 위 — 액티가 다음 한 걸음을 한 마디로 권한다(SOMA-1299, 시안 SOMA-1250 D안).
@@ -59,6 +51,8 @@ export function PracticeSuggest({
 }) {
   const [open, setOpen] = useState(false);
   const kind = suggestion?.kind ?? null;
+  const next = kind && kind !== 'start' ? PRACTICE_ACTIONS[kind] : null;
+  const label = suggestion ? t(busy ? 'loadingText.preparing' : suggestion.action) : undefined;
   useFocusEffect(
     useCallback(() => {
       if (kind) logEvent('practice_suggest_view', { kind });
@@ -69,7 +63,7 @@ export function PracticeSuggest({
     <View style={styles.wrap} testID="practice-suggest">
       <View style={styles.top}>
         <Image
-          source={SUGGEST_ART[kind ?? 'start']}
+          source={next?.art ?? MASCOT.reading}
           style={styles.acty}
           contentFit="contain"
           cachePolicy="memory-disk"
@@ -89,13 +83,13 @@ export function PracticeSuggest({
                   onGo(suggestion.kind);
                 }}
                 accessibilityRole="button"
-                accessibilityLabel={busy ? t('loadingText.preparing') : t(suggestion.action)}
+                accessibilityLabel={label}
                 accessibilityState={{ disabled: busy, busy }}
                 ph-label={`practice_suggest_${suggestion.kind}`}
                 testID="practice-suggest-go">
-                <Feather name={SUGGEST_ICON[suggestion.kind]} size={16} color={palette.onAccent} />
+                <Feather name={next?.icon ?? 'plus'} size={16} color={palette.onAccent} />
                 <Text style={styles.goText} numberOfLines={1}>
-                  {busy ? t('loadingText.preparing') : t(suggestion.action)}
+                  {label}
                 </Text>
               </Pressable>
               <Pressable

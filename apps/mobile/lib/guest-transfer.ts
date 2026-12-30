@@ -1,3 +1,4 @@
+import { api } from '@/lib/api';
 import type { Schema } from '@/lib/api/schema';
 import { ApiError, classifyUnprocessable } from './api-request.ts';
 
@@ -55,15 +56,13 @@ function outcomeForFailure(error: unknown): TransferOutcome {
   return { kind: 'retry', message: error instanceof Error ? error.message : null };
 }
 
-export function createGuestTransfer(dependencies: {
-  send: (body: TransferRequestBody) => Promise<unknown>;
-}) {
+export function createGuestTransfer() {
   /** 409 를 받아 선택을 기다리는 코드. 팝업을 닫으면 비운다. */
   let awaitingChoice: string | null = null;
 
   async function request(code: string, memoryChoice?: MemoryChoice): Promise<TransferOutcome> {
     try {
-      await dependencies.send(transferRequestBody(code, memoryChoice));
+      await api.transferGuestData(transferRequestBody(code, memoryChoice));
       awaitingChoice = null;
       return { kind: 'transferred' };
     } catch (error) {

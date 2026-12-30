@@ -4,10 +4,31 @@ import test from 'node:test';
 import { communityPostSeed, seedCommunityPost } from '../lib/community-post-seed.ts';
 import { changeMessageBox, messageBox } from '../lib/message-box.ts';
 import { DEVICE_FILES_KEY, createDeviceFileLedger } from '../lib/device-files.ts';
-import { clearAccountCacheData, wipeLocalAccountData } from '../lib/local-account-wipe.ts';
+import { memoryStorage, stubModules } from './helpers/stub-modules.mjs';
 import { peekPickedVideo, setPickedVideo } from '../lib/practice/picked-video.ts';
 import { getCurrent, openScript } from '../lib/reading/store.ts';
 import { peekRecordedVideo, setRecordedVideo } from '../lib/recorded-video.ts';
+
+const storage = memoryStorage();
+const device = { storage };
+globalThis.__wipePhone = device;
+stubModules({
+  '@react-native-async-storage/async-storage': 'export default globalThis.__wipePhone.storage;',
+  '@/lib/account-files': `const phone = globalThis.__wipePhone;
+    export const deleteDeviceFile = uri => phone.deleteFile(uri);
+    export const purgeDeviceFiles = () => phone.deviceFiles.purge();
+    export const listAccountCacheFiles = async () => [...phone.disk].filter(uri => uri.endsWith('.wav'));
+    export async function purgeLibraryFiles() {
+      phone.state.libraryPurged = true;
+      for (const uri of phone.disk) if (uri.includes('/archive/')) phone.disk.delete(uri);
+    }`,
+  'expo-image': `export const Image = {
+    clearMemoryCache: async () => { globalThis.__wipePhone.state.imageCacheCleared = true; },
+    clearDiskCache: async () => {},
+  };`,
+  'expo-secure-store': 'export async function deleteItemAsync() { globalThis.__wipePhone.state.securedDeleted = true; }',
+});
+const { clearAccountCache, clearLocalAccountData } = await import('../lib/local-account-data.ts');
 
 const RECORDING_1 = 'file:///cache/Audio/recording-1.m4a';
 const RECORDING_2 = 'file:///cache/Audio/recording-2.m4a';
@@ -22,7 +43,9 @@ const READING_SCRIPTS = JSON.stringify([
 
 /** 떠나는 사람의 폰. disk 가 지금 기기에 있는 파일, items 가 앱 저장소다. */
 function phone({ undeletable = [] } = {}) {
-  const items = new Map([
+  const items = storage.values;
+  items.clear();
+  for (const [key, value] of [
     ['acttub.reading.scripts', READING_SCRIPTS],
     ['acttub.consentPrefs', '{"terms":true}'],
     ['acttub.push.settings', '{"evening_reminder":true}'],
@@ -31,19 +54,10 @@ function phone({ undeletable = [] } = {}) {
     ['acttub.homeSnapshot.u1', '{}'],
     ['device.lastLoginProvider', 'kakao'],
     ['device.pendingPushTokenDeletions', '["T0"]'],
-  ]);
+  ]) items.set(key, value);
   const disk = new Set([RECORDING_1, RECORDING_2, SPEECH, COMPRESSED_PHOTO, ORIGINAL_VIDEO]);
   const stuck = new Set(undeletable);
   const state = { securedDeleted: false, libraryPurged: false, imageCacheCleared: false };
-  const storage = {
-    getAllKeys: async () => [...items.keys()],
-    getItem: async (key) => items.get(key) ?? null,
-    setItem: async (key, value) => void items.set(key, value),
-    removeItem: async (key) => void items.delete(key),
-    multiRemove: async (keys) => {
-      for (const key of keys) items.delete(key);
-    },
-  };
   const deleteFile = async (uri) => {
     if (stuck.has(uri)) throw new Error('file is busy');
     disk.delete(uri);
@@ -53,29 +67,14 @@ function phone({ undeletable = [] } = {}) {
     deleteFile,
     fileExists: async (uri) => disk.has(uri),
   });
-  const dependencies = {
-    storage,
-    deleteFile,
-    purgeDeviceFiles: () => deviceFiles.purge(),
-    listCacheFiles: async () => [...disk].filter((uri) => uri.endsWith('.wav')),
-    clearImageCache: async () => {
-      state.imageCacheCleared = true;
-    },
-    purgeLibraryFiles: async () => {
-      state.libraryPurged = true;
-      for (const uri of [...disk]) if (uri.includes('/archive/')) disk.delete(uri);
-    },
-    deleteSecured: async () => {
-      state.securedDeleted = true;
-    },
-  };
-  return { items, disk, state, deviceFiles, dependencies };
+  Object.assign(device, { state, deviceFiles, deleteFile, disk });
+  return { items, disk, state, deviceFiles };
 }
 
 test('account.withdraw: 탈퇴 뒤 폰의 앱 저장소에는 계정 자료 키가 하나도 없다', async () => {
-  const { items, state, dependencies } = phone();
+  const { items, state } = phone();
 
-  await wipeLocalAccountData(dependencies);
+  await clearLocalAccountData();
 
   assert.deepEqual(
     [...items.keys()].filter((key) => key.startsWith('acttub.')),
@@ -86,11 +85,11 @@ test('account.withdraw: 탈퇴 뒤 폰의 앱 저장소에는 계정 자료 키�
 });
 
 test('practice.record: 탈퇴하면 보관함의 기기 복사본 폴더와 업로드 대기 파일을 지운다(local-account-wipe 와 같은 길)', async () => {
-  const { disk, state, dependencies, items } = phone();
+  const { disk, state, items } = phone();
   disk.add('file:///docs/archive/rec-1.mp4');
   items.set('acttub.library.uploadQueue', '[{"id":"local-1"}]');
 
-  await wipeLocalAccountData(dependencies);
+  await clearLocalAccountData();
 
   assert.equal(state.libraryPurged, true);
   assert.equal(disk.has('file:///docs/archive/rec-1.mp4'), false);
@@ -98,35 +97,35 @@ test('practice.record: 탈퇴하면 보관함의 기기 복사본 폴더와 업�
 });
 
 test('account.withdraw: 탈퇴하면 이 기기에 저장된 리딩 녹음 파일을 지운다', async () => {
-  const { disk, dependencies } = phone();
+  const { disk } = phone();
 
-  await wipeLocalAccountData(dependencies);
+  await clearLocalAccountData();
 
   assert.equal(disk.has(RECORDING_1), false);
   assert.equal(disk.has(RECORDING_2), false);
 });
 
 test('account.withdraw: 탈퇴하면 대본을 읽어 준 음성 합성 파일을 지운다', async () => {
-  const { disk, dependencies } = phone();
+  const { disk } = phone();
 
-  await wipeLocalAccountData(dependencies);
+  await clearLocalAccountData();
 
   assert.equal(disk.has(SPEECH), false);
 });
 
 test('account.withdraw: 탈퇴하면 장부에 적힌 파일(줄인 사진·영상, 영상 원본 복사본)을 전부 지우고 장부도 남기지 않는다', async () => {
-  const { items, disk, deviceFiles, dependencies } = phone();
+  const { items, disk, deviceFiles } = phone();
   await deviceFiles.trackTemporary(COMPRESSED_PHOTO);
   await deviceFiles.keep(ORIGINAL_VIDEO);
 
-  await wipeLocalAccountData(dependencies);
+  await clearLocalAccountData();
 
   assert.deepEqual([...disk], []);
   assert.equal(items.has(DEVICE_FILES_KEY), false);
 });
 
 test('account.withdraw: 탈퇴하면 메모리에 든 리딩 대본·올리던 연습·찍은 영상도 비운다', async () => {
-  const { dependencies } = phone();
+  phone();
   await openScript({
     id: 'sc_1', title: '옥상, 밤', source: 'paste', characters: [], lines: [],
     recording_count: 0, open_session_id: null, last_session: null, created_at: 'a', updated_at: 'b',
@@ -135,7 +134,7 @@ test('account.withdraw: 탈퇴하면 메모리에 든 리딩 대본·올리던 �
   setRecordedVideo({ uri: ORIGINAL_VIDEO, durationMs: 1000, name: 'a.mov' });
   assert.ok(getCurrent());
 
-  await wipeLocalAccountData(dependencies);
+  await clearLocalAccountData();
 
   assert.equal(getCurrent(), null);
   assert.equal(peekPickedVideo(), null);
@@ -143,27 +142,27 @@ test('account.withdraw: 탈퇴하면 메모리에 든 리딩 대본·올리던 �
 });
 
 test('account.withdraw: 파일 하나를 지우지 못해도 나머지 파일과 저장소 키는 지운다', async () => {
-  const { items, disk, dependencies } = phone({ undeletable: [RECORDING_1] });
+  const { items, disk } = phone({ undeletable: [RECORDING_1] });
 
-  await wipeLocalAccountData(dependencies);
+  await clearLocalAccountData();
 
   assert.deepEqual([...disk], [RECORDING_1, COMPRESSED_PHOTO, ORIGINAL_VIDEO]);
   assert.equal(items.has('acttub.reading.scripts'), false);
 });
 
 test('account.withdraw: 리딩 저장소 값이 깨져 있어도 던지지 않고 키를 지운다', async () => {
-  const { items, dependencies } = phone();
+  const { items } = phone();
   items.set('acttub.reading.scripts', '깨진 값');
 
-  await wipeLocalAccountData(dependencies);
+  await clearLocalAccountData();
 
   assert.equal(items.has('acttub.reading.scripts'), false);
 });
 
 test('account.logout: 로그아웃은 계정 캐시(이름, 동의 상태, 지난번 홈)만 지우고 대본·중단된 분석·마지막 로그인 제공자 기억·기기 파일은 남긴다', async () => {
-  const { items, disk, state, dependencies } = phone();
+  const { items, disk, state } = phone();
 
-  await clearAccountCacheData(dependencies);
+  await clearAccountCache();
 
   assert.equal(state.securedDeleted, true);
   assert.equal(items.has('acttub.consentPrefs'), false);
@@ -178,7 +177,7 @@ test('account.logout: 로그아웃은 계정 캐시(이름, 동의 상태, 지�
 });
 
 test('account.logout: 로그아웃하면 메모리에 든 대본·쓰던 메시지·찍은 영상·보던 글도 비워 다음 사람에게 보이지 않는다', async () => {
-  const { dependencies } = phone();
+  phone();
   await openScript({
     id: 'sc_1', title: '옥상, 밤', source: 'paste', characters: [], lines: [],
     recording_count: 0, open_session_id: null, last_session: null, created_at: 'a', updated_at: 'b',
@@ -187,7 +186,7 @@ test('account.logout: 로그아웃하면 메모리에 든 대본·쓰던 메시�
   setRecordedVideo({ uri: ORIGINAL_VIDEO, durationMs: 1000, name: 'a.mov' });
   seedCommunityPost({ id: 'post-1' });
 
-  await clearAccountCacheData(dependencies);
+  await clearAccountCache();
 
   assert.equal(getCurrent(), null);
   assert.equal(messageBox('c1').draft, '');
