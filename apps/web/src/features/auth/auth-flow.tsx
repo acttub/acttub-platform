@@ -151,7 +151,7 @@ function AuthFlowContent({ mode, callback, known }: { mode: Mode; callback?: Red
     const ProviderButton = BUTTONS[provider];
     return <ProviderButton key={provider} big={index === 0} setStep={setStep} />;
   };
-  const first = layout.shown.map(button);
+  const first = layout.shown.map((provider, index) => button(provider, index));
   const rest = layout.folded.map((provider, index) => button(provider, layout.shown.length + index));
   // 카카오 로그인이 되는 화면에서는 카카오를 앱에서만 된다고 하지 않는다.
   const appOnly = providers.includes("kakao") || callback === "kakao" ? "애플" : "카카오·애플";
