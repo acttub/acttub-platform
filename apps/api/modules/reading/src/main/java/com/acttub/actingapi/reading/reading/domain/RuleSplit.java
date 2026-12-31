@@ -1949,15 +1949,23 @@ public final class RuleSplit {
 
     /**
      * 묶음의 낱말이 모두 이름 낱말인가 — 두 글자 이상이고, 흔한 말이 아니고, 조사·어미로 끝나지 않는다. 첫 낱말은 꾸밈말(「젊은」)·「6번」도, 끝 번호는
-     * 묻지 않는다. 한 글자 낱말은 글자 사이를 띄운 이름(「도 른」)이나 성(「김 형사」)이라 다른 규칙이 맡는다.
+     * 묻지 않는다. 한 글자 낱말은 글자 사이를 띄운 이름(「도 른」)이나 성(「김 형사」)이라 다른 규칙이 맡는다. 둘째 낱말부터 부르는 말이면 이름이 아니라
+     * 상대를 부르며 시작한 대사다(「민수 지수야 어디 가?」).
      */
     private static boolean phraseWords(String phrase) {
         String[] words = unlabeled(phrase).split(" ");
         for (int k = 0; k < words.length; k++) {
             boolean firstOk = k == 0 && (words[k].matches("\\d{1,2}번") || ADJECTIVES.contains(words[k]));
             if (words[k].length() < 2 || NOT_NAMES.contains(words[k]) || !firstOk && !hangulName(words[k])) return false;
+            if (k > 0 && calling(words[k])) return false;
         }
         return true;
+    }
+
+    /** 부르는 말인가 — 「지수야」「하린아」「하린이여」. 「윤아」「수아」 같은 두 글자 이름과 받침 없는 글자 뒤 「아」(「김수아」)는 이름으로 둔다. */
+    private static boolean calling(String word) {
+        int length = word.length();
+        return word.endsWith("야") || word.endsWith("이여") || length >= 3 && word.endsWith("아") && batchim(word, length - 2);
     }
 
     /** 배우 표기 앞의 이름 머리 — 「이전 학교 교사 도현 배우 서윤아.」의 「이전 학교 교사」(낱말 셋과 번호까지). */

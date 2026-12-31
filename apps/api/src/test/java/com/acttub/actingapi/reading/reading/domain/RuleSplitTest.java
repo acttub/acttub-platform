@@ -1682,6 +1682,48 @@ class RuleSplitTest {
     }
 
     @Test
+    void callingTheOtherRoleAfterTheHeadIsSpeechNotAName() {
+        RuleSplit.Result result = RuleSplit.full(NumberedLine.of("""
+                민수 지수야 어디 가?
+                지수 집에.
+                민수 지수야 같이 가자.
+                지수 싫어.
+                민수 지수야 왜 그래.
+                지수 그냥.
+                민수 지수야 기다려!
+                지수 따라오지 마.
+                민수 알았어."""));
+
+        assertThat(result.roster()).containsExactly("민수", "지수");
+        assertThat(row(result, 1).header()).isEqualTo("민수 ");
+        assertThat(label(result, 9)).isEqualTo("민수");
+    }
+
+    @Test
+    void callingWithABatchimNameIsSpeechButNamesEndingInAStay() {
+        RuleSplit.Result calling = RuleSplit.full(NumberedLine.of("""
+                민수 하린아 어디 가?
+                하린 집에.
+                민수 하린아 같이 가자.
+                하린 싫어.
+                민수 하린아 왜 그래.
+                하린 그냥.
+                민수 하린아 기다려!
+                하린 따라오지 마.
+                민수 알았어."""));
+        RuleSplit.Result names = RuleSplit.full(NumberedLine.of("""
+                젊은 윤아 어디 가?
+                늙은 윤아 집에.
+                젊은 윤아 같이 가자.
+                늙은 윤아 싫어.
+                젊은 윤아 왜 그래.
+                늙은 윤아 그냥."""));
+
+        assertThat(calling.roster()).containsExactly("민수", "하린");
+        assertThat(names.roster()).containsExactly("젊은 윤아", "늙은 윤아");
+    }
+
+    @Test
     void aKnownNameWithANarrativeRemainderIsADirectionButSpeechStays() {
         RuleSplit.Result result = RuleSplit.full(NumberedLine.of("""
                 민수 어디 가?
