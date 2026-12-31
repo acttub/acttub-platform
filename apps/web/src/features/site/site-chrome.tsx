@@ -114,6 +114,7 @@ const FOOTER_GROUPS = {
   },
   고객지원: {
     공지: "/help#notice",
+    패치노트: "/patch-notes",
     "자주 묻는 질문": "/help#faq",
     문의하기: "/help/contact",
     "계정 삭제": "/account#delete",
