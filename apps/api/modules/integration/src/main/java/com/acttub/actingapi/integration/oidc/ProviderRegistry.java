@@ -46,6 +46,11 @@ public class ProviderRegistry {
         return verifier(provider).verify(token);
     }
 
+    /** 서버가 코드 교환으로 직접 받은 ID 토큰의 검증(웹 로그인). */
+    public ProviderIdentity verifyExchanged(String provider, String token) {
+        return verifier(provider).verifyExchanged(token);
+    }
+
     /**
      * 꺼 두었거나 모르는 제공자면 던진다. 자격 값을 확인하기 <b>전에</b> 부른다 — 꺼 둔 제공자에는
      * 코드 교환 같은 바깥 호출을 하지 않는다.

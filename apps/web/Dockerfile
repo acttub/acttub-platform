@@ -52,6 +52,8 @@ ARG NEXT_PUBLIC_POSTHOG_KEY=
 ARG NEXT_PUBLIC_APP_COMMIT=
 # 네이버 웹 로그인의 Client ID. 비면 웹에 네이버 버튼이 나오지 않는다.
 ARG NEXT_PUBLIC_NAVER_CLIENT_ID=
+# 카카오 웹 로그인의 REST API 키(SOMA-1448). 비면 웹에 카카오 버튼이 나오지 않는다.
+ARG NEXT_PUBLIC_KAKAO_CLIENT_ID=
 # 웹 Pro 결제(SOMA-818). "true" 면 /pricing 의 구독 버튼이 토스 정기결제로, 내 계정에 구독 상태·해지가 보인다.
 # 서버 BILLING_WEB_ENABLED 가 꺼져 있으면 버튼은 "준비 중" 안내만 낸다.
 ARG NEXT_PUBLIC_BILLING_WEB_ENABLED=

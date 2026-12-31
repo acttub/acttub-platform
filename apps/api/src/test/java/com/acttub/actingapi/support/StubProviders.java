@@ -11,6 +11,7 @@ import com.acttub.actingapi.integration.oidc.AppleTokenClient;
 import com.acttub.actingapi.integration.oidc.AppleUserMigrationClient;
 import com.acttub.actingapi.integration.oidc.InvalidIdentityToken;
 import com.acttub.actingapi.integration.oidc.ProviderConfigurationError;
+import com.acttub.actingapi.integration.oidc.KakaoTokenClient;
 import com.acttub.actingapi.integration.oidc.KakaoUserClient;
 import com.acttub.actingapi.integration.oidc.NaverTokenClient;
 import com.acttub.actingapi.integration.oidc.ProviderIdentity;
@@ -31,7 +32,7 @@ import org.springframework.context.annotation.Primary;
  * {@code n-1|a@b.com} 은 검증되지 않은 이메일이다. {@code a-new|||t.1} 은 애플 팀 이전 뒤 아직 옮기지 않은
  * 사용자(SOMA-1245)의 토큰이다. {@code invalid} 는 위조된 토큰이다.
  *
- * <p>네이버는 앱이 ID 토큰을 내지 않는다. 스텁의 코드 교환은 <b>받은 authorization code 를 그대로 ID
+ * <p>웹의 카카오도 ID 토큰 대신 코드를 낸다({@link StubKakaoTokens}, 같은 방식). 네이버는 앱이 ID 토큰을 내지 않는다. 스텁의 코드 교환은 <b>받은 authorization code 를 그대로 ID
  * 토큰으로</b> 돌려주므로, 테스트는 위 모양의 문자열을 {@code authorization_code} 로 보낸다. 카카오의
  * 이메일 검증 여부는 ID 토큰의 표시가 아니라 {@link StubKakaoUsers#verifiedEmails} 가 정한다 — 실물도
  * ID 토큰이 아니라 사용자 정보 API 에 묻는다.
@@ -70,6 +71,12 @@ public class StubProviders {
     @Primary
     StubKakaoUsers stubKakaoUsers() {
         return new StubKakaoUsers();
+    }
+
+    @Bean
+    @Primary
+    StubKakaoTokens stubKakaoTokens() {
+        return new StubKakaoTokens();
     }
 
     @Bean
@@ -209,6 +216,40 @@ public class StubProviders {
                 throw new ProviderUnavailable("stub kakao is down");
             }
             unlinkedUserIds.add(kakaoUserId);
+        }
+    }
+
+    /**
+     * 카카오 토큰 API(웹 로그인). 받은 코드를 그대로 ID 토큰으로 돌려준다. {@code used-code} 는 이미 쓰인 코드다.
+     * 앱의 ID 토큰 경로는 이 스텁을 부르지 않는다.
+     */
+    public static class StubKakaoTokens implements KakaoTokenClient {
+        public volatile boolean unavailable;
+        public volatile boolean misconfigured;
+        public final List<Exchange> exchanges = new CopyOnWriteArrayList<>();
+
+        public void reset() {
+            unavailable = false;
+            misconfigured = false;
+            exchanges.clear();
+        }
+
+        @Override
+        public String exchange(String authorizationCode, String codeVerifier, String redirectUri) {
+            if (misconfigured) {
+                throw new ProviderConfigurationError("stub kakao rejected the client");
+            }
+            if (unavailable) {
+                throw new ProviderUnavailable("stub kakao is down");
+            }
+            if ("used-code".equals(authorizationCode)) {
+                throw new InvalidIdentityToken("stub kakao rejected the code");
+            }
+            exchanges.add(new Exchange(authorizationCode, codeVerifier, redirectUri));
+            return authorizationCode;
+        }
+
+        public record Exchange(String authorizationCode, String codeVerifier, String redirectUri) {
         }
     }
 

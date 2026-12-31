@@ -11,7 +11,7 @@ import type { LoginResponse, MeResponse, SignupDecision } from "./types";
  */
 export type LoginInput =
   | { provider: "google"; id_token: string }
-  | { provider: "naver"; authorization_code: string; code_verifier: string; redirect_uri: string; state: string };
+  | { provider: "naver" | "kakao"; authorization_code: string; code_verifier: string; redirect_uri: string; state: string };
 
 export type Me = MeResponse;
 

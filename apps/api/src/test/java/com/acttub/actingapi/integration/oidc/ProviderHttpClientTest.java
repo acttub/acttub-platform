@@ -292,10 +292,92 @@ class ProviderHttpClientTest {
                 .isInstanceOf(ProviderConfigurationError.class);
     }
 
+    // ---- 카카오 웹 로그인: 카카오 로그인 REST API 「토큰 받기」(SOMA-1448) ----
+
+    @Test
+    @DisplayName("account.login: 카카오 웹 코드 교환은 토큰 경로에 문서의 변수와 PKCE code_verifier 를 폼으로 보내고 ID 토큰만 돌려받는다")
+    void kakaoExchangePostsTheDocumentedForm() {
+        RestClient.Builder builder = RestClients.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        MultiValueMap<String, String> expected = new LinkedMultiValueMap<>();
+        expected.add("grant_type", "authorization_code");
+        expected.add("client_id", "kakao-rest-key");
+        expected.add("client_secret", "kakao-secret");
+        expected.add("redirect_uri", "https://acttub.com/auth/kakao/web");
+        expected.add("code", "the-code");
+        expected.add("code_verifier", "the-verifier");
+        server.expect(requestTo("https://kauth.kakao.com/oauth/token"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().formData(expected))
+                .andRespond(withSuccess("""
+                        {"token_type":"bearer","access_token":"at","id_token":"header.payload.signature",
+                         "expires_in":21599,"refresh_token":"rt","refresh_token_expires_in":5183999,
+                         "scope":"openid profile_nickname"}
+                        """, MediaType.APPLICATION_JSON));
+
+        String idToken = new HttpKakaoTokenClient("kakao-rest-key", "kakao-secret", builder)
+                .exchange("the-code", "the-verifier", "https://acttub.com/auth/kakao/web");
+
+        assertThat(idToken).isEqualTo("header.payload.signature");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("account.login: 카카오가 코드를 거절하면 잘못된 토큰, 클라이언트 인증 실패는 설정 사고, 5xx·무응답·ID 토큰 없음은 제공자 장애다")
+    void kakaoExchangeTellsABadCodeFromAnOutage() {
+        assertThatThrownBy(() -> kakaoToken(withStatus(HttpStatus.BAD_REQUEST)
+                        .body("{\"error\":\"invalid_grant\",\"error_description\":\"authorization code not found\","
+                                + "\"error_code\":\"KOE320\"}")
+                        .contentType(MediaType.APPLICATION_JSON))
+                .exchange("used", "v", "r"))
+                .isInstanceOf(InvalidIdentityToken.class);
+        assertThatThrownBy(() -> kakaoToken(withStatus(HttpStatus.UNAUTHORIZED)
+                        .body("{\"error\":\"invalid_client\",\"error_code\":\"KOE010\"}")
+                        .contentType(MediaType.APPLICATION_JSON))
+                .exchange("c", "v", "r"))
+                .isInstanceOf(ProviderConfigurationError.class);
+        assertThatThrownBy(() -> kakaoToken(withStatus(HttpStatus.BAD_REQUEST)
+                        .body("{\"error\":\"invalid_client\"}").contentType(MediaType.APPLICATION_JSON))
+                .exchange("c", "v", "r"))
+                .isInstanceOf(ProviderConfigurationError.class);
+        assertThatThrownBy(() -> kakaoToken(withStatus(HttpStatus.SERVICE_UNAVAILABLE)).exchange("c", "v", "r"))
+                .isInstanceOf(ProviderUnavailable.class);
+        assertThatThrownBy(() -> kakaoToken(withStatus(HttpStatus.TOO_MANY_REQUESTS)
+                        .body("{\"error\":\"temporarily_unavailable\",\"error_code\":\"KOE237\"}")
+                        .contentType(MediaType.APPLICATION_JSON))
+                .exchange("c", "v", "r"))
+                .isInstanceOf(ProviderUnavailable.class);
+        assertThatThrownBy(() -> kakaoToken(withSuccess("{\"access_token\":\"at\"}", MediaType.APPLICATION_JSON))
+                .exchange("c", "v", "r"))
+                .isInstanceOf(ProviderUnavailable.class);
+        assertThatThrownBy(() -> kakaoToken(request -> {
+                    throw new IOException("connection reset");
+                }).exchange("c", "v", "r"))
+                .isInstanceOf(ProviderUnavailable.class);
+    }
+
+    @Test
+    @DisplayName("account.login: 카카오 웹 키나 시크릿이 비어 있으면 카카오를 부르지 않고 설정 사고다 — 예외에 값이 실리지 않는다")
+    void kakaoExchangeWithoutWebCredentialsIsAConfigurationError() {
+        for (HttpKakaoTokenClient client : new HttpKakaoTokenClient[] {
+                new HttpKakaoTokenClient("", "", RestClients.builder()),
+                new HttpKakaoTokenClient("rest-key", " ", RestClients.builder()),
+                new HttpKakaoTokenClient(null, "secret", RestClients.builder())}) {
+            assertThatThrownBy(() -> client.exchange("secret-code", "secret-verifier", "r"))
+                    .isInstanceOf(ProviderConfigurationError.class)
+                    .hasMessageNotContaining("secret-code")
+                    .hasMessageNotContaining("secret-verifier");
+        }
+    }
+
     // ---- helpers ----
 
     private static HttpNaverTokenClient naver(org.springframework.test.web.client.ResponseCreator response) {
         return new HttpNaverTokenClient("naver-id", "naver-secret", responding(response));
+    }
+
+    private static HttpKakaoTokenClient kakaoToken(org.springframework.test.web.client.ResponseCreator response) {
+        return new HttpKakaoTokenClient("kakao-rest-key", "kakao-secret", responding(response));
     }
 
     private static HttpKakaoUserClient kakao(org.springframework.test.web.client.ResponseCreator response) {

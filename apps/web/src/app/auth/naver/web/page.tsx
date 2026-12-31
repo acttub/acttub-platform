@@ -8,7 +8,7 @@ export const metadata = buildNoindexMetadata("네이버 로그인");
 export default function NaverWebCallbackPage() {
   return (
     <AuthShell>
-      <AuthFlow mode="login" naverCallback />
+      <AuthFlow mode="login" callback="naver" />
     </AuthShell>
   );
 }

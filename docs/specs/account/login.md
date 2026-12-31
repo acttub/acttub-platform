@@ -17,7 +17,7 @@
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
 | `GET /v2/auth/providers` | 없음. 공개 조회라 토큰을 보지 않는다 | `AuthProvidersResponse` 200 | — |
-| `POST /v2/auth/login` | `LoginRequest`: `provider`, 제공자별 `id_token`(네이버 말고 필수), `authorization_code`(애플·네이버), `code_verifier`(네이버), `redirect_uri`·`state`(네이버, 선택) | `LoginResponse`(`SignedInResponse` 또는 `SignupRequiredResponse`) 200 | `unsupported_provider` 400, `invalid_provider_token` 401, `account_exists_with_different_provider` 409(`AccountExistsError`), `authorization_code_required` 422, 빠진 자격 칸 422 배열, IP 한도 429, `provider_unavailable` 502, `provider_not_configured` 503 |
+| `POST /v2/auth/login` | `LoginRequest`: `provider`, 제공자별 `id_token`(구글·애플·앱의 카카오는 필수), `authorization_code`(애플·네이버·웹의 카카오), `code_verifier`(네이버·웹의 카카오), `redirect_uri`(웹의 카카오는 필수, 네이버는 선택), `state`(네이버, 선택) | `LoginResponse`(`SignedInResponse` 또는 `SignupRequiredResponse`) 200 | `unsupported_provider` 400, `invalid_provider_token` 401, `account_exists_with_different_provider` 409(`AccountExistsError`), `authorization_code_required` 422, 빠진 자격 칸 422 배열, IP 한도 429, `provider_unavailable` 502, `provider_not_configured` 503 |
 | `POST /v2/auth/signup` | `SignupRequest`: `signup_token`, `decisions[]`(현재 판 모든 문서, 50개까지), `age_confirmed`(선택), `utm`(선택: `source`·`medium`·`campaign`·`content`·`term`) | `SignedInResponse` 200 | `invalid_signup_token` 401, `consent_document_not_found` 404, `consent_document_outdated` 409, `account_exists_with_different_provider` 409, `consent_decisions_incomplete`·`required_consent_cannot_be_declined` 422, 50개를 넘는 `decisions` 422 배열, IP 한도 429 |
 | `POST /v2/auth/refresh` | `RefreshRequest`: `refresh_token` | `RefreshTokenResponse` 200 | `invalid_refresh_token` 401(두 곳이 같은 세션을 쥔 것이 드러나면 그 회원의 세션 전부 폐기, 푸시 토큰 삭제. 「상태」), `guest_transferred` 401, IP·주체 한도 429 |
 | `POST /v2/auth/providers/naver/disconnect` | 폼 `clientId`·`encryptUniqueId`·`timestamp`·`signature`. 클라이언트 판 헤더와 액세스 토큰을 보지 않는다 | 204(모르는 신원도 같다) | `invalid_provider_signature` 401, 본문이 16KB를 넘으면 `upload_too_large` 413, `provider_not_configured` 503 |
@@ -86,7 +86,14 @@
 - 이메일은 앞뒤 공백을 떼고 소문자로 맞춘다. 검증된 이메일만 저장한다. 이메일 없는 계정도
   정상이며 그때 email은 빈 문자열이 아니라 NULL이다. 탈퇴로 지운 이메일도 NULL이다.
 - 서버는 제공자가 발급한 OpenID Connect ID 토큰을 제공자 공개키로 검증한다. 구글·애플·카카오는
-  앱이 ID 토큰을 서버에 넘긴다. 카카오는 개발자 콘솔에서 OIDC를 켜야 한다. 네이버는 앱이 인가 코드
+  앱이 ID 토큰을 서버에 넘긴다. 카카오는 개발자 콘솔에서 OIDC를 켜야 한다. 웹의 카카오는 SDK가 없어
+  네이버처럼 `id_token` 없이 `authorization_code`·`code_verifier`·`redirect_uri`를 내면 서버가 카카오 토큰 API에서
+  REST API 키(`KAKAO_WEB_CLIENT_ID`)와 클라이언트 시크릿(`KAKAO_WEB_CLIENT_SECRET`)으로 교환해 받은 ID 토큰을 검증한다.
+  `id_token`이 함께 오면 앱 경로가 이기고 코드는 교환하지 않는다. 앱 키와 웹 키는 같은 카카오 앱의 키라 회원번호(`sub`)가 같고,
+  ID 토큰의 청중은 `KAKAO_OAUTH_CLIENT_ID`(네이티브 앱 키)와 `KAKAO_WEB_CLIENT_ID`를 모두 받는다. 앱 경로는 앞의 키가, 웹 경로는
+  뒤의 키가 비어 있으면 각각 503(`provider_not_configured`)이고 서로 영향이 없다. 카카오 토큰은 저장하지 않는다(탈퇴 때 연결
+  끊기는 어드민 키로 한다). 카카오가 코드를 거절하면 401, 클라이언트 인증을 거절하면 503, 5xx·429·ID 토큰 없음이면 502다.
+  네이버는 앱이 인가 코드
   (authorization code)를 넘기고 서버가 교환해 받은 ID 토큰을 검증한다. 네이버의 앱 SDK는 앱에 비밀을
   넣어야 하고 ID 토큰을 주지 않기 때문이다. 애플 로그인 요청에는 authorization code를 함께 보낸다.
   서버는 이를 애플 토큰으로 바꿔 user_identities에 암호화해 저장하고, 탈퇴 때 폐기 API에 쓴다.
@@ -99,12 +106,20 @@
   손대지 않고 앱 스킴(`actingapp://auth/naver`)으로 넘긴다. state 대조는 앱이, 코드 교환은 서버가 한다. 웹은 값을 남기지 않는다.
 - 카카오·네이버 버튼은 앱 빌드에 공개 설정값(`EXPO_PUBLIC_KAKAO_NATIVE_APP_KEY`, `EXPO_PUBLIC_NAVER_CLIENT_ID`)이 있어야 그려진다.
   서버가 켜 두어도 값이 없는 빌드는 그 제공자를 보이지 않는다.
-- 제공자 제공 범위: iOS는 넷 다. 안드로이드는 애플을 뺀 셋. 웹은 구글·네이버 둘(SOMA-834).
+- 제공자 제공 범위: iOS는 넷 다. 안드로이드는 애플을 뺀 셋. 웹은 구글·카카오·네이버 셋(SOMA-834, 카카오 SOMA-1448).
 - 웹 로그인(SOMA-834): 버튼은 `/v2/auth/providers` 순서를 따르되 웹 설정이 있는 제공자만 그린다.
   구글은 Google Identity Services의 ID 토큰을 웹 클라이언트(`NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID`, 기본값은
   서버 `GOOGLE_OAUTH_CLIENT_ID`와 같은 웹 클라이언트)로 받는다. 네이버는 `NEXT_PUBLIC_NAVER_CLIENT_ID`(배포에서는 GitHub 환경 변수 `NAVER_CLIENT_ID_WEB`)가 있을 때만
   그리고, 앱과 같은 code+PKCE 흐름이되 redirect_uri는 웹 전용 `/auth/naver/web`이다(앱용 `/auth/naver/callback`은
-  그대로 앱 스킴으로 넘긴다). 카카오·애플은 웹 흐름이 없어 웹에 그리지 않는다.
+  그대로 앱 스킴으로 넘긴다). 카카오는 `NEXT_PUBLIC_KAKAO_CLIENT_ID`(REST API 키, 배포에서는 GitHub 환경 변수
+  `KAKAO_CLIENT_ID_WEB`)가 있을 때만 그리고, 인가 주소 `https://kauth.kakao.com/oauth/authorize`에 code+PKCE S256을 쓰며
+  redirect_uri는 웹 전용 `/auth/kakao/web`이다. scope는 보내지 않는다 — 카카오는 scope에 적은 동의항목만 새로 동의받고, 콘솔에서 OIDC를
+  켜 두면 scope 없이도 ID 토큰이 오므로 동의 화면은 콘솔 설정을 따르는 앱과 같다. 두 제공자의 돌아올 값은 이 탭에 따로 두어 섞이지
+  않고, state가 다르면 서버를 부르지 않는다. 카카오 콘솔에는 REST API 키의 리다이렉트 URI로 `https://acttub.com/auth/kakao/web`(dev는 dev 주소)을
+  등록한다. 애플은 웹 흐름이 없어 웹에 그리지 않는다.
+- 웹의 버튼 배치: 카카오가 있으면 노란 카카오 버튼이 맨 앞 큰 버튼이다. 버튼이 둘이면 접지 않고 둘 다 보이며, 셋 이상이어도 카카오와
+  구글은 보이고 나머지만 「다른 방법으로」 뒤에 둔다. 카카오가 없으면 구글이 큰 버튼이고 나머지는 접힌다. 안내 문구는 그리는 버튼에 맞춘다:
+  카카오가 되면 「애플 로그인은 지금은 앱에서만 돼요.」, 아니면 「카카오·애플 로그인은 지금은 앱에서만 돼요.」
 - 웹에서도 가입한다. 처음 온 사람(signup_required)에게는 `/login`이든 `/signup`이든 같은 자리에서 가입 동의를 받고,
   제출하면 계정이 생긴다. 웹에는 프로필 입력 화면이 없으므로 가입이 끝나면 앱을 열어 같은 방법으로 로그인하라고
   안내한다. 프로필은 앱에서 채운다.
@@ -171,10 +186,10 @@
 - 애플 로그인 요청에 authorization code가 없으면 422.
 - 토큰이 없는 기존 애플 회원(0.1.0 이전 가입)은 다음 로그인 때 authorization code로 토큰을 채운다. 채우기에
   실패해도 로그인은 된다.
-- 서버가 제공자에 물어야 하는데(카카오 사용자 정보 API, 애플 토큰 교환, 네이버 코드 교환) 제공자가
+- 서버가 제공자에 물어야 하는데(카카오 사용자 정보 API, 애플 토큰 교환, 네이버·웹 카카오 코드 교환) 제공자가
   답하지 않으면 502이고 계정을 만들지 않는다. 제공자 ID로 찾아지는 기존 회원은 이메일 검증 확인이 필요
-  없으므로 묻지 않고 로그인된다. 제공자 장애는 처음 온 사람에게만 닿는다. 네이버만 예외다. 네이버는
-  로그인할 때마다 코드 교환이 필요해 기존 회원도 502를 받는다. 0.1.0은 이를 받아들인다.
+  없으므로 묻지 않고 로그인된다. 제공자 장애는 처음 온 사람에게만 닿는다. 네이버와 웹의 카카오는 예외다. 둘은
+  로그인할 때마다 코드 교환이 필요해 기존 회원도 502를 받는다. 앱의 카카오(ID 토큰)는 해당하지 않는다. 0.1.0은 이를 받아들인다.
 - 이메일 겹침은 409. 응답에 기존 계정의 제공자 이름을 함께 싣는다. 앱은 로그인 화면 위 팝업으로 묻는다.
   제목은 "이미 가입한 계정이 있어요", 본문은 "이 이메일은 {제공자}로 가입돼 있어요. {제공자}로 계속할까요?",
   버튼은 "닫기"와 "{제공자}로 계속하기"다. 응답 목록은 최근에 로그인한 신원이 앞이고, 제공자는 그 첫 번째다. 가입 제출의 409도 같은 팝업이다.

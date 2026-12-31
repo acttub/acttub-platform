@@ -21,7 +21,8 @@ final class AuthDtos {
     /**
      * 제공자마다 내는 자격 값이 다르다 — 구글·카카오는 {@code id_token}, 애플은 {@code id_token} 과
      * {@code authorization_code}, 네이버는 {@code authorization_code}·{@code code_verifier}·
-     * {@code redirect_uri}·{@code state}(서버가 교환한다). 그래서 {@code provider} 말고는 칸 자체가
+     * {@code redirect_uri}·{@code state}(서버가 교환한다). 웹의 카카오도 {@code id_token} 대신 {@code authorization_code}·
+     * {@code code_verifier}·{@code redirect_uri} 를 내고 서버가 교환한다(앱은 그대로 {@code id_token}). 그래서 {@code provider} 말고는 칸 자체가
      * 선택이고, 제공자에 필요한 칸이 빠졌는지는 요청을 받는 자리와 서비스가 본다.
      *
      * <p>{@code state} 는 네이버의 토큰 발급이 요구하는 값이다(개발가이드 §3.5.6 "발급 때 필수"). 앱이

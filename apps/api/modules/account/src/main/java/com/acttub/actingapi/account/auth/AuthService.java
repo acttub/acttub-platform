@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 
 import com.acttub.actingapi.integration.oidc.AppleTokenClient;
 import com.acttub.actingapi.integration.oidc.InvalidIdentityToken;
+import com.acttub.actingapi.integration.oidc.KakaoTokenClient;
 import com.acttub.actingapi.integration.oidc.KakaoUserClient;
 import com.acttub.actingapi.integration.oidc.NaverTokenClient;
 import com.acttub.actingapi.integration.oidc.ProviderConfigurationError;
@@ -39,6 +40,7 @@ import org.springframework.stereotype.Service;
 class AuthService {
     private final ProviderRegistry providers;
     private final AppleTokenClient appleTokens;
+    private final KakaoTokenClient kakaoTokens;
     private final KakaoUserClient kakaoUsers;
     private final NaverTokenClient naverTokens;
     private final PostgresAuthRepository accounts;
@@ -51,6 +53,7 @@ class AuthService {
     AuthService(
             ProviderRegistry providers,
             AppleTokenClient appleTokens,
+            KakaoTokenClient kakaoTokens,
             KakaoUserClient kakaoUsers,
             NaverTokenClient naverTokens,
             PostgresAuthRepository accounts,
@@ -61,6 +64,7 @@ class AuthService {
             Clock clock) {
         this.providers = providers;
         this.appleTokens = appleTokens;
+        this.kakaoTokens = kakaoTokens;
         this.kakaoUsers = kakaoUsers;
         this.naverTokens = naverTokens;
         this.accounts = accounts;
@@ -92,8 +96,8 @@ class AuthService {
      *
      * <p><b>서버가 제공자에 묻는 자리는 처음 온 신원에만 있다</b> — 카카오의 이메일 검증 여부(사용자
      * 정보 API)와 애플 authorization code 교환이다. 그것이 답하지 않으면 502 이고 아무 행도 없다.
-     * ①에서 찾아지는 기존 회원은 묻지 않고 로그인된다. 네이버만 예외다: ID 토큰을 서버가 코드
-     * 교환으로 얻으므로 네이버의 무응답은 기존 회원에게도 502 다.
+     * ①에서 찾아지는 기존 회원은 묻지 않고 로그인된다. 네이버와 웹의 카카오는 예외다: ID 토큰을 서버가 코드
+     * 교환으로 얻으므로 그 제공자의 무응답은 기존 회원에게도 502 다(앱의 카카오는 앱이 ID 토큰을 가져온다).
      */
     public LoginOutcome login(String rawProvider, LoginCredentials credentials) {
         String provider = rawProvider.strip().toLowerCase(Locale.ROOT);
@@ -109,7 +113,13 @@ class AuthService {
         // 네이버만 ID 토큰을 서버가 코드 교환으로 얻는다(결정 I-5). 그래서 네이버가 답하지 않으면 기존
         // 회원도 로그인하지 못한다 — 다른 제공자의 "장애는 처음 온 사람에게만 닿는다"의 예외다.
         NaverTokenClient.NaverGrant naverGrant = "naver".equals(provider) ? exchangeNaverCode(credentials) : null;
-        ProviderIdentity identity = verify(provider, naverGrant == null ? credentials.idToken() : naverGrant.idToken());
+        // 웹의 카카오는 앱과 달리 SDK 가 없어 ID 토큰 대신 인가 코드를 낸다(SOMA-1448). ID 토큰이 오면 앱 경로 그대로다.
+        String kakaoWebIdToken = "kakao".equals(provider) && credentials.idToken() == null
+                ? exchangeKakaoCode(credentials)
+                : null;
+        ProviderIdentity identity = kakaoWebIdToken != null
+                ? translated(() -> providers.verifyExchanged(provider, kakaoWebIdToken))
+                : verify(provider, naverGrant == null ? credentials.idToken() : naverGrant.idToken());
         String email = EmailAddress.normalize(identity.email());
 
         AuthenticatedUser user = accounts.findByIdentity(provider, identity.providerUid());
@@ -239,6 +249,11 @@ class AuthService {
 
     private ProviderIdentity verify(String provider, String idToken) {
         return translated(() -> providers.verify(provider, idToken));
+    }
+
+    private String exchangeKakaoCode(LoginCredentials credentials) {
+        return translated(() -> kakaoTokens.exchange(
+                credentials.authorizationCode(), credentials.codeVerifier(), credentials.redirectUri()));
     }
 
     private NaverTokenClient.NaverGrant exchangeNaverCode(LoginCredentials credentials) {

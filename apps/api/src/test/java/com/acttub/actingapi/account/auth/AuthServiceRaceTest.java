@@ -54,7 +54,7 @@ class AuthServiceRaceTest {
     private AuthService service(ProviderVerifier... verifiers) {
         return new AuthService(
                 new ProviderRegistry(List.of(verifiers), "google,apple,kakao,naver"),
-                mock(AppleTokenClient.class), kakao, naver, accounts, consents, signupTokens,
+                mock(AppleTokenClient.class), mock(com.acttub.actingapi.integration.oidc.KakaoTokenClient.class), kakao, naver, accounts, consents, signupTokens,
                 new AccountSecrets("jwt-secret", null, null), new RecordingFailureReporter(), CLOCK);
     }
 

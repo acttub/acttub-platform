@@ -181,17 +181,21 @@ class AuthController {
     /**
      * 제공자에 필요한 자격 값이 빠졌으면 {@code @NotNull} 과 같은 모양의 422 배열이다. ID 토큰은 네이버
      * 말고는 전부 필수이고, 네이버는 서버가 교환할 authorization code 와 PKCE 의 code verifier 가
-     * 필수다. (애플의 authorization code 만은 규칙 위반이라 서비스가 사유 코드로 답한다.)
+     * 필수다. 웹의 카카오는 ID 토큰이 없을 때 네이버와 같은 칸에 redirect URI 까지 필요하다(카카오가 토큰 요청에도 요구한다). (애플의 authorization code 만은 규칙 위반이라 서비스가 사유 코드로 답한다.)
      */
     private static void requireCredentials(LoginRequest body) {
-        boolean naver = "naver".equals(body.provider().strip().toLowerCase(Locale.ROOT));
+        String provider = body.provider().strip().toLowerCase(Locale.ROOT);
+        boolean exchanged = "naver".equals(provider) || ("kakao".equals(provider) && body.idToken() == null);
         String missing;
-        if (!naver) {
+        if (!exchanged) {
             missing = body.idToken() == null ? "id_token" : null;
         } else if (body.authorizationCode() == null) {
-            missing = "authorization_code";
+            // 카카오는 앱 호환으로 ID 토큰 칸이 먼저 필수였으므로 둘 다 없으면 예전처럼 id_token 이 빠졌다고 답한다.
+            missing = "kakao".equals(provider) ? "id_token" : "authorization_code";
+        } else if (body.codeVerifier() == null) {
+            missing = "code_verifier";
         } else {
-            missing = body.codeVerifier() == null ? "code_verifier" : null;
+            missing = "kakao".equals(provider) && body.redirectUri() == null ? "redirect_uri" : null;
         }
         if (missing == null) {
             return;
