@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
+import { useScriptSave } from '@/components/reading/use-save';
 import { Button, TextButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
 import { InlineErrorLine } from '@/components/ui/inline-error';
@@ -9,6 +10,7 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
 import { canInsertLine, defaultInsertSpeaker, insertLineOf } from '@/lib/reading/line-edit';
+import { lineErrorMessage } from '@/lib/reading/script-errors';
 import { insertScriptLineAfter } from '@/lib/reading/store';
 import type { ScriptCharacter } from '@/lib/reading/types';
 
@@ -33,22 +35,13 @@ export function LineInsertCard({
   const [speaker, setSpeaker] = useState<string>(() => defaultInsertSpeaker(characters.map((c) => c.id), lineCharacterId));
   const [text, setText] = useState('');
   const readable = useReadableInput(setText, 'loose');
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { busy, error, save } = useScriptSave(lineErrorMessage, { unmountOnSave: true });
   const draft = { speaker, text };
 
-  const save = async () => {
-    setBusy(true);
-    setFailed(false);
-    try {
-      const line = insertLineOf(draft);
-      await insertScriptLineAfter(scriptId, lineId, line);
-      onClose(true);
-    } catch {
-      setFailed(true);
-      setBusy(false);
-    }
-  };
+  const submit = () => save(async () => {
+    await insertScriptLineAfter(scriptId, lineId, insertLineOf(draft));
+    onClose(true);
+  });
 
   const chip = (value: string, label: string) => (
     <Chip key={value} size="sm" role="radio" label={label} selected={speaker === value} disabled={busy} onPress={() => setSpeaker(value)} />
@@ -74,10 +67,10 @@ export function LineInsertCard({
         accessibilityLabel={t('reading.lineInsertPlaceholder')}
       />
       {readable.hint ? <InlineErrorLine message={readable.hint} /> : null}
-      {failed && <InlineErrorLine message={t('reading.lineEditFailed')} />}
+      {error && <InlineErrorLine message={error} />}
       <View style={styles.buttons}>
         <TextButton label={t('common.cancel')} onPress={() => onClose(false)} disabled={busy} />
-        <Button size="sm" label={t('reading.lineInsertSave')} onPress={() => void save()} disabled={off} loading={busy} loadingLabel={t('loadingText.saving')} />
+        <Button size="sm" label={t('reading.lineInsertSave')} onPress={() => void submit()} disabled={off} loading={busy} loadingLabel={t('loadingText.saving')} />
       </View>
     </View>
   );

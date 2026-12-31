@@ -1,19 +1,19 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { InlineErrorLine } from '@/components/ui/inline-error';
-import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
 import { space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
 import { api, type SupportCategory } from '@/lib/api';
+import { failures } from '@/lib/api-request';
 import { KAKAO_CHANNEL_CHAT_URL } from '@/lib/contact-channels';
 import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
@@ -21,6 +21,8 @@ import { translate as t } from '@/lib/i18n';
 /** 서버 SupportInquiryRules 와 같은 한도(본문 10~3000자, 메일 형식). */
 export const FEEDBACK_MIN = 10;
 export const FEEDBACK_MAX = 3000;
+const feedbackFailure = failures({ 429: 'feedback.failBusy', 422: 'feedback.failInvalid', 400: 'feedback.failInvalid' });
+
 /** 메일 모양인가 — 공백 없이 @ 하나, @ 뒤에 점. 되돌아가며 맞추는 정규식은 쓰지 않는다(SonarCloud S8786). */
 function looksLikeEmail(value: string): boolean {
   if (value.length > 254 || /\s/.test(value)) return false;
@@ -78,91 +80,88 @@ export default function FeedbackScreen() {
     if (!canSend) return;
     setSending(true);
     setError(null);
+    const kind = support ? (category ?? 'other') : 'feedback';
+    const email = feedbackEmail(user?.email);
     try {
-      await api.sendFeedback({ email: feedbackEmail(user?.email), body: body.trim(), category: support ? (category ?? 'other') : 'feedback' });
-      logEvent(support ? 'support_sent' : 'feedback_sent', support ? { category: category ?? 'other' } : undefined);
+      await api.sendFeedback({ email, body: body.trim(), category: kind });
+      if (support) logEvent('support_sent', { category: kind });
+      else logEvent('feedback_sent', undefined);
       setDone(true);
     } catch (err) {
-      const status = (err as { status?: number } | null)?.status;
-      setError(
-        status === 429 ? t('feedback.failBusy') : status === 422 || status === 400 ? t('feedback.failInvalid') : t('feedback.failRetry'),
-      );
-    } finally {
-      setSending(false);
+      const failure = feedbackFailure(err);
+      setError(t(failure === 'other' ? 'feedback.failRetry' : failure));
     }
+    setSending(false);
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader title={k('title')} left={<NavBackButton onPress={leave} disabled={sending} />} />
+    <Screen title={k('title')} edges={['top']} back={{ onPress: leave, disabled: sending }}>
       <KeyboardLift>
-      {done ? (
-        <View style={styles.doneWrap}>
-          <Text style={styles.doneTitle}>{k('doneTitle')}</Text>
-          <Text style={styles.doneBody}>{k('doneBody')}</Text>
-        </View>
-      ) : (
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <Text style={styles.intro}>{k('intro')}</Text>
-          {support && (
-            <View style={styles.field}>
-              <Text style={styles.label}>{t('support.kindLabel')}</Text>
-              <View style={styles.chips} accessibilityRole="radiogroup">
-                {SUPPORT_KINDS.map((kind) => (
-                  <Chip
-                    key={kind.category}
-                    label={t(kind.label)}
-                    role="radio"
-                    selected={category === kind.category}
-                    onPress={() => setCategory(kind.category)}
-                    disabled={sending}
-                  />
-                ))}
-              </View>
-            </View>
-          )}
-          <View style={styles.field}>
-            <TextField
-              label={k('bodyLabel')}
-              value={body}
-              onChangeText={setBody}
-              placeholder={k('bodyPlaceholder')}
-              multiline
-              textAlignVertical="top"
-              maxLength={FEEDBACK_MAX}
-              editable={!sending}
-              style={styles.area}
-            />
-            <Text style={styles.count}>{t('feedback.count', { count: length, max: FEEDBACK_MAX })}</Text>
-          </View>
-          {error ? <InlineErrorLine message={error} /> : null}
-          {/* 앱스토어 1.2 「연락처 공개」 — 버튼은 앱 안 창구지만 메일 주소는 글로 남긴다. */}
-          {support && !!KAKAO_CHANNEL_CHAT_URL && (
-            // 앱 밖 창구 — 카카오톡 채널. 인스타·메일은 홈 맨 아래에만 둔다(11/3).
-            <View style={styles.contacts}>
-              <Text style={styles.label}>{t('support.otherWays')}</Text>
-              <Pressable onPress={() => void Linking.openURL(KAKAO_CHANNEL_CHAT_URL).catch(() => undefined)} accessibilityRole="link" hitSlop={6}>
-                <Text style={styles.contactLink}>{t('support.openChat')}</Text>
-              </Pressable>
-            </View>
-          )}
-        </ScrollView>
-      )}
-      <CtaBar>
         {done ? (
-          <PrimaryButton label={t('feedback.back')} onPress={leave} />
+          <View style={styles.doneWrap}>
+            <Text style={styles.doneTitle}>{k('doneTitle')}</Text>
+            <Text style={styles.doneBody}>{k('doneBody')}</Text>
+          </View>
         ) : (
-          <PrimaryButton label={t('feedback.send')} loading={sending} loadingLabel={t('feedback.sending')} onPress={() => void send()} disabled={!canSend && !sending} />
+          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            <Text style={styles.intro}>{k('intro')}</Text>
+            {support && (
+              <View style={styles.field}>
+                <Text style={styles.label}>{t('support.kindLabel')}</Text>
+                <View style={styles.chips} accessibilityRole="radiogroup">
+                  {SUPPORT_KINDS.map((kind) => (
+                    <Chip
+                      key={kind.category}
+                      label={t(kind.label)}
+                      role="radio"
+                      selected={category === kind.category}
+                      onPress={() => setCategory(kind.category)}
+                      disabled={sending}
+                    />
+                  ))}
+                </View>
+              </View>
+            )}
+            <View style={styles.field}>
+              <TextField
+                label={k('bodyLabel')}
+                value={body}
+                onChangeText={setBody}
+                placeholder={k('bodyPlaceholder')}
+                multiline
+                textAlignVertical="top"
+                maxLength={FEEDBACK_MAX}
+                editable={!sending}
+                style={styles.area}
+              />
+              <Text style={styles.count}>{t('feedback.count', { count: length, max: FEEDBACK_MAX })}</Text>
+            </View>
+            {error ? <InlineErrorLine message={error} /> : null}
+            {/* 앱스토어 1.2 「연락처 공개」 — 버튼은 앱 안 창구지만 메일 주소는 글로 남긴다. */}
+            {support && !!KAKAO_CHANNEL_CHAT_URL && (
+              // 앱 밖 창구 — 카카오톡 채널. 인스타·메일은 홈 맨 아래에만 둔다(11/3).
+              <View style={styles.contacts}>
+                <Text style={styles.label}>{t('support.otherWays')}</Text>
+                <Pressable onPress={() => void Linking.openURL(KAKAO_CHANNEL_CHAT_URL).catch(() => undefined)} accessibilityRole="link" hitSlop={6}>
+                  <Text style={styles.contactLink}>{t('support.openChat')}</Text>
+                </Pressable>
+              </View>
+            )}
+          </ScrollView>
         )}
-      </CtaBar>
+        <CtaBar>
+          {done ? (
+            <PrimaryButton label={t('feedback.back')} onPress={leave} />
+          ) : (
+            <PrimaryButton label={t('feedback.send')} loading={sending} loadingLabel={t('feedback.sending')} onPress={() => void send()} disabled={!canSend && !sending} />
+          )}
+        </CtaBar>
       </KeyboardLift>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[6], gap: space[4] },
   intro: { ...type.body1, color: palette.textSub },
   field: { gap: space[2] },

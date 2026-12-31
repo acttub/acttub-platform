@@ -22,26 +22,26 @@ public final class AudioJoiner {
         this.runner = runner;
     }
 
-    public Path join(List<Path> clips, int gapMs) {
+    /** @param longest 파일마다 앞에서부터 이만큼만 잇는다 */
+    public Path join(List<Path> clips, int gapMs, Duration longest) {
         if (clips.isEmpty()) throw new IllegalArgumentException("no clips to join");
         try {
-            return Ffmpeg.produce(runner, TIMEOUT, clips.getFirst(), "acttub-joined-", ".wav", output -> command(clips, gapMs, output),
+            return Ffmpeg.produce(runner, FfmpegLock.REQUEST_WAIT, TIMEOUT, clips.getFirst(), "acttub-joined-", ".wav", output -> command(clips, gapMs, longest, output),
                     "ffmpeg produced empty joined audio");
         } catch (Exception exception) {
             throw new IllegalStateException("audio join failed", exception);
         }
     }
 
-    static List<String> command(List<Path> clips, int gapMs, Path output) {
-        List<String> command = new ArrayList<>(List.of("ffmpeg", "-y", "-threads", "1"));
+    static List<String> command(List<Path> clips, int gapMs, Duration longest, Path output) {
+        List<String> command = new ArrayList<>(List.of("ffmpeg", "-y"));
         for (Path clip : clips) {
-            command.add("-i");
-            command.add(clip.toString());
+            command.addAll(Ffmpeg.audio(clip));
         }
         StringBuilder filter = new StringBuilder();
         String pad = String.format(Locale.ROOT, "%.3f", Math.max(0, gapMs) / 1000.0);
         for (int i = 0; i < clips.size(); i++) {
-            filter.append('[').append(i).append(":a]aresample=16000,aformat=sample_fmts=s16:channel_layouts=mono,apad=pad_dur=")
+            filter.append('[').append(i).append(":a]").append(Ffmpeg.resampled(longest)).append(",aformat=sample_fmts=s16:channel_layouts=mono,apad=pad_dur=")
                     .append(pad).append("[a").append(i).append("];");
         }
         for (int i = 0; i < clips.size(); i++) filter.append("[a").append(i).append(']');

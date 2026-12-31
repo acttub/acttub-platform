@@ -15,6 +15,9 @@ jest.mock('expo-video', () => {
     const player = {
       source,
       loop: true,
+      status: 'loading',
+      currentTime: 0,
+      play: jest.fn(),
       addListener(name: string, fn: (payload: unknown) => void) {
         (listeners[name] ??= new Set()).add(fn);
         return { remove: () => listeners[name].delete(fn) };
@@ -38,7 +41,14 @@ jest.mock('expo-video', () => {
   };
 });
 
-type FakePlayer = { source: unknown; loop: boolean; emit: (name: string, payload?: unknown) => void };
+type FakePlayer = {
+  source: unknown;
+  loop: boolean;
+  status: string;
+  currentTime: number;
+  play: jest.Mock;
+  emit: (name: string, payload?: unknown) => void;
+};
 const { mockPlayers } = jest.requireMock('expo-video') as { mockPlayers: FakePlayer[] };
 const log = logEvent as jest.Mock;
 const lastPlayer = () => mockPlayers[mockPlayers.length - 1];
@@ -77,6 +87,33 @@ describe('SceneFoldBody', () => {
       ['video_preview_play', { screen: 'analyzing' }],
       ['video_preview_end', { screen: 'analyzing' }],
     ]);
+  });
+
+  test('준비 신호가 오면 한 번만 다시 감고 같은 시각을 또 누르면 다시 튼다', async () => {
+    const scene = (key: number) => (
+      <SceneFoldBody open videoUri="file:///take.mp4" startAt={{ key, seconds: 12, label: '0:12부터' }} />
+    );
+    const view = await render(scene(1));
+    const player = lastPlayer();
+    expect(screen.getByText('0:12부터')).toBeOnTheScreen();
+    expect(player.currentTime).toBe(12);
+    expect(player.play).toHaveBeenCalledTimes(1);
+    player.currentTime = 0;
+    player.status = 'readyToPlay';
+    await act(async () => player.emit('statusChange', { status: player.status }));
+    expect(player.currentTime).toBe(12);
+    player.currentTime = 23;
+    await act(async () => player.emit('statusChange', { status: player.status }));
+    expect(player.currentTime).toBe(23);
+    expect(player.play).toHaveBeenCalledTimes(2);
+    await view.rerender(scene(2));
+    expect(player.currentTime).toBe(12);
+    expect(player.play).toHaveBeenCalledTimes(3);
+    player.status = 'loading';
+    await view.rerender(scene(3));
+    await view.unmount();
+    await act(async () => player.emit('statusChange', { status: 'readyToPlay' }));
+    expect(player.play).toHaveBeenCalledTimes(4);
   });
 
   test('번들 영상(숫자 에셋)도 영상으로 보고 센다', async () => {

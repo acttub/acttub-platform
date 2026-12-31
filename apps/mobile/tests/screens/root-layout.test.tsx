@@ -1,6 +1,7 @@
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('@/hooks/use-store-recovery', () => ({ useStoreRecovery: jest.fn() }));
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { createContext, useContext } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -8,7 +9,9 @@ import { getTrackingPermissionsAsync, requestTrackingPermissionsAsync } from 'ex
 import { TRACKING_INTRO_KEY } from '@/lib/tracking-intro';
 
 import { flushPendingPushTokenDeletions, configureNotificationHandling, onPushTapped, takeColdStartPushTap } from '@/lib/notifications';
-import { sweepDeviceFiles } from '@/lib/account-files';
+import { sweepDeviceFiles, trimVoiceFiles } from '@/lib/account-files';
+import { api } from '@/lib/api';
+import { setVoiceModelSource } from '@/lib/reading/tts/assets';
 import { installNavigationGuard } from '@/lib/navigation-guard';
 import { initCrashlytics, markScreen } from '@/lib/crashlytics';
 import { initMetaSdk } from '@/lib/meta-events';
@@ -24,7 +27,7 @@ import { markHomeReady, resetHomeReadyForTest } from '@/lib/launch-splash';
 type AuthState = {
   status: 'loading' | 'signedIn' | 'signedOut';
   user: { id: string } | null;
-  consentEntry: { status: string };
+  consentEntry: { status: string; entry?: object | null };
   consentBlocked: boolean;
   profile: { status: string };
   signup: object | null;
@@ -32,7 +35,9 @@ type AuthState = {
   maintenance: { message: string | null; until: string | null } | null;
 };
 
-const mockRouter = { replace: jest.fn(), push: jest.fn(), dismissAll: jest.fn(), canDismiss: jest.fn() };
+// 알림은 이미 있는 탭으로 돌아간다(dismissTo). 여기서는 어디로 가는지만 보므로 replace 와 같은 기록에 남긴다.
+const mockReplace = jest.fn();
+const mockRouter = { replace: mockReplace, dismissTo: mockReplace, push: jest.fn(), dismissAll: jest.fn(), canDismiss: jest.fn() };
 const mockNav = { segments: ['(tabs)'] as string[], pathname: '/', params: {} as Record<string, string> };
 let mockFontsLoaded = true;
 jest.mock('expo-router', () => {
@@ -84,7 +89,7 @@ jest.mock('@/lib/crashlytics', () => ({ initCrashlytics: jest.fn(), markScreen: 
 jest.mock('@/lib/navigation-guard', () => ({ installNavigationGuard: jest.fn() }));
 jest.mock('@/lib/api', () => ({ api: { getVoiceModel: jest.fn() } }));
 jest.mock('@/lib/reading/tts/assets', () => ({ setVoiceModelSource: jest.fn() }));
-jest.mock('@/lib/account-files', () => ({ sweepDeviceFiles: jest.fn() }));
+jest.mock('@/lib/account-files', () => ({ sweepDeviceFiles: jest.fn(), trimVoiceFiles: jest.fn() }));
 jest.mock('@/lib/analysis-storage', () => ({ pendingAnalysisStore: { loadForOwner: jest.fn() } }));
 jest.mock('@/lib/notifications', () => ({
   configureNotificationHandling: jest.fn(),
@@ -108,6 +113,12 @@ jest.mock('@/components/reconsent-popup', () => ({
 const loadForOwner = pendingAnalysisStore.loadForOwner as jest.Mock;
 let pushListener: ((data: unknown) => void) | null = null;
 let auth: AuthState;
+// 실제 useAuth처럼 구독한 화면에 변경을 알린다. 컴파일러가 부모의 같은 자식을 재사용해도 게이트는 새 값을 읽는다.
+const TestAuth = createContext<AuthState | null>(null);
+function useTestAuth() {
+  return useContext(TestAuth);
+}
+const layout = () => <TestAuth.Provider value={auth}><RootLayout /></TestAuth.Provider>;
 
 const signedIn = (overrides: Partial<AuthState> = {}): AuthState => ({
   status: 'signedIn',
@@ -126,7 +137,9 @@ const startupCalls = {
   configure: (configureNotificationHandling as jest.Mock).mock.calls.length,
   flush: (flushPendingPushTokenDeletions as jest.Mock).mock.calls.length,
   sweep: (sweepDeviceFiles as jest.Mock).mock.calls.length,
+  trim: (trimVoiceFiles as jest.Mock).mock.calls.length,
   guard: [...(installNavigationGuard as jest.Mock).mock.calls],
+  voiceModel: (setVoiceModelSource as jest.Mock).mock.calls[0]?.[0] as (() => unknown) | undefined,
 };
 
 beforeEach(() => {
@@ -141,7 +154,7 @@ beforeEach(() => {
   mockRouter.canDismiss.mockReturnValue(false);
   consentGate.open();
   auth = signedIn();
-  (useAuth as jest.Mock).mockImplementation(() => auth);
+  (useAuth as jest.Mock).mockImplementation(useTestAuth);
   loadForOwner.mockResolvedValue(null);
   (onPushTapped as jest.Mock).mockImplementation((fn: (data: unknown) => void) => {
     pushListener = fn;
@@ -162,19 +175,23 @@ afterEach(() => {
 });
 
 async function renderLayout() {
-  const view = await render(<RootLayout />);
+  const view = await render(layout());
   await act(async () => undefined);
   return view;
 }
 
 async function update(next: Partial<AuthState>, view: Awaited<ReturnType<typeof render>>) {
   auth = { ...auth, ...next };
-  await view.rerender(<RootLayout />);
+  await view.rerender(layout());
   await act(async () => undefined);
 }
 
 test('앱을 열면 스플래시를 붙잡고 알림·남은 파일·이중 이동 방지를 준비한다', () => {
-  expect(startupCalls).toEqual({ prevent: 1, configure: 1, flush: 1, sweep: 1, guard: [[{ tag: 'global-router' }]] });
+  const { voiceModel, ...calls } = startupCalls;
+  expect(calls).toEqual({ prevent: 1, configure: 1, flush: 1, sweep: 1, trim: 1, guard: [[{ tag: 'global-router' }]] });
+  // 꽂지 않으면 기기 목소리 모델을 두 배 큰 원본으로 받는다(SOMA-747).
+  voiceModel?.();
+  expect(api.getVoiceModel).toHaveBeenCalledTimes(1);
 });
 
 test('크래시 수집·가입 귀속·메타 SDK를 켜고 지금 화면을 기록한다', async () => {
@@ -369,13 +386,25 @@ describe('게이트', () => {
 
     expect(mockRouter.replace).toHaveBeenCalledWith('/(tabs)');
     expect(screen.getByText('재동의 팝업')).toBeOnTheScreen();
-    expect(syncPostHog).toHaveBeenCalledWith('decision_required');
+    expect((syncPostHog as jest.Mock).mock.calls).toEqual([[false]]);
     expect(SplashScreen.hideAsync).toHaveBeenCalled();
 
     await update({ consentEntry: { status: 'checking' } }, view);
     expect(screen.getByText('재동의 팝업')).toBeOnTheScreen();
     await update({ consentEntry: { status: 'allowed' } }, view);
     expect(screen.queryByText('재동의 팝업')).not.toBeOnTheScreen();
+  });
+
+  test('화면 녹화는 서버가 동의를 확인한 동안만 켠다 — 지난번에 통과한 것으로 먼저 연 동안에는 켜지 않는다', async () => {
+    auth = signedIn({ consentEntry: { status: 'allowed', entry: null } });
+    const view = await renderLayout();
+    expect(syncPostHog).toHaveBeenLastCalledWith(false);
+
+    await update({ consentEntry: { status: 'allowed', entry: {} } }, view);
+    expect(syncPostHog).toHaveBeenLastCalledWith(true);
+
+    await update({ consentEntry: { status: 'decision_required', entry: {} } }, view);
+    expect(syncPostHog).toHaveBeenLastCalledWith(false);
   });
 
   test('재동의가 필요해도 다른 탭에서는 팝업을 미루고 요청을 붙잡지 않다가, 홈에 오면 띄우고 붙잡는다', async () => {
@@ -724,6 +753,19 @@ describe('꺼진 앱을 푸시로 열면', () => {
     await renderLayout();
     expect(mockRouter.replace).toHaveBeenLastCalledWith('/(tabs)');
     expect(mockRouter.push).toHaveBeenLastCalledWith(`/reminder-open?kind=homework&id=${PRACTICE_ID}`);
+  });
+
+  test('이전 계정의 분석이 뒤늦게 도착해도 새 계정에서 누른 푸시를 바로 연다', async () => {
+    let finishOld!: (pending: unknown) => void;
+    loadForOwner.mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve; }));
+    const view = await renderLayout();
+    await update({ user: { id: 'u2' } }, view);
+    expect(loadForOwner.mock.calls).toEqual([['u1'], ['u2']]);
+
+    await act(async () => finishOld({ key: 'old', record: { practice_id: 'p1' } }));
+    await act(async () => pushListener?.(SPLIT));
+    expect(mockRouter.replace.mock.calls).toEqual([['/(tabs)']]);
+    expect(mockRouter.push.mock.calls).toEqual([[`/reminder-open?kind=script_ready&id=${SCRIPT_ID}`]]);
   });
 
   test('켜진 앱의 탭도 게이트가 끝나기 전이면 기다렸다가 연다', async () => {

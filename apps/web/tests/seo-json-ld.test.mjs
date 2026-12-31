@@ -3,6 +3,10 @@ import { test } from "node:test";
 
 import "./ts-module-loader.mjs";
 
+// 빌드가 정한 주소. 모듈이 불릴 때 읽으므로 먼저 둔다.
+const siteUrl = "https://example.com";
+process.env.NEXT_PUBLIC_SITE_URL = `${siteUrl}/`;
+
 const {
   buildAdmissionsBreadcrumbJsonLd,
   buildAdmissionsWebPageJsonLd,
@@ -11,15 +15,11 @@ const {
   buildKeywordArticleJsonLd,
   buildMobileApplicationJsonLd,
   buildOrganizationJsonLd,
-  buildSoftwareApplicationJsonLd,
   buildWebSiteJsonLd,
 } = await import("../src/lib/seo/json-ld.ts");
 
 const { AI_ACTING_COACHING } = await import(
   "../src/features/keyword-pages/content/ai-acting-coaching.ts"
-);
-const { GUIDES } = await import(
-  "../src/features/keyword-pages/content/guide/index.ts"
 );
 
 const { APP_STORE_URL, GOOGLE_PLAY_URL } = await import(
@@ -28,7 +28,6 @@ const { APP_STORE_URL, GOOGLE_PLAY_URL } = await import(
 
 const description =
   "AI 연기 코칭 앱 Acttub(액터브). 내 연기 영상을 올리면 장면 맥락에서 확인한 단서가 질문으로 돌아와요. 질문으로 연기 장면을 다시 생각하는 연기 연습 도구예요.";
-const siteUrl = "https://example.com";
 
 function containsUndefined(value) {
   if (value === undefined) return true;
@@ -40,7 +39,7 @@ function containsUndefined(value) {
 }
 
 test("Organization은 고정 식별자와 공식 연락처를 제공한다", () => {
-  const organization = buildOrganizationJsonLd(`${siteUrl}/`);
+  const organization = buildOrganizationJsonLd();
 
   assert.deepEqual(organization, {
     "@context": "https://schema.org",
@@ -58,9 +57,8 @@ test("Organization은 고정 식별자와 공식 연락처를 제공한다", () 
   });
 });
 
-test("WebSite과 SoftwareApplication은 Organization 식별자를 publisher로 공유한다", () => {
-  const website = buildWebSiteJsonLd(siteUrl);
-  const application = buildSoftwareApplicationJsonLd(siteUrl);
+test("WebSite은 Organization 식별자를 publisher로 쓴다", () => {
+  const website = buildWebSiteJsonLd();
 
   assert.deepEqual(website, {
     "@context": "https://schema.org",
@@ -72,29 +70,12 @@ test("WebSite과 SoftwareApplication은 Organization 식별자를 publisher로 �
     inLanguage: "ko",
     publisher: { "@id": `${siteUrl}/#org` },
   });
-  assert.deepEqual(application, {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "@id": `${siteUrl}/#app`,
-    name: "Acttub",
-    alternateName: ["액터브", "엑터브"],
-    url: `${siteUrl}/`,
-    description,
-    applicationCategory: "EducationalApplication",
-    operatingSystem: "Web",
-    offers: {
-      "@type": "Offer",
-      price: "0",
-      priceCurrency: "KRW",
-    },
-    publisher: { "@id": `${siteUrl}/#org` },
-  });
 });
 
 test("MobileApplication은 스토어별로 하나씩, 설치 주소를 달고 나온다", () => {
-  const [ios, android] = buildMobileApplicationJsonLd(siteUrl);
+  const [ios, android] = buildMobileApplicationJsonLd();
 
-  assert.equal(buildMobileApplicationJsonLd(siteUrl).length, 2);
+  assert.equal(buildMobileApplicationJsonLd().length, 2);
   assert.deepEqual(ios, {
     "@context": "https://schema.org",
     "@type": "MobileApplication",
@@ -121,7 +102,7 @@ test("MobileApplication은 스토어별로 하나씩, 설치 주소를 달고 �
 });
 
 test("키워드 FAQ는 화면 본문과 같은 문답을 모두 담는다", () => {
-  const faq = buildFaqPageJsonLd(AI_ACTING_COACHING, siteUrl);
+  const faq = buildFaqPageJsonLd(AI_ACTING_COACHING);
 
   assert.equal(faq["@id"], `${siteUrl}${AI_ACTING_COACHING.path}#faq`);
   assert.equal(faq.mainEntity.length, AI_ACTING_COACHING.faq.length);
@@ -136,7 +117,7 @@ test("키워드 FAQ는 화면 본문과 같은 문답을 모두 담는다", () =
 });
 
 test("키워드 Article과 Breadcrumb는 페이지와 Organization을 잇는다", () => {
-  assert.deepEqual(buildKeywordArticleJsonLd(AI_ACTING_COACHING, siteUrl), {
+  assert.deepEqual(buildKeywordArticleJsonLd(AI_ACTING_COACHING), {
     "@context": "https://schema.org",
     "@type": "Article",
     "@id": `${siteUrl}${AI_ACTING_COACHING.path}#article`,
@@ -148,7 +129,7 @@ test("키워드 Article과 Breadcrumb는 페이지와 Organization을 잇는다"
     author: { "@id": `${siteUrl}/#org` },
     publisher: { "@id": `${siteUrl}/#org` },
   });
-  assert.deepEqual(buildBreadcrumbJsonLd(AI_ACTING_COACHING, siteUrl), {
+  assert.deepEqual(buildBreadcrumbJsonLd(AI_ACTING_COACHING), {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     "@id": `${siteUrl}${AI_ACTING_COACHING.path}#breadcrumb`,
@@ -164,39 +145,14 @@ test("키워드 Article과 Breadcrumb는 페이지와 Organization을 잇는다"
   });
 });
 
-test("가이드 Breadcrumb는 목차를 거치는 세 단계다", () => {
-  const guide = GUIDES[0];
-  const breadcrumb = buildBreadcrumbJsonLd(guide, siteUrl, {
-    path: "/blog",
-    name: "블로그",
-  });
-
-  assert.deepEqual(breadcrumb.itemListElement, [
-    { "@type": "ListItem", position: 1, name: "홈", item: `${siteUrl}/` },
-    {
-      "@type": "ListItem",
-      position: 2,
-      name: "블로그",
-      item: `${siteUrl}/blog`,
-    },
-    {
-      "@type": "ListItem",
-      position: 3,
-      name: guide.eyebrow,
-      item: `${siteUrl}${guide.path}`,
-    },
-  ]);
-});
-
 test("JSON-LD 결과는 undefined 없이 직렬화된다", () => {
   const values = [
-    buildOrganizationJsonLd(siteUrl),
-    buildWebSiteJsonLd(siteUrl),
-    buildSoftwareApplicationJsonLd(siteUrl),
-    ...buildMobileApplicationJsonLd(siteUrl),
-    buildFaqPageJsonLd(AI_ACTING_COACHING, siteUrl),
-    buildKeywordArticleJsonLd(AI_ACTING_COACHING, siteUrl),
-    buildBreadcrumbJsonLd(AI_ACTING_COACHING, siteUrl),
+    buildOrganizationJsonLd(),
+    buildWebSiteJsonLd(),
+    ...buildMobileApplicationJsonLd(),
+    buildFaqPageJsonLd(AI_ACTING_COACHING),
+    buildKeywordArticleJsonLd(AI_ACTING_COACHING),
+    buildBreadcrumbJsonLd(AI_ACTING_COACHING),
   ];
 
   for (const value of values) {
@@ -209,7 +165,6 @@ test("입시 breadcrumb는 목록과 대학 상세 경로를 잇는다", () => {
   assert.deepEqual(
     buildAdmissionsBreadcrumbJsonLd(
       { id: "cau", name: "중앙대학교" },
-      siteUrl,
     ).itemListElement,
     [
       { "@type": "ListItem", position: 1, name: "홈", item: `${siteUrl}/` },
@@ -238,7 +193,6 @@ test("입시 상세 WebPage는 수정일과 WebSite 식별자를 담는다", () 
         description: "중앙대학교 입시 정보예요.",
         updatedAt: "2026-08-07",
       },
-      siteUrl,
     ),
     {
       "@context": "https://schema.org",
@@ -255,7 +209,7 @@ test("입시 상세 WebPage는 수정일과 WebSite 식별자를 담는다", () 
   );
 });
 
-test("JsonLd는 값마다 JSON 그대로의 ld+json 스크립트를 순서대로 싣는다", async () => {
+test("JsonLd는 값마다 ld+json 스크립트 하나를 순서대로 싣는다", async () => {
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { JsonLd } = await import("../src/lib/seo/json-ld-scripts.tsx");
@@ -266,7 +220,24 @@ test("JsonLd는 값마다 JSON 그대로의 ld+json 스크립트를 순서대로
 
   assert.equal(
     renderToStaticMarkup(React.createElement(JsonLd, { values })),
-    '<script type="application/ld+json">{"@id":"https://example.com/#a","name":"A & <B>"}</script>' +
+    '<script type="application/ld+json">{"@id":"https://example.com/#a","name":"A & \\u003cB>"}</script>' +
       '<script type="application/ld+json">{"@id":"https://example.com/#b","list":[1,"둘"]}</script>',
   );
+});
+
+test("구조화 데이터에 든 글자는 HTML 로 읽히지 않고, 읽은 값은 원래 글자 그대로다", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { JsonLd } = await import("../src/lib/seo/json-ld-scripts.tsx");
+  const { buildBlogItemListJsonLd } = await import("../src/lib/seo/json-ld.ts");
+  const title = "연기 연습</script><script>1</script><!--";
+  const values = [buildBlogItemListJsonLd([{ slug: "post", title }])];
+
+  const { document } = new JSDOM(renderToStaticMarkup(createElement(JsonLd, { values }))).window;
+
+  const scripts = [...document.querySelectorAll("script")];
+  assert.deepEqual(scripts.map((script) => script.type), ["application/ld+json"]);
+  assert.deepEqual(JSON.parse(scripts[0].textContent), JSON.parse(JSON.stringify(values[0])));
+  assert.ok(scripts[0].textContent.includes("연기 연습"));
 });

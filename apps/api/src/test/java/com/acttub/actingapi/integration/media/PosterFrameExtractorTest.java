@@ -30,7 +30,8 @@ class PosterFrameExtractorTest {
     void extractsOneScaledFrameWithOneThread() throws Exception {
         Path source = Files.writeString(temporary.resolve("take.mp4"), "mp4");
         var extractor = new PosterFrameExtractor((command, timeout) -> {
-            assertThat(command).containsExactly("ffmpeg", "-y", "-threads", "1", "-ss", "0.5", "-i", source.toString(),
+            assertThat(command).containsExactly("ffmpeg", "-y", "-ss", "0.5", "-threads", "1", "-max_pixels", "9437184", "-f", "mov", "-protocol_whitelist", "file",
+                    "-i", source.toString(),
                     "-frames:v", "1", "-vf", "scale='min(480,iw)':-2", "-q:v", "4", "-an", "-threads", "1",
                     command.getLast());
             assertThat(command.getLast()).endsWith(".jpg");

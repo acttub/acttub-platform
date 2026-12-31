@@ -1,3 +1,4 @@
+import { isRecord, nonEmpty } from './voice-data.ts';
 import { currentLanguage } from '../i18n.ts';
 import { genderOfVoice, isKnownPreset, type VoiceGender, type VoicePreset } from './voices.ts';
 
@@ -30,18 +31,18 @@ const slot = (preset: VoicePreset, ko: string, en: string, file: string, device_
 const BUILT_IN: Record<VoiceEngine, Omit<VoiceSet, 'engine'>> = {
   cloud: {
     female: [
-      slot('F2', '10대', 'Teens', 'gemini-aoede.m4a', 'F2'),
-      slot('F4', '20대', '20s', 'gemini-zephyr.m4a', 'F4'),
-      slot('F1', '30대', '30s', 'gemini-kore.m4a', 'F1'),
-      slot('F3', '40대', '40s', 'gemini-leda.m4a', 'F5'),
-      slot('F5', '50대', '50s', 'gemini-callirrhoe.m4a', 'F3'),
+      slot('F2', '부드러운', 'Gentle', 'gemini-aoede.m4a', 'F2'),
+      slot('F3', '명랑한', 'Cheerful', 'gemini-leda.m4a', 'F5'),
+      slot('F1', '단정한', 'Composed', 'gemini-kore.m4a', 'F1'),
+      slot('F4', '밝은', 'Bright', 'gemini-zephyr.m4a', 'F4'),
+      slot('F5', '차분한', 'Calm', 'gemini-callirrhoe.m4a', 'F3'),
     ],
     male: [
-      slot('M1', '10대', 'Teens', 'gemini-charon.m4a', 'M4'),
-      slot('M4', '20대', '20s', 'gemini-fenrir.m4a', 'M2'),
-      slot('M3', '30대', '30s', 'gemini-orus.m4a', 'M5'),
-      slot('M2', '40대', '40s', 'gemini-puck.m4a', 'M1'),
-      slot('M5', '50대', '50s', 'gemini-enceladus.m4a', 'M3'),
+      slot('M5', '따뜻한', 'Warm', 'gemini-enceladus.m4a', 'M3'),
+      slot('M2', '밝은', 'Bright', 'gemini-puck.m4a', 'M1'),
+      slot('M3', '묵직한', 'Deep', 'gemini-orus.m4a', 'M5'),
+      slot('M1', '담백한', 'Clean', 'gemini-charon.m4a', 'M4'),
+      slot('M4', '활기찬', 'Lively', 'gemini-fenrir.m4a', 'M2'),
     ],
   },
   device: {
@@ -63,9 +64,6 @@ const BUILT_IN: Record<VoiceEngine, Omit<VoiceSet, 'engine'>> = {
 };
 
 const builtIn = (engine: VoiceEngine): VoiceSet => ({ engine, ...BUILT_IN[engine] });
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 
 function parseSlots(value: unknown, gender: VoiceGender): VoiceSlot[] | null {
   if (!Array.isArray(value) || value.length !== 5) return null;

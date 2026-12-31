@@ -1,12 +1,15 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { LineEditSheet } from '@/components/line-edit-sheet';
+import { LineInsertCard } from '@/components/line-insert-card';
+import { LineSplitSheet } from '@/components/line-split-sheet';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
+import { ApiError } from '@/lib/api-request';
 import type { LineDraft } from '@/lib/reading/line-edit';
-import { editScriptLine, updateScriptMeta } from '@/lib/reading/store';
+import { editScriptLine, insertScriptLineAfter, splitScriptLine, updateScriptMeta } from '@/lib/reading/store';
 import type { ScriptCharacter } from '@/lib/reading/types';
 
-jest.mock('@/lib/reading/store', () => ({ editScriptLine: jest.fn(), updateScriptMeta: jest.fn() }));
+jest.mock('@/lib/reading/store', () => ({ editScriptLine: jest.fn(), insertScriptLineAfter: jest.fn(), splitScriptLine: jest.fn(), updateScriptMeta: jest.fn() }));
 jest.mock('@/hooks/use-keyboard-height', () => ({ useKeyboardHeight: jest.fn(() => 0) }));
 
 const editLine = editScriptLine as jest.Mock;
@@ -19,6 +22,10 @@ const character = (id: string, name: string, order: number): ScriptCharacter => 
   order,
   voice_preset: null,
   voice: 'alloy',
+  member_ids: [],
+  unnamed: false,
+  gender: null,
+  age_band: null,
   dialogue_count: 3,
 });
 const CHARACTERS = [character('c1', '민재(소리)', 0), character('c2', '서연', 1)];
@@ -209,6 +216,38 @@ test('저장이 실패하면 시트를 그대로 두고 오류를 보인다', as
   expect(await screen.findByText('저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.')).toBeOnTheScreen();
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.getByText('저장')).toBeEnabled();
+});
+
+test('그 대사만 연습한 기록이 있어 지문으로 바꾸지 못하면 까닭을 보인다', async () => {
+  editLine.mockRejectedValue(new ApiError(422, 'empty_range', 'empty_range', 'empty_range'));
+  const { onClose } = await open();
+  await fireEvent.press(screen.getByText('지문'));
+  await fireEvent.press(screen.getByText('저장'));
+
+  expect(await screen.findByText('이 대사 하나만 연습한 기록이 있어 지문이나 장면으로 바꿀 수 없어요.')).toBeOnTheScreen();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test('대본이 한도를 넘으면 줄 고치기·나누기·아래에 추가가 모두 너무 길다고 알린다', async () => {
+  const tooLong = new ApiError(422, 'script_too_long', 'script_too_long', 'script_too_long');
+  const reason = '대본이 너무 길어요. 원문 100,000자까지 저장할 수 있어요.';
+  editLine.mockRejectedValue(tooLong);
+  (splitScriptLine as jest.Mock).mockRejectedValue(tooLong);
+  (insertScriptLineAfter as jest.Mock).mockRejectedValue(tooLong);
+
+  const { view } = await open();
+  await fireEvent.changeText(textInput(), '아주 긴 글');
+  await fireEvent.press(screen.getByText('저장'));
+  expect(await screen.findByText(reason)).toBeOnTheScreen();
+
+  await view.rerender(<LineSplitSheet scriptId="s1" lineId="line-7" text="어디 가? 같이 가." onClose={jest.fn()} />);
+  await fireEvent.press(screen.getByRole('button', { name: '나누기' }));
+  expect(await screen.findByText(reason)).toBeOnTheScreen();
+
+  await view.rerender(<LineInsertCard scriptId="s1" lineId="line-7" lineCharacterId="c1" characters={CHARACTERS} onClose={jest.fn()} />);
+  await fireEvent.changeText(screen.getByPlaceholderText('새 대사를 적어 주세요'), '새 대사');
+  await fireEvent.press(screen.getByText('추가'));
+  expect(await screen.findByText(reason)).toBeOnTheScreen();
 });
 
 test('다른 줄을 열면 고치던 내용과 오류를 지우고 그 줄로 채운다', async () => {

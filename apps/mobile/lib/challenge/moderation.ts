@@ -1,4 +1,5 @@
-import { errorCode, errorStatus, isOfflineError } from '../api-request.ts';
+import { errorCode, errorStatus } from '../api-request.ts';
+import { challengeFailures } from './failures.ts';
 import { translate } from '../i18n.ts';
 import {
   REPORT_REASONS,
@@ -15,6 +16,24 @@ import {
  * 참여작·댓글은 접수 즉시 숨겨지고 챌린지는 신고가 쌓이면 검토로 넘어간다(서버 판단).
  * 차단은 양방향 숨김이라 차단한 순간 그 사람의 참여작·댓글이 내 화면에서 사라진다.
  */
+
+// 지우기와 차단은 한 번 묻고 빨간 확인 단추를 쓴다. 공개 범위를 정하는 창은 별개다.
+const DESTRUCTIVE = {
+  challenge: ['challenges.deleteTitle', 'challenges.deleteConfirm', 'challenges.deleteBody'],
+  entry: ['challengeUpload.deleteTitle', 'challengeUpload.deleteConfirm', 'challengeUpload.deleteNotice'],
+  comment: ['comments.deleteTitle', 'comments.deleteConfirm', null],
+  block: ['react.blockTitle', 'react.blockConfirm', 'react.blockBody'],
+} as const;
+
+export function destructivePrompt(action: keyof typeof DESTRUCTIVE) {
+  const [title, confirm, message] = DESTRUCTIVE[action];
+  return {
+    title: translate(title),
+    confirmLabel: translate(confirm),
+    ...(message ? { message: translate(message) } : { cancelLabel: translate('common.cancel') }),
+    destructive: true,
+  };
+}
 
 // ─── 신고 ─────────────────────────────────────────────────────────────────────
 
@@ -38,43 +57,12 @@ export function buildReportBody(input: {
   return body;
 }
 
-export type ReportFailure =
-  /** 본인 콘텐츠는 신고할 수 없다. */
-  | { kind: 'self' }
-  | { kind: 'daily_limit' }
-  /** 볼 수 없는 대상·없는 대상. */
-  | { kind: 'not_found' }
-  | { kind: 'invalid' }
-  | { kind: 'offline' }
-  | { kind: 'other' };
-
-export function reportFailure(error: unknown): ReportFailure {
-  const code = errorCode(error);
-  const status = errorStatus(error);
-  if (code === 'self_report') return { kind: 'self' };
-  if (code === 'daily_report_limit' || status === 429) return { kind: 'daily_limit' };
-  if (status === 404) return { kind: 'not_found' };
-  if (status === 422) return { kind: 'invalid' };
-  if (isOfflineError(error)) return { kind: 'offline' };
-  return { kind: 'other' };
-}
-
-export function reportFailureMessage(failure: ReportFailure): string {
-  switch (failure.kind) {
-    case 'self':
-      return translate('videoReport.errSelf');
-    case 'daily_limit':
-      return translate('videoReport.errDailyLimit');
-    case 'not_found':
-      return translate('react.gone');
-    case 'invalid':
-      return translate('videoReport.errInvalid');
-    case 'offline':
-      return translate('challenges.offline');
-    default:
-      return translate('videoReport.errOther');
-  }
-}
+export const { classify: reportFailure, message: reportFailureMessage } = challengeFailures([
+  ['self', ['self_report'], 'videoReport.errSelf'],
+  ['daily_limit', ['daily_report_limit', 429], 'videoReport.errDailyLimit'],
+  ['not_found', [404], 'react.gone'],
+  ['invalid', [422], 'videoReport.errInvalid'],
+], 'videoReport.errOther');
 
 const REPORT_DONE_KEY = {
   challenge: 'videoReport.doneChallenge',
@@ -92,17 +80,6 @@ export function reportDoneMessage(target: ReportTarget): string {
 /** 자기 자신은 차단할 수 없다. */
 export function canBlock(input: { authorId: string | null; myId: string | null }): boolean {
   return Boolean(input.authorId) && input.authorId !== input.myId;
-}
-
-/**
- * 차단한 순간 그 사람의 것을 화면에서 지운다. 서버 목록도 다음 조회부터 빠지지만, 지금 보고
- * 있는 목록에서 바로 사라지게 한다.
- */
-export function removeAuthored<T extends { author?: { user_id?: string | null } }>(
-  items: readonly T[],
-  blockedUserId: string,
-): T[] {
-  return items.filter((item) => item.author?.user_id !== blockedUserId);
 }
 
 export function blockFailureMessage(error: unknown): string {

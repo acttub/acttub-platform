@@ -5,36 +5,48 @@ import { installGlobalStorage } from './helpers/global-require-storage.mjs';
 
 const state = installGlobalStorage();
 const capability = await import('../lib/reading/voice-capability.ts');
-const { APP_VOICE_UNSUPPORTED_KEY: UNSUPPORTED, MODEL_LOAD_STARTED_KEY: STARTED } = capability;
+const { APP_VOICE_UNSUPPORTED_KEY: UNSUPPORTED, MODEL_LOAD_STARTED_KEY: STARTED, MODEL_LOAD_FAILURES_KEY: FAILURES } = capability;
 
-beforeEach(() => {
-  state.items.clear();
+beforeEach(async () => {
   state.broken = false;
+  await capability.markModelLoadEnded('ready');
+  state.items.clear();
 });
+
+/** 불러오는 중에 앱이 꺼졌다 켜졌다 — 시작 표시만 남아 있다. */
+const diedWhileLoading = () => state.items.set(STARTED, '1');
 
 test('기기 저장소의 표시로 앱 목소리를 쓸 수 있는지 읽고 남긴다', async () => {
   assert.deepEqual(await capability.readAppVoiceSupport(), { unsupported: false });
 
   await capability.markModelLoadStarted();
   assert.equal(state.items.get(STARTED), '1');
-  await capability.markModelLoadEnded();
-  assert.equal(state.items.has(STARTED), false);
+  await capability.markModelLoadEnded('ready');
+  assert.equal(state.items.size, 0);
 
-  await capability.markModelLoadStarted();
+  diedWhileLoading();
+  assert.deepEqual(await capability.readAppVoiceSupport(), { unsupported: false });
+  diedWhileLoading();
   assert.deepEqual(await capability.readAppVoiceSupport(), { unsupported: true, noticed: false });
-  assert.equal(state.items.get(UNSUPPORTED), '1');
-  assert.equal(state.items.has(STARTED), false);
+  assert.deepEqual([...state.items.keys()], [UNSUPPORTED]);
 
   await capability.markAppVoiceNoticed();
   assert.deepEqual(await capability.readAppVoiceSupport(), { unsupported: true, noticed: true });
 });
 
-test('못 쓴다고 남기면 불러오기 시작 표시도 지운다', async () => {
-  state.items.set(STARTED, '1');
-  await capability.markAppVoiceUnsupported();
+test('두 화면이 함께 읽어도 한 번 꺼진 것을 두 번으로 세지 않는다', async () => {
+  diedWhileLoading();
+  assert.deepEqual(await Promise.all([capability.readAppVoiceSupport(), capability.readAppVoiceSupport()]), [
+    { unsupported: false },
+    { unsupported: false },
+  ]);
+  assert.equal(state.items.get(FAILURES), '1');
+});
 
-  assert.equal(state.items.get(UNSUPPORTED), '1');
-  assert.equal(state.items.has(STARTED), false);
+test('불러오는 중에 화면을 나갔다 다시 들어온 것은 꺼진 것이 아니다', async () => {
+  await capability.markModelLoadStarted();
+  assert.deepEqual(await capability.readAppVoiceSupport(), { unsupported: false });
+  assert.equal(state.items.has(FAILURES), false);
 });
 
 test('저장소를 못 쓰면 쓸 수 있는 것으로 보고 표시 남기기는 조용히 넘어간다', async () => {
@@ -42,8 +54,7 @@ test('저장소를 못 쓰면 쓸 수 있는 것으로 보고 표시 남기기�
 
   assert.deepEqual(await capability.readAppVoiceSupport(), { unsupported: false });
   await capability.markModelLoadStarted();
-  await capability.markModelLoadEnded();
-  await capability.markAppVoiceUnsupported();
+  assert.equal(await capability.markModelLoadEnded('broken'), false);
   await capability.markAppVoiceNoticed();
   assert.equal(state.items.size, 0);
 });

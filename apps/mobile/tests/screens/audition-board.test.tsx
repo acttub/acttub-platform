@@ -3,6 +3,7 @@ import { Linking } from 'react-native';
 
 import { AuditionBoard } from '@/components/audition-board';
 import { api } from '@/lib/api';
+import { keptDrops } from '@/lib/kept-reads';
 import { readAuditionMarks, writeAuditionMarks } from '@/lib/audition-marks';
 import type { AuditionPosting } from '@/lib/auditions';
 
@@ -191,11 +192,33 @@ test('못 불러오면 다시 시도를 둔다', async () => {
 test('당겨서 새로고침하면 다시 받는다', async () => {
   await loaded();
   getAuditions.mockResolvedValue({ items: [later], collected_at: null });
+  const drops = keptDrops();
 
   // 당기기 제스처는 목록의 refreshControl 이 받는다. 테스트 렌더러에는 제스처가 없어 그 콜백을 직접 부른다.
   const [list] = screen.container.queryAll((node) => node.props.refreshControl !== undefined);
   await act(async () => list.props.refreshControl.props.onRefresh());
 
+  // 30초 안에 당겨도 서버에 묻게 남은 답을 버린다.
+  expect(keptDrops()).toBeGreaterThan(drops);
   expect(getAuditions).toHaveBeenCalledTimes(2);
   expect(titles()).toEqual(['연극 앙상블']);
+});
+
+test('한국 시간 자정을 넘겨 다시 그리면 새 요청 없이 마감을 다시 계산한다', async () => {
+  jest.useFakeTimers({ now: new Date('2026-12-31T23:59:59+09:00') });
+  try {
+    getAuditions.mockResolvedValue({ items: [
+      posting({ id: 'first', title: '오늘까지', apply_end: '2026-12-31' }),
+      posting({ id: 'next', title: '내일까지', apply_end: '2027-01-01' }),
+    ] });
+    const view = await render(<AuditionBoard bottomSpace={0} />);
+    expect(await screen.findByText(/D-DAY/)).toBeOnTheScreen();
+    jest.setSystemTime(new Date('2027-01-01T00:00:01+09:00'));
+    await view.rerender(<AuditionBoard bottomSpace={0} />);
+    expect(titles()).toEqual(['내일까지']);
+    expect(screen.getByText('D-DAY')).toBeOnTheScreen();
+    expect(getAuditions).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });

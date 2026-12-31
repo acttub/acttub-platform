@@ -6,9 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.util.Optional;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.account.profile.app.AirbridgeAttributionSync;
-import com.acttub.actingapi.account.profile.app.ProfileService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.integration.airbridge.AirbridgeAttribution;
 import com.acttub.actingapi.integration.airbridge.AirbridgeAttributionClient;
 import com.acttub.actingapi.support.AccountFixtures;

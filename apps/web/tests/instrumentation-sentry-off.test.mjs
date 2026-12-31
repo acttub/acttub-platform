@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 
 import "./ts-module-loader.mjs";
+import "./dom-setup.mjs";
 import { sentryCalls } from "./fixtures/instrumentation-sentry.mjs";
 
 delete process.env.NEXT_PUBLIC_SENTRY_DSN;
@@ -17,7 +18,7 @@ registerHooks({
   },
 });
 
-test("DSN 이 없으면 두 진입점 모두 Sentry 를 켜지 않고, 화면 전환 이름은 그대로 SDK 로 넘긴다", async () => {
+test("DSN 이 없으면 두 진입점 모두 Sentry 를 켜지도 받지도 않고, 화면 전환은 조용히 지나간다", async () => {
   const { onRouterTransitionStart } = await import("../src/instrumentation-client.ts");
   const { register } = await import("../src/instrumentation.ts");
 
@@ -25,5 +26,5 @@ test("DSN 이 없으면 두 진입점 모두 Sentry 를 켜지 않고, 화면 �
   await register();
   onRouterTransitionStart("/home", "replace");
 
-  assert.deepEqual(sentryCalls, [["captureRouterTransitionStart", ["/home", "replace"]]]);
+  assert.deepEqual(sentryCalls, []);
 });

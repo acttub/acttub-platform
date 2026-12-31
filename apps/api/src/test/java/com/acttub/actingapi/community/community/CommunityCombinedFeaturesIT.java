@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,23 +47,21 @@ class CommunityCombinedFeaturesIT {
         third = member("제삼자");
     }
 
-    /** 차단으로 보이지 않는 댓글에는 답할 수 없고, 답은 없는 댓글과 똑같다. */
+    /** 차단으로 보이지 않는 실명 댓글에는 답할 수 없고, 답은 없는 댓글과 똑같다. 익명 댓글에는 차단과 무관하게 답한다. */
     @Test
     void replyingToACommentHiddenByABlockAnswersLikeAMissingComment() throws Exception {
         String discussion = write(third, "{\"category_slug\":\"free\",\"body\":\"이야기해요\"}");
-        String anonymousBefore = comment(blocked, discussion, "차단 전 익명", true, null);
         String root = comment(third, discussion, "보이는 상위 댓글", false, null);
         block(viewer, blocked);
         String named = comment(blocked, discussion, "실명 댓글", false, null);
-        String anonymousAfter = comment(blocked, discussion, "차단 뒤 익명", true, null);
-        String anonymousReply = comment(blocked, discussion, "차단 뒤 익명 답글", true, root);
+        String anonymous = comment(blocked, discussion, "익명 댓글", true, null);
+        String anonymousReply = comment(blocked, discussion, "익명 답글", true, root);
 
         String missing = reply(viewer, discussion, UUID.randomUUID().toString(), 404);
-        for (String hidden : List.of(named, anonymousAfter, anonymousReply)) {
-            assertThat(reply(viewer, discussion, hidden, 404)).isEqualTo(missing).contains("comment_not_found");
+        assertThat(reply(viewer, discussion, named, 404)).isEqualTo(missing).contains("comment_not_found");
+        for (String visible : List.of(anonymous, anonymousReply, root)) {
+            reply(viewer, discussion, visible, 201);
         }
-        reply(viewer, discussion, anonymousBefore, 201);
-        reply(viewer, discussion, root, 201);
     }
 
     /** 지워진 상위 댓글의 빈자리는 보이는 답글을 잇는 자리다. 남은 답글이 모두 차단으로 가려졌으면 빈자리도 없다. */
@@ -72,7 +70,7 @@ class CommunityCombinedFeaturesIT {
         String discussion = write(third, "{\"category_slug\":\"free\",\"body\":\"이야기해요\"}");
         String parent = comment(third, discussion, "지울 댓글", false, null);
         block(viewer, blocked);
-        String hiddenReply = comment(blocked, discussion, "차단 뒤 익명 답글", true, parent);
+        String hiddenReply = comment(blocked, discussion, "차단된 사람의 실명 답글", false, parent);
         jdbc.update("UPDATE community_comments SET status = 'deleted' WHERE id = ?", UUID.fromString(parent));
 
         assertThat(commentIds(viewer, discussion)).isEmpty();
@@ -82,16 +80,15 @@ class CommunityCombinedFeaturesIT {
         assertThat(commentIds(viewer, discussion)).containsExactly(parent, visibleReply);
     }
 
-    /** 차단 뒤 올라온 익명 글은 대사별 목록에서도 가려진다. */
+    /** 익명 글은 대사별 목록에서도 차단과 무관하게 누구에게나 똑같이 보인다. */
     @Test
-    void anonymousPostsWrittenAfterTheBlockAlsoLeaveTheLineList() throws Exception {
+    void anonymousPostsStayInTheLineListForEveryoneAfterABlock() throws Exception {
         UUID challenge = challenge();
-        String before = write(blocked, linePost(challenge));
+        write(blocked, linePost(challenge));
         block(viewer, blocked);
         write(blocked, linePost(challenge));
 
-        assertThat(postIds(viewer, "?challenge_id=" + challenge)).containsExactly(before);
-        assertThat(postIds(third, "?challenge_id=" + challenge)).hasSize(2);
+        assertThat(postIds(viewer, "?challenge_id=" + challenge)).hasSize(2).isEqualTo(postIds(third, "?challenge_id=" + challenge));
     }
 
     /** 차단 상대의 모집 글은 마감 길에서도 없는 글과 같다. 보이는 남의 모집 글이면 403 이다. */
@@ -139,10 +136,10 @@ class CommunityCombinedFeaturesIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM community_posts", Integer.class)).isZero();
     }
 
-    /** 익명 댓글·답글의 알림은 이름 없이 오고, 차단 뒤 익명으로 쓴 것은 알림도 오지 않는다. */
+    /** 익명 댓글·답글의 알림은 이름 없이 오고, 차단해도 똑같이 온다. 실명 댓글의 알림은 차단하면 오지 않는다. */
     @Test
-    void anonymousRepliesNotifyWithoutANameAndNotAtAllAfterABlock() throws Exception {
-        String post = write(viewer, "{\"category_slug\":\"free\",\"body\":\"이야기해요\"}");
+    void anonymousRepliesNotifyWithoutANameWhetherOrNotThereIsABlock() throws Exception {
+        String post = write(viewer, "{\"category_slug\":\"free\",\"body\":\"이야기해요\",\"anonymous\":true}");
         String mine = comment(viewer, post, "내 댓글", false, null);
         comment(blocked, post, "익명 답글", true, mine);
 
@@ -154,23 +151,28 @@ class CommunityCombinedFeaturesIT {
         assertThat(inbox.toString()).doesNotContain("차단된이").doesNotContain(blocked.toString());
 
         block(viewer, blocked);
-        comment(blocked, write(third, "{\"category_slug\":\"free\",\"body\":\"다른 글\"}"), "상관없는 댓글", true, null);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id = ?", Integer.class, viewer)).isOne();
+        comment(blocked, post, "차단 뒤 익명 댓글", true, null);
+        comment(blocked, post, "차단 뒤 실명 댓글", false, null);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id = ?", Integer.class, viewer)).isEqualTo(2);
+        JsonNode after = json(get("/v2/me/notifications?include=community"), viewer, null, 200);
+        assertThat(after.path("groups")).hasSize(2);
+        assertThat(after.toString()).contains("차단 뒤 익명 댓글").doesNotContain("차단된이").doesNotContain(blocked.toString());
     }
 
-    /** 알림의 글도 게시판과 같은 차단 조건으로 열린다: 차단 전 익명 글은 열리고 차단 뒤 익명 글은 열리지 않는다. */
+    /** 알림의 글도 게시판과 같은 차단 조건으로 열린다: 익명 글은 차단과 무관하게 열리고 실명 글은 열리지 않는다. */
     @Test
     void aNotificationTargetFollowsTheSameBlockRuleAsTheBoard() throws Exception {
         String post = write(blocked, linePost(challenge()));
         String mine = comment(viewer, post, "내 댓글", false, null);
         comment(third, post, "내 댓글에 답글", false, mine);
         block(blocked, viewer);
+        jdbc.update("UPDATE user_blocks SET created_at = created_at - interval '1 day'");
 
         assertThat(perform(get("/v2/community/posts/" + post), viewer, null).getStatus()).isEqualTo(200);
         JsonNode open = json(get("/v2/me/notifications?include=community"), viewer, null, 200).path("groups").get(0);
         assertThat(open.path("target_available").booleanValue()).isTrue();
 
-        jdbc.update("UPDATE user_blocks SET created_at = created_at - interval '1 day'");
+        jdbc.update("UPDATE community_posts SET anonymous = FALSE");
         assertThat(perform(get("/v2/community/posts/" + post), viewer, null).getStatus()).isEqualTo(404);
         JsonNode closed = json(get("/v2/me/notifications?include=community"), viewer, null, 200).path("groups").get(0);
         assertThat(closed.path("target_available").booleanValue()).isFalse();

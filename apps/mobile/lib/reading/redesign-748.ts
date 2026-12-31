@@ -1,6 +1,7 @@
 /**
  * 리딩 화면 개편(SOMA-748)에서 새로 생긴 표시 규칙. 서버 값은 그대로 쓰고 무엇을 보일지만 정한다.
  */
+import { sceneAt, sceneName, type SceneSpan, type Translate } from './scenes.ts';
 import type { ImportStop } from './script-import.ts';
 import type { ScriptCard, ScriptLine, SessionCard } from './types.ts';
 
@@ -62,18 +63,13 @@ const COACH_SCENE_MAX = 300;
 export function readingCoachScene(input: {
   title: string;
   lineIds: readonly string[];
-  scenes: readonly { no: number; title: string | null; start_line_id: string; end_line_id: string }[];
+  scenes: readonly SceneSpan[];
   startIndex: number;
   myRoles: readonly string[];
-  t: (key: string, params?: Record<string, string | number>) => string;
+  t: Translate;
 }): { situation: string; character: string; goal: string } {
-  const scene = input.scenes.find((s) => {
-    const from = input.lineIds.indexOf(s.start_line_id);
-    const to = input.lineIds.indexOf(s.end_line_id);
-    return from >= 0 && to >= from && input.startIndex >= from && input.startIndex <= to;
-  });
-  const label = scene ? (scene.title ?? input.t('reading.rangeScene', { n: scene.no })) : null;
-  const situation = label ? `${input.title} · ${label}` : input.title;
+  const scene = sceneAt(input.scenes, input.lineIds, input.startIndex);
+  const situation = scene ? `${input.title} · ${sceneName(scene, input.t)}` : input.title;
   return {
     situation: situation.slice(0, COACH_SCENE_MAX),
     character: input.myRoles.join(', ').slice(0, COACH_SCENE_MAX),

@@ -23,7 +23,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/hooks/use-keyboard-height', () => ({ useKeyboardHeight: () => 0 }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
-jest.mock('@/lib/api', () => ({ api: { recordDiscoveryAnswer: jest.fn() } }));
+jest.mock('@/lib/api', () => ({ api: { recordDiscoveryAnswer: jest.fn(), me: jest.fn(), closeUnderageAccount: jest.fn() } }));
 jest.mock('@/lib/meta-events', () => ({ logMetaEvent: jest.fn() }));
 jest.mock('@/lib/signup-attribution-runtime', () => ({ readAttributedChannel: jest.fn(), recordSignupCompleted: jest.fn() }));
 jest.mock('@/lib/auth', () => ({ useAuth: jest.fn() }));
@@ -34,13 +34,14 @@ const saveProfile = jest.fn();
 const reloadProfile = jest.fn();
 const setMe = jest.fn();
 const closeAccountUnder14 = jest.fn();
-const signOut = jest.fn();
+const closeUnderage = api.closeUnderageAccount as jest.Mock;
 const recordDiscovery = api.recordDiscoveryAnswer as jest.Mock;
 
 const fullProfile: ServerProfile = {
   name: '김민지',
   gender: 'female',
   birth_date: '2004-03-14',
+  age: 22,
   directions: ['stage'],
   experience: 'y1_to_3',
   goal: 'audition',
@@ -55,7 +56,6 @@ function auth(me: unknown, status = 'ready') {
     saveProfile,
     setMe,
     closeAccountUnder14,
-    signOut,
   });
 }
 
@@ -282,6 +282,22 @@ describe('가입 게이트 — 한 화면에 질문 하나, 하나 고르는 질
     expect(screen.getByLabelText('일')).toHaveProp('accessibilityValue', { text: '29일' });
   });
 
+  test('같은 생년월일도 한국 자정이 지나 오늘이 되면 다시 그릴 때 다음을 허용한다', async () => {
+    jest.useFakeTimers({ now: new Date(`${THIS_YEAR}-06-14T23:59:00+09:00`) });
+    try {
+      await start();
+      await fireEvent.press(next());
+      await setBirth(THIS_YEAR, 6, 15);
+      expect(next()).toBeDisabled();
+      jest.setSystemTime(new Date(`${THIS_YEAR}-06-15T00:01:00+09:00`));
+      await screen.rerender(<ProfileNameScreen />);
+      expect(next()).toBeEnabled();
+      expect(screen.queryByText('생년월일을 다시 확인해주세요.')).not.toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('아직 안 온 날짜는 이유를 보이고 「다음」을 막는다', async () => {
     await start();
     await fireEvent.press(next());
@@ -294,7 +310,7 @@ describe('가입 게이트 — 한 화면에 질문 하나, 하나 고르는 질
     }
   });
 
-  test('만 14세 미만 생년월일은 「가입할 수 없어요」로 보내고, 확인하면 로그아웃한다', async () => {
+  test('만 14세 미만 생년월일은 「가입할 수 없어요」로 보내고, 확인하면 계정을 지운다', async () => {
     await start();
     await fireEvent.press(next());
     await setBirth(THIS_YEAR - 5, 1, 1);
@@ -305,9 +321,28 @@ describe('가입 게이트 — 한 화면에 질문 하나, 하나 고르는 질
     expect(screen.getByText('민지님, 생년월일을 알려 주세요')).toBeOnTheScreen();
     await setBirth(THIS_YEAR - 5, 1, 1);
     await fireEvent.press(next());
+    expect(screen.getByText(/만들던 계정과 입력한 정보를 바로 지워요/)).toBeOnTheScreen();
+
+    closeUnderage.mockRejectedValueOnce(new Error('offline'));
     await fireEvent.press(button('확인'));
-    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('계정을 지우지 못했어요. 잠시 후 다시 시도해 주세요.')).toBeOnTheScreen();
+    expect(closeAccountUnder14).not.toHaveBeenCalled();
+
+    closeUnderage.mockResolvedValueOnce(undefined);
+    await fireEvent.press(button('확인'));
+    await waitFor(() => expect(closeAccountUnder14).toHaveBeenCalledTimes(1));
+    expect(closeUnderage).toHaveBeenLastCalledWith(`${THIS_YEAR - 5}-01-01`);
     expect(saveProfile).not.toHaveBeenCalled();
+  });
+
+  test('앞서 보낸 파기의 답을 못 받았어도 이미 지워진 계정이면 로그인으로 보낸다', async () => {
+    closeUnderage.mockRejectedValue(new ApiError(401, 'gone', 'unauthorized', 'unauthorized'));
+    await start();
+    await fireEvent.press(next());
+    await setBirth(THIS_YEAR - 5, 1, 1);
+    await fireEvent.press(next());
+    await fireEvent.press(button('확인'));
+    await waitFor(() => expect(closeAccountUnder14).toHaveBeenCalledTimes(1));
   });
 
   test('이름이 20자를 넘으면 알리고 막는다', async () => {
@@ -413,6 +448,7 @@ describe('내 계정을 아직 못 읽었으면', () => {
 describe('설정의 프로필 편집', () => {
   beforeEach(() => {
     auth({ id: 'u1', profile: fullProfile });
+    (api.me as jest.Mock).mockResolvedValue({ id: 'u1', profile: fullProfile });
     mockParams = {};
   });
 
@@ -438,6 +474,7 @@ describe('설정의 프로필 편집', () => {
     await fireEvent.changeText(screen.getByDisplayValue('무대를 사랑하는 배우'), '  ');
     await fireEvent.press(button('완료'));
 
+    await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
     expect(saveProfile).toHaveBeenCalledWith({
       name: '김민지',
       gender: 'female',

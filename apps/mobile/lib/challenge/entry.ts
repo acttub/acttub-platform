@@ -1,24 +1,19 @@
-import { errorCode, errorStatus, isOfflineError } from '../api-request.ts';
-import { translate } from '../i18n.ts';
+import { challengeFailures } from './failures.ts';
+import { codePoints } from './text.ts';
 import { getAppConfig } from '../app-config.ts';
 import {
   CAPTION_MAX,
   type CreateEntryBody,
   type EntryVisibility,
+  type MyEntryCard,
 } from './types.ts';
 
 /**
  * 챌린지 참여(challenge.entry) — 보관함 영상이나 새로 찍은 영상에 캡션을 붙여 공개로 올리거나
  * 비공개로 저장한다.
  *
- * 공개 범위는 올리기 화면에서 **명시적으로** 고른다(미리 선택 없음) — 고르기 전에는 버튼이
- * 켜지지 않는다. 공개로 올릴 때는 다른 참여자의 AI 리포트 비교에 쓰일 수 있다는 것을 한 줄
- * 알린다. 같은 시도의 재전송은 같은 요청 id 라 참여작이 하나다.
+ * 공개 범위의 기본값은 공개다. 같은 시도의 재전송은 같은 요청 id 라 참여작이 하나다.
  */
-function codePoints(value: string): number {
-  return [...value].length;
-}
-
 export function captionTooLong(caption: string): boolean {
   return codePoints(caption.trim()) > CAPTION_MAX;
 }
@@ -73,73 +68,30 @@ export function entryFingerprint(body: CreateEntryBody): string {
   return JSON.stringify(parts);
 }
 
-export type EntryFailure =
-  /** 종료된 챌린지에는 새로 참여하지 못한다. 영상은 보관함에 남는다. */
-  | { kind: 'closed' }
-  /** 같은 영상으로 같은 챌린지에 이미 참여했다. */
-  | { kind: 'duplicate' }
-  /** 미확정이거나 파일만 파기한 본인 영상. */
-  | { kind: 'video_not_ready' }
-  | { kind: 'too_long' }
-  | { kind: 'daily_limit' }
-  | { kind: 'fingerprint_mismatch' }
-  /** 신고로 숨겨진 참여작은 작성자가 다시 공개할 수 없다. */
-  | { kind: 'entry_hidden' }
-  /** 없는 챌린지·영상, 남의 영상, review·hidden 챌린지. */
-  | { kind: 'not_found' }
-  | { kind: 'offline' }
-  | { kind: 'other' };
-
-export function entryFailure(error: unknown): EntryFailure {
-  const code = errorCode(error);
-  const status = errorStatus(error);
-  if (code === 'challenge_closed') return { kind: 'closed' };
-  if (code === 'duplicate_entry') return { kind: 'duplicate' };
-  if (code === 'video_not_ready') return { kind: 'video_not_ready' };
-  if (code === 'video_too_long') return { kind: 'too_long' };
-  if (code === 'daily_entry_limit' || status === 429) return { kind: 'daily_limit' };
-  if (code === 'request_fingerprint_mismatch') return { kind: 'fingerprint_mismatch' };
-  if (code === 'entry_hidden') return { kind: 'entry_hidden' };
-  if (status === 404) return { kind: 'not_found' };
-  if (isOfflineError(error)) return { kind: 'offline' };
-  return { kind: 'other' };
-}
-
-export function entryFailureMessage(failure: EntryFailure): string {
-  switch (failure.kind) {
-    case 'closed':
-      return translate('challengeUpload.errClosed');
-    case 'duplicate':
-      return translate('challengeUpload.errDuplicate');
-    case 'video_not_ready':
-      return translate('challengeUpload.errVideoNotReady');
-    case 'too_long':
-      return translate('challengeUpload.errTooLong');
-    case 'daily_limit':
-      return translate('challengeUpload.errDailyLimit');
-    case 'entry_hidden':
-      return translate('challengeUpload.errHidden');
-    case 'fingerprint_mismatch':
-      return translate('challengeUpload.errInvalid');
-    case 'not_found':
-      return translate('challenges.notFound');
-    case 'offline':
-      return translate('challenges.offline');
-    default:
-      return translate('challengeUpload.errOther');
-  }
-}
+// 종료된 챌린지에 올리지 못해도 영상은 남는다. 없는 영상과 남의 영상, 검토·숨김 챌린지는 모두 404다.
+export const { classify: entryFailure, message: entryFailureMessage } = challengeFailures([
+  ['closed', ['challenge_closed'], 'challengeUpload.errClosed'],
+  ['duplicate', ['duplicate_entry'], 'challengeUpload.errDuplicate'],
+  ['video_not_ready', ['video_not_ready'], 'challengeUpload.errVideoNotReady'],
+  ['too_long', ['video_too_long'], 'challengeUpload.errTooLong'],
+  ['daily_limit', ['daily_entry_limit', 429], 'challengeUpload.errDailyLimit'],
+  ['fingerprint_mismatch', ['request_fingerprint_mismatch'], 'challengeUpload.errInvalid'],
+  ['entry_hidden', ['entry_hidden'], 'challengeUpload.errHidden'],
+  ['not_found', [404], 'challenges.notFound'],
+], 'challengeUpload.errOther');
+export type EntryFailure = ReturnType<typeof entryFailure>;
 
 /**
  * 얼굴 모자이크 상태를 본인에게 알리는 한 줄(SOMA-809). 모자이크를 끈 참여작이나 준비된 것은 알릴 것이 없다.
- * 만드는 중·실패는 다른 사람에게 아직 보이지 않는다는 뜻이다.
+ * 만드는 중·실패는 다른 사람에게 아직 보이지 않는다는 뜻이다. 얼굴을 못 찾아 멈춘 것(no_face)은 원본으로 공개할지 묻는다 —
+ * 공개로 올린 것만 묻고, 나만 보기는 공개로 바꾼 뒤에 묻는다.
  */
-export function mosaicNotice(entry: {
-  face_mosaic?: boolean;
-  mosaic_status?: string | null;
-}): 'pending' | 'failed' | null {
+export function mosaicNotice(
+  entry: Partial<Pick<MyEntryCard, 'face_mosaic' | 'mosaic_status' | 'mosaic_failure' | 'category'>>,
+): 'pending' | 'failed' | 'no_face' | null {
   if (!entry.face_mosaic) return null;
   if (entry.mosaic_status === 'pending') return 'pending';
+  if (entry.mosaic_failure === 'no_face') return entry.category === 'public' ? 'no_face' : null;
   if (entry.mosaic_status === 'failed') return 'failed';
   return null;
 }
@@ -154,9 +106,4 @@ export function canGoPublic(input: {
   videoPurged: boolean;
 }): boolean {
   return input.status === 'visible' && !input.challengeEnded && !input.videoPurged;
-}
-
-/** 삭제 안내 — 영상은 보관함에 남는다. */
-export function deleteNotice(): string {
-  return translate('challengeUpload.deleteNotice');
 }

@@ -22,8 +22,8 @@ import org.springframework.stereotype.Component;
  * ({@code https://nid.naver.com/.well-known/openid-configuration})의 값이다. {@code aud} 는 우리
  * Client ID 다.
  *
- * <p>네이버는 이메일 검증 표시를 주지 않는다. 여기서 나온 신원의 이메일은 "검증 안 됨"이고, 검증으로
- * 볼지는 부르는 쪽이 주소로 판단한다(@naver.com 이면 그 계정의 메일함이다).
+ * <p>네이버의 ID 토큰에는 이메일이 없고, 네이버가 따로 주는 연락처 이메일도 본인 것인지 알려 주지 않는다. 그래서 이메일이 오더라도
+ * 늘 "검증 안 됨"이다.
  */
 @Component
 public class NaverProviderVerifier implements ProviderVerifier {

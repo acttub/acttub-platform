@@ -1,6 +1,6 @@
 // 화면 오류 문구는 errorMessage 하나로 만든다(src/lib/api/v2/errors.ts). 그 문구는 배우가 읽는
 // 말이다 — 한국어 "~해요"체이고(PRD 「디자인」의 카피), 개발자가 읽는 "~습니다" 문장이나 서버의 코드
-// 원문이 그대로 닿지 않는다. 오류를 실제 이음매(공용 클라이언트·토큰 요청·멱등 계층)에서
+// 원문이 그대로 닿지 않는다. 오류를 실제 이음매(공용 클라이언트·토큰 요청)에서
 // 만들어 errorMessage 에 넣어 본다.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
@@ -10,10 +10,7 @@ import "./ts-module-loader.mjs";
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
 
 const { apiFetch } = await import("../src/lib/api/v2/client.ts");
-const { GUEST_TRANSFERRED_MESSAGE, errorMessage, toApiError } = await import(
-  "../src/lib/api/v2/errors.ts"
-);
-const { requestTransferCode } = await import("../src/lib/api/v2/guest-transfer.ts");
+const { errorMessage, toApiError } = await import("../src/lib/api/v2/errors.ts");
 const { clearTokens, setTokens } = await import("../src/lib/auth/token-store.ts");
 
 const FALLBACK = "코드를 받지 못했어요. 다시 시도해 주세요.";
@@ -69,33 +66,6 @@ afterEach(() => {
   clearTokens();
 });
 
-test("account.guest: 게스트 시작이 연결에서 끊기면 연습 화면은 '~해요' 문구를 본다 — '~습니다'가 닿지 않는다", async () => {
-  globalThis.fetch = async () => {
-    throw new TypeError("fetch failed");
-  };
-
-  const failure = await caught(
-    apiFetch("/v2/videos/intents", { method: "POST", body: {} }),
-  );
-
-  assert.equal(failure.name, "NetworkError");
-  // 화면은 이 실패를 errorMessage 로 그린다.
-  const shown = errorMessage(failure, FALLBACK);
-  assert.equal(shown, CONNECTION_COPY);
-  assertScreenCopy(shown);
-});
-
-test("account.guest: 게스트 시작의 응답을 읽다가 끊겨도 같은 '~해요' 문구다", async () => {
-  globalThis.fetch = async () => brokenBodyResponse(201);
-
-  const failure = await caught(
-    apiFetch("/v2/videos/intents", { method: "POST", body: {} }),
-  );
-
-  assert.equal(failure.name, "NetworkError");
-  assert.equal(errorMessage(failure, FALLBACK), CONNECTION_COPY);
-});
-
 test("account.guest: 토큰 갱신이 연결에서 끊겨도 같은 '~해요' 문구다", async () => {
   startGuest();
   globalThis.fetch = async (url) => {
@@ -133,29 +103,17 @@ test("공용 클라이언트의 요청이 연결에서 끊기면 '~해요' 문�
 // 서버의 detail 은 사람이 읽는 말이 아니라 코드다(apps/api 의 ApiException). 문구를 따로 정해 둔
 // 코드는 그 문구로, 나머지는 부르는 자리가 준 문구로 그린다. 한글이 든 detail 만 그대로 보인다.
 
-test("account.guest: 게스트가 끝난 브라우저에서 이관 코드를 받으려 하면(guest_session_required) 코드 원문이 아니라 화면 문구다", async () => {
+test("account.guest: 세션이 없는 브라우저에서 보호 기능을 부르면(guest_session_required) 코드 원문이 아니라 화면 문구다", async () => {
   let fetchCount = 0;
   globalThis.fetch = async () => {
     fetchCount += 1;
     return jsonResponse({}, 201);
   };
 
-  const failure = await caught(requestTransferCode());
+  const failure = await caught(apiFetch("/v2/practices"));
 
   assert.equal(failure.code, "guest_session_required");
   assert.equal(fetchCount, 0);
-  const shown = errorMessage(failure, FALLBACK);
-  assert.equal(shown, FALLBACK);
-  assertScreenCopy(shown);
-});
-
-test("account.guest: 회원 토큰으로 이관 코드를 받으려 하면(403 guest_only) 코드 원문이 아니라 화면 문구다", async () => {
-  startGuest();
-  globalThis.fetch = async () => jsonResponse({ detail: "guest_only" }, 403);
-
-  const failure = await caught(requestTransferCode());
-
-  assert.equal(failure.code, "guest_only");
   const shown = errorMessage(failure, FALLBACK);
   assert.equal(shown, FALLBACK);
   assertScreenCopy(shown);
@@ -187,20 +145,12 @@ test("404 는 코드 원문으로 무엇이 없는지 드러내지 않고 부르
 
 test("문구를 정해 둔 코드는 그 문구 그대로다", () => {
   for (const [status, detail, copy] of [
-    [409, "client_contract_required", "새로고침하면 이 연습 노트를 열 수 있어요."],
-    [403, "guest_transferred", GUEST_TRANSFERRED_MESSAGE],
-    [401, "guest_transferred", GUEST_TRANSFERRED_MESSAGE],
     [
       403,
       "consent_required",
       "동의해야 계속할 수 있어요. 다시 시도하면 동의 문서를 볼 수 있어요.",
     ],
     [429, "rate limit exceeded", "잠시 뒤 다시 시도해 주세요."],
-    [
-      429,
-      "guest_daily_analysis_limit",
-      "오늘은 세 번까지 분석할 수 있어요. 앱으로 옮기면 계속할 수 있어요.",
-    ],
   ]) {
     assert.equal(errorMessage(toApiError(status, { detail }), FALLBACK), copy);
   }

@@ -6,10 +6,14 @@ import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nam
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import tools.jackson.databind.JsonNode;
@@ -22,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import com.acttub.actingapi.platform.json.LenientJson;
 
@@ -65,6 +70,54 @@ class RestClientsTest {
     @AfterEach
     void stop() {
         server.stop(0);
+    }
+
+    /**
+     * 홈서버 Langfuse 는 평문 주소였다. HTTP/2 로 올리자는 헤더를 받으면 서버가 답 없이 끊어 기록이 모두 버려졌다(dev 실측, 2026-09-13).
+     */
+    @Test
+    void timedClientsStayOnHttp11AndDoNotFollowRedirects() {
+        AtomicReference<String> upgrade = new AtomicReference<>();
+        AtomicReference<String> followed = new AtomicReference<>();
+        server.createContext("/moved", exchange -> {
+            upgrade.set(exchange.getProtocol() + " " + exchange.getRequestHeaders().getFirst("Upgrade"));
+            exchange.getResponseHeaders().set("Location", "/elsewhere");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        server.createContext("/elsewhere", exchange -> {
+            followed.set(exchange.getRequestURI().getPath());
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+
+        int status = RestClients.builder(Duration.ofSeconds(5), Duration.ofSeconds(5)).build().get()
+                .uri("http://127.0.0.1:" + server.getAddress().getPort() + "/moved")
+                .exchange((request, response) -> response.getStatusCode().value());
+
+        assertThat(status).isEqualTo(302);
+        assertThat(upgrade.get()).isEqualTo("HTTP/1.1 null");
+        assertThat(followed.get()).isNull();
+    }
+
+    @Test
+    void timedClientsGiveUpOnAServerThatDoesNotAnswer() {
+        CountDownLatch finish = new CountDownLatch(1);
+        server.createContext("/slow", exchange -> {
+            try {
+                finish.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
+        try {
+            assertThatThrownBy(() -> RestClients.builder(Duration.ofSeconds(5), Duration.ofMillis(200)).build().get()
+                    .uri("http://127.0.0.1:" + server.getAddress().getPort() + "/slow").retrieve().toBodilessEntity())
+                    .isInstanceOf(ResourceAccessException.class);
+        } finally {
+            finish.countDown();
+        }
     }
 
     private RestClient client() {

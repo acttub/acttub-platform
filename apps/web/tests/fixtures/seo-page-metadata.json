@@ -2,14 +2,14 @@
   "keyword": {
     "metadataBase": "https://example.com/",
     "title": "AI 연기 코칭 — 연기 영상 올리면 질문으로 돌아오는 연기 연습",
-    "description": "AI 연기 코칭이 무엇인지, 혼자 하는 연기 연습에 어떻게 쓰는지 정리했어요. Acttub은 연기 영상에서 확인한 관찰을 근거로 한 번에 하나씩 질문하고, 답을 모아 연습 노트로 남겨요. iOS·Android·웹 무료.",
+    "description": "AI 연기 코칭이 무엇인지, 혼자 하는 연기 연습에 어떻게 쓰는지 정리했어요. Acttub은 연기 영상에서 확인한 관찰을 근거로 한 번에 하나씩 질문하고, 답을 모아 연습 노트로 남겨요. iPhone과 Android 앱에서 쓸 수 있어요.",
     "openGraph": {
       "siteName": "Acttub",
       "locale": "ko_KR",
       "type": "article",
       "url": "https://example.com/ai-acting-coaching",
       "title": "AI 연기 코칭 — 연기 영상 올리면 질문으로 돌아오는 연기 연습 | Acttub",
-      "description": "AI 연기 코칭이 무엇인지, 혼자 하는 연기 연습에 어떻게 쓰는지 정리했어요. Acttub은 연기 영상에서 확인한 관찰을 근거로 한 번에 하나씩 질문하고, 답을 모아 연습 노트로 남겨요. iOS·Android·웹 무료."
+      "description": "AI 연기 코칭이 무엇인지, 혼자 하는 연기 연습에 어떻게 쓰는지 정리했어요. Acttub은 연기 영상에서 확인한 관찰을 근거로 한 번에 하나씩 질문하고, 답을 모아 연습 노트로 남겨요. iPhone과 Android 앱에서 쓸 수 있어요."
     },
     "twitter": {
       "card": "summary_large_image"

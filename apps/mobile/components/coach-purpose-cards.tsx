@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { formatClipDuration } from '@/lib/archive-format';
 import { translate as t } from '@/lib/i18n';
 import type { CoachPurpose } from '@/lib/practice/types';
 
@@ -17,8 +18,6 @@ const LABEL: Record<'evaluate' | 'stuck', Record<CardKey, string>> = {
   evaluate: { good: 'coach.purposeGood', issue: 'coach.purposeIssue', next: 'coach.purposeNext' },
   stuck: { good: 'coach.purposeStuckGood', issue: 'coach.purposeStuckIssue', next: 'coach.purposeStuckNext' },
 };
-
-const clock = (at: number) => `${Math.floor(at / 60)}:${String(at % 60).padStart(2, '0')}`;
 
 /** 서버가 준 최신 카드만 그린다. 영상 없는 회차에는 시간 이동을 제공하지 않는다. */
 export function CoachPurposeCards({ purpose, hasVideo, onSeek }: {
@@ -47,7 +46,7 @@ export function CoachPurposeCards({ purpose, hasVideo, onSeek }: {
             <View style={[styles.dot, { backgroundColor: DOT[key] }]} />
             <Text style={styles.label} testID="coach-purpose-label">{t(LABEL[kind][key])}</Text>
             {hasVideo && item.at != null ? <Pressable style={styles.time} accessibilityRole="button" hitSlop={8} onPress={() => onSeek(item.at!)}>
-              <Text style={styles.timeText}>{`▷ ${clock(item.at)}`}</Text>
+              <Text style={styles.timeText}>{`▷ ${formatClipDuration(item.at)}`}</Text>
             </Pressable> : null}
           </View>
           <Text style={styles.value}>{item.text}</Text>

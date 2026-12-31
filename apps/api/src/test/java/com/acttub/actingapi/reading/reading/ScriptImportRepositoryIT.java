@@ -16,40 +16,35 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.ScriptImportRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptImportRepository.Completion;
-import com.acttub.actingapi.reading.reading.app.ScriptImportRepository.ImportView;
-import com.acttub.actingapi.reading.reading.app.ScriptImportRepository.Material;
-import com.acttub.actingapi.reading.reading.app.ScriptImportRepository.Outcome;
-import com.acttub.actingapi.reading.reading.app.ScriptImportRepository.Requested;
-import com.acttub.actingapi.reading.reading.app.ScriptImportRepository.Submission;
-import com.acttub.actingapi.reading.reading.app.ScriptRepository;
-import com.acttub.actingapi.reading.reading.domain.ScriptDraft;
-import com.acttub.actingapi.reading.reading.domain.ScriptRules;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
+import com.acttub.actingapi.platform.schema.CharacterAgeBand;
+import com.acttub.actingapi.platform.schema.CharacterGender;
 import com.acttub.actingapi.platform.schema.ScriptImportFailure;
+import com.acttub.actingapi.reading.reading.ScriptImports.Cast;
+import com.acttub.actingapi.reading.reading.ScriptImports.ImportView;
+import com.acttub.actingapi.reading.reading.ScriptImports.Limits;
+import com.acttub.actingapi.reading.reading.ScriptImports.Outcome;
+import com.acttub.actingapi.reading.reading.ScriptImports.Requested;
+import com.acttub.actingapi.reading.reading.ScriptImports.Submission;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * 대본 나누기 요청 저장소가 내는 결과·잠금·경합·문장을 고정한다. 접수에서 나누기·실패·다시 쓰기까지의 HTTP 흐름과 모델 호출은
- * {@link ReadingImportIT} 가 본다. 여기서는 저장소 한 번의 부름이 적는 칸 전체, 접수 판정의 순서(재전송 → 같은 글 → 진행 중 →
- * 대본 수 → 하루 한도), 다시 쓰는 대본을 고르는 조건, 진행률이 뒤로 가지 않는 것, 완료·실패가 요청과 원본 파일에 남기는 것,
- * 사람 행의 잠금과 겹친 접수, 요청 하나가 보내는 문장을 본다 — 접수와 상태 읽기는 요청이 많은 경로다. *
- * <p>저장소를 네이티브 SQL 에서 JPA 로 옮길 때 문장 테스트 한 곳만 달라졌다 — 실패를 적는 {@code UPDATE … RETURNING} 을
- * UPDATE 뒤 다시 읽기로 나눠 워커가 실패를 적을 때 문장이 하나 늘었다. 접수·상태 읽기·진행의 문장 수는 그대로이고 결과·잠금·
- * 경합 테스트는 고치지 않았다.
+ * 대본 나누기 요청 저장소가 내는 결과·잠금·경합·문장을 고정한다. HTTP 흐름과 모델 호출은 {@link ReadingImportIT} 가 본다. 여기서는 저장소
+ * 한 번의 부름이 적는 칸 전체, 판정의 순서(재전송 → 같은 글 → 대본 수 → 하루 한도 → 저장한 대본의 요청 번호), 나누지 못한 요청이 남기는 것, 성별을 채우는 것과
+ * 물을 것이 없는 작업을 닫는 것, 사람 행의 잠금과 겹친 저장, 요청 하나가 보내는 문장을 본다.
  */
 class ScriptImportRepositoryIT extends ReadingRepositoryFixture {
 
     private static final String HASH = "a".repeat(64);
     private static final String FINGERPRINT = "f".repeat(64);
     private static final Duration LEASE = Duration.ofMinutes(5);
+    private static final Limits LIMITS = new Limits(10, 5);
 
     @Autowired
-    ScriptImportRepository imports;
+    ScriptImports imports;
 
     @Autowired
     AiJobLedger ledger;
@@ -62,277 +57,236 @@ class ScriptImportRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("request: 새 글이면 나누기 작업과 요청을 한 쌍으로 넣는다 — 작업은 pending·시도 0 으로 요청을 가리키고, 요청은 넘긴 값과 줄 수 0 으로 작업을 가리킨다. 시각은 마이크로초로 반올림한다")
-    void requestAcceptsANewText() {
+    @DisplayName("start·finish: 나눈 대본과 성별을 물을 작업을 함께 만들어 요청에 적는다 — 작업은 pending·시도 0 으로 요청을 가리키고, 요청은 대본과 작업을 가리키며 원문은 남기지 않는다. 원본 파일은 대본에 잇고 뽑은 글을 비운다")
+    void saveCreatesTheScriptTheRequestAndTheJob() {
         UUID request = UUID.randomUUID();
         UUID upload = upload(owner, "scripts/a.pdf", "대본.pdf");
+        jdbc.update("UPDATE script_uploads SET raw_text='뽑은 글' WHERE id=?", upload);
 
-        Requested accepted = imports.request(owner, request, FINGERPRINT,
-                new Submission("제목", "원문", HASH, "file", false, true, upload), null, 10, 5, now.plusNanos(123_456_789));
+        Requested saved = save(owner, request, FINGERPRINT, new Submission("제목", HASH, "file", false, true, upload, false),
+                split(), LIMITS, now.plusNanos(123_456_789));
 
-        assertThat(accepted.outcome()).isEqualTo(Outcome.ACCEPTED);
-        assertThat(accepted.duplicateScriptId()).isNull();
-        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM script_imports WHERE id=?", accepted.importId());
+        assertThat(saved.outcome()).isEqualTo(Outcome.ACCEPTED);
+        assertThat(saved.duplicateScriptId()).isNull();
+        UUID script = jdbc.queryForObject("SELECT id FROM scripts", UUID.class);
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM script_imports WHERE id=?", saved.importId());
         assertThat(row).containsEntry("user_id", owner).containsEntry("request_id", request)
                 .containsEntry("request_fingerprint", FINGERPRINT).containsEntry("title", "제목").containsEntry("source", "file")
-                .containsEntry("raw_text", "원문").containsEntry("raw_hash", HASH).containsEntry("script_id", null)
+                .containsEntry("raw_text", "").containsEntry("raw_hash", HASH).containsEntry("script_id", script)
                 .containsEntry("failure", null).containsEntry("skip_script_check", true).containsEntry("upload_id", upload)
-                .containsEntry("done_lines", 0).containsEntry("total_lines", 0).containsEntry("progress_percent", 0);
+                .containsEntry("done_lines", 2).containsEntry("total_lines", 2);
         Instant stamp = now.plus(123_457, ChronoUnit.MICROS);
         assertThat(instant("SELECT created_at FROM script_imports")).isEqualTo(stamp);
         assertThat(instant("SELECT updated_at FROM script_imports")).isEqualTo(stamp);
         assertThat(jdbc.queryForMap("SELECT id,user_id,kind,target_id,request_id,request_fingerprint,status,attempt_count FROM ai_jobs"))
                 .containsEntry("id", row.get("job_id")).containsEntry("user_id", owner).containsEntry("kind", "script_split")
-                .containsEntry("target_id", accepted.importId()).containsEntry("request_id", request)
+                .containsEntry("target_id", saved.importId()).containsEntry("request_id", request)
                 .containsEntry("request_fingerprint", FINGERPRINT).containsEntry("status", "pending")
                 .containsEntry("attempt_count", 0);
-        assertThat(instant("SELECT created_at FROM ai_jobs")).isEqualTo(stamp);
-        assertThat(jdbc.queryForObject("SELECT script_id FROM script_uploads WHERE id=?", UUID.class, upload))
-                .as("나누기 전에는 원본 파일을 잇지 않는다").isNull();
+        assertThat(jdbc.queryForMap("SELECT script_id,raw_text FROM script_uploads WHERE id=?", upload))
+                .containsEntry("script_id", script).containsEntry("raw_text", null);
+        assertThat(imports.find(owner, saved.importId())).isEqualTo(new ImportView(saved.importId(), "succeeded", 2, 2, 100, script, null));
     }
 
     @Test
-    @DisplayName("request: 같은 요청 id 는 지문이 같으면 REPLAYED 로 그 요청을, 다르면 FINGERPRINT_MISMATCH 를 낸다. 재전송은 다른 판정보다 먼저다")
-    void requestReplaysTheSameRequest() {
-        UUID request = UUID.randomUUID();
-        Requested accepted = imports.request(owner, request, FINGERPRINT, text("원문", HASH), null, 10, 5, now);
+    @DisplayName("start·finish: 예시 대본은 성별을 물을 작업을 만들지 않고 하루 한도에도 걸리거나 세지 않는다")
+    void saveOfTheSampleHasNoJob() {
+        Submission sample = new Submission("제목", HASH, "sample", false, false, null, true);
+        Requested saved = save(owner, UUID.randomUUID(), FINGERPRINT, sample, split(), new Limits(10, 0), now);
 
-        assertThat(imports.request(owner, request, FINGERPRINT, text("원문", HASH), null, 0, 0, now))
-                .as("한도가 0 이어도 재전송이 먼저다").isEqualTo(new Requested(accepted.importId(), null, Outcome.REPLAYED));
-        assertThat(imports.request(owner, request, "e".repeat(64), text("원문", HASH), null, 10, 5, now))
-                .isEqualTo(new Requested(null, null, Outcome.FINGERPRINT_MISMATCH));
+        assertThat(saved.outcome()).isEqualTo(Outcome.ACCEPTED);
+        assertThat(jdbc.queryForObject("SELECT job_id FROM script_imports", UUID.class)).isNull();
+        assertThat(count("ai_jobs")).isZero();
+        assertThat(imports.start(owner, UUID.randomUUID(), FINGERPRINT, text("b".repeat(64)), new Limits(10, 1), now).outcome())
+                .isEqualTo(Outcome.ACCEPTED);
+    }
+
+    @Test
+    @DisplayName("finish: 나누지 못한 글은 까닭만 남긴다 — 대본도 작업도 없다. 원본 파일 탓(대본 아님·배역 없음·깨짐)이면 그 파일에도 남기고, 대본 한도는 파일에 적지 않는다")
+    void saveOfAFailureRecordsTheReason() {
+        UUID kept = upload(owner, "scripts/a.pdf", "대본.pdf");
+        UUID dropped = upload(owner, "scripts/b.pdf", "긴 대본.pdf");
+        Requested failed = save(owner, UUID.randomUUID(), FINGERPRINT, new Submission(null, HASH, "file", false, false, kept, false),
+                new ScriptSplit.Result(null, ScriptImportFailure.NOT_SCRIPT), LIMITS, now);
+        save(owner, UUID.randomUUID(), FINGERPRINT, new Submission(null, HASH, "file", false, false, dropped, false),
+                new ScriptSplit.Result(null, ScriptImportFailure.SCRIPT_TOO_LONG), LIMITS, now);
+
+        assertThat(failed.outcome()).isEqualTo(Outcome.ACCEPTED);
+        assertThat(imports.find(owner, failed.importId()))
+                .isEqualTo(new ImportView(failed.importId(), "failed", 0, 0, 0, null, ScriptImportFailure.NOT_SCRIPT));
+        assertThat(count("scripts")).isZero();
+        assertThat(count("ai_jobs")).isZero();
+        assertThat(jdbc.queryForObject("SELECT failure FROM script_uploads WHERE id=?", String.class, kept)).isEqualTo("not_script");
+        assertThat(jdbc.queryForObject("SELECT failure FROM script_uploads WHERE id=?", String.class, dropped)).isNull();
+    }
+
+    @Test
+    @DisplayName("start: 같은 요청 id 는 지문이 같으면 REPLAYED 로 그 요청을, 다르면 FINGERPRINT_MISMATCH 를 낸다. 재전송은 다른 판정보다 먼저다. 같은 요청 id 로 저장된 다른 대본이 있어도 FINGERPRINT_MISMATCH 이고 요청을 만들지 않는다")
+    void theSameRequestIsReplayed() {
+        UUID request = UUID.randomUUID();
+        Requested saved = save(owner, request, HASH, now);
+
+        Requested replayed = new Requested(saved.importId(), null, Outcome.REPLAYED);
+        assertThat(imports.start(owner, request, FINGERPRINT, text(HASH), new Limits(0, 0), now)).as("한도가 0 이어도 재전송이 먼저다").isEqualTo(replayed);
+        assertThat(save(owner, request, FINGERPRINT, text(HASH), split(), new Limits(0, 0), now)).isEqualTo(replayed);
+        Requested mismatch = new Requested(null, null, Outcome.FINGERPRINT_MISMATCH);
+        assertThat(imports.start(owner, request, "e".repeat(64), text(HASH), LIMITS, now)).isEqualTo(mismatch);
+        assertThat(save(owner, request, "e".repeat(64), text(HASH), split(), LIMITS, now)).isEqualTo(mismatch);
+
+        UUID direct = UUID.randomUUID();
+        UUID script = scriptWithHash(owner, "b".repeat(64), now);
+        jdbc.update("UPDATE scripts SET request_id=? WHERE id=?", direct, script);
+        assertThat(imports.start(owner, direct, FINGERPRINT, text("c".repeat(64)), LIMITS, now)).isEqualTo(mismatch);
         assertThat(count("script_imports")).isEqualTo(1);
         assertThat(count("ai_jobs")).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("request: 같은 글의 내 대본이 있으면 DUPLICATE 로 가장 먼저 만든 대본을, 같은 글이 나누는 중이면 IN_FLIGHT 로 그 요청을 낸다. 겹쳐 올리기를 허락하면 둘 다 건너뛴다")
-    void requestFindsTheSameTextFirst() {
-        Requested inFlight = imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now);
+    @DisplayName("start: 요청은 failed 로 생겨 바로 하루 한도에 센다 — 나누는 도중에 끝을 적지 못해도 센 것이 남고 앱이 기다리지 않는다")
+    void aStartedSplitCounts() {
+        Requested started = imports.start(owner, UUID.randomUUID(), FINGERPRINT, text(HASH), new Limits(10, 1), now);
 
-        assertThat(imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now))
-                .isEqualTo(new Requested(inFlight.importId(), null, Outcome.IN_FLIGHT));
-        assertThat(imports.request(member(), UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now).outcome())
-                .as("남의 진행 중 요청").isEqualTo(Outcome.ACCEPTED);
-        assertThat(imports.request(owner, UUID.randomUUID(), FINGERPRINT,
-                new Submission(null, "원문", HASH, "paste", true, false, null), null, 10, 5, now).outcome())
-                .as("겹쳐 올리기 허락").isEqualTo(Outcome.ACCEPTED);
-
-        jdbc.update("UPDATE ai_jobs SET status='failed' WHERE user_id=?", owner);
-        UUID later = scriptWithHash(owner, HASH, now.plusSeconds(10));
-        UUID earlier = scriptWithHash(owner, HASH, now);
-        assertThat(imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now))
-                .isEqualTo(new Requested(null, earlier, Outcome.DUPLICATE));
-        assertThat(later).isNotEqualTo(earlier);
+        assertThat(started.outcome()).isEqualTo(Outcome.ACCEPTED);
+        assertThat(imports.find(owner, started.importId()))
+                .isEqualTo(new ImportView(started.importId(), "failed", 0, 0, 0, null, ScriptImportFailure.FAILED));
+        assertThat(imports.start(owner, UUID.randomUUID(), FINGERPRINT, text("b".repeat(64)), new Limits(10, 1), now).outcome())
+                .isEqualTo(Outcome.OVER_DAILY_LIMIT);
     }
 
     @Test
-    @DisplayName("request: 대본 수가 한도에 닿았으면 OVER_SCRIPT_LIMIT, 오늘(한국 자정부터) 넣은 나누기 작업이 한도에 닿았으면 OVER_DAILY_LIMIT 이고 아무것도 넣지 않는다")
-    void requestEnforcesTheLimits() {
-        scriptWithHash(owner, "b".repeat(64), now);
-        assertThat(imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 1, 5, now))
+    @DisplayName("finish: 나누는 사이 같은 글의 대본이 생겼거나 대본 수가 한도에 닿았으면 그 답을 내고 대본을 만들지 않는다. 요청은 failed 로 남는다")
+    void finishLooksAgain() {
+        UUID request = UUID.randomUUID();
+        UUID started = imports.start(owner, request, FINGERPRINT, text(HASH), LIMITS, now).importId();
+        UUID meanwhile = scriptWithHash(owner, HASH, now);
+
+        assertThat(imports.finish(owner, request, started, FINGERPRINT, text(HASH), split(), LIMITS, now))
+                .isEqualTo(new Requested(null, meanwhile, Outcome.DUPLICATE));
+        assertThat(imports.finish(owner, request, started, FINGERPRINT, text("b".repeat(64)), split(), new Limits(1, 5), now))
                 .isEqualTo(new Requested(null, null, Outcome.OVER_SCRIPT_LIMIT));
-
-        Instant seoulMidnight = Instant.parse("2026-11-24T15:00:00Z");
-        imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("어제 글", "c".repeat(64)), null, 10, 5, seoulMidnight.minusSeconds(1));
-        imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("오늘 글", "d".repeat(64)), null, 10, 5, seoulMidnight);
-        assertThat(imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 1, now))
-                .as("자정에 넣은 것부터 오늘이다").isEqualTo(new Requested(null, null, Outcome.OVER_DAILY_LIMIT));
-        assertThat(imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 2, now).outcome())
-                .isEqualTo(Outcome.ACCEPTED);
-        assertThat(count("script_imports")).isEqualTo(3);
-    }
-
-    @Test
-    @DisplayName("request: 초안을 함께 넘기면(예시) 작업 없이 바로 대본을 만들고 요청을 그 대본에 잇는다 — 줄 수를 다 한 것으로 적고 원본 파일도 잇는다")
-    void requestWithADraftSavesTheScriptAtOnce() {
-        UUID upload = upload(owner, "scripts/a.pdf", "대본.pdf");
-        jdbc.update("UPDATE script_uploads SET raw_text='뽑은 글' WHERE id=?", upload);
-
-        Requested saved = imports.request(owner, UUID.randomUUID(), FINGERPRINT,
-                new Submission("제목", "원문", HASH, "sample", false, false, upload), draft("제목", "원문"), 10, 0, now);
-
-        assertThat(saved.outcome()).isEqualTo(Outcome.ACCEPTED);
-        UUID script = jdbc.queryForObject("SELECT id FROM scripts", UUID.class);
-        assertThat(jdbc.queryForMap("SELECT job_id,script_id,done_lines,total_lines FROM script_imports"))
-                .containsEntry("job_id", null).containsEntry("script_id", script).containsEntry("done_lines", 2)
-                .containsEntry("total_lines", 2);
+        assertThat(count("scripts")).isEqualTo(1);
         assertThat(count("ai_jobs")).isZero();
-        assertThat(jdbc.queryForMap("SELECT script_id,raw_text FROM script_uploads WHERE id=?", upload))
-                .containsEntry("script_id", script).containsEntry("raw_text", null);
-        assertThat(imports.find(owner, saved.importId()))
-                .isEqualTo(new ImportView(saved.importId(), "succeeded", 2, 2, 100, script, null));
+        assertThat(imports.find(owner, started).status()).isEqualTo("failed");
     }
 
     @Test
-    @DisplayName("request: 다른 사람이 같은 글로 서버에서 나눠 두고 고치지 않은 최근 대본이 있으면 그 배역과 줄로 바로 만든다(REUSED). 고친 대본·기한이 지난 대본·내 대본·기기가 나눈 대본은 쓰지 않는다")
-    void requestReusesAnUntouchedSplitOfTheSameText() {
-        UUID other = member();
-        UUID source = splitScript(other, HASH, now.minusSeconds(3600));
+    @DisplayName("start: 같은 글의 내 대본이 있으면 DUPLICATE 로 가장 먼저 만든 대본을 낸다. 겹쳐 올리기를 허락하면 건너뛰고, 남의 대본은 보지 않는다")
+    void theSameTextIsADuplicate() {
+        scriptWithHash(owner, HASH, now.plusSeconds(10));
+        UUID earlier = scriptWithHash(owner, HASH, now);
+        Requested duplicate = new Requested(null, earlier, Outcome.DUPLICATE);
 
-        Requested reused = imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("내 원문", HASH), null, 10, 0, now);
-
-        assertThat(reused.outcome()).isEqualTo(Outcome.REUSED);
-        UUID mine = jdbc.queryForObject("SELECT id FROM scripts WHERE user_id=?", UUID.class, owner);
-        assertThat(jdbc.queryForMap("SELECT raw_text,source FROM scripts WHERE id=?", mine))
-                .containsEntry("raw_text", "내 원문").containsEntry("source", "paste");
-        assertThat(jdbc.queryForList("SELECT name FROM script_characters WHERE script_id=? ORDER BY sort_order", String.class, mine))
-                .containsExactly("니나", "코스챠", "니나·코스챠");
-        assertThat(jdbc.queryForList("SELECT kind||':'||text FROM script_lines WHERE script_id=? ORDER BY ordinal", String.class, mine))
-                .containsExactly("scene:호숫가", "dialogue:안녕", "dialogue:함께");
-        assertThat(jdbc.queryForObject("""
-                SELECT (SELECT string_agg(m.name,',' ORDER BY m.sort_order) FROM script_characters m WHERE m.id=ANY(c.member_ids))
-                FROM script_characters c WHERE c.script_id=? AND c.member_ids IS NOT NULL
-                """, String.class, mine)).as("묶음 배역의 멤버도 새 대본의 배역을 가리킨다").isEqualTo("니나,코스챠");
-        assertThat(jdbc.queryForMap("SELECT job_id,script_id,done_lines,total_lines FROM script_imports WHERE user_id=?", owner))
-                .containsEntry("job_id", null).containsEntry("script_id", mine).containsEntry("done_lines", 3)
-                .containsEntry("total_lines", 3);
-        assertThat(source).isNotEqualTo(mine);
-
-        for (String spoil : List.of(
-                "UPDATE scripts SET updated_at=created_at + interval '1 second' WHERE id=?",
-                "UPDATE scripts SET created_at=now() - interval '31 days', updated_at=now() - interval '31 days' WHERE id=?",
-                "UPDATE scripts SET source='sample' WHERE id=?",
-                "DELETE FROM script_imports WHERE script_id=?")) {
-            UUID asker = member();
-            UUID origin = splitScript(member(), "e".repeat(64), now.minusSeconds(3600));
-            jdbc.update(spoil.replace("now()", "'" + utc(now) + "'::timestamptz"), origin);
-            assertThat(imports.request(asker, UUID.randomUUID(), FINGERPRINT, text("원문", "e".repeat(64)), null, 10, 5, now).outcome())
-                    .as(spoil).isEqualTo(Outcome.ACCEPTED);
-            jdbc.update("DELETE FROM script_imports WHERE script_id=?", origin);
-            jdbc.update("UPDATE scripts SET raw_hash=NULL WHERE id=?", origin);
-        }
+        assertThat(imports.start(owner, UUID.randomUUID(), FINGERPRINT, text(HASH), LIMITS, now)).isEqualTo(duplicate);
+        assertThat(save(owner, UUID.randomUUID(), HASH, now)).isEqualTo(duplicate);
+        assertThat(imports.start(member(), UUID.randomUUID(), FINGERPRINT, text(HASH), LIMITS, now).outcome()).isEqualTo(Outcome.ACCEPTED);
+        assertThat(save(owner, UUID.randomUUID(), FINGERPRINT, new Submission(null, HASH, "paste", true, false, null, false),
+                split(), LIMITS, now).outcome()).isEqualTo(Outcome.ACCEPTED);
     }
 
     @Test
-    @DisplayName("find: 내 요청의 상태를 낸다 — 작업이 기다리면 pending, 도는 중이면 running, 대본이 이어지면 succeeded·100, 실패 이유가 있거나 작업만 닫혔으면 failed 다. 남의 요청·없는 요청은 null 이다")
+    @DisplayName("start: 대본 수가 한도에 닿았으면 OVER_SCRIPT_LIMIT, 오늘(한국 자정부터) 나눈 글이 한도에 닿았으면 OVER_DAILY_LIMIT 이고 아무것도 넣지 않는다 — 나누지 못한 글도 세고, 대본을 지워도 센 것은 남는다")
+    void theLimitsAreEnforced() {
+        Instant seoulMidnight = Instant.parse("2026-11-24T15:00:00Z");
+        save(owner, UUID.randomUUID(), "c".repeat(64), seoulMidnight.minusSeconds(1));
+        save(owner, UUID.randomUUID(), "d".repeat(64), seoulMidnight);
+        save(owner, UUID.randomUUID(), FINGERPRINT, text("e".repeat(64)), new ScriptSplit.Result(null, ScriptImportFailure.FAILED), LIMITS, now);
+
+        Requested full = new Requested(null, null, Outcome.OVER_SCRIPT_LIMIT);
+        assertThat(imports.start(owner, UUID.randomUUID(), FINGERPRINT, text(HASH), new Limits(2, 5), now)).isEqualTo(full);
+        assertThat(save(owner, UUID.randomUUID(), FINGERPRINT, text(HASH), split(), new Limits(2, 5), now)).isEqualTo(full);
+        jdbc.update("DELETE FROM scripts");
+        Requested daily = new Requested(null, null, Outcome.OVER_DAILY_LIMIT);
+        assertThat(imports.start(owner, UUID.randomUUID(), FINGERPRINT, text(HASH), new Limits(10, 2), now)).isEqualTo(daily);
+        assertThat(save(owner, UUID.randomUUID(), FINGERPRINT, text(HASH), split(), new Limits(10, 2), now)).isEqualTo(daily);
+        assertThat(count("script_imports")).isEqualTo(3);
+        assertThat(count("scripts")).isZero();
+        assertThat(save(owner, UUID.randomUUID(), FINGERPRINT, text(HASH), split(), new Limits(10, 3), now).outcome()).isEqualTo(Outcome.ACCEPTED);
+    }
+
+    @Test
+    @DisplayName("find: 접수만 하던 서버가 남긴 요청은 작업의 상태를 낸다 — 기다리면 pending, 도는 중이면 running, 작업만 닫혔으면 failed 다. 남의 요청·없는 요청은 null 이다")
     void findReadsTheStatus() {
-        UUID id = imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now).importId();
+        UUID id = leftByTheOldServer(owner);
 
         assertThat(imports.find(owner, id)).isEqualTo(new ImportView(id, "pending", 0, 0, 0, null, null));
         assertThat(imports.find(member(), id)).isNull();
         assertThat(imports.find(owner, UUID.randomUUID())).isNull();
 
         jdbc.update("UPDATE ai_jobs SET status='running'");
-        imports.progress(id, 3, 10);
-        imports.percent(id, 40);
-        assertThat(imports.find(owner, id)).isEqualTo(new ImportView(id, "running", 3, 10, 40, null, null));
-
+        assertThat(imports.find(owner, id).status()).isEqualTo("running");
         jdbc.update("UPDATE ai_jobs SET status='failed'");
         assertThat(imports.find(owner, id)).as("작업만 닫혔다")
-                .isEqualTo(new ImportView(id, "failed", 3, 10, 40, null, ScriptImportFailure.FAILED));
+                .isEqualTo(new ImportView(id, "failed", 0, 0, 0, null, ScriptImportFailure.FAILED));
         jdbc.update("UPDATE script_imports SET failure='not_script'");
         assertThat(imports.find(owner, id).failure()).isEqualTo(ScriptImportFailure.NOT_SCRIPT);
     }
 
     @Test
-    @DisplayName("progress·percent: 끝나지 않은 요청에만 적는다. 진행률은 99 까지만 오르고 뒤로 가지 않는다. 고친 시각은 DB 의 지금이다")
-    void progressAndPercentMoveForwardOnly() {
-        UUID id = imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now).importId();
-
-        imports.progress(id, 2, 8);
-        imports.percent(id, 50);
-        imports.percent(id, 30);
-        assertThat(jdbc.queryForMap("SELECT done_lines,total_lines,progress_percent FROM script_imports"))
-                .containsEntry("done_lines", 2).containsEntry("total_lines", 8).containsEntry("progress_percent", 50);
-        assertThat(jdbc.queryForObject("SELECT updated_at > ? FROM script_imports", Boolean.class, utc(now.plusSeconds(1))))
-                .as("넘긴 시각이 아니라 DB 의 지금").isTrue();
-        imports.percent(id, 150);
-        assertThat(jdbc.queryForObject("SELECT progress_percent FROM script_imports", Integer.class)).isEqualTo(99);
-
-        jdbc.update("UPDATE script_imports SET failure='failed'");
-        imports.progress(id, 8, 8);
-        imports.percent(id, 99);
-        assertThat(jdbc.queryForMap("SELECT done_lines,progress_percent FROM script_imports"))
-                .as("끝난 요청은 그대로다").containsEntry("done_lines", 2).containsEntry("progress_percent", 99);
-    }
-
-    @Test
-    @DisplayName("material·complete: 집은 작업의 요청 재료를 내고, 나눈 초안으로 대본을 만들어 요청과 원본 파일에 잇고 작업을 닫는다 — 요청의 원문은 비우고 줄 수를 다 한 것으로 적는다")
-    void completeSavesTheScriptAndClosesTheJob() {
-        UUID upload = upload(owner, "scripts/a.pdf", "대본.pdf");
-        UUID request = UUID.randomUUID();
-        UUID id = imports.request(owner, request, FINGERPRINT,
-                new Submission("제목", "원문", HASH, "file", false, true, upload), null, 10, 5, now).importId();
+    @DisplayName("cast·fillTraits: 저장된 배역과 줄을 배역 차례대로 내고, 답한 배역의 빈 칸만 채우고 작업을 성공으로 닫는다. 다른 작업·지운 대본·닫힌 계정은 null 이다")
+    void theGendersAreFilled() {
+        UUID id = save(owner, UUID.randomUUID(), HASH, now).importId();
         UUID token = UUID.randomUUID();
         AiJobLedger.Claimed job = ledger.claimNext("script_split", token, LEASE, now.plusSeconds(1), true);
-        imports.progress(id, 1, 2);
 
-        assertThat(imports.material(job.id(), id))
-                .isEqualTo(new Material(owner, true, request, FINGERPRINT, "제목", "원문", "file", true, "대본.pdf"));
-        assertThat(imports.material(UUID.randomUUID(), id)).as("다른 작업").isNull();
+        Cast cast = imports.cast(job.id(), id);
+        assertThat(cast.characterIds()).isEqualTo(jdbc.queryForList("SELECT id FROM script_characters ORDER BY sort_order", UUID.class));
+        assertThat(cast.draft().characterNames()).containsExactly("니나", "보리스");
+        assertThat(cast.draft().lines()).containsExactly(new ScriptDraft.Line(1, "dialogue", 0, "안녕"), new ScriptDraft.Line(2, "dialogue", 1, "잘 가"));
+        assertThat(cast.draft().characterTraits()).containsOnly(CharacterTraits.UNKNOWN);
+        assertThat(imports.cast(UUID.randomUUID(), id)).as("다른 작업").isNull();
 
-        assertThat(imports.complete(job.id(), token, id, draft("제목", "원문"), now.plusSeconds(5).plusNanos(1_500)))
-                .isEqualTo(Completion.SAVED);
-
-        UUID script = jdbc.queryForObject("SELECT id FROM scripts", UUID.class);
-        assertThat(jdbc.queryForMap("SELECT script_id,done_lines,total_lines,raw_text,failure FROM script_imports"))
-                .containsEntry("script_id", script).containsEntry("done_lines", 2).containsEntry("total_lines", 2)
-                .containsEntry("raw_text", "").containsEntry("failure", null);
-        assertThat(instant("SELECT updated_at FROM script_imports")).isEqualTo(now.plusSeconds(5).plus(2, ChronoUnit.MICROS));
-        assertThat(jdbc.queryForMap("SELECT script_id,raw_text FROM script_uploads WHERE id=?", upload))
-                .containsEntry("script_id", script).containsEntry("raw_text", null);
-        assertThat(instant("SELECT updated_at FROM script_uploads WHERE id=?", upload))
-                .isEqualTo(now.plusSeconds(5).plus(2, ChronoUnit.MICROS));
+        jdbc.update("UPDATE script_characters SET age_band='adult' WHERE name='니나'");
+        imports.fillTraits(job.id(), token, owner, Map.of(cast.characterIds().getFirst(),
+                new CharacterTraits(CharacterGender.FEMALE, CharacterAgeBand.YOUNG)), now.plusSeconds(2));
+        assertThat(jdbc.queryForList("SELECT concat_ws('|',name,coalesce(gender,'-'),coalesce(age_band,'-')) FROM script_characters ORDER BY sort_order", String.class))
+                .containsExactly("니나|f|adult", "보리스|-|-");
         assertThat(jdbc.queryForObject("SELECT status FROM ai_jobs", String.class)).isEqualTo("succeeded");
-        assertThat(imports.material(job.id(), id)).as("끝난 요청은 재료가 없다").isNull();
-    }
-
-    @Test
-    @DisplayName("complete: 요청이 이미 끝났거나 주인이 활성이 아니면 CANCELLED 로 작업만 닫고 대본을 만들지 않는다. 대본 수 한도에 걸리면 SCRIPT_LIMIT 이고 작업은 그대로다")
-    void completeCancelsOrHitsTheLimit() {
-        UUID id = imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now).importId();
-        UUID token = UUID.randomUUID();
-        AiJobLedger.Claimed job = ledger.claimNext("script_split", token, LEASE, now.plusSeconds(1), true);
-
-        for (int i = 0; i < ScriptRules.scriptLimit(true); i++) {
-            scriptWithHash(owner, "%064d".formatted(i), now);
-        }
-        assertThat(imports.complete(job.id(), token, id, draft("제목", "원문"), now)).as("게스트의 대본 수 한도").isEqualTo(Completion.SCRIPT_LIMIT);
-        assertThat(jdbc.queryForObject("SELECT status FROM ai_jobs", String.class)).isEqualTo("running");
 
         jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", owner);
-        assertThat(imports.complete(job.id(), token, id, draft("제목", "원문"), now)).isEqualTo(Completion.CANCELLED);
-        assertThat(jdbc.queryForMap("SELECT status,failure_reason FROM ai_jobs"))
-                .containsEntry("status", "failed").containsEntry("failure_reason", "cancelled");
-        assertThat(jdbc.queryForObject("SELECT script_id FROM script_imports", UUID.class)).isNull();
-        assertThat(count("scripts")).isEqualTo(ScriptRules.scriptLimit(true));
+        assertThat(imports.cast(job.id(), id)).as("닫힌 계정").isNull();
+        jdbc.update("UPDATE users SET status='active' WHERE id=?", owner);
+        jdbc.update("DELETE FROM scripts");
+        assertThat(imports.cast(job.id(), id)).as("지운 대본").isNull();
     }
 
     @Test
-    @DisplayName("fail: 요청에 실패 이유를 적고 원문을 비우고 작업을 닫는다. 원본 파일을 남기기로 했으면 그 파일에도 이유를 적는다. 이미 대본이 이어진 요청은 건드리지 않는다")
-    void failRecordsTheReason() {
-        UUID upload = upload(owner, "scripts/a.pdf", "대본.pdf");
-        UUID kept = imports.request(owner, UUID.randomUUID(), FINGERPRINT,
-                new Submission(null, "원문", HASH, "file", false, false, upload), null, 10, 5, now).importId();
+    @DisplayName("fillTraits: 묻는 사이 계정이 닫혔으면 채우지 않고 작업만 취소로 닫는다")
+    void aClosedAccountIsNotFilled() {
+        save(owner, UUID.randomUUID(), HASH, now);
         UUID token = UUID.randomUUID();
         AiJobLedger.Claimed job = ledger.claimNext("script_split", token, LEASE, now.plusSeconds(1), true);
+        UUID character = jdbc.queryForObject("SELECT id FROM script_characters WHERE name='니나'", UUID.class);
+        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", owner);
 
-        imports.fail(job.id(), token, kept, ScriptImportFailure.NOT_SCRIPT, true, now.plusSeconds(9));
+        imports.fillTraits(job.id(), token, owner, Map.of(character, new CharacterTraits(CharacterGender.FEMALE, null)), now);
 
-        assertThat(jdbc.queryForMap("SELECT failure,raw_text,script_id FROM script_imports WHERE id=?", kept))
-                .containsEntry("failure", "not_script").containsEntry("raw_text", "").containsEntry("script_id", null);
-        assertThat(instant("SELECT updated_at FROM script_imports WHERE id=?", kept)).isEqualTo(now.plusSeconds(9));
-        assertThat(jdbc.queryForObject("SELECT failure FROM script_uploads WHERE id=?", String.class, upload)).isEqualTo("not_script");
-        assertThat(jdbc.queryForMap("SELECT status,failure_reason FROM ai_jobs WHERE id=?", job.id()))
-                .containsEntry("status", "failed").containsEntry("failure_reason", "not_script");
-
-        UUID other = member();
-        UUID otherUpload = upload(other, "scripts/b.pdf", "둘째.pdf");
-        UUID dropped = imports.request(other, UUID.randomUUID(), FINGERPRINT,
-                new Submission(null, "원문", HASH, "file", false, false, otherUpload), null, 10, 5, now).importId();
-        UUID otherToken = UUID.randomUUID();
-        AiJobLedger.Claimed otherJob = ledger.claimNext("script_split", otherToken, LEASE, now.plusSeconds(2), true);
-        imports.fail(otherJob.id(), otherToken, dropped, ScriptImportFailure.FAILED, false, now);
-        assertThat(jdbc.queryForObject("SELECT failure FROM script_uploads WHERE id=?", String.class, otherUpload))
-                .as("남기지 않기로 한 원본 파일").isNull();
-        assertThat(jdbc.queryForObject("SELECT failure FROM script_imports WHERE id=?", String.class, dropped)).isEqualTo("failed");
+        assertThat(jdbc.queryForObject("SELECT gender FROM script_characters WHERE id=?", String.class, character)).isNull();
+        assertThat(jdbc.queryForMap("SELECT status,failure_reason FROM ai_jobs"))
+                .containsEntry("status", "failed").containsEntry("failure_reason", "cancelled");
     }
 
     @Test
-    @DisplayName("sweepExpired: 임대가 지났고 시도를 다 쓴 나누기 작업을 닫고 그 요청에 failed 를 적는다. 닫을 작업이 없으면 0 이다")
+    @DisplayName("cancel: 작업을 취소로 닫는다. 대본 없이 남은 요청에는 failed 를 적고 원문을 비우고, 대본이 있는 요청은 그대로 둔다")
+    void cancelClosesTheJob() {
+        UUID left = leftByTheOldServer(owner);
+        UUID done = save(owner, UUID.randomUUID(), HASH, now).importId();
+        for (int i = 0; i < 2; i++) {
+            UUID token = UUID.randomUUID();
+            imports.cancel(ledger.claimNext("script_split", token, LEASE, now.plusSeconds(1), true).id(), token, now.plusSeconds(9));
+        }
+
+        assertThat(jdbc.queryForMap("SELECT failure,raw_text FROM script_imports WHERE id=?", left))
+                .containsEntry("failure", "failed").containsEntry("raw_text", "");
+        assertThat(instant("SELECT updated_at FROM script_imports WHERE id=?", left)).isEqualTo(now.plusSeconds(9));
+        assertThat(imports.find(owner, done).status()).isEqualTo("succeeded");
+        assertThat(jdbc.queryForList("SELECT failure_reason FROM ai_jobs", String.class)).containsExactly("cancelled", "cancelled");
+    }
+
+    @Test
+    @DisplayName("sweepExpired: 임대가 지났고 시도를 다 쓴 작업을 닫고, 대본 없이 남은 요청에만 failed 를 적는다. 닫을 작업이 없으면 0 이다")
     void sweepExpiredClosesAbandonedRequests() {
-        UUID id = imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now).importId();
+        UUID left = leftByTheOldServer(owner);
+        UUID done = save(owner, UUID.randomUUID(), HASH, now).importId();
         assertThat(imports.sweepExpired(now.plusSeconds(1))).isZero();
 
         jdbc.update("UPDATE ai_jobs SET status='running', attempt_count=?, lease_token=gen_random_uuid(), lease_expires_at=?",
@@ -340,20 +294,20 @@ class ScriptImportRepositoryIT extends ReadingRepositoryFixture {
         assertThat(imports.sweepExpired(now.plusSeconds(59))).as("임대가 남았다").isZero();
         assertThat(imports.sweepExpired(now.plusSeconds(61))).isEqualTo(1);
 
-        assertThat(jdbc.queryForMap("SELECT failure,raw_text FROM script_imports WHERE id=?", id))
+        assertThat(jdbc.queryForMap("SELECT failure,raw_text FROM script_imports WHERE id=?", left))
                 .containsEntry("failure", "failed").containsEntry("raw_text", "");
-        assertThat(instant("SELECT updated_at FROM script_imports WHERE id=?", id)).isEqualTo(now.plusSeconds(61));
-        assertThat(jdbc.queryForObject("SELECT status FROM ai_jobs", String.class)).isEqualTo("failed");
+        assertThat(instant("SELECT updated_at FROM script_imports WHERE id=?", left)).isEqualTo(now.plusSeconds(61));
+        assertThat(imports.find(owner, done).status()).isEqualTo("succeeded");
+        assertThat(jdbc.queryForList("SELECT status FROM ai_jobs", String.class)).containsExactly("failed", "failed");
     }
 
     @Test
-    @DisplayName("request 는 사람 행을 FOR UPDATE 로 잡고 활성인지 본다 — 바깥 연결이 그 행을 FOR KEY SHARE 로 잡고 있으면 그 뒤에서 기다리고, 활성이 아니면 OwnerNotActive 를 던지고 아무것도 넣지 않는다")
-    void requestLocksTheOwner() throws Exception {
+    @DisplayName("start 와 finish 는 사람 행을 FOR UPDATE 로 잡고 활성인지 본다 — 바깥 연결이 그 행을 FOR KEY SHARE 로 잡고 있으면 그 뒤에서 기다리고, 활성이 아니면 OwnerNotActive 를 던지고 아무것도 넣지 않는다")
+    void saveLocksTheOwner() throws Exception {
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try (Connection probe = probe()) {
             run(probe, "SELECT 1 FROM users WHERE id=? FOR KEY SHARE", owner);
-            Future<Requested> blocked = pool.submit(() ->
-                    imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now));
+            Future<Requested> blocked = pool.submit(() -> save(owner, UUID.randomUUID(), HASH, now));
             String waiting = awaitWaiting("from users");
             probe.rollback();
 
@@ -363,84 +317,102 @@ class ScriptImportRepositoryIT extends ReadingRepositoryFixture {
             pool.shutdownNow();
         }
         UUID closed = member();
+        UUID request = UUID.randomUUID();
+        UUID started = imports.start(closed, request, FINGERPRINT, text(HASH), LIMITS, now).importId();
         jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", closed);
-        assertThatThrownBy(() -> imports.request(closed, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now))
-                .isInstanceOf(ScriptRepository.OwnerNotActive.class);
-        assertThat(count("script_imports")).isEqualTo(1);
+        assertThatThrownBy(() -> save(closed, UUID.randomUUID(), HASH, now)).isInstanceOf(Scripts.OwnerNotActive.class);
+        assertThatThrownBy(() -> imports.finish(closed, request, started, FINGERPRINT, text(HASH), split(), LIMITS, now))
+                .isInstanceOf(Scripts.OwnerNotActive.class);
+        assertThat(count("script_imports")).isEqualTo(2);
+        assertThat(count("scripts")).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("같은 요청 id 의 접수 둘이 겹치면 뒤의 것이 사람 행에서 앞의 커밋을 기다렸다가 REPLAYED 로 같은 요청을 낸다. 같은 글의 다른 요청이 겹치면 뒤의 것은 IN_FLIGHT 다. 요청과 작업은 하나씩이다")
-    void twoRequestsAtOnce() throws Exception {
+    @DisplayName("같은 요청 id 의 저장 둘이 겹치면 뒤의 것이 사람 행에서 앞의 커밋을 기다렸다가 REPLAYED 로 같은 요청을 낸다. 같은 글의 다른 요청이면 DUPLICATE 다. 대본과 요청과 작업은 하나씩이다")
+    void twoSavesAtOnce() throws Exception {
         UUID request = UUID.randomUUID();
+        String hash = ScriptText.hash(split().draft().rawText());
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            CountDownLatch accepted = new CountDownLatch(1);
+            CountDownLatch saved = new CountDownLatch(1);
             CountDownLatch release = new CountDownLatch(1);
             Future<Requested> first = pool.submit(() -> inTransaction(() -> {
-                Requested mine = imports.request(owner, request, FINGERPRINT, text("원문", HASH), null, 10, 5, now);
-                accepted.countDown();
+                Requested mine = save(owner, request, hash, now);
+                saved.countDown();
                 await(release);
                 return mine;
             }));
-            await(accepted);
-            Future<Requested> replay = pool.submit(() ->
-                    imports.request(owner, request, FINGERPRINT, text("원문", HASH), null, 10, 5, now));
+            await(saved);
+            Future<Requested> replay = pool.submit(() -> save(owner, request, hash, now));
             assertThat(awaitWaiting("from users")).contains("for update");
             release.countDown();
             UUID importId = first.get(20, TimeUnit.SECONDS).importId();
             assertThat(replay.get(20, TimeUnit.SECONDS)).isEqualTo(new Requested(importId, null, Outcome.REPLAYED));
-
-            assertThat(imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now))
-                    .isEqualTo(new Requested(importId, null, Outcome.IN_FLIGHT));
+            assertThat(save(owner, UUID.randomUUID(), hash, now).outcome()).isEqualTo(Outcome.DUPLICATE);
         } finally {
             pool.shutdownNow();
         }
+        assertThat(count("scripts")).isEqualTo(1);
         assertThat(count("script_imports")).isEqualTo(1);
         assertThat(count("ai_jobs")).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("요청 하나가 보내는 문장: 접수는 사람 잠금·재전송·같은 글 대본·진행 중·대본 수·다시 쓸 대본·오늘 작업 수·작업 넣기·요청 넣기 아홉, 재전송은 둘, 상태 읽기는 하나다. 진행·진행률은 UPDATE 하나다")
+    @DisplayName("요청 하나가 보내는 문장: 시작은 사람 잠금 뒤에 재전송·같은 글·대본 수·오늘 나눈 수·저장한 대본의 요청 번호를 보고 요청을 넣는다. 재전송은 잠금 뒤 하나, 상태 읽기는 하나다. 끝내기는 사람 잠금 뒤에 같은 글과 대본 수를 다시 본다")
     void eachRequestSendsTheseStatements() {
         UUID request = UUID.randomUUID();
-        String usersLock = "select users for update";
         String imported = "select script_imports";
 
-        assertThat(statementsOf(() -> imports.request(owner, request, FINGERPRINT, text("원문", HASH), null, 10, 5, now)))
-                .as("접수").containsExactly(usersLock, imported, "select scripts", imported, "count scripts", "select scripts",
-                        "count ai_jobs", "insert ai_jobs", "insert script_imports");
-        assertThat(statementsOf(() -> imports.request(owner, request, FINGERPRINT, text("원문", HASH), null, 10, 5, now)))
-                .as("재전송").containsExactly(usersLock, imported);
-        assertThat(statementsOf(() -> imports.request(owner, UUID.randomUUID(), FINGERPRINT, text("원문", HASH), null, 10, 5, now)))
-                .as("같은 글이 나누는 중").containsExactly(usersLock, imported, "select scripts", imported);
+        assertThat(statementsOf(() -> imports.start(owner, request, FINGERPRINT, text(HASH), LIMITS, now)))
+                .as("시작").containsExactly("select users for update", imported, "select scripts", "count scripts", "count script_imports", "select scripts",
+                        "insert script_imports");
         UUID id = jdbc.queryForObject("SELECT id FROM script_imports", UUID.class);
+        assertThat(statementsOf(() -> imports.finish(owner, request, id, FINGERPRINT, text(HASH), split(), LIMITS, now)))
+                .as("끝내기").startsWith("select users for update", "select scripts", "count scripts")
+                .contains("insert scripts", "insert ai_jobs", "update script_imports");
+        assertThat(statementsOf(() -> imports.start(owner, request, FINGERPRINT, text(HASH), LIMITS, now)))
+                .as("재전송").containsExactly("select users for update", imported);
         assertThat(statementsOf(() -> imports.find(owner, id))).as("상태 읽기").containsExactly(imported);
-        assertThat(statementsOf(() -> imports.progress(id, 1, 2))).containsExactly("update script_imports");
-        assertThat(statementsOf(() -> imports.percent(id, 10))).containsExactly("update script_imports");
         assertThat(statementsOf(() -> imports.consent(owner))).containsExactly("select (표 없음)");
-
-        UUID token = UUID.randomUUID();
-        AiJobLedger.Claimed job = ledger.claimNext("script_split", token, LEASE, now.plusSeconds(1), true);
-        assertThat(statementsOf(() -> imports.material(job.id(), id))).containsExactly(imported);
-        assertThat(statementsOf(() -> imports.fail(job.id(), token, id, ScriptImportFailure.FAILED, false, now)))
-                .as("실패 — 작업 장부가 보내는 문장은 장부의 것이라 여기서 세지 않는다")
-                .filteredOn(statement -> statement.contains("script_imports"))
-                .containsExactly("update script_imports", "select script_imports");
-        assertThat(statementsOf(() -> imports.fail(job.id(), token, UUID.randomUUID(), ScriptImportFailure.FAILED, false, now)))
-                .as("고친 요청이 없으면 다시 읽지 않는다")
-                .filteredOn(statement -> statement.contains("script_imports"))
-                .containsExactly("update script_imports");
+        UUID job = jdbc.queryForObject("SELECT id FROM ai_jobs", UUID.class);
+        assertThat(statementsOf(() -> imports.cast(job, id))).as("성별을 물을 대본").hasSize(3);
     }
 
-    private static Submission text(String rawText, String hash) {
-        return new Submission(null, rawText, hash, "paste", false, false, null);
+    private Requested save(UUID user, UUID request, String hash, Instant at) {
+        return save(user, request, FINGERPRINT, text(hash), split(), LIMITS, at);
     }
 
-    /** 배역 하나, 대사 둘. */
-    private static ScriptDraft draft(String title, String rawText) {
-        return new ScriptDraft(title, rawText, "paste", List.of("니나"),
-                List.of(new ScriptDraft.Line(1, "dialogue", 0, "안녕"), new ScriptDraft.Line(2, "dialogue", 0, "잘 가")));
+    /** 나누기를 시작하고, 받아들여지면 그 결과를 적어 끝낸다. */
+    private Requested save(UUID user, UUID request, String fingerprint, Submission submission, ScriptSplit.Result split, Limits limits,
+            Instant at) {
+        Requested started = imports.start(user, request, fingerprint, submission, limits, at);
+        return started.outcome() != Outcome.ACCEPTED ? started
+                : imports.finish(user, request, started.importId(), fingerprint, submission, split, limits, at);
+    }
+
+    private static Submission text(String hash) {
+        return new Submission(null, hash, "paste", false, false, null, false);
+    }
+
+    /** 배역 둘, 대사 하나씩. */
+    private static ScriptSplit.Result split() {
+        return new ScriptSplit.Result(new ScriptDraft("제목", "원문", "paste", List.of("니나", "보리스"),
+                List.of(new ScriptDraft.Line(1, "dialogue", 0, "안녕"), new ScriptDraft.Line(2, "dialogue", 1, "잘 가"))), null);
+    }
+
+    /** 접수만 하고 나누기를 뒤로 미루던 서버가 남긴 요청 — 작업은 있고 대본은 없다. */
+    private UUID leftByTheOldServer(UUID user) {
+        UUID id = UUID.randomUUID();
+        UUID job = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO ai_jobs(id,user_id,kind,target_id,request_id,request_fingerprint,status,created_at)
+                VALUES (?,?,'script_split',?,?,repeat('a',64),'pending',?)
+                """, job, user, id, UUID.randomUUID(), utc(now));
+        jdbc.update("""
+                INSERT INTO script_imports(id,user_id,request_id,request_fingerprint,source,raw_text,raw_hash,job_id)
+                VALUES (?,?,?,repeat('a',64),'paste','남은 원문',repeat('9',64),?)
+                """, id, user, UUID.randomUUID(), job);
+        return id;
     }
 
     private UUID upload(UUID user, String objectKey, String fileName) {
@@ -457,28 +429,5 @@ class ScriptImportRepositoryIT extends ReadingRepositoryFixture {
                 VALUES (?,?,'대본','원문',?,'paste',?,repeat('a',64),?,?)
                 """, id, user, hash, UUID.randomUUID(), utc(createdAt), utc(createdAt));
         return id;
-    }
-
-    /** 서버가 나눠 둔 고치지 않은 대본: 장면 하나, 니나의 대사, 니나·코스챠가 함께 말하는 대사. 나누기 요청이 이 대본을 가리킨다. */
-    private UUID splitScript(UUID user, String hash, Instant createdAt) {
-        UUID script = scriptWithHash(user, hash, createdAt);
-        UUID nina = character(script, "니나", 0);
-        UUID kostya = character(script, "코스챠", 1);
-        UUID chorus = character(script, "니나·코스챠", 2);
-        jdbc.update(connection -> {
-            var statement = connection.prepareStatement("UPDATE script_characters SET member_ids=? WHERE id=?");
-            statement.setArray(1, connection.createArrayOf("uuid", new UUID[] {nina, kostya}));
-            statement.setObject(2, chorus);
-            return statement;
-        });
-        line(script, 1, "scene", null, "호숫가");
-        line(script, 2, "dialogue", nina, "안녕");
-        line(script, 3, "dialogue", chorus, "함께");
-        jdbc.update("""
-                INSERT INTO script_imports(id,user_id,request_id,request_fingerprint,title,source,raw_text,raw_hash,script_id,
-                                           created_at,updated_at)
-                VALUES (?,?,?,repeat('f',64),'제목','paste','',?,?,?,?)
-                """, UUID.randomUUID(), user, UUID.randomUUID(), hash, script, utc(createdAt), utc(createdAt));
-        return script;
     }
 }

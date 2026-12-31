@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer } from 'expo-video';
 
@@ -62,7 +62,10 @@ jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 jest.mock('@/lib/notifications', () => ({ scheduleUploadLaterReminder: jest.fn().mockResolvedValue('scheduled') }));
 import { scheduleUploadLaterReminder } from '@/lib/notifications';
 jest.mock('@/lib/api', () => ({
-  api: { getVideo: jest.fn(), createPractice: jest.fn(), continuePractice: jest.fn(), listPracticeGroups: jest.fn() },
+  api: {
+    getVideo: jest.fn(), createPractice: jest.fn(), continuePractice: jest.fn(), getPracticeGroup: jest.fn(),
+    createVideoIntent: jest.fn(), startUploadToUrl: jest.fn(), completeVideoIntent: jest.fn(),
+  },
 }));
 // 「광고 보고 1회 더」는 광고 단위·플랫폼에 묶여 있어, 광고를 다 본 것처럼 onRewarded 를 부르는 버튼으로 바꾼다.
 // 확인창 자체는 tests/components/coaching-limit-sheet.test.tsx 가 본다.
@@ -116,7 +119,6 @@ beforeEach(async () => {
   (confirmedVideoFor as jest.Mock).mockReturnValue(null);
   (pendingLibraryUploads as jest.Mock).mockResolvedValue([]);
   (api.getVideo as jest.Mock).mockResolvedValue({ id: 'v1', playback_url: 'https://play/v1' });
-  (api.listPracticeGroups as jest.Mock).mockResolvedValue({ groups: [] });
   (api.createPractice as jest.Mock).mockResolvedValue({ id: 'p1', ordinal: 1 });
   (api.continuePractice as jest.Mock).mockResolvedValue({ id: 'p2', ordinal: 2 });
 });
@@ -205,11 +207,30 @@ describe('영상을 고르기 전', () => {
     ]);
   });
 
-  test('영상 고르기에는 보관함 줄이 없고, 지금 찍기는 바로 카메라로 간다', async () => {
+  test('전에 찍은 영상을 고르면 권리 체크 없이도 목록을 열고, 고른 영상을 들고 돌아온다', async () => {
+    await render(<UploadScreen />);
+    await toSourceStep();
+    await fireEvent.press(screen.getByRole('radio', { name: '전에 찍은 영상' }));
+    await fireEvent.press(screen.getByRole('button', { name: '질문 받기' }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/past-videos');
+
+    await returnWithPicked({ videoId: 'v1', pendingId: null, uri: null, playbackUrl: null, durationMs: 12_000 });
+    await waitFor(() => expect(useVideoPlayer).toHaveBeenLastCalledWith('https://play/v1', expect.any(Function)));
+    expect(logged('practice_video_picked')).toEqual([expect.objectContaining({ source: 'library' })]);
+    expect(takePickedVideo()).toBeNull();
+  });
+
+  test('첫 코칭에는 전에 찍은 영상이 없다 — 찍은 것이 아직 없다', async () => {
+    mockParams = { first: '1' };
+    await render(<UploadScreen />);
+    expect(screen.getByRole('radio', { name: '지금 찍기' })).toBeOnTheScreen();
+    expect(screen.queryByRole('radio', { name: '전에 찍은 영상' })).not.toBeOnTheScreen();
+  });
+
+  test('지금 찍기는 바로 카메라로 간다', async () => {
     await render(<UploadScreen />);
     await toSourceStep();
 
-    expect(screen.queryByRole('button', { name: '보관함에서 고르기' })).not.toBeOnTheScreen();
     await pickSource('지금 찍기');
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/record-video', params: { mode: 'ai' } });
   });
@@ -247,11 +268,23 @@ describe('영상을 고르기 전', () => {
     expect(screen.getByText('오늘은 어떤 도움이 필요해요?')).toBeOnTheScreen();
   });
 
+  test('영상 다시 선택에서도 전에 찍은 영상을 고를 수 있다', async () => {
+    await renderWithSavedVideo();
+    await fireEvent.press(screen.getByText('영상 다시 선택'));
+    const dismissed = screen.container.queryAll((node) => typeof node.props.onDismiss === 'function')[0].props.onDismiss as () => void;
+    await fireEvent.press(screen.getByRole('button', { name: '전에 찍은 영상' }));
+    await act(async () => dismissed());
+    await waitFor(() => expect(mockRouter.push).toHaveBeenLastCalledWith('/past-videos'));
+  });
+
   test('고른 영상의 영상 다시 선택을 누르면 시트가 뜨고, 촬영을 고르면 시트가 닫힌 뒤 카메라로 간다', async () => {
     await renderWithSavedVideo();
 
     await fireEvent.press(screen.getByText('영상 다시 선택'));
+    const dismissed = screen.container.queryAll((node) => typeof node.props.onDismiss === 'function')[0].props.onDismiss as () => void;
     await fireEvent.press(screen.getByRole('button', { name: '촬영하기' }));
+    expect(mockRouter.push).not.toHaveBeenCalledWith({ pathname: '/record-video', params: { mode: 'ai' } });
+    await act(async () => dismissed());
     await waitFor(() =>
       expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/record-video', params: { mode: 'ai' } }),
     );
@@ -301,6 +334,17 @@ describe('첫 코칭(코칭 탭 「처음」에서 옴, SOMA-984)', () => {
     expect(screen.queryByText('이유에 맞는 방법이 있어요.')).not.toBeOnTheScreen();
   });
 
+  test('기기에 남은 권리 동의가 늦게 와도 직접 푼 체크는 덮지 않는다', async () => {
+    let resolve!: (v: string) => void;
+    jest.mocked(AsyncStorage.getItem).mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    await render(<UploadScreen />);
+    await toSourceStep();
+    await fireEvent.press(screen.getByText(RIGHTS));
+    await fireEvent.press(screen.getByText(RIGHTS));
+    await act(async () => resolve('1'));
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+  });
+
   test('한 번 동의하고 시작하면 다음 새 연습은 권리 체크가 켜진 채로 열린다', async () => {
     const first = await render(<UploadScreen />);
     await toSourceStep();
@@ -341,27 +385,6 @@ describe('영상 없이 말로 시작이 막힐 때(SOMA-1237)', () => {
     expect(second).toEqual(first);
     expect(first).toEqual({ request_id: expect.any(String), session_purpose: 'character' });
     expect(screen.queryByRole('button', { name: '광고 다 봄' })).not.toBeOnTheScreen();
-  });
-
-  test('진행 중인 회차가 있으면 알리고 그 회차의 액티 화면으로 간다 — 영상 없이 나갔다고 세지 않는다', async () => {
-    (api.createPractice as jest.Mock).mockRejectedValue(serverError(409, 'practice_in_progress'));
-    (api.listPracticeGroups as jest.Mock).mockResolvedValue({ groups: [{ root_id: 'r1', in_progress_practice_id: 'open-1' }] });
-    const view = await pressTalk('막힌 곳 풀기');
-
-    expect(await screen.findByText('진행 중인 연습이 있어요')).toBeOnTheScreen();
-    expect(api.listPracticeGroups).toHaveBeenCalledWith('all');
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/coach', params: { practiceId: 'open-1' } }));
-    await view.unmount();
-    expect(logged('practice_upload_exit')).toEqual([]);
-  });
-
-  test('진행 중이라는데 그 회차를 찾지 못하면 찾지 못했다고 알리고 머문다', async () => {
-    (api.createPractice as jest.Mock).mockRejectedValue(serverError(409, 'practice_in_progress'));
-    (api.listPracticeGroups as jest.Mock).mockRejectedValue(new Error('down'));
-    await pressTalk('막힌 곳 풀기');
-
-    expect(await screen.findByText('진행 중인 코칭을 찾지 못했어요. 다시 눌러 주세요.')).toBeOnTheScreen();
-    expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 
   test('연결이 끊기면 알리고, 다시 누르면 같은 요청 id로 보낸다', async () => {
@@ -423,7 +446,11 @@ describe('갤러리에서 고르기', () => {
 
     // 영상 옆 상태와 질문 받기 버튼이 함께 「올리는 중…」이다.
     expect(await screen.findAllByText('올리는 중…')).toHaveLength(2);
-    expect(saveRecordingToLibrary).toHaveBeenCalledWith({ uri: 'file:///g.mov', durationMs: 42_000, owner: 'u1' });
+    expect(saveRecordingToLibrary).toHaveBeenCalledWith({ uri: 'file:///g.mov', durationMs: 42_000, owner: 'u1', faceMosaic: false });
+    // 이 화면은 보관함에 넣기만 한다. 자리 받기·파일 올리기·마무리는 큐가 한다.
+    expect(api.createVideoIntent).not.toHaveBeenCalled();
+    expect(api.startUploadToUrl).not.toHaveBeenCalled();
+    expect(api.completeVideoIntent).not.toHaveBeenCalled();
     expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledWith({ mediaTypes: ['videos'], allowsEditing: false, preferredAssetRepresentationMode: 'current' });
     expect(useVideoPlayer).toHaveBeenLastCalledWith('file:///doc/g.mov', expect.any(Function));
     expect(mockPlayer.pause).toHaveBeenCalled();
@@ -452,17 +479,18 @@ describe('갤러리에서 고르기', () => {
     expect(preventRemove).toHaveBeenLastCalledWith(true, expect.any(Function));
     await act(async () => preventRemove.mock.calls[preventRemove.mock.calls.length - 1][1]());
     await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/(tabs)'));
-    expect(JSON.parse((await AsyncStorage.getItem('acttub.waitingUpload:u1')) as string)).toMatchObject({ owner: 'u1', pendingId: 'pend-1', videoId: null });
+    expect(JSON.parse((await AsyncStorage.getItem('acttub.waitingUpload:u1')) as string)).toMatchObject({ owner: 'u1', pendingId: 'pend-1', blockage: { category: '그 외' } });
     expect(removePendingUpload).not.toHaveBeenCalled();
   });
 
   test('올리기가 끊겨 실패 한 장이 뜨면 「나중에 할게요」는 영상을 버리지 않고 뒤로 가기와 같이 홈으로 나간다', async () => {
     (ImagePicker.launchImageLibraryAsync as jest.Mock).mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///g.mov' }] });
     (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'pend-1', uri: 'file:///doc/g.mov' } });
-    (pendingLibraryUploads as jest.Mock).mockResolvedValue([{ id: 'pend-1', status: 'failed' }]);
+    (pendingLibraryUploads as jest.Mock).mockResolvedValue([{ id: 'pend-1', status: 'queued', lastError: 'NetworkError' }]);
     await render(<UploadScreen />);
     await pickFromGallery();
-    await fireEvent.press(screen.getByRole('button', { name: '올리는 중…' }));
+    await fireEvent.press(await screen.findByRole('button', { name: '다시 올리기' }));
+    expect(flushLibraryUploads).toHaveBeenCalledWith('u1');
 
     expect(await screen.findByText('영상을 다 올리지 못했어요')).toBeOnTheScreen();
     expect(screen.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual(['뒤로', '나중에 할게요', '다시 올리기']);
@@ -471,14 +499,33 @@ describe('갤러리에서 고르기', () => {
     expect(removePendingUpload).not.toHaveBeenCalled();
   });
 
-  test('올리기가 실패로 남으면 다시 올려 볼 수 있다고 알린다', async () => {
+  test('기다리던 영상이 너무 크면 「다시 올리기」 대신 다른 영상을 고르게 한다', async () => {
     (ImagePicker.launchImageLibraryAsync as jest.Mock).mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///g.mov' }] });
     (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'pend-1', uri: 'file:///doc/g.mov' } });
-    (pendingLibraryUploads as jest.Mock).mockResolvedValue([{ id: 'pend-1', status: 'failed' }]);
+    (pendingLibraryUploads as jest.Mock).mockResolvedValue([{ id: 'pend-1', status: 'queued', lastError: 'NetworkError' }]);
+    await render(<UploadScreen />);
+    await pickFromGallery();
+    await fireEvent.press(await screen.findByRole('button', { name: '다시 올리기' }));
+    expect(await screen.findByText('영상을 다 올리지 못했어요')).toBeOnTheScreen();
+    (pendingLibraryUploads as jest.Mock).mockResolvedValue([{ id: 'pend-1', status: 'failed', lastError: 'video_too_large' }]);
+    await act(async () => emitLibraryChange());
+
+    expect(await screen.findByText('다른 영상 고르기')).toBeOnTheScreen();
+    expect(screen.queryByText('다시 올리기')).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('다른 영상 고르기'));
+    await waitFor(() => expect(removePendingUpload).toHaveBeenCalledWith('pend-1'));
+    expect(screen.queryByText('영상을 올리고 있어요')).not.toBeOnTheScreen();
+  });
+
+  test('올리기가 멈췄으면 까닭과 함께 버튼이 「다시 올리기」가 된다', async () => {
+    (ImagePicker.launchImageLibraryAsync as jest.Mock).mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///g.mov' }] });
+    (saveRecordingToLibrary as jest.Mock).mockResolvedValue({ kind: 'queued', entry: { id: 'pend-1', uri: 'file:///doc/g.mov' } });
+    (pendingLibraryUploads as jest.Mock).mockResolvedValue([{ id: 'pend-1', status: 'queued', lastError: 'NetworkError' }]);
     await render(<UploadScreen />);
     await pickFromGallery();
 
-    expect(await screen.findByText('영상을 올리지 못했어요. 질문 받기를 누르면 다시 올려 볼게요.')).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: '다시 올리기' })).toBeOnTheScreen();
+    expect(screen.getByText('올리기 실패')).toBeOnTheScreen();
     expect(pendingLibraryUploads).toHaveBeenCalledWith('u1');
   });
 
@@ -562,6 +609,20 @@ describe('보관함에서 고른 영상으로 시작', () => {
     expect(logged('practice_start')).toEqual([{ ordinal: 1, continued: false }]);
   });
 
+  test('막힌 곳 풀기로 영상을 고르면 표현으로 보내고 404 뒤에도 같은 요청 번호를 쓴다', async () => {
+    (api.createPractice as jest.Mock).mockRejectedValueOnce(serverError(404));
+    await render(<UploadScreen />);
+    await toSourceStep('막힌 곳 풀기');
+    await returnWithPicked({ videoId: 'v2', pendingId: null, uri: 'file:///v2.mp4', playbackUrl: null, durationMs: 8_000 });
+    await checkRightsAndStart();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    await checkRightsAndStart();
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledTimes(1));
+    const [[first], [retry]] = (api.createPractice as jest.Mock).mock.calls;
+    expect(first).toMatchObject({ request_id: expect.any(String), video_id: 'v2', blockage: { category: '표현' } });
+    expect(retry).toEqual(first);
+  });
+
   test('세션 목적을 고르면 그 갈래로 막힌 곳을 보낸다 — 돌아가 다른 목적을 누르면 바꾼다', async () => {
     const preventRemove = jest.requireMock('expo-router/react-navigation').usePreventRemove as jest.Mock;
     await render(<UploadScreen />);
@@ -601,6 +662,21 @@ describe('보관함에서 고른 영상으로 시작', () => {
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/coach', params: { practiceId: 'p1' } }));
   });
 
+  test('재생 주소를 기다려도 고른 영상이 보이고, 다음 영상을 고르면 앞의 늦은 응답은 버린다', async () => {
+    let resolve!: (v: unknown) => void;
+    (api.getVideo as jest.Mock).mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    setPickedVideo({ videoId: 'slow', pendingId: null, uri: null, playbackUrl: null, durationMs: null });
+    await render(<UploadScreen />);
+    expect(api.getVideo).toHaveBeenCalledWith('slow');
+    expect(useVideoPlayer).toHaveBeenLastCalledWith(null, expect.any(Function));
+    expect(screen.getByText('저장했어요')).toBeOnTheScreen();
+    expect(screen.getByText('영상 다시 선택')).toBeOnTheScreen();
+    await returnWithPicked({ videoId: 'v1', pendingId: null, uri: null, playbackUrl: null, durationMs: null });
+    await act(async () => resolve({ id: 'slow', playback_url: 'https://play/slow' }));
+    expect(useVideoPlayer).toHaveBeenLastCalledWith('https://play/v1', expect.any(Function));
+    expect(useVideoPlayer).not.toHaveBeenCalledWith('https://play/slow', expect.any(Function));
+  });
+
   test('목록에서 고른 영상의 재생 주소가 없으면 미리보기를 비운 채로 둔다', async () => {
     (api.getVideo as jest.Mock).mockResolvedValue({ id: 'v1', playback_url: null });
     setPickedVideo({ videoId: 'v1', pendingId: null, uri: null, playbackUrl: null, durationMs: null });
@@ -616,6 +692,14 @@ describe('보관함에서 고른 영상으로 시작', () => {
     await render(<UploadScreen />);
     await waitFor(() => expect(api.getVideo).toHaveBeenCalled());
     expect(screen.getByText('저장했어요')).toBeOnTheScreen();
+  });
+
+  test('같은 영상을 다시 고르면 만료될 수 있는 재생 주소를 새로 받는다', async () => {
+    await renderWithSavedVideo();
+    (api.getVideo as jest.Mock).mockResolvedValueOnce({ id: 'v1', playback_url: 'https://play/new' });
+    await returnWithPicked({ videoId: 'v1', pendingId: null, uri: null, playbackUrl: null, durationMs: 12_000 });
+    expect(api.getVideo).toHaveBeenCalledTimes(2);
+    expect(useVideoPlayer).toHaveBeenLastCalledWith('https://play/new', expect.any(Function));
   });
 
   test('다른 영상의 상세가 늦게 오면 덮어쓰지 않는다', async () => {
@@ -639,7 +723,7 @@ describe('보관함에서 고른 영상으로 시작', () => {
 
 describe('시작이 실패하면', () => {
   test.each([
-    ['영상이 아직 확정 전', serverError(422, 'video_not_ready'), '영상을 아직 올리는 중이에요. 잠시 뒤에 다시 눌러 주세요.'],
+    ['영상이 이미 지워짐', serverError(422, 'video_not_ready'), '영상이 지워져 쓸 수 없어요. 다른 영상으로 새로 시작해 주세요.'],
     ['오늘 분석을 다 씀', serverError(429, 'guest_daily_analysis_limit'), '오늘 분석을 다 썼어요. 내일 다시 할 수 있어요.'],
     ['연결이 끊김', serverError(503), '연결이 끊겼어요. 잠시 뒤 다시 시도해 주세요.'],
     ['그 밖의 서버 오류', new ApiError(400, '잘못된 요청이에요'), '잘못된 요청이에요'],
@@ -651,48 +735,6 @@ describe('시작이 실패하면', () => {
     expect(await screen.findByText(message)).toBeOnTheScreen();
     expect(mockRouter.replace).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '질문 받기' })).toBeOnTheScreen();
-  });
-
-  test('같은 요청 id로 다른 본문을 보냈다고 하면 다음 시도는 새 요청 id를 쓴다', async () => {
-    (api.createPractice as jest.Mock)
-      .mockRejectedValueOnce(serverError(422, 'request_fingerprint_mismatch'))
-      .mockRejectedValueOnce(serverError(503))
-      .mockResolvedValueOnce({ id: 'p1', ordinal: 1 });
-    await renderWithSavedVideo();
-    await checkRightsAndStart();
-    await screen.findByText('요청 내용이 바뀌었어요. 다시 보내 주세요.');
-
-    await fireEvent.press(screen.getByRole('button', { name: '질문 받기' }));
-    await screen.findByText('연결이 끊겼어요. 잠시 뒤 다시 시도해 주세요.');
-    await fireEvent.press(screen.getByRole('button', { name: '질문 받기' }));
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
-
-    const ids = (api.createPractice as jest.Mock).mock.calls.map(([body]) => body.request_id);
-    expect(ids[1]).not.toBe(ids[0]);
-    expect(ids[2]).toBe(ids[1]);
-  });
-
-  test('진행 중인 회차가 있으면 알리고 그 회차의 액티 화면으로 돌려보낸다', async () => {
-    (api.createPractice as jest.Mock).mockRejectedValue(serverError(409, 'practice_in_progress'));
-    (api.listPracticeGroups as jest.Mock).mockResolvedValue({
-      groups: [{ root_id: 'r1', in_progress_practice_id: 'open-1' }],
-    });
-    await renderWithSavedVideo();
-    await checkRightsAndStart();
-
-    expect(await screen.findByText('진행 중인 연습이 있어요')).toBeOnTheScreen();
-    expect(api.listPracticeGroups).toHaveBeenCalledWith('all');
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/coach', params: { practiceId: 'open-1' } }));
-  });
-
-  test('진행 중이라는데 그 회차를 찾지 못하면 먼저 마치라고 알린다', async () => {
-    (api.createPractice as jest.Mock).mockRejectedValue(serverError(409));
-    (api.listPracticeGroups as jest.Mock).mockRejectedValue(new Error('down'));
-    await renderWithSavedVideo();
-    await checkRightsAndStart();
-
-    expect(await screen.findByText('먼저 하던 연습을 마치거나 그만둔 뒤에 새 연습을 시작할 수 있어요.')).toBeOnTheScreen();
-    expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 });
 
@@ -760,20 +802,29 @@ describe('다음 테이크', () => {
     expect(screen.queryByRole('radio', { name: /영상 없이 말로/ })).not.toBeOnTheScreen();
   });
 
-  test('진행 중 회차는 이어 가는 묶음 안에서만 찾는다', async () => {
+  async function startNextTake() {
     setContinueOrigin({ kind: 'group', rootId: 'r1', practiceId: 'p0' });
     (api.continuePractice as jest.Mock).mockRejectedValue(serverError(409, 'practice_in_progress'));
-    (api.listPracticeGroups as jest.Mock).mockResolvedValue({
-      groups: [
-        { root_id: 'r2', in_progress_practice_id: 'elsewhere' },
-        { root_id: 'r1', in_progress_practice_id: 'open-r1' },
-      ],
-    });
     await render(<UploadScreen />);
     await returnWithPicked({ videoId: 'v1', pendingId: null, uri: 'file:///v1.mp4', playbackUrl: null, durationMs: 2_000, source: 'record' });
     await checkRightsAndStart();
+  }
 
+  test('이어 가려던 묶음에 진행 중 회차가 있으면 알리고 그 회차의 액티 화면으로 보낸다', async () => {
+    (api.getPracticeGroup as jest.Mock).mockResolvedValue({ root_id: 'r1', in_progress_practice_id: 'open-r1' });
+    await startNextTake();
+
+    expect(await screen.findByText('진행 중인 연습이 있어요')).toBeOnTheScreen();
+    expect(api.getPracticeGroup).toHaveBeenCalledWith('r1');
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/coach', params: { practiceId: 'open-r1' } }));
+  });
+
+  test('진행 중이라는데 그 회차를 찾지 못하면 먼저 마치라고 알린다', async () => {
+    (api.getPracticeGroup as jest.Mock).mockRejectedValue(new Error('down'));
+    await startNextTake();
+
+    expect(await screen.findByText('먼저 하던 연습을 마치거나 그만둔 뒤에 새 연습을 시작할 수 있어요.')).toBeOnTheScreen();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 });
 

@@ -16,14 +16,10 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.app.PronunciationAudio;
-import com.acttub.actingapi.reading.reading.app.PronunciationReportRepository;
-import com.acttub.actingapi.reading.reading.app.PronunciationScorer;
-import com.acttub.actingapi.reading.reading.app.PronunciationWorker;
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules.Phone;
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules.ScoredLine;
-import com.acttub.actingapi.reading.reading.domain.PronunciationRules.Word;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.reading.reading.PronunciationRules.Phone;
+import com.acttub.actingapi.reading.reading.PronunciationRules.ScoredLine;
+import com.acttub.actingapi.reading.reading.PronunciationRules.Word;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -69,7 +65,12 @@ class ReadingPronunciationIT {
     static class Fakes {
         static final List<String> DOWNLOADED = new CopyOnWriteArrayList<>();
         static final List<String> SCORED = new CopyOnWriteArrayList<>();
+        /** 줄은 모두 실패하지만 서비스는 살아 있다. */
         static volatile boolean failing;
+        /** 서비스가 멈췄다. */
+        static volatile boolean down;
+        /** 이 글을 받으면 서비스가 멈춘다. */
+        static volatile String downAt;
 
         @Bean
         @Primary
@@ -87,14 +88,25 @@ class ReadingPronunciationIT {
         @Bean
         @Primary
         PronunciationScorer fakePronunciationScorer() {
-            return (path, contentType, text) -> {
-                if (failing) {
-                    throw new IllegalStateException("pronunciation scorer returned 503");
+            return new PronunciationScorer() {
+                @Override
+                public Scored score(java.nio.file.Path path, String contentType, String text) {
+                    down |= text.equals(downAt);
+                    if (failing || down) {
+                        throw new IllegalStateException("pronunciation scorer returned 503");
+                    }
+                    SCORED.add(text);
+                    Phone phone = new Phone("ㄷ", "ㄷ", 1.0, false, 0, 0, 100);
+                    return new Scored(new ScoredLine(text, List.of(new Word(0, text, false, List.of(phone)))), modelVersion());
                 }
-                SCORED.add(text);
-                Phone phone = new Phone("ㄷ", "ㄷ", 1.0, false, 0, 0, 100);
-                return new PronunciationScorer.Scored(new ScoredLine(text, List.of(new Word(0, text, false, List.of(phone)))),
-                        "pron-fake");
+
+                @Override
+                public String modelVersion() {
+                    if (down) {
+                        throw new IllegalStateException("pronunciation scorer is down");
+                    }
+                    return "pron-fake";
+                }
             };
         }
     }
@@ -112,7 +124,7 @@ class ReadingPronunciationIT {
     @Autowired
     PronunciationWorker worker;
     @Autowired
-    PronunciationReportRepository reports;
+    PronunciationReports reports;
 
     private String bearer;
     private UUID session;
@@ -131,6 +143,8 @@ class ReadingPronunciationIT {
         Fakes.DOWNLOADED.clear();
         Fakes.SCORED.clear();
         Fakes.failing = false;
+        Fakes.down = false;
+        Fakes.downAt = null;
         member(UUID.fromString(OWNER));
         member(UUID.fromString(OTHER));
         bearer = bearer(UUID.fromString(OWNER));
@@ -161,6 +175,8 @@ class ReadingPronunciationIT {
         JsonNode done = json(get("/v2/reading/sessions/{id}/pronunciation", session), bearer, 200);
         assertThat(done.path("status").stringValue(null)).isEqualTo("done");
         assertThat(LenientJson.intValue(done.path("report").path("summary").path("linesUsed"))).isEqualTo(3);
+        assertThat(done.path("report").path("lines").valueStream().map(line -> line.path("line_id").stringValue(null)))
+                .as("보고서의 줄마다 대본의 그 줄 id 가 있다").containsExactlyElementsOf(ninaLines.stream().map(UUID::toString).toList());
         Map<String, Object> row = jdbc.queryForMap(
                 "SELECT model_version, attempt_count, lease_token, failure FROM reading_pronunciation_reports");
         assertThat(row.get("model_version")).isEqualTo("pron-fake");
@@ -182,6 +198,35 @@ class ReadingPronunciationIT {
         JsonNode skipped = json(get("/v2/reading/sessions/{id}/pronunciation", session), bearer, 200);
         assertThat(skipped.path("status").stringValue(null)).isEqualTo("skipped");
         assertThat(skipped.path("report").path("skippedLines")).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("reading.pronunciation: 채점하던 중에 채점 서비스가 멈추면 시도를 쓰지 않고 다시 줄을 서고, 살아나면 남은 줄만 채점해 빠진 줄 없는 "
+            + "보고서를 낸다")
+    void aReportResumesWhereTheScorerWentDown() throws Exception {
+        record(List.of("대사 1", "대사 3", "대사 5"));
+        complete();
+        json(get("/v2/reading/sessions/{id}/pronunciation", session), bearer, 200);
+        Fakes.downAt = "대사 3";
+
+        assertThatThrownBy(worker::runOnce).isInstanceOf(IllegalStateException.class);
+
+        assertThat(json(get("/v2/reading/sessions/{id}/pronunciation", session), bearer, 200).path("status").stringValue(null))
+                .isEqualTo("queued");
+        assertThat(jdbc.queryForMap("SELECT attempt_count, release_count FROM reading_pronunciation_reports"))
+                .containsEntry("attempt_count", 0).containsEntry("release_count", 1);
+        Fakes.down = false;
+        Fakes.downAt = null;
+        assertThat(worker.runOnce()).as("쉬는 동안은 집지 않는다").isFalse();
+        clock.advance(Duration.ofSeconds(30));
+
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(Fakes.SCORED).as("채점해 둔 줄은 다시 하지 않는다").containsExactly("대사 1", "대사 3", "대사 5");
+        JsonNode done = json(get("/v2/reading/sessions/{id}/pronunciation", session), bearer, 200);
+        assertThat(done.path("status").stringValue(null)).isEqualTo("done");
+        assertThat(LenientJson.intValue(done.path("report").path("summary").path("linesUsed"))).isEqualTo(3);
+        assertThat(done.path("report").path("skippedLines")).isEmpty();
     }
 
     @Test
@@ -224,7 +269,7 @@ class ReadingPronunciationIT {
         assertThat(again.reportId()).isEqualTo(claimed.reportId());
         assertThat(again.attempt()).isEqualTo(2);
         assertThat(reports.fail(claimed.reportId(), first, "late", true, now.plusSeconds(130))).isFalse();
-        assertThat(reports.lines(session)).extracting(PronunciationReportRepository.LineSource::lineNo).containsExactly(1, 3, 5);
+        assertThat(reports.lines(session)).extracting(ReadingRecordingJpaRepository.LineSource::lineNo).containsExactly(1, 3, 5);
 
         assertThat(reports.claimNext(UUID.randomUUID(), Duration.ofMinutes(1), 2, now.plusSeconds(600))).isNull();
         Map<String, Object> row = jdbc.queryForMap("SELECT status, failure FROM reading_pronunciation_reports");

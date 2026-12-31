@@ -40,20 +40,18 @@ describe('deriveSignupAttributions', () => {
       activities: 3,
       completed: 2,
       activeDays: 2,
-      features: ['coaching', 'reading'],
       featureCounts: { coaching: 1, reading: 2, challenge: 0 },
-      firstActivityAt: '2026-10-01T04:00:00Z',
       lastActivityAt: '2026-10-02T05:00:00Z',
       stage: 'returned',
     })
-    expect(view.rows[1]).toMatchObject({ actor: '배우 bbbb2222', activities: 0, features: [], stage: 'signup' })
+    expect(view.rows[1]).toMatchObject({ actor: '배우 bbbb2222', activities: 0, stage: 'signup' })
     expect(view.rows[2]).toMatchObject({ actor: '배우 cccc3333', activities: 1, completed: 0, stage: 'started' })
     expect(view.rows[3]).toMatchObject({ actor: '배우 dddd4444', completed: 1, activeDays: 1, stage: 'completed' })
   })
 
   it('캠페인별로 가입·시작·완료·재방문과 기능별 사람 수를 센다', () => {
     const view = deriveSignupAttributions(core, { asOfMs: AS_OF })
-    expect(view.campaigns.map(({ key, ...rest }) => rest)).toEqual([
+    expect(view.campaigns).toEqual([
       {
         source: 'airbridge', medium: null, channel: 'facebook.business', campaign: 'ACTTUB | iOS 앱 설치 릴스', signups: 2, used: 1, completed: 1, returned: 1,
         featureUsers: { coaching: 1, reading: 1, challenge: 0 }, activities: 3, lastActivityAt: '2026-10-02T05:00:00Z',

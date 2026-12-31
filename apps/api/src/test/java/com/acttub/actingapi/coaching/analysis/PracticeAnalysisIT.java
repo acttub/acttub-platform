@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -12,27 +11,17 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisContext;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisProcessor;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisResult;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisWorker;
-import com.acttub.actingapi.coaching.analysis.app.PracticeAnalysisStore;
-import com.acttub.actingapi.coaching.analysis.app.UnsupportedMediaError;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.integration.observation.ObservationItem;
 import com.acttub.actingapi.integration.observation.ObservationPack;
 import com.acttub.actingapi.integration.observation.SpeechAnalysis;
 import com.acttub.actingapi.integration.observation.SpeechFacts;
-import com.acttub.actingapi.integration.observation.SummaryParseError;
-import com.acttub.actingapi.integration.storage.ObjectStorage;
-import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
 import com.acttub.actingapi.support.AccountFixtures;
+import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import org.assertj.core.api.SoftAssertions;
@@ -58,8 +47,10 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
 @AutoConfigureMockMvc
-@Import({MutableClock.Fixture.class, RecordingFailureReporter.Fixture.class, PracticeAnalysisIT.Fixture.class})
+@Import({MutableClock.Fixture.class, RecordingFailureReporter.Fixture.class, FakeObjectStorage.Fixture.class, PracticeAnalysisIT.Fixture.class})
 class PracticeAnalysisIT {
+    /** 이 시험의 저장소는 영상이 아닌 빈 파일을 준다. */
+    private static final DurationResolver MEASURED = path -> 1_000;
     private static final Duration LEASE = Duration.ofMinutes(30);
 
     @Autowired
@@ -72,7 +63,7 @@ class PracticeAnalysisIT {
     AiJobLedger jobs;
 
     @Autowired
-    FakeStorage storage;
+    FakeObjectStorage storage;
 
     @Autowired
     StubAnalyzer analyzer;
@@ -96,13 +87,12 @@ class PracticeAnalysisIT {
     @BeforeEach
     void setUp() {
         jdbc.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
-        storage.objects.clear();
-        storage.failing.clear();
+        storage.clear();
         analyzer.reset();
         failures.clear();
         clock.set(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
         worker = new AnalysisWorker(
-                store, storage, analyzer, clock, LEASE, "test-model", null, failures);
+                store, storage, MEASURED, analyzer, clock, LEASE, null, failures);
         member = user("active");
         video = video(member);
     }
@@ -119,8 +109,8 @@ class PracticeAnalysisIT {
 
         Map<String, Object> analysis = jdbc.queryForMap("SELECT id,practice_id,format,status,model FROM analyses");
         assertThat(analysis).containsEntry("practice_id", practice)
-                .containsEntry("format", "legacy").containsEntry("status", "ready")
-                .containsEntry("model", "test-model");
+                .containsEntry("format", "legacy").containsEntry("status", "ready");
+        assertThat(analysis).as("AI 를 부르지 않은 분석에는 모델 이름을 남기지 않는다").containsEntry("model", "none");
         assertThat(jdbc.queryForObject("SELECT stage FROM practices WHERE id=?", String.class, practice))
                 .isEqualTo("conversing");
         assertThat(jdbc.queryForMap("SELECT status,failure_reason,lease_token FROM ai_jobs"))
@@ -384,7 +374,7 @@ class PracticeAnalysisIT {
         job(member, practice);
         List<UUID> notified = new CopyOnWriteArrayList<>();
         AnalysisWorker notifying = new AnalysisWorker(
-                store, storage, analyzer, clock, LEASE, "test-model", notified::add, failures);
+                store, storage, MEASURED, analyzer, clock, LEASE, (session, owner) -> notified.add(session), failures);
         analyzer.beforeResult = () -> {
             try {
                 int status = mvc.perform(post("/v2/practices/{id}/cancel", practice).header("Authorization", bearer))
@@ -427,7 +417,7 @@ class PracticeAnalysisIT {
                 INSERT INTO videos(id,user_id,object_key,content_type,byte_size,duration_ms)
                 VALUES (?,?,?,'video/mp4',1000,0)
                 """, id, owner, key);
-        storage.objects.put(key, "etag-" + id);
+        storage.put(key, 1000L);
         return id;
     }
 
@@ -474,12 +464,6 @@ class PracticeAnalysisIT {
     static class Fixture {
         @Bean
         @Primary
-        FakeStorage fakeStorage() {
-            return new FakeStorage();
-        }
-
-        @Bean
-        @Primary
         StubAnalyzer stubAnalyzer() {
             return new StubAnalyzer();
         }
@@ -510,54 +494,4 @@ class PracticeAnalysisIT {
             return result.apply(context);
         }
     }
-
-    /** 메모리의 오브젝트 스토리지. 키마다 etag 를 들고 내려받기는 빈 파일을 만든다. */
-    static final class FakeStorage implements ObjectStorage {
-        final Map<String, String> objects = new ConcurrentHashMap<>();
-        final java.util.Set<String> failing = ConcurrentHashMap.newKeySet();
-        final AtomicReference<String> lastDownloaded = new AtomicReference<>();
-
-        @Override
-        public String presignUpload(String objectKey, String mimeType, long sizeBytes, int expiresInSeconds) {
-            return "https://storage.test/put/" + objectKey;
-        }
-
-        @Override
-        public String presignPlayback(String objectKey, int expiresInSeconds) {
-            return "https://storage.test/get/" + objectKey;
-        }
-
-        @Override
-        public StoredObjectMetadata head(String objectKey) {
-            String etag = objects.get(objectKey);
-            return etag == null ? null : new StoredObjectMetadata(1000L, "video/mp4", etag);
-        }
-
-        @Override
-        public StoredObjectMetadata downloadToPath(String objectKey, Path destination) {
-            if (failing.contains(objectKey)) {
-                throw new IllegalStateException("storage refused the download");
-            }
-            String etag = objects.get(objectKey);
-            if (etag == null) {
-                throw new IllegalStateException("no such object: " + objectKey);
-            }
-            lastDownloaded.set(objectKey);
-            return new StoredObjectMetadata(1000L, "video/mp4", etag);
-        }
-
-        @Override
-        public void upload(String objectKey, String mimeType, Path source) {
-            objects.put(objectKey, "etag-" + objectKey.hashCode());
-        }
-
-        @Override
-        public void delete(String objectKey) {
-            objects.remove(objectKey);
-        }
-    }
-
-    /** 컴파일만을 위한 참조 — 실패 분류가 이 예외들을 알아본다. */
-    @SuppressWarnings("unused")
-    private static final Class<?>[] CLASSIFIED = {UnsupportedMediaError.class, SummaryParseError.class, Clock.class};
 }

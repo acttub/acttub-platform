@@ -1,13 +1,10 @@
-// account.guest — 동의 시트 등록부. 막힌 요청들은 시트 하나를 함께 기다리고, 시트가 떠 있던 시간은
-// 요청 기한에서 빼도록 따로 센다.
+// account.guest — 동의 시트 등록부. 막힌 요청들은 시트 하나를 함께 기다린다.
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
+import { test } from "node:test";
 
 import "./ts-module-loader.mjs";
 
-const { askConsent, consentPromptElapsedMs, registerConsentPrompt, whenConsentPromptCloses } = await import(
-  "../src/lib/api/v2/consent-prompt.ts"
-);
+const { askConsent, registerConsentPrompt } = await import("../src/lib/api/v2/consent-prompt.ts");
 
 const DOCUMENT = {
   id: "ai-analysis-document",
@@ -32,12 +29,10 @@ function controlledPrompt() {
 }
 
 test("account.guest: 시트가 등록되지 않은 화면에서는 묻지 않고 닫힌 것으로 답한다", async () => {
-  assert.equal(whenConsentPromptCloses(), null);
   assert.equal(await askConsent([DOCUMENT]), "dismissed");
 });
 
-test("account.guest: 동시에 막힌 요청은 시트 하나를 함께 기다리고, 떠 있던 시간을 열린 동안에도 센다", async () => {
-  mock.timers.enable({ apis: ["Date"], now: 10_000 });
+test("account.guest: 동시에 막힌 요청은 시트 하나를 함께 기다린다", async () => {
   const { prompt, seen, settle } = controlledPrompt();
   const unregister = registerConsentPrompt(prompt);
   try {
@@ -45,29 +40,20 @@ test("account.guest: 동시에 막힌 요청은 시트 하나를 함께 기다�
     const second = askConsent([{ ...DOCUMENT, type: "privacy" }]);
     assert.deepEqual(seen, [["ai_analysis"]]);
 
-    assert.equal(consentPromptElapsedMs(10_400), 400);
-    const closed = whenConsentPromptCloses();
-
-    mock.timers.setTime(10_700);
     settle().resolve("decided");
-    assert.deepEqual(await Promise.all([first, second, closed]), ["decided", "decided", undefined]);
-    assert.equal(consentPromptElapsedMs(99_999), 700);
-    assert.equal(whenConsentPromptCloses(), null);
+    assert.deepEqual(await Promise.all([first, second]), ["decided", "decided"]);
   } finally {
     unregister();
-    mock.timers.reset();
   }
 });
 
-test("account.guest: 시트가 실패로 끝나도 닫힘을 기다리던 쪽은 풀리고 다음 요청은 새 시트를 띄운다", async () => {
+test("account.guest: 시트가 실패로 끝나도 다음 요청은 새 시트를 띄운다", async () => {
   const { prompt, seen, settle } = controlledPrompt();
   const unregister = registerConsentPrompt(prompt);
   try {
     const asked = askConsent([DOCUMENT]);
-    const closed = whenConsentPromptCloses();
     settle().reject(new Error("시트를 그리지 못했다"));
     await assert.rejects(asked, { message: "시트를 그리지 못했다" });
-    assert.equal(await closed, undefined);
 
     const again = askConsent([DOCUMENT]);
     settle().resolve("dismissed");

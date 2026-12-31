@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ChoiceCard } from '@/components/choice-card';
+import { ChoiceCards } from '@/components/choice-card';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { palette } from '@/constants/palette';
@@ -32,19 +32,17 @@ export function UploadReasonSheet({ onFace, onShort, onLater }: {
         <Text style={styles.title}>{t('uploadFlow.hesitateTitle')}</Text>
         <Text style={styles.sub}>{t('uploadFlow.hesitateSub')}</Text>
         <View style={styles.choices}>
-          {ITEMS.map((item) => (
-            <ChoiceCard
-              key={item}
-              title={t(`uploadFlow.${KEYS[item]}`)}
-              sub={t(`uploadFlow.${KEYS[item]}Sub`)}
-              selected={choice === item}
-              phLabel={`upload_hesitate_${item}`}
-              onPress={() => {
-                logEvent('practice_upload_decline_reason', { reason: item });
-                setChoice(item);
-              }}
-            />
-          ))}
+          <ChoiceCards
+            items={ITEMS.map((key) => ({
+              key, title: t(`uploadFlow.${KEYS[key]}`), sub: t(`uploadFlow.${KEYS[key]}Sub`),
+              phLabel: `upload_hesitate_${key}`,
+            }))}
+            value={choice}
+            onPick={(reason) => {
+              logEvent('practice_upload_decline_reason', { reason });
+              setChoice(reason);
+            }}
+          />
         </View>
       </ScrollView>
       {/* 화면 전체를 덮는 겹침 화면이라 부모의 아래 여백을 못 받는다 — 아래 바가 안전영역만큼 띄운다. */}

@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react } from "./mount-probe.mjs";
+import { react } from "./dom-setup.mjs";
 import "./fixtures/features-next-shims.mjs";
 
 const requestHeaders = { "x-forwarded-for": "203.0.113.7" };

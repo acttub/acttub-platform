@@ -1,15 +1,17 @@
 package com.acttub.actingapi.platform.security;
 
+import static com.acttub.actingapi.platform.web.ApiException.refuseIf;
+
 import java.util.List;
-import java.util.Set;
 
 import com.acttub.actingapi.platform.web.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 요청 주체를 얻는 네 단계. 뒤의 것이 앞의 것을 포함한다. 웹 유입 기록만은 회원·게스트 공통의
- * {@link #privacyConsentedUser}로 현재 privacy 한 종류를 따로 확인한다.
+ * 요청 주체를 얻는 네 단계. 뒤의 것이 앞의 것을 포함한다.
  *
  * <ol>
  *   <li>{@link #currentUser} — 토큰이 멀쩡하고 계정을 쓸 수 있다.</li>
@@ -20,7 +22,8 @@ import org.springframework.stereotype.Component;
  *   <li>{@link #gatedUser} — 프로필 필수 항목까지 채웠다. <b>보호 기능</b> 전부가 여기를 지난다.</li>
  * </ol>
  *
- * <p>게이트는 요청마다 DB 의 상태로 판정한다. 같은 요청 안에서는 한 번만 묻는다.
+ * <p>게이트는 요청마다 DB 의 상태로 판정한다. 같은 요청 안에서는 한 번만 묻는다. 회원의 동의와 프로필은 읽기 전용 트랜잭션
+ * 하나에서 읽어 DB 연결을 한 번만 빌린다.
  */
 @Component
 public class AccessGate {
@@ -40,16 +43,20 @@ public class AccessGate {
     private final FixedWindowRateLimiter limiter;
     private final PendingConsentGate consents;
     private final ProfileGate profiles;
+    private final TransactionTemplate reads;
 
     public AccessGate(
             CurrentUserService current,
             FixedWindowRateLimiter limiter,
             PendingConsentGate consents,
-            ProfileGate profiles) {
+            ProfileGate profiles,
+            PlatformTransactionManager transactions) {
         this.current = current;
         this.limiter = limiter;
         this.consents = consents;
         this.profiles = profiles;
+        this.reads = new TransactionTemplate(transactions);
+        this.reads.setReadOnly(true);
     }
 
     public AuthenticatedUser currentUser(HttpServletRequest request) {
@@ -62,9 +69,7 @@ public class AccessGate {
             return user;
         }
         AuthenticatedUser user = currentUser(request);
-        if (!limiter.allow(user.id().toString(), PER_USER_PER_MINUTE)) {
-            throw new ApiException(429, "rate limit exceeded");
-        }
+        refuseIf(!limiter.allow(user.id().toString(), PER_USER_PER_MINUTE), 429, "rate limit exceeded");
         if (request != null) {
             request.setAttribute(RATE_LIMITED_ATTRIBUTE, user);
         }
@@ -80,28 +85,13 @@ public class AccessGate {
             return user;
         }
         AuthenticatedUser user = rateLimitedUser(request);
-        if (user.guest()) {
-            throw new ApiException(403, "member_only");
-        }
+        refuseIf(user.guest(), 403, "member_only");
         List<PendingConsentGate.Document> undecided = consents.undecidedFor(user.id());
         if (!undecided.isEmpty()) {
             throw new ApiException(403, "consent_required").with("pending_consents", undecided);
         }
         if (request != null) {
             request.setAttribute(CONSENTED_ATTRIBUTE, user);
-        }
-        return user;
-    }
-
-    /**
-     * 웹 유입 기록의 주체. 회원·게스트 모두 허용하되 현재 판 개인정보 수집·이용 동의({@code privacy})를
-     * 실제 DB에서 확인한다. 프로필과 다른 선택 문서는 보지 않는다.
-     */
-    public AuthenticatedUser privacyConsentedUser(HttpServletRequest request) {
-        AuthenticatedUser user = rateLimitedUser(request);
-        List<PendingConsentGate.Document> missing = consents.undecidedAmong(user.id(), user.guest(), Set.of("privacy"));
-        if (!missing.isEmpty()) {
-            throw new ApiException(403, "consent_required").with("pending_consents", missing);
         }
         return user;
     }
@@ -124,10 +114,11 @@ public class AccessGate {
         if (user.guest()) {
             requireGuestFeature(user, request);
         } else {
-            consentedUser(request);
-            if (!profiles.completeFor(user.id())) {
-                throw new ApiException(403, "profile_required");
-            }
+            boolean profileComplete = Boolean.TRUE.equals(reads.execute(status -> {
+                consentedUser(request);
+                return profiles.completeFor(user.id());
+            }));
+            refuseIf(!profileComplete, 403, "profile_required");
         }
         if (request != null) {
             request.setAttribute(GATED_ATTRIBUTE, user);
@@ -138,18 +129,14 @@ public class AccessGate {
     /** 게스트만 쓰는 자리(이관 코드 받기). 필요한 동의 문서는 없다. 회원이 부르면 403 {@code guest_only}. */
     public AuthenticatedUser guestUser(HttpServletRequest request) {
         AuthenticatedUser user = rateLimitedUser(request);
-        if (!user.guest()) {
-            throw new ApiException(403, "guest_only");
-        }
+        refuseIf(!user.guest(), 403, "guest_only");
         return user;
     }
 
     /** 403 의 {@code pending_consents} 에는 <b>그 기능에 빠진 문서만</b> 싣는다. 웹은 그 목록으로 시트를 띄운다. */
     private void requireGuestFeature(AuthenticatedUser guest, HttpServletRequest request) {
         GuestFeature feature = request == null ? null : GuestFeature.of(RequestPath.normalized(request.getRequestURI()));
-        if (feature == null) {
-            throw new ApiException(403, "member_only");
-        }
+        refuseIf(feature == null, 403, "member_only");
         List<PendingConsentGate.Document> missing =
                 consents.undecidedAmong(guest.id(), true, feature.requiredDocumentTypes());
         if (!missing.isEmpty()) {

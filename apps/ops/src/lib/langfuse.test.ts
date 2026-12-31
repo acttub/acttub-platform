@@ -18,7 +18,7 @@ describe('Langfuse 공개 API', () => {
     vi.stubEnv('LANGFUSE_SECRET_KEY', 'sk')
     vi.stubEnv('LANGFUSE_PROJECT_ID', 'p1')
   })
-  afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers() })
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
   it.each(['LANGFUSE_HOST', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY'])('%s 없으면 요청하지 않는다', async key => {
     vi.stubEnv(key, '')
     const fetchImpl = vi.fn()
@@ -65,13 +65,15 @@ describe('Langfuse 공개 API', () => {
     expect(result.ok && result.h24.traces).toBe(null)
   })
   it('5초 뒤 중단하고 요청 종류만 표시한다', async () => {
-    vi.useFakeTimers()
+    const clock = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(clock.signal)
     const pending = readLangfuse({ now, fetchImpl: async (input, init) => {
       if (!isTraceCount(input)) return Response.json(sample(new URL(String(input))))
       return new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('비밀 주소'))))
     } })
-    await vi.advanceTimersByTimeAsync(5000)
+    clock.abort()
     expect(await pending).toMatchObject({ ok: false, error: '시간 초과 (metrics)' })
+    expect(timeout).toHaveBeenCalledWith(5000)
   })
   it('trace 링크는 하이픈을 없애고 host·project 가 없으면 생략한다', () => {
     expect(langfuseTraceUrl('00112233-4455-6677-8899-aabbccddeeff')).toBe('https://example.test/project/p1/traces/00112233445566778899aabbccddeeff')
@@ -91,7 +93,7 @@ describe('Langfuse 호출 원문', () => {
     vi.stubEnv('LANGFUSE_SECRET_KEY', 'sk')
     vi.stubEnv('LANGFUSE_PROJECT_ID', 'p1')
   })
-  afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers() })
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
   it('환경변수가 없으면 요청하지 않는다', async () => {
     vi.stubEnv('LANGFUSE_SECRET_KEY', '')
     const fetchImpl = vi.fn()

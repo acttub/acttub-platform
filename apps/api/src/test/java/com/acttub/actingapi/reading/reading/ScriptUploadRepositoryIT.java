@@ -11,8 +11,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.ScriptUploadRepository;
-import com.acttub.actingapi.reading.reading.app.ScriptUploadRepository.Upload;
+import com.acttub.actingapi.reading.reading.ScriptUploads.Reserved;
+import com.acttub.actingapi.reading.reading.ScriptUploadJpaRepository.Upload;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,12 +22,12 @@ import org.springframework.dao.DataIntegrityViolationException;
 /**
  * 대본 원본 파일 장부가 내는 결과·잠금·문장을 고정한다. 올리기에서 나누기·정리까지의 흐름과 실패 보관, 미연결 정리는
  * {@link ReadingUploadIT} 가 본다. 여기서는 그 테스트가 밟지 않는 시각의 정밀도, 연결된 원본의 글과 요청 id 를 고르는 규칙,
- * 글을 둘 때 지우는 칸, 같은 객체 키, 행 잠금의 세기, 포트 메서드마다 나가는 문장을 본다.
+ * 하루에 받을 자리와 오래 두는 실패 원본의 한도, 같은 객체 키, 행 잠금의 세기, 포트 메서드마다 나가는 문장을 본다.
  */
 class ScriptUploadRepositoryIT extends ReadingRepositoryFixture {
 
     @Autowired
-    ScriptUploadRepository uploads;
+    ScriptUploads uploads;
 
     private UUID owner;
 
@@ -55,7 +55,7 @@ class ScriptUploadRepositoryIT extends ReadingRepositoryFixture {
                 .isEqualTo(now.plus(987_654, ChronoUnit.MICROS));
         assertThat(instant("SELECT updated_at FROM script_uploads WHERE id=?", upload))
                 .isEqualTo(now.plus(987_654, ChronoUnit.MICROS));
-        assertThat(uploads.find(owner, upload)).isEqualTo(new Upload(upload, "scripts/a.pdf", 1234L, null, false, null));
+        assertThat(uploads.find(owner, upload)).isEqualTo(new Upload(upload, "scripts/a.pdf", "대본.pdf", 1234L, null, null, false, null));
     }
 
     @Test
@@ -67,6 +67,53 @@ class ScriptUploadRepositoryIT extends ReadingRepositoryFixture {
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(count("script_uploads")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT file_name FROM script_uploads", String.class)).isNull();
+    }
+
+    @Test
+    @DisplayName("reserve: 24시간 안에 받은 자리가 한도면 OVER_LIMIT, 닫힌 계정이면 INACTIVE 이고 행을 넣지 않는다. 하루가 지난 자리와 남의 자리는 세지 않는다")
+    void reserveStopsAtTheDailyLimit() {
+        reserve(owner, now.minus(1, ChronoUnit.DAYS));
+        reserve(member(), now);
+        for (int i = 0; i < ScriptFileRules.DAILY_UPLOADS; i++) {
+            assertThat(reserve(owner, now)).isEqualTo(Reserved.YES);
+        }
+
+        assertThat(reserve(owner, now)).isEqualTo(Reserved.OVER_LIMIT);
+        assertThat(count("script_uploads")).isEqualTo(ScriptFileRules.DAILY_UPLOADS + 2);
+        assertThat(reserve(owner, now.plus(1, ChronoUnit.DAYS))).isEqualTo(Reserved.YES);
+        UUID closed = member();
+        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", closed);
+        assertThat(reserve(closed, now)).isEqualTo(Reserved.INACTIVE);
+    }
+
+    @Test
+    @DisplayName("recordFailure: 동의한 사람의 실패 원본도 정한 수까지만 오래 둔다. 넘은 것과 시한을 주지 않은 것은 이유만 남는다")
+    void recordFailureKeepsOnlySome() {
+        // 다른 시험이 남긴 더 새로운 문서가 있으면 아래의 동의가 지금 문서의 것이 아니게 된다.
+        jdbc.execute("TRUNCATE TABLE consent_documents CASCADE");
+        UUID document = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO consent_documents(id,type,version,locale,title,body,required,published_at)
+                VALUES (?,'script_split','v1','ko','제목','본문',false,?)
+                """, document, utc(now.minusSeconds(60)));
+        jdbc.update("INSERT INTO user_consents(id,user_id,document_id,action,occurred_at) VALUES (?,?,?,'granted',?)",
+                UUID.randomUUID(), owner, document, utc(now));
+        for (int i = 0; i <= ScriptFileRules.FAILED_KEPT; i++) {
+            UUID upload = UUID.randomUUID();
+            uploads.reserve(owner, upload, "scripts/" + upload, null, 1L, now.plusSeconds(600), now);
+            uploads.recordFailure(upload, "script_too_long", null, now);
+            uploads.recordFailure(upload, "no_text", now.plusSeconds(60), now);
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM script_uploads WHERE failure='no_text'", Integer.class))
+                .isEqualTo(ScriptFileRules.FAILED_KEPT + 1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM script_uploads WHERE kept_until IS NOT NULL", Integer.class))
+                .isEqualTo(ScriptFileRules.FAILED_KEPT);
+    }
+
+    private Reserved reserve(UUID user, java.time.Instant at) {
+        UUID upload = UUID.randomUUID();
+        return uploads.reserve(user, upload, "scripts/" + upload, null, 1L, at.plusSeconds(600), at);
     }
 
     @Test
@@ -85,7 +132,7 @@ class ScriptUploadRepositoryIT extends ReadingRepositoryFixture {
         UUID upload = UUID.randomUUID();
         uploads.reserve(owner, upload, "scripts/a.pdf", null, 1L, now.plusSeconds(600), now);
         uploads.saveText(upload, "뽑은 글", now);
-        assertThat(uploads.find(owner, upload)).isEqualTo(new Upload(upload, "scripts/a.pdf", 1L, "뽑은 글", false, null));
+        assertThat(uploads.find(owner, upload)).isEqualTo(new Upload(upload, "scripts/a.pdf", null, 1L, "뽑은 글", null, false, null));
 
         UUID script = script(owner);
         UUID otherScript = script(owner);
@@ -95,28 +142,24 @@ class ScriptUploadRepositoryIT extends ReadingRepositoryFixture {
         scriptImport(owner, upload, null, now.minusSeconds(5));
         jdbc.update("UPDATE script_uploads SET script_id=?, raw_text=NULL WHERE id=?", script, upload);
 
-        assertThat(uploads.find(owner, upload)).isEqualTo(new Upload(upload, "scripts/a.pdf", 1L, "원문", true,
+        assertThat(uploads.find(owner, upload)).isEqualTo(new Upload(upload, "scripts/a.pdf", null, 1L, "원문", null, true,
                 jdbc.queryForObject("SELECT request_id FROM script_imports WHERE id=?", UUID.class, earlier)));
         assertThat(later).isNotEqualTo(earlier);
     }
 
     @Test
-    @DisplayName("saveText: 글과 고친 시각을 적고 앞서 남긴 실패·보관 시한을 지운다. 다른 행은 그대로다")
-    void saveTextClearsTheFailure() {
+    @DisplayName("saveText: 글과 고친 시각을 적는다. 다른 행은 그대로다")
+    void saveTextWritesOneRow() {
         UUID upload = UUID.randomUUID();
         UUID other = UUID.randomUUID();
         uploads.reserve(owner, upload, "scripts/a.pdf", null, 1L, now.plusSeconds(600), now);
         uploads.reserve(owner, other, "scripts/b.pdf", null, 1L, now.plusSeconds(600), now);
-        jdbc.update("UPDATE script_uploads SET failure='failed', kept_until=now()");
-
         uploads.saveText(upload, "뽑은 글", now.plusSeconds(30).plusNanos(1_500));
 
-        assertThat(jdbc.queryForMap("SELECT raw_text,failure,kept_until FROM script_uploads WHERE id=?", upload))
-                .containsEntry("raw_text", "뽑은 글").containsEntry("failure", null).containsEntry("kept_until", null);
+        assertThat(jdbc.queryForObject("SELECT raw_text FROM script_uploads WHERE id=?", String.class, upload)).isEqualTo("뽑은 글");
         assertThat(instant("SELECT updated_at FROM script_uploads WHERE id=?", upload))
                 .isEqualTo(now.plusSeconds(30).plus(2, ChronoUnit.MICROS));
-        assertThat(jdbc.queryForMap("SELECT raw_text,failure FROM script_uploads WHERE id=?", other))
-                .containsEntry("raw_text", null).containsEntry("failure", "failed");
+        assertThat(jdbc.queryForObject("SELECT raw_text FROM script_uploads WHERE id=?", String.class, other)).isNull();
     }
 
     @Test
@@ -144,12 +187,12 @@ class ScriptUploadRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("포트 메서드마다 나가는 문장: 자리 잡기는 INSERT 하나, 읽기는 SELECT 하나, 글 두기와 실패 남기기는 UPDATE 하나다")
+    @DisplayName("포트 메서드마다 나가는 문장: 자리 잡기는 사람 잠금·24시간 안의 수·INSERT, 읽기는 SELECT 하나, 글 두기와 실패 남기기는 UPDATE 하나다")
     void eachPortMethodSendsTheseStatements() {
         UUID upload = UUID.randomUUID();
 
         assertThat(statementsOf(() -> uploads.reserve(owner, upload, "scripts/a.pdf", null, 1L, now.plusSeconds(600), now)))
-                .containsExactly("insert script_uploads");
+                .containsExactly("select users for update", "count script_uploads", "insert script_uploads");
         assertThat(statementsOf(() -> uploads.find(owner, upload))).containsExactly("select script_uploads");
         assertThat(statementsOf(() -> uploads.find(owner, UUID.randomUUID()))).containsExactly("select script_uploads");
         assertThat(statementsOf(() -> uploads.saveText(upload, "글", now))).containsExactly("update script_uploads");

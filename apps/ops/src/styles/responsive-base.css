@@ -1,0 +1,62 @@
+/* 기기 하드닝 — 폰·태블릿·데스크톱 어디서나 같은 기본 동작을 준다.
+
+   HTML 의 viewport meta 에 `maximum-scale`·`user-scalable=no`를 넣지 않는다 — 안드로이드 크롬은 그걸 지켜서
+   확대가 막힌다(저시력 사용자가 못 읽는다). iOS는 무시하므로 되는 것처럼 보일 뿐이다.
+
+   가로 넘침(overflow-x)을 여기서 숨기지 않는다. `overflow-x: hidden`은 깨진 레이아웃을
+   감추기만 하고 고치지 않는다. */
+
+body {
+  /* 한국어 줄바꿈. keep-all만 쓰면 긴 URL이 넘치므로 break-word를 같이 준다. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* 입력창 글자가 16px보다 작으면 iOS 사파리가 포커스 때 화면을 확대하고,
+   확대된 채로 남아 레이아웃이 어긋난 것처럼 보인다. 확대를 막는 대신 글자를 키운다. */
+input, textarea, select {
+  font-size: max(16px, 1rem);
+}
+
+/* 탭할 때 안드로이드 크롬이 씌우는 파란 사각형을 없앤다. */
+a, button, input, textarea, select, label {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 손가락이 닿는 최소 크기. 애플 HIG 44px·안드로이드 48dp의 공통 하한이다.
+   높이와 폭을 다 준다 — 높이만 주면 X·아이콘 버튼이 20px 폭으로 남는다.
+   본문 속 인라인 링크는 영향이 없다: 인라인 박스는 min-height/min-width를
+   무시하므로 block·inline-block인 것에만 걸린다.
+
+   `[class~="btn"]`은 공백으로 끊긴 `btn` 클래스만 잡는다. `[class*="btn"]`으로
+   쓰면 `btn-note`·`notbtn`처럼 문자열 안에 btn이 든 것까지 걸려 엉뚱한 요소가 커진다. */
+button, [class~="btn"] {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* 터치 기기에서 :hover 스타일은 탭한 뒤에도 남아 '눌린 채'로 보인다.
+   Tailwind v4는 `hover:` 변형을 이미 @media (hover: hover)로 감싸므로 손댈 게 없다.
+   순수 CSS로 :hover를 쓸 때만 직접 감싼다 — 여기서 전역으로 되돌리지 않는 이유는
+   컴포넌트가 의도한 배경색까지 예측 불가하게 덮어쓰기 때문이다. */
+
+/* DESIGN.md `## Motion`: reduced-motion을 존중하되 **기다림 표시는 없애지 않는다.**
+   그래서 전역 차단에서 data-motion="keep"을 처음부터 **제외**한다.
+
+   ⚠️ 여기서 `*`로 다 끄고 나중에 `revert !important`로 되살리는 방법은 동작하지 않는다.
+   `revert`는 앞선 author 규칙으로 돌아가는 게 아니라 author origin을 통째로 걷어내
+   UA 기본값(animation-duration: 0s)이 된다 — 2026-07-26에 크로미움·WebKit 양쪽에서
+   0s로 측정해 확인했다. 되살리는 게 아니라 애초에 매칭하지 않는 것이 맞다. */
+@media (prefers-reduced-motion: reduce) {
+  *:not([data-motion="keep"], [data-motion="keep"] *),
+  *:not([data-motion="keep"], [data-motion="keep"] *)::before,
+  *:not([data-motion="keep"], [data-motion="keep"] *)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  html {
+    scroll-behavior: auto !important;
+  }
+}

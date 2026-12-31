@@ -31,8 +31,14 @@ test('올리기 옵션: 기본은 영상 지우기 켜짐·얼굴 가리기 꺼�
 
 test('압축 실패: 다시 시도와 다른 영상 고르기', async () => {
   const onRetry = jest.fn(); const onOther = jest.fn();
-  await render(<UploadPrepareFailed onRetry={onRetry} onOther={onOther} />);
+  await render(<UploadPrepareFailed error="compress_failed" onRetry={onRetry} onOther={onOther} />);
   expect(screen.getByText('영상을 준비하지 못했어요')).toBeTruthy();
   await fireEvent.press(screen.getByText('다시 시도')); expect(onRetry).toHaveBeenCalled();
   await fireEvent.press(screen.getByText('다른 영상 고르기')); expect(onOther).toHaveBeenCalled();
+});
+
+test('너무 긴 영상은 다시 시도해도 같아 다른 영상 고르기만 둔다', async () => {
+  await render(<UploadPrepareFailed error="video_too_long" onRetry={jest.fn()} onOther={jest.fn()} />);
+  expect(screen.queryByText('다시 시도')).toBeNull();
+  expect(screen.getByText('다른 영상 고르기')).toBeTruthy();
 });

@@ -4,11 +4,12 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 /** Measures every decoded frame. An average brightness or sampled frame cannot reject a dark performance. */
 public final class VideoFrameEvidence {
+    private static final Duration TIMEOUT = Duration.ofSeconds(90);
     private static final String MAX_LUMA = "lavfi.signalstats.YMAX=";
 
     public boolean entirelyBlack(Path source) {
@@ -16,12 +17,13 @@ public final class VideoFrameEvidence {
         try {
             metadata = Files.createTempFile("coach-frame-evidence-", ".txt");
             Path output = metadata;
-            FfmpegLock.run(() -> {
-                run(List.of("ffmpeg", "-hide_banner", "-nostdin", "-xerror", "-loglevel", "error",
-                        "-threads", "1", "-i", source.toString(), "-map", "0:v:0", "-an",
-                        "-vf", "format=yuv444p,scale=in_range=auto:out_range=full,signalstats,"
+            FfmpegLock.run(FfmpegLock.REQUEST_WAIT, () -> {
+                Ffmpeg.process("frame evidence", ProcessBuilder.Redirect.to(output.toFile())).run(Ffmpeg.command(
+                        List.of("ffmpeg", "-hide_banner", "-nostdin", "-xerror", "-loglevel", "error"),
+                        Ffmpeg.video(source.toString()),
+                        List.of("-map", "0:v:0", "-an", "-vf", "format=yuv444p,scale=in_range=auto:out_range=full,signalstats,"
                                 + "metadata=mode=print:key=lavfi.signalstats.YMAX:file=-",
-                        "-f", "null", "-"), output);
+                        "-f", "null", "-")), TIMEOUT);
                 return null;
             });
             try (BufferedReader lines = Files.newBufferedReader(metadata)) {
@@ -55,20 +57,5 @@ public final class VideoFrameEvidence {
         if (frames == 0) throw new IOException("no decoded video frames");
         if (frames != frameHeaders) throw new IOException("incomplete frame measurements");
         return black;
-    }
-
-    private static void run(List<String> command, Path output) throws IOException, InterruptedException {
-        Process process = new ProcessBuilder(command).redirectOutput(output.toFile())
-                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-        try {
-            if (!process.waitFor(90, TimeUnit.SECONDS) || process.exitValue() != 0) {
-                throw new IOException("video frame command failed");
-            }
-        } finally {
-            if (process.isAlive()) {
-                process.destroyForcibly();
-                process.waitFor();
-            }
-        }
     }
 }

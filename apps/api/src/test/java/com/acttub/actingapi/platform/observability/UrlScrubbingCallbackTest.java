@@ -7,6 +7,7 @@ import io.sentry.Hint;
 import io.sentry.SentryEvent;
 import io.sentry.protocol.Request;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -36,6 +37,28 @@ class UrlScrubbingCallbackTest {
     void uppercaseUuidIsMasked() {
         assertThat(UrlScrubber.scrub("/v2/videos/intents/1B4E28BA-2FA1-11D2-883F-0016D3CCA427/complete"))
                 .isEqualTo("/v2/videos/intents/<id>/complete");
+    }
+
+    @Test
+    void sharedPortfolioNameIsMasked() {
+        assertThat(UrlScrubber.scrub("https://acttub.com/v2/public/portfolios/k3Jd9sLq0Z?ref=x"))
+                .isEqualTo("https://acttub.com/v2/public/portfolios/<id>");
+    }
+
+    /** 방문자 IP 는 Cloudflare 가 붙인 머리에, 앞 화면 주소는 Referer 에 실려 온다. */
+    @Test
+    void onlyDeviceAndAppVersionHeadersAreKept() {
+        Request request = new Request();
+        request.setHeaders(Map.of(
+                "user-agent", "Acttub/1", "X-Acttub-Client", "ios/1.2.1",
+                "CF-Connecting-IP", "203.0.113.7", "Referer", "https://acttub.com/p/k3Jd9sLq0Z"));
+        SentryEvent event = new SentryEvent();
+        event.setRequest(request);
+
+        callback.execute(event, new Hint());
+
+        assertThat(event.getRequest().getHeaders())
+                .containsOnly(Map.entry("user-agent", "Acttub/1"), Map.entry("X-Acttub-Client", "ios/1.2.1"));
     }
 
     @Test

@@ -1,7 +1,9 @@
 package com.acttub.actingapi.platform.observability;
 
+import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
@@ -71,5 +73,15 @@ public final class SingleThreadDrain {
 
     public void shutdown() {
         executor.shutdownNow();
+    }
+
+    /** 하던 일을 끊고, 그 일이 되돌리기를 저장할 수 있게 {@code wait} 까지 기다린다. */
+    public void shutdown(Duration wait) {
+        shutdown();
+        try {
+            executor.awaitTermination(wait.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

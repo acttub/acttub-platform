@@ -1,0 +1,6 @@
+상한 5
+content/ads/AdRepository.java challenge_entries
+content/ads/AdRepository.java coach_conversations
+content/ads/AdRepository.java coach_notes
+content/ads/AdRepository.java practices
+content/ads/AdRepository.java reading_sessions

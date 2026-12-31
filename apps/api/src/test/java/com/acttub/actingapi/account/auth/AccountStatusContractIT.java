@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.AuthService;
-import com.acttub.actingapi.account.auth.app.JwtService;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,7 +52,7 @@ class AccountStatusContractIT {
     JwtService jwt;
 
     @Autowired
-    AuthService auth;
+    SessionTokens sessions;
 
     @Autowired
     ObjectMapper mapper;
@@ -144,12 +142,12 @@ class AccountStatusContractIT {
     }
 
     /**
-     * {@code issueTokens} 는 상태를 보지 않는다 — 발급은 이미 로그인한 사람에게 하는 일이고,
+     * {@code issue} 는 상태를 보지 않는다 — 발급은 이미 로그인한 사람에게 하는 일이고,
      * 계정이 못 쓰게 된 것은 그 뒤의 일이다. 그래서 못 쓰는 계정으로도 저장된 refresh 를 만들 수
      * 있고, 그것이 실제 상황과 같다(탈퇴는 이미 발급된 토큰을 회수하지 않는다).
      */
     private String issueRefreshFor(UUID userId) {
-        return auth.issueTokens(userId, "contract-test").refreshToken();
+        return sessions.issue(userId, "contract-test").refreshToken();
     }
 
     private String bearer(UUID userId) {

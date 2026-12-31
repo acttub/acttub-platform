@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react, window } from "./mount-probe.mjs";
+import { react, window } from "./dom-setup.mjs";
 
 const pngModule = `data:text/javascript,${encodeURIComponent(
   'export default { src: "/_next/static/media/acttub-wordmark.png", width: 240, height: 48 };',

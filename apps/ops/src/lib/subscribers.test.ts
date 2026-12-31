@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { parseSubscribers, personLabel, sortSubscriptions, subscriptionState, summarize, type Subscriber } from './subscribers'
+import { describe, expect, it, vi } from 'vitest'
+import { fakeApi } from '../test/fake-api'
+import { personLabel, readSubscribers, sortSubscriptions, subscriptionState, summarize, type Subscriber } from './subscribers'
 
 function sub(over: Partial<Subscriber>): Subscriber {
   return {
@@ -14,6 +15,7 @@ describe('subscribers', () => {
     expect(subscriptionState({ status: 'canceled', pro_now: true })).toBe('canceled_pro')
     expect(subscriptionState({ status: 'canceled', pro_now: false })).toBe('ended')
     expect(subscriptionState({ status: 'past_due', pro_now: false })).toBe('past_due')
+    expect(subscriptionState({ status: 'past_due', pro_now: true })).toBe('past_due')
     expect(subscriptionState({ status: 'active', pro_now: true })).toBe('subscribed')
   })
 
@@ -42,7 +44,11 @@ describe('subscribers', () => {
     expect(personLabel({ actor: 'aaaaaaaa', name: null, nickname: null }, team)).toBe('배우 aaaaaaaa')
   })
 
-  it('형식이 다르면 던진다', () => {
-    expect(() => parseSubscribers({ subscriptions: [] })).toThrow()
+  it('팀 가명을 붙여 부르고, 형식이 다르면 던진다', async () => {
+    const { call } = fakeApi({ subscriptions: [] })
+    await expect(readSubscribers()).rejects.toThrow('응답 형식이 예상과 다르다')
+    expect(call().url.searchParams.get('team_actors')).toBe('aaaaaaaa,배우 bbbbbbbb')
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
   })
 })

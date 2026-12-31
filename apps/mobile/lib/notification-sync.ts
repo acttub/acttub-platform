@@ -20,7 +20,7 @@ export type IsCurrent = () => boolean;
  */
 export const FOREGROUND_SYNC_MIN_INTERVAL_MS = 5 * 60_000;
 
-export type NotificationSyncDependencies = {
+type NotificationSyncDependencies = {
   /** 서버의 토글 셋을 읽는다. 계정이 떠난 뒤에는 읽은 값을 기기에 적지 않는다. */
   loadSettings: (isCurrent: IsCurrent) => Promise<NotificationSettings>;
   cachedSettings: () => Promise<NotificationSettings>;
@@ -29,21 +29,14 @@ export type NotificationSyncDependencies = {
   forgetToken: () => Promise<void>;
   /** 로그아웃 때 지우지 못한 푸시 토큰을 다시 보낸다. 로그인 여부와 무관하다. */
   flushPendingDeletions: () => Promise<void>;
-  /** 옛 판이 기기에 예약한 로컬 리마인드를 전부 취소한다. */
-  clearLocalReminders: () => Promise<void>;
+  /** 옛 앱이 기기에 예약한 로컬 리마인드를 취소한다. 회원이 부탁한 「나중에 알려 주기」는 남긴다. */
+  clearLegacyReminders: () => Promise<void>;
+  /** 이 기기에 예약한 로컬 알림을 전부 취소한다. */
+  cancelAllReminders: () => Promise<void>;
   now: () => number;
 };
 
-export function createNotificationSync(dependencies: NotificationSyncDependencies) {
-  const {
-    loadSettings,
-    cachedSettings,
-    registerDevice,
-    forgetToken,
-    flushPendingDeletions,
-    clearLocalReminders,
-    now,
-  } = dependencies;
+export function createNotificationSync(deps: NotificationSyncDependencies) {
   /** 계정 세대. 계정이 이 기기를 떠날 때마다 오른다. */
   let generation = 0;
   /** 게이트를 통과한 계정이 이 기기에 있는 동안만 참이다. */
@@ -63,19 +56,27 @@ export function createNotificationSync(dependencies: NotificationSyncDependencie
 
   async function run(askPermission: boolean): Promise<void> {
     const isCurrent = guard();
-    lastSyncAt = now();
-    const settings = await loadSettings(isCurrent).catch(() => cachedSettings());
+    lastSyncAt = deps.now();
+    const settings = await deps.loadSettings(isCurrent).catch(() => deps.cachedSettings());
     if (!isCurrent()) return;
-    if (wantsServerPush(settings)) await registerDevice({ askPermission, isCurrent });
-    else await forgetToken();
-    await clearLocalReminders();
+    if (wantsServerPush(settings)) await deps.registerDevice({ askPermission, isCurrent });
+    else await deps.forgetToken();
+    await deps.clearLegacyReminders();
   }
 
   return {
-    /** 게이트(동의 → 프로필)를 통과한 순간과, 게이트가 이미 끝난 회원이 앱을 켰을 때 부른다. */
-    afterGate(): Promise<void> {
+    /**
+     * 게이트(동의 → 프로필)를 통과한 순간과, 게이트가 이미 끝난 회원이 앱을 켰을 때 부른다. `ready` 를 기다린 뒤
+     * 맞추고, 기다리는 사이 계정이 떠났으면 아무것도 하지 않는다.
+     */
+    async afterGate(ready?: Promise<unknown>): Promise<void> {
       open = true;
-      return run(true);
+      if (ready) {
+        const isCurrent = guard();
+        await ready;
+        if (!isCurrent()) return;
+      }
+      await run(true);
     },
 
     /**
@@ -83,19 +84,19 @@ export function createNotificationSync(dependencies: NotificationSyncDependencie
      * 통과한 계정이 있으면 최소 간격을 두고 다시 맞춘다.
      */
     async onForeground({ gatePassed }: { gatePassed: boolean }): Promise<void> {
-      await flushPendingDeletions();
+      await deps.flushPendingDeletions();
       if (!gatePassed || !open) return;
-      if (lastSyncAt !== null && now() - lastSyncAt < FOREGROUND_SYNC_MIN_INTERVAL_MS) return;
+      if (lastSyncAt !== null && deps.now() - lastSyncAt < FOREGROUND_SYNC_MIN_INTERVAL_MS) return;
       await run(false);
     },
 
     /**
-     * 계정이 이 기기를 떠난다(로그아웃·탈퇴·세션 끊김). 진행 중인 동기화를 무효로 하고 옛 로컬
-     * 리마인드를 전부 취소한다.
+     * 계정이 이 기기를 떠난다(로그아웃·탈퇴·세션 끊김). 진행 중인 동기화를 무효로 하고 예약해 둔
+     * 로컬 알림을 전부 취소한다.
      */
     leave(): Promise<void> {
       invalidate();
-      return clearLocalReminders();
+      return deps.cancelAllReminders();
     },
 
     /** 진행 중인 동기화만 무효로 한다. 로그아웃의 첫 단계(푸시 토큰 삭제)가 부른다. */

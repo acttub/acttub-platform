@@ -41,18 +41,15 @@ class AppResourcesTest {
         assertThatThrownBy(() -> AppResources.text("/coach/no-such.txt")).isInstanceOf(IllegalStateException.class)
                 .hasMessage("missing resource: /coach/no-such.txt");
         assertThat(AppResources.exists("/coach/no-such.txt")).isFalse();
-        assertThat(AppResources.exists("/coach/coach-v2-prompt.txt")).isTrue();
+        assertThat(AppResources.exists("/coach/coach-block-actor-profile.txt")).isTrue();
     }
 
     @ParameterizedTest
     @CsvSource({
-            "coaching.coach.app.CoachPrompt, coach/coach-v2-prompt.txt",
-            "coaching.coach.app.OpeningQuestion, coach/coach-opening-policy.txt",
-            "coaching.coach.app.DirectVideoPrompts, coaching/direct-video/purpose/talk/mode.txt",
-            "coaching.report.app.DialogueNote, coaching/note-prompt.txt",
-            "community.challenge.adapter.media.ShareFrameOverlay, share-frame/logo-wordmark.png",
-            "integration.media.YuNetFaceDetector, models/face/face_detection_yunet_2023mar.onnx",
-            "integration.observation.GeminiObservationAnalyzer, summary/observation-pack.schema.json"})
+            "coaching.coach.CoachPrompt, coach/coach-block-actor-profile.txt",
+            "coaching.coach.DirectVideoPrompts, coaching/direct-video/purpose/talk/mode.txt",
+            "community.challenge.ShareFrameOverlay, share-frame/logo-wordmark.png",
+            "integration.media.YuNetFaceDetector, models/face/face_detection_yunet_2023mar.onnx"})
     void aDeploymentWithoutTheFileCannotInitializeItsHolder(String holder, String file) throws Exception {
         try (Stream<Path> walk = Files.walk(PACKAGED_RESOURCES)) {
             for (Path from : walk.filter(Files::isRegularFile).toList()) {

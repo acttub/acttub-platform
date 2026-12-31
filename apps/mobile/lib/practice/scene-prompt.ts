@@ -4,7 +4,7 @@
  *
  * ⚠️ 네이티브 모듈이 없는 환경(Node 테스트)에서도 불러올 수 있게 저장소는 함수 안 require 로만 닿는다.
  */
-import { deviceStorage, type DeviceStorage } from '../device-storage.ts';
+import { readSetting, saveSetting, type SettingsStore } from '../device-settings.ts';
 import type { RecordScriptLine } from './record-script.ts';
 
 /** 넘길 대사 줄의 자리들. 내 대사가 없으면(배역을 모름) 대사 줄 전부를 넘긴다. */
@@ -58,49 +58,22 @@ export function nextPromptSize(size: PromptSize): PromptSize {
   return PROMPT_SIZES[(PROMPT_SIZES.indexOf(size) + 1) % PROMPT_SIZES.length];
 }
 
-type Storage = Pick<DeviceStorage, 'getItem' | 'setItem'>;
-
-function storage(): Storage | null {
-  try {
-    return deviceStorage() ?? null;
-  } catch {
-    return null;
-  }
+export async function loadPromptSize(store?: SettingsStore | null): Promise<PromptSize> {
+  const saved = await readSetting(PROMPT_SIZE_KEY, store);
+  return PROMPT_SIZES.find((size) => size === saved) ?? 'normal';
 }
 
-export async function loadPromptSize(store: Storage | null = storage()): Promise<PromptSize> {
-  try {
-    const saved = await store?.getItem(PROMPT_SIZE_KEY);
-    if (saved && (PROMPT_SIZES as readonly string[]).includes(saved)) return saved as PromptSize;
-  } catch {
-    // 못 읽으면 보통.
-  }
-  return 'normal';
-}
-
-export async function savePromptSize(size: PromptSize, store: Storage | null = storage()): Promise<void> {
-  try {
-    await store?.setItem(PROMPT_SIZE_KEY, size);
-  } catch {
-    // 못 남겨도 이번 촬영에는 그대로다.
-  }
+export function savePromptSize(size: PromptSize, store?: SettingsStore | null): Promise<void> {
+  return saveSetting(PROMPT_SIZE_KEY, size, store);
 }
 
 /** 「말하면 넘기기」 스위치. 기본은 꺼짐 — 녹화와 음성 인식이 마이크를 함께 쓰는 기능이라 고른 사람만 켠다. */
 export const PROMPT_VOICE_KEY = 'acttub.promptVoice';
 
-export async function loadPromptVoice(store: Storage | null = storage()): Promise<boolean> {
-  try {
-    return (await store?.getItem(PROMPT_VOICE_KEY)) === 'on';
-  } catch {
-    return false;
-  }
+export async function loadPromptVoice(store?: SettingsStore | null): Promise<boolean> {
+  return (await readSetting(PROMPT_VOICE_KEY, store)) === 'on';
 }
 
-export async function savePromptVoice(on: boolean, store: Storage | null = storage()): Promise<void> {
-  try {
-    await store?.setItem(PROMPT_VOICE_KEY, on ? 'on' : 'off');
-  } catch {
-    // 못 남겨도 이번 촬영에는 그대로다.
-  }
+export function savePromptVoice(on: boolean, store?: SettingsStore | null): Promise<void> {
+  return saveSetting(PROMPT_VOICE_KEY, on ? 'on' : 'off', store);
 }

@@ -1,0 +1,8 @@
+---
+/** 이름표가 붙은 고르는 칸. `options` 는 값 → 글자. */
+interface Props { label: string; name: string; value: string; options: Record<string, string> }
+const { label, name, value, options } = Astro.props
+// 자바스크립트는 숫자처럼 생긴 키를 맨 앞으로 옮긴다. 빈 값(전체)은 늘 첫 칸이어야 하므로 되돌린다.
+const choices = Object.entries(options).sort(([a], [b]) => Number(b === '') - Number(a === ''))
+---
+<label><span>{label}</span><select {name}>{choices.map(([key, text]) => <option value={key} selected={key === value}>{text}</option>)}</select></label>

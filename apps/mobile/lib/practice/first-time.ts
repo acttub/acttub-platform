@@ -1,7 +1,7 @@
-import { isFirstUser } from '../home-today.ts';
+import { createChangeListeners } from '../home-changes.ts';
 
 /**
- * 첫 사용자인가 — 홈 「뭐부터 해 볼까요?」(bHxn1I)와 같은 기준(lib/home-today isFirstUser): 연습 1회를 아직 끝내지 않은 사람.
+ * 첫 사용자인가 — 홈 「뭐부터 해 볼까요?」(bHxn1I)와 같은 기준: 연습 1회를 아직 끝내지 않은 사람.
  * 시작만 하고 나간 것(노트 전 코칭·넣기만 한 대본)은 세지 않는다(SOMA-827, 옛 기준은 SOMA-781 「무엇이든 시작」).
  *
  * 홈이 연습 기록(서버 ∪ 기기에 쌓인 날)을 받을 때마다 여기에 적고, 연습 탭(리딩·코칭 첫 화면)이 읽는다 — 판단은 이 한 곳이다.
@@ -16,27 +16,35 @@ import { isFirstUser } from '../home-today.ts';
  */
 export type FirstTimeState = 'unknown' | 'first' | 'practiced';
 
-/**
- * 홈이 받은 기록으로 정한다. `loaded`가 false 면(묶음·대본·연습한 날 중 아직 못 받은 게 있으면) 모른다.
- * 묶음을 못 받았으면(네트워크 실패 등) 나머지가 다 0이어도 첫 사용자로 보지 않는다 — 시작한 사람의 탭바를 감추는 쪽이 더 이상하다.
- * 대본 목록·리딩 회차·참여작 중 하나라도 못 받았을 때(`recordsFailed`)도 같다(11/2 — 리딩만 해 본 사람이 대본 목록을 못 받아
- * 첫 사용자 홈으로 바뀌었다).
- */
-export function firstTimeStateFrom(input: {
-  loaded: boolean;
-  groupsFailed: boolean;
-  /** 대본 목록·리딩 회차·참여작 중 못 받은 것이 있다. */
-  recordsFailed?: boolean;
-  groups: Parameters<typeof isFirstUser>[0]['groups'];
-  scripts: Parameters<typeof isFirstUser>[0]['scripts'];
+type Practiced = {
+  groups: readonly { practices: readonly { note: unknown }[] }[];
+  scripts: readonly { status?: string }[];
   practicedDays: number;
-  /** 이 기기에서 리딩·코칭을 끝까지 해 본 계정(first-use-graduation). */
-  graduated?: boolean;
-}): FirstTimeState {
+};
+
+/**
+ * 「연습 1회」(lib/practice/counted: 코칭 노트·리딩 완료·챌린지 참여)를 한 번이라도 끝냈나(SOMA-827). 기기에 남은 연습한 날,
+ * 노트가 생긴 코칭 회차(숨긴 묶음 포함), 끝까지 읽은 대본 중 하나라도 있으면 그렇다.
+ */
+function hasPracticed({ groups, scripts, practicedDays }: Practiced): boolean {
+  return practicedDays > 0 || groups.some((g) => g.practices.some((p) => !!p.note)) || scripts.some((s) => s.status === 'completed');
+}
+
+/**
+ * 홈이 받은 기록으로 정한다. `loaded`가 false 면 모른다. 못 받은 갈래가 있으면(`partial`) 나머지가 다 0이어도 첫 사용자로 보지
+ * 않는다 — 시작한 사람의 탭바를 감추는 쪽이 더 이상하다(11/2 — 리딩만 해 본 사람이 대본 목록을 못 받아 첫 사용자 홈으로 바뀌었다).
+ */
+export function firstTimeStateFrom(
+  input: Practiced & {
+    loaded: boolean;
+    partial?: boolean;
+    /** 이 기기에서 리딩·코칭을 끝까지 해 본 계정(first-use-graduation). */
+    graduated?: boolean;
+  },
+): FirstTimeState {
   if (!input.loaded) return 'unknown';
-  if (input.graduated) return 'practiced';
-  if (!isFirstUser(input)) return 'practiced';
-  return input.groupsFailed || input.recordsFailed ? 'unknown' : 'first';
+  if (input.graduated || hasPracticed(input)) return 'practiced';
+  return input.partial ? 'unknown' : 'first';
 }
 
 /**
@@ -50,23 +58,21 @@ export function shouldRememberGraduation(state: FirstTimeState, graduated: boole
 }
 
 /**
- * 첫 사용자에게 진행 중인 연습이 있는가 — 나누는 중인 대본(기기 나누기 작업 기록), 끝내지 않은 대본, 숨기지 않은 코칭 묶음(노트 전).
+ * 첫 사용자에게 진행 중인 연습이 있는가 — 끝내지 않은 대본, 숨기지 않은 코칭 묶음(노트 전).
  * 있으면 첫 홈은 그대로 두되 하단바는 보인다 — 첫 홈에는 연습 탭(대본 목록·진행 중 코칭)으로 돌아갈 길이 없다(PR #1780 리뷰).
  * 첫 사용자인지는 따지지 않는다(그건 firstTimeStateFrom). 끝낸 대본·노트 있는 묶음은 첫 사용자에게 없으니 따로 빼지 않는다.
  */
 export function firstUserHasPracticeInProgress(input: {
   groups: readonly { hidden_at?: string | null }[];
   scripts: readonly { status?: string }[];
-  splitJobs: number;
 }): boolean {
-  if (input.splitJobs > 0) return true;
   if (input.scripts.some((s) => s.status !== 'completed')) return true;
   return input.groups.some((g) => !g.hidden_at);
 }
 
 let state: FirstTimeState = 'unknown';
 let inProgress = false;
-const listeners = new Set<() => void>();
+const changes = createChangeListeners();
 
 export function getFirstTimeState(): FirstTimeState {
   return state;
@@ -75,7 +81,7 @@ export function getFirstTimeState(): FirstTimeState {
 export function setFirstTimeState(next: FirstTimeState): void {
   if (state === next) return;
   state = next;
-  listeners.forEach((listener) => listener());
+  changes.notify();
 }
 
 /** 홈이 받은 기록으로 적는 「첫 사용자에게 진행 중인 연습이 있다」. 하단바가 읽는다. 같은 구독자에게 알린다. */
@@ -86,12 +92,7 @@ export function getFirstUserInProgress(): boolean {
 export function setFirstUserInProgress(next: boolean): void {
   if (inProgress === next) return;
   inProgress = next;
-  listeners.forEach((listener) => listener());
+  changes.notify();
 }
 
-export function subscribeFirstTimeState(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+export const subscribeFirstTimeState = changes.subscribe;

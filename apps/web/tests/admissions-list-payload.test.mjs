@@ -6,13 +6,8 @@ import "./ts-module-loader.mjs";
 const { loadAdmissionsStatic, toAdmissionsListPayload } = await import(
   "../src/features/admissions/admissions-static.ts"
 );
-const {
-  groupByUniversity,
-  filterGroups,
-  availableFacets,
-  summaryLine,
-  EMPTY_FILTERS,
-} = await import("../src/lib/api/v2/admissions.ts");
+const { availableFacets, EMPTY_FILTERS, filterGroups, groupByUniversity } = await import("@acttub/shared/admissions");
+const { summaryLine } = await import("../src/lib/api/v2/admissions.ts");
 
 const full = loadAdmissionsStatic();
 const list = toAdmissionsListPayload(full);
@@ -54,7 +49,7 @@ test("목록 페이로드에서 상세 전용 값은 빠지고 120KB 아래로 �
       university.resources.every(({ title, url }) => title === "" && url === ""),
     ),
   );
-  for (const key of ["practical_task", "note", "documents", "preparation", "weights_note", "dress_code", "source_url"]) {
+  for (const key of ["practical_task", "note", "documents", "preparation", "weights_note", "dress_code", "source_url", "practical_date"]) {
     assert.ok(list.notices.every((notice) => !(key in notice)), key);
   }
   const resultKeys = new Set(["year", "segment", "quota", "applicants", "competition_rate", "transcript_avg", "transcript_cut70"]);
@@ -164,4 +159,12 @@ test("요약 줄은 빈 조각을 빼고, 다 비면 빈 문자열이다", () =>
   assert.equal(summaryLine([notice({ apply_end: "2026-09-12" })]), "접수 9월");
   assert.equal(summaryLine([notice({})]), "");
   assert.equal(summaryLine([]), "");
+});
+
+test("요약 줄은 실기 항목이 없는 공고를 건너뛰고 모르는 종목은 받은 이름 그대로 쓴다", () => {
+  const line = summaryLine([
+    { id: "a", university_id: "u", track: " 정시 ", apply_end: "2026-12-30" },
+    { id: "b", university_id: "u", track: null, practical_items: [{ category: "mime" }, { category: "song" }] },
+  ]);
+  assert.equal(line, "정시 · mime·노래 · 접수 12월");
 });

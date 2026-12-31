@@ -58,6 +58,9 @@ class UpgradeTest(unittest.TestCase):
         # Real Compose model; pinned-image probes and container starts are faked.
         if command[:2] == ["docker", "compose"] and "config" in command:
             return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+        if command[:2] == ["docker", "compose"] and "ps" in command:
+            names = subprocess.run([*command[:command.index("ps")], "config", "--services"], capture_output=True, text=True, check=True).stdout
+            return "".join(name + " running healthy\n" for name in names.split())
         return "permitremoteopen prometheus:9090\n" if "-G" in command else ""
 
     def test_upgrade_from_and_rollback_to_a_release_without_journal_gid(self):

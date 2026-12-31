@@ -1,6 +1,7 @@
 import { usePathname } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { api } from '@/lib/api';
 import { isHomeReady, subscribeHomeReady } from '@/lib/launch-splash';
 import { prefetchCommunity, prefetchOtherTabs } from '@/lib/tab-prefetch';
@@ -11,11 +12,7 @@ import { scheduleTabWarmup, type WarmTab } from '@/lib/tab-warmup';
  */
 export function useWarmTabs(): ReadonlySet<WarmTab> {
   const [warm, setWarm] = useState<ReadonlySet<WarmTab>>(() => new Set());
-  const pathname = usePathname();
-  const pathnameRef = useRef(pathname);
-  useEffect(() => {
-    pathnameRef.current = pathname;
-  }, [pathname]);
+  const pathnameRef = useLatestRef(usePathname());
   useEffect(
     () =>
       scheduleTabWarmup({
@@ -35,14 +32,14 @@ export function useWarmTabs(): ReadonlySet<WarmTab> {
           const timer = setTimeout(task, ms);
           return () => clearTimeout(timer);
         },
-        // 홈이 뜨면 곧바로 받는다 — 커뮤니티 목록, 리딩 이어 읽기 카드, 프로필 이번 달 숫자(lib/tab-prefetch).
+        // 홈이 뜨면 곧바로 받는다 — 커뮤니티 목록, 리딩 이어 읽기 카드, 프로필 참여작(lib/tab-prefetch).
         // 받은 답은 api 가 lib/last-reads 에 남기고, 탭은 마운트할 때 그것으로 바로 그린다.
         prefetchCommunity: () => prefetchCommunity(api),
         prefetchOthers: () => prefetchOtherTabs(api),
         homeShowing: () => pathnameRef.current === '/',
         warm: (tab) => setWarm((prev) => (prev.has(tab) ? prev : new Set([...prev, tab]))),
       }),
-    [],
+    [pathnameRef],
   );
   return warm;
 }

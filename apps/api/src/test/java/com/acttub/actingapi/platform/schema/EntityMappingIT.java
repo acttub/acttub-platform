@@ -5,68 +5,48 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Stream;
 
 import tools.jackson.databind.node.JsonNodeFactory;
-import com.acttub.actingapi.content.ads.schema.AdEntity;
-import com.acttub.actingapi.content.ads.schema.AdEventEntity;
-import com.acttub.actingapi.content.ads.schema.AdServeEntity;
-import com.acttub.actingapi.coaching.feedback.schema.PracticeFeedbackEntity;
+import com.acttub.actingapi.account.auth.AuthFixtures;
+import com.acttub.actingapi.account.consent.ConsentFixtures;
+import com.acttub.actingapi.account.portfolio.PortfolioFixtures;
+import com.acttub.actingapi.account.profile.ProfileFixtures;
+import com.acttub.actingapi.account.transfer.TransferFixtures;
+import com.acttub.actingapi.billing.billing.BillingFixtures;
+import com.acttub.actingapi.coaching.analysis.AnalysisFixtures;
+import com.acttub.actingapi.coaching.coach.CoachFixtures;
+import com.acttub.actingapi.coaching.feedback.FeedbackFixtures;
+import com.acttub.actingapi.coaching.memory.MemoryFixtures;
+import com.acttub.actingapi.coaching.practice.PracticeFixtures;
+
+import com.acttub.actingapi.community.community.CommunityFixtures;
+
+import com.acttub.actingapi.community.message.MessageFixtures;
+
+import com.acttub.actingapi.content.ads.AdFixtures;
+
+import com.acttub.actingapi.content.blog.BlogFixtures;
+
+import com.acttub.actingapi.content.poster.PosterFixtures;
+
+import com.acttub.actingapi.content.support.SupportFixtures;
+
+import com.acttub.actingapi.library.video.VideoFixtures;
+
+import com.acttub.actingapi.notification.push.PushFixtures;
+
+import com.acttub.actingapi.operation.schema.AccountCleanupOperationEntity;
 import com.acttub.actingapi.operation.schema.AiJobEntity;
 import com.acttub.actingapi.operation.schema.ExternalOperationEntity;
-import com.acttub.actingapi.coaching.practice.schema.PracticeDeletionMarkEntity;
-import com.acttub.actingapi.coaching.analysis.schema.AnalysisEntity;
-import com.acttub.actingapi.billing.billing.schema.BillingCheckoutEntity;
-import com.acttub.actingapi.billing.billing.schema.BillingPaymentEntity;
-import com.acttub.actingapi.billing.billing.schema.BillingProGrantEntity;
-import com.acttub.actingapi.billing.billing.schema.BillingSubscriptionEntity;
-import com.acttub.actingapi.coaching.analysis.schema.AnomalyEntity;
-import com.acttub.actingapi.coaching.analysis.schema.SummaryEntity;
-import com.acttub.actingapi.coaching.analysis.schema.TranscriptEntity;
-import com.acttub.actingapi.account.auth.schema.UserEntity;
-import com.acttub.actingapi.account.auth.schema.UserIdentityEntity;
-import com.acttub.actingapi.account.auth.schema.RefreshTokenEntity;
-import com.acttub.actingapi.content.blog.schema.BlogPostEntity;
-import com.acttub.actingapi.community.community.schema.CommunityPostImageEntity;
-import com.acttub.actingapi.coaching.coach.schema.CoachConversationEntity;
-import com.acttub.actingapi.coaching.coach.schema.CoachMessageEntity;
-import com.acttub.actingapi.coaching.coach.schema.CoachNoteEntity;
-import com.acttub.actingapi.coaching.coach.schema.NoteRatingEntity;
-import com.acttub.actingapi.coaching.coach.schema.ActorJournalEntity;
-import com.acttub.actingapi.coaching.memory.schema.ActorMemoryEntity;
-import com.acttub.actingapi.coaching.practice.schema.PracticeEntity;
-import com.acttub.actingapi.account.consent.schema.ConsentDocumentEntity;
-import com.acttub.actingapi.account.consent.schema.UserConsentEntity;
-import com.acttub.actingapi.community.message.schema.DirectConversationEntity;
-import com.acttub.actingapi.community.message.schema.DirectMessageEntity;
-import com.acttub.actingapi.content.poster.schema.AppPosterEntity;
-import com.acttub.actingapi.account.portfolio.schema.PortfolioCreditEntity;
-import com.acttub.actingapi.account.portfolio.schema.PortfolioEntity;
-import com.acttub.actingapi.account.portfolio.schema.PortfolioPhotoEntity;
-import com.acttub.actingapi.account.profile.schema.UserProfileDirectionEntity;
-import com.acttub.actingapi.account.profile.schema.UserProfileEntity;
-import com.acttub.actingapi.notification.push.schema.PushTokenEntity;
-import com.acttub.actingapi.operation.schema.AccountCleanupOperationEntity;
-import com.acttub.actingapi.reading.reading.schema.LineMemorizationEntity;
-import com.acttub.actingapi.reading.reading.schema.ReadingPronunciationReportEntity;
-import com.acttub.actingapi.reading.reading.schema.ReadingRecordingEntity;
-import com.acttub.actingapi.reading.reading.schema.ReadingSessionEntity;
-import com.acttub.actingapi.reading.reading.schema.ReadingSessionRatingEntity;
-import com.acttub.actingapi.reading.reading.schema.ScriptCharacterEntity;
-import com.acttub.actingapi.reading.reading.schema.ScriptCocreationEntity;
-import com.acttub.actingapi.reading.reading.schema.ScriptEntity;
-import com.acttub.actingapi.reading.reading.schema.ScriptImportEntity;
-import com.acttub.actingapi.reading.reading.schema.ScriptUploadEntity;
-import com.acttub.actingapi.library.video.schema.VideoEntity;
-import com.acttub.actingapi.library.video.schema.VideoTranscriptEntity;
-import com.acttub.actingapi.reading.reading.schema.ScriptLineEntity;
-import com.acttub.actingapi.account.transfer.schema.GuestTransferCodeEntity;
-import com.acttub.actingapi.content.support.schema.SupportInquiryEntity;
+
+import com.acttub.actingapi.reading.reading.ReadingFixtures;
+
 import com.acttub.actingapi.support.SqlRecorder;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Table;
 import org.hibernate.SessionFactory;
+import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,7 +67,7 @@ import org.springframework.transaction.annotation.Transactional;
  *        Hibernate 는 인덱스·CHECK 를 검증 대상으로 보지 않는다.)</li>
  *   <li>값 목록이 CHECK 로 걸린 text 컬럼이 {@link jakarta.persistence.AttributeConverter} 로
  *       읽고 쓰인다 (SOMA-462 이전에는 네이티브 Postgres enum 컬럼이었다)</li>
- *   <li>{@code Persistable} 덕분에 신규 저장에 <b>SELECT 가 앞서지 않는다</b> (apps/api/CONTRACT.md §5-3-2)</li>
+ *   <li>{@code Persistable} 덕분에 신규 저장에 <b>SELECT 가 앞서지 않는다</b></li>
  * </ul>
  */
 @SpringBootTest(properties = {"JWT_SECRET=test-secret", SqlRecorder.PROPERTY})
@@ -126,18 +106,28 @@ class EntityMappingIT {
                 .map(jakarta.persistence.metamodel.Type::getJavaType)
                 .collect(java.util.stream.Collectors.toSet());
         // 엔티티 수는 손으로 세지 않는다. 클래스 파일의 @Entity 와 JPA 가 관리하는 엔티티가 같은지는 ClasspathScanIT 가 본다.
-        assertThat(entities).contains(PushTokenEntity.class);
+        assertThat(entities).contains(PushFixtures.tokenType());
         assertThat(entities).allMatch(type -> type.getSimpleName().endsWith("Entity"));
         assertThat(entities).allMatch(type -> java.util.Arrays.stream(type.getDeclaredFields())
                 .noneMatch(field -> java.util.Arrays.stream(field.getAnnotations())
                         .anyMatch(annotation -> Set.of("ManyToOne", "OneToMany", "OneToOne", "ManyToMany", "Enumerated")
                                 .contains(annotation.annotationType().getSimpleName()))));
-        long jsonNodes = entities.stream().flatMap(type -> java.util.Arrays.stream(type.getDeclaredFields()))
+        var jsonFields = entities.stream().flatMap(type -> java.util.Arrays.stream(type.getDeclaredFields())
                 .filter(field -> field.getType().equals(tools.jackson.databind.JsonNode.class))
-                .count();
-        // 리딩 회차의 line_results(V13)·line_said(V32), 챌린지 AI 리포트의 result(V20), 분석 기록의 record(V14), 영상 받아쓰기
-        // 묶음의 segments(V14), 연습 회차의 tags(V14)·옛 연습의 앞선 대화(V109)가 여기 든다.
-        assertThat(jsonNodes).isEqualTo(11);
+                .map(field -> type.getAnnotation(Table.class).name() + "." + field.getName()));
+        assertThat(jsonFields).as("기능별 JsonNode 필드").containsExactlyInAnyOrder(
+                // coaching/analysis
+                "analyses.record", "summaries.observationsJson", "summaries.raw", "summaries.uncertaintiesJson",
+                // coaching/practice
+                "practices.previousConversations", "practices.tags",
+                // community/challenge
+                "entry_ai_reports.result",
+                // library/video
+                "video_transcripts.segments",
+                // operation
+                "external_operations.responsePayload",
+                // reading/reading
+                "reading_sessions.lineResults", "reading_sessions.lineSaid");
     }
 
     @Test
@@ -164,7 +154,10 @@ class EntityMappingIT {
                 .collect(java.util.stream.Collectors.toSet())).isEqualTo(activeTables);
         var retiredColumns = java.util.Map.of(
                 // nickname: 이름은 `user_profiles.name` 이 정본이다. 결제·일지·운영 화면이 아직 읽고 탈퇴가 비운다(§5-1).
-                "users", Set.of("nickname"));
+                // exit_survey_asked_at·sheet_*: 이탈 설문을 받지 않게 되어 쓰는 코드가 없다.
+                "users", Set.of("nickname", "exit_survey_asked_at"),
+                "practice_feedback", Set.of("sheet_seq", "sheet_synced_at"));
+        var mappings = sessionFactory.unwrap(SessionFactoryImplementor.class).getMappingMetamodel();
         for (Class<?> entity : entities) {
             String table = entity.getAnnotation(Table.class).name();
             Set<String> databaseColumns = new java.util.HashSet<>(jdbc.queryForList("""
@@ -173,12 +166,11 @@ class EntityMappingIT {
                     WHERE table_schema = 'public' AND table_name = ?
                     """, String.class, table));
             databaseColumns.removeAll(retiredColumns.getOrDefault(table, Set.of()));
-            Set<String> mappedColumns = hierarchy(entity)
-                    .flatMap(type -> java.util.Arrays.stream(type.getDeclaredFields()))
-                    .map(field -> field.getAnnotation(jakarta.persistence.Column.class))
-                    .filter(java.util.Objects::nonNull)
-                    .map(jakarta.persistence.Column::name)
-                    .collect(java.util.stream.Collectors.toSet());
+            // 명시한 이름과 기본 이름 모두 Hibernate 가 실제로 읽고 쓰는 칸으로 대조한다.
+            var mapping = mappings.getEntityDescriptor(entity);
+            Set<String> mappedColumns = new java.util.HashSet<>();
+            mapping.getIdentifierMapping().forEachSelectable((i, column) -> mappedColumns.add(column.getSelectionExpression()));
+            mapping.forEachSelectable((i, column) -> mappedColumns.add(column.getSelectionExpression()));
 
             assertThat(mappedColumns)
                     .as("%s가 %s의 전체 컬럼을 나타내야 한다", entity.getSimpleName(), table)
@@ -190,72 +182,25 @@ class EntityMappingIT {
     @Transactional
     @DisplayName("users: 값 CHECK 가 걸린 text 컬럼을 컨버터로 읽고 쓴다")
     void userRoundTrip() {
-        UUID id = UUID.randomUUID();
-        entityManager.persist(new UserEntity(id, "a@example.test", UserStatus.ACTIVE));
-        entityManager.flush();
-        entityManager.clear();
-
-        UserEntity loaded = entityManager.find(UserEntity.class, id);
-        assertThat(loaded.getStatus()).isEqualTo(UserStatus.ACTIVE);
-        assertThat(loaded.getEmail()).isEqualTo("a@example.test");
-        assertThat(loaded.getAgeConfirmedAt()).isNull();
-        assertThat(loaded.getDeactivatedAt()).isNull();
-        // server_default 가 발동했다 — 필드 초기화값을 주지 않은 결과다 (apps/api/CONTRACT.md §5-3-3).
-        assertThat(loaded.getCreatedAt()).isNotNull();
-
-        // DB 에 실제로 들어간 값은 Python enum 의 .value 다.
-        assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id = ?", String.class, id))
-                .isEqualTo("active");
+        AuthFixtures.assertUserRoundTrip(entityManager, jdbc);
     }
 
     @Test
     @Transactional
     @DisplayName("user_profiles: 값 CHECK 컬럼과 생년월일을 읽고 쓰며 알림 토글은 켜진 채로 시작한다")
     void userProfileRoundTrip() {
-        UUID userId = UUID.randomUUID();
-        entityManager.persist(new UserEntity(userId, null, UserStatus.ACTIVE));
-        entityManager.persist(new UserProfileEntity(userId, "김배우", ProfileGender.FEMALE,
-                java.time.LocalDate.of(2001, 3, 14), ActingExperience.EXAM_PREP, ActingGoal.PROFESSIONAL));
-        entityManager.flush();
-        entityManager.persist(new UserProfileDirectionEntity(UUID.randomUUID(), userId, ActingDirection.MEDIA));
-        entityManager.flush();
-        entityManager.clear();
-
-        UserProfileEntity loaded = entityManager.find(UserProfileEntity.class, userId);
-        assertThat(loaded.getName()).isEqualTo("김배우");
-        assertThat(loaded.getGender()).isEqualTo(ProfileGender.FEMALE);
-        assertThat(loaded.getBirthDate()).isEqualTo(java.time.LocalDate.of(2001, 3, 14));
-        assertThat(loaded.getExperience()).isEqualTo(ActingExperience.EXAM_PREP);
-        assertThat(loaded.getGoal()).isEqualTo(ActingGoal.PROFESSIONAL);
-        assertThat(loaded.getPhotoKey()).isNull();
-        assertThat(loaded.getBio()).isNull();
-        assertThat(loaded.getAgeBand()).isNull();
-        // 토글 셋의 기본값은 모두 켜짐이다 (account.notification).
-        assertThat(loaded.isNotifyAnalysisDone()).isTrue();
-        assertThat(loaded.isNotifyChallenge()).isTrue();
-        assertThat(loaded.isNotifyEveningReminder()).isTrue();
-        assertThat(loaded.getCreatedAt()).isNotNull();
-
-        // DB 에 실제로 들어간 값은 결정 12 의 값 이름이다.
-        assertThat(jdbc.queryForMap(
-                "SELECT gender, experience, goal FROM user_profiles WHERE user_id = ?", userId))
-                .containsEntry("gender", "female")
-                .containsEntry("experience", "exam_prep")
-                .containsEntry("goal", "professional");
-        assertThat(jdbc.queryForList(
-                "SELECT direction FROM user_profile_directions WHERE user_id = ?", String.class, userId))
-                .containsExactly("media");
+        ProfileFixtures.assertProfileRoundTrip(entityManager, jdbc);
     }
 
     @Test
     @Transactional
-    @DisplayName("Persistable 구현 덕분에 신규 INSERT 앞에 SELECT 가 붙지 않는다 (apps/api/CONTRACT.md §5-3-2)")
+    @DisplayName("Persistable 구현 덕분에 신규 INSERT 앞에 SELECT 가 붙지 않는다")
     void newEntityDoesNotSelectBeforeInsert() {
         SqlRecorder.STATEMENTS.get().clear();
 
         UUID id = UUID.randomUUID();
         // Spring Data 의 save() 경로를 흉내낸다: isNew()==true 면 persist, 아니면 merge.
-        UserEntity entity = new UserEntity(id, "b@example.test", UserStatus.DEACTIVATED);
+        var entity = AuthFixtures.user(id, "b@example.test", UserStatus.DEACTIVATED);
         assertThat(entity.isNew()).isTrue();
         entityManager.persist(entity);
         entityManager.flush();
@@ -272,142 +217,114 @@ class EntityMappingIT {
 
     @Test
     @Transactional
-    @DisplayName("앱 생성 UUID 활성 엔티티 20종의 실제 Spring Data save()가 INSERT 전 SELECT를 내지 않는다")
+    @DisplayName("앱 생성 UUID 엔티티를 실제 Spring Data save()로 저장하면 INSERT 전 SELECT를 내지 않는다")
     void allActiveAppGeneratedIdsUsePersistOnSave() {
         SqlRecorder.STATEMENTS.get().clear();
-        UUID userId=UUID.randomUUID(), documentId=UUID.randomUUID();
+        UUID userId=UUID.randomUUID();
         UUID practiceId=UUID.randomUUID(), summaryId=UUID.randomUUID();
         var object=JsonNodeFactory.instance.objectNode().put("k","v");
         var array=JsonNodeFactory.instance.arrayNode().add("v");
 
-        save(UserEntity.class,new UserEntity(userId,"all-"+userId+"@example.test",UserStatus.ACTIVE));
-        save(UserIdentityEntity.class,new UserIdentityEntity(UUID.randomUUID(),userId,IdentityProvider.GOOGLE,"uid-"+userId));
-        save(RefreshTokenEntity.class,new RefreshTokenEntity(UUID.randomUUID(),userId,"a".repeat(64),null,
-                java.time.Instant.now(),java.time.Instant.now().plusSeconds(60)));
-        save(ConsentDocumentEntity.class,new ConsentDocumentEntity(documentId,ConsentType.TERMS,"v-"+userId,"t","b",true));
-        save(UserConsentEntity.class,new UserConsentEntity(UUID.randomUUID(),userId,documentId,ConsentAction.GRANTED,java.time.Instant.now()));
-        save(ActorMemoryEntity.class,new ActorMemoryEntity(UUID.randomUUID(),userId,"wants","원하는 것","actor"));
-        save(PracticeEntity.class,new PracticeEntity(practiceId,userId,"conversing","three_layers_v1","분석","캐릭터 분석",
-                java.time.Instant.now()));
+        AuthFixtures.saveLogin(entityManager, userId);
+        ConsentFixtures.saveConsent(entityManager, userId);
+        MemoryFixtures.saveMemory(entityManager, userId);
+        PracticeFixtures.savePractice(entityManager, practiceId, userId);
         entityManager.flush();
-        save(TranscriptEntity.class,new TranscriptEntity(UUID.randomUUID(),practiceId,0,"text"));
-        save(SummaryEntity.class,new SummaryEntity(summaryId,practiceId,"model",object,array,array));
+        AnalysisFixtures.saveTranscriptAndSummary(entityManager, practiceId, summaryId, object, array);
         entityManager.flush();
 
         save(ExternalOperationEntity.class,new ExternalOperationEntity(UUID.randomUUID(),practiceId,userId,UUID.randomUUID(),OperationKind.ANALYZE,OperationStatus.PENDING,"b".repeat(64)));
-        entityManager.persist(new UserProfileEntity(userId,"이름",ProfileGender.UNSPECIFIED,
-                java.time.LocalDate.of(2001,3,14),ActingExperience.Y1_TO_3,ActingGoal.AUDITION));
-        entityManager.persist(new PortfolioEntity(userId,"소개글")); entityManager.flush();
-        save(UserProfileDirectionEntity.class,new UserProfileDirectionEntity(UUID.randomUUID(),userId,ActingDirection.STAGE));
-        save(PortfolioCreditEntity.class,new PortfolioCreditEntity(UUID.randomUUID(),userId,"작품","역할",2025,PortfolioCreditKind.MUSICAL,0));
-        save(PortfolioPhotoEntity.class,new PortfolioPhotoEntity(UUID.randomUUID(),userId,"portfolio/"+userId+".jpg","image/jpeg",1,
-                java.time.Instant.now().plusSeconds(60)));
-        save(GuestTransferCodeEntity.class,new GuestTransferCodeEntity(UUID.randomUUID(),userId,"c".repeat(64),
-                java.time.Instant.now().plusSeconds(600)));
-        save(SupportInquiryEntity.class,new SupportInquiryEntity(UUID.randomUUID(),"bug","a@example.test","문의 본문입니다",
-                userId,null,"open",java.time.Instant.now()));
-        save(BlogPostEntity.class,new BlogPostEntity(UUID.randomUUID(),"save-"+userId,"제목","요약","news","본문",null,"none",
-                "draft",null,java.time.Instant.now(),java.time.Instant.now()));
-        save(AppPosterEntity.class,new AppPosterEntity(UUID.randomUUID(),"save-"+userId,new String[]{"ios"},"제목",
-                java.time.Instant.now()));
-        save(CommunityPostImageEntity.class,new CommunityPostImageEntity(UUID.randomUUID(),userId,"community/"+userId+".jpg",
-                "image/jpeg",1,java.time.Instant.now(),java.time.Instant.now().plusSeconds(60)));
+        ProfileFixtures.persistProfile(entityManager, userId);
+        PortfolioFixtures.persistPortfolio(entityManager, userId);
+        entityManager.flush();
+        ProfileFixtures.saveDirection(entityManager, userId);
+        PortfolioFixtures.saveCreditAndPhoto(entityManager, userId);
+        TransferFixtures.saveCode(entityManager, userId);
+        SupportFixtures.saveInquiry(entityManager, userId);
+        BlogFixtures.savePost(entityManager, userId);
+        PosterFixtures.savePoster(entityManager, userId);
+        CommunityFixtures.savePostImage(entityManager, userId);
         save(AccountCleanupOperationEntity.class,new AccountCleanupOperationEntity(UUID.randomUUID(),userId,
                 AccountCleanupKind.KAKAO_UNLINK,"d1:payload",java.time.Instant.now(),java.time.Instant.now().plusSeconds(600)));
-        entityManager.persist(new AnomalyEntity(summaryId,IntentImpact.REVERSAL,Severity.HIGH));
+        AnalysisFixtures.persistAnomaly(entityManager, summaryId);
         entityManager.flush();
         // 보관함(V14): 영상은 users 만 참조한다.
         UUID videoId=UUID.randomUUID(), newPracticeId=UUID.randomUUID();
-        save(VideoEntity.class,new VideoEntity(videoId,userId,"videos/"+userId+".mp4","video/mp4",1,1));
+        VideoFixtures.saveVideo(entityManager, videoId, userId);
         entityManager.flush();
         // 분석 기록(V14)은 0.1.0 회차(practices)를 가리킨다.
         jdbc.update("""
                 INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,experience_version,blockage_kind,sub_branch)
                 VALUES (?,?,?,?,1,'analyzing','legacy','그 외','그 외')
                 """,newPracticeId,userId,videoId,newPracticeId);
-        save(AnalysisEntity.class,new AnalysisEntity(UUID.randomUUID(),newPracticeId,"legacy","ready","model",object,
-                java.time.Instant.now(),java.time.Instant.now()));
-        save(VideoTranscriptEntity.class,new VideoTranscriptEntity(UUID.randomUUID(),videoId,"ready","stt",array,
-                java.time.Instant.now()));
+        AnalysisFixtures.saveAnalysis(entityManager, newPracticeId, object);
+        VideoFixtures.saveTranscript(entityManager, videoId, array);
         entityManager.flush();
         // 결제(V64): 구독 → 결제 순으로 FK 를 따른다.
-        UUID subscriptionId=UUID.randomUUID();
-        save(BillingSubscriptionEntity.class,new BillingSubscriptionEntity(subscriptionId,userId,"expired","toss",3900,"monthly"));
-        save(BillingCheckoutEntity.class,new BillingCheckoutEntity(UUID.randomUUID(),userId,"state-"+userId,"subscribe",
-                "ck-"+userId,"order-"+userId,"open",java.time.Instant.now().plusSeconds(600),"monthly"));
-        save(BillingProGrantEntity.class,new BillingProGrantEntity(UUID.randomUUID(),userId,java.time.Instant.now(),
-                java.time.Instant.now().plusSeconds(60),"test"));
-        entityManager.flush();
-        save(BillingPaymentEntity.class,new BillingPaymentEntity(UUID.randomUUID(),subscriptionId,userId,"pay-"+userId,"first",
-                3900,"done",java.time.Instant.now(),java.time.Instant.now().plusSeconds(60),1));
-        entityManager.flush();
+        BillingFixtures.saveSubscriptionAndPayment(entityManager, userId);
         // 코치 대화(V14)는 회차를, 턴은 대화를 가리킨다.
-        UUID conversationId=UUID.randomUUID();
-        save(CoachConversationEntity.class,new CoachConversationEntity(conversationId,newPracticeId,UUID.randomUUID(),
-                java.time.Instant.now()));
-        entityManager.flush();
-        save(CoachMessageEntity.class,new CoachMessageEntity(UUID.randomUUID(),conversationId,0,"ai","첫 질문",
-                java.time.Instant.now()));
-        entityManager.flush();
-        UUID coachNoteId=UUID.randomUUID();
-        save(CoachNoteEntity.class,new CoachNoteEntity(coachNoteId,conversationId,"v2","action",1,java.time.Instant.now()));
-        entityManager.flush();
-        save(NoteRatingEntity.class,new NoteRatingEntity(UUID.randomUUID(),newPracticeId,coachNoteId,userId,"helpful",
-                UUID.randomUUID(),java.time.Instant.now()));
-        entityManager.flush();
-        save(ActorJournalEntity.class,new ActorJournalEntity(UUID.randomUUID(),userId,newPracticeId,"{}",java.time.Instant.now()));
-        entityManager.flush();
+        CoachFixtures.saveConversation(entityManager, newPracticeId, userId);
         // 리딩(V13): 대본 → 배역 → 줄 → 회차 → 녹음·암기 상태 순으로 FK 를 따른다.
-        UUID scriptId=UUID.randomUUID(), characterId=UUID.randomUUID(), lineId=UUID.randomUUID(), readingId=UUID.randomUUID();
-        save(ScriptEntity.class,new ScriptEntity(scriptId,userId,"대본","원문","d".repeat(64),ScriptSource.PASTE,UUID.randomUUID(),"c".repeat(64)));
-        entityManager.flush();
-        save(ScriptCharacterEntity.class,new ScriptCharacterEntity(characterId,scriptId,"니나",0,null));
-        entityManager.flush();
-        save(ScriptLineEntity.class,new ScriptLineEntity(lineId,scriptId,1,ScriptLineKind.DIALOGUE,characterId,"안녕"));
-        entityManager.flush();
-        save(ReadingSessionEntity.class,new ReadingSessionEntity(readingId,scriptId,userId,UUID.randomUUID(),new UUID[]{characterId},
-                ReadingMode.READ,lineId,lineId,ReadingAdvance.SILENCE,true,ReadingSessionStatus.IN_PROGRESS,lineId,array));
-        entityManager.flush();
-        save(ReadingRecordingEntity.class,new ReadingRecordingEntity(UUID.randomUUID(),userId,readingId,lineId,UUID.randomUUID(),1,
-                "reading/"+userId+".m4a","audio/mp4",1,1,null,TranscriptSource.NONE,null));
-        save(LineMemorizationEntity.class,new LineMemorizationEntity(UUID.randomUUID(),userId,lineId,MemorizationStatus.MEMORIZED));
-        UUID sourceId=UUID.randomUUID();
-        save(ScriptUploadEntity.class,new ScriptUploadEntity(sourceId,userId,"scripts/"+userId+".pdf","대본.pdf",1,java.time.Instant.now()));
-        entityManager.flush();
-        save(ScriptImportEntity.class,new ScriptImportEntity(UUID.randomUUID(),userId,UUID.randomUUID(),"e".repeat(64),"대본","file","원문",
-                "f".repeat(64)));
-        save(ScriptCocreationEntity.class,new ScriptCocreationEntity(UUID.randomUUID(),userId,UUID.randomUUID()));
-        save(ReadingPronunciationReportEntity.class,new ReadingPronunciationReportEntity(UUID.randomUUID(),readingId,userId,"queued"));
-        save(ReadingSessionRatingEntity.class,new ReadingSessionRatingEntity(UUID.randomUUID(),readingId,userId,"good",null,
-                UUID.randomUUID(),java.time.Instant.now(),java.time.Instant.now()));
-        entityManager.flush();
+        ReadingFixtures.saveReading(entityManager, userId, array);
         // 광고(V66·V78): 노출·클릭은 광고와 사용자를 가리킨다.
-        UUID adId=UUID.randomUUID();
-        save(AdEntity.class,new AdEntity(adId,"direct","active",new String[]{"home_top"},"all",0,"광고주",null,null,null,null,
-                null,"https://example.com",null,100,null,null,java.time.Instant.now()));
-        entityManager.flush();
-        save(AdEventEntity.class,new AdEventEntity(UUID.randomUUID(),adId,userId,"home_top","click",java.time.LocalDate.now(),
-                java.time.Instant.now()));
-        save(AdServeEntity.class,new AdServeEntity(UUID.randomUUID(),userId,java.time.Instant.now()));
-        save(PracticeFeedbackEntity.class,new PracticeFeedbackEntity(UUID.randomUUID(),userId,"coach","leave",UUID.randomUUID(),
-                java.time.Instant.now()));
+        AdFixtures.saveAdAndEvents(entityManager, userId);
+        FeedbackFixtures.saveFeedback(entityManager, userId);
         save(AiJobEntity.class,new AiJobEntity(UUID.randomUUID(),userId,"analyze",UUID.randomUUID(),UUID.randomUUID(),"f".repeat(64),
                 java.time.Instant.now()));
-        save(PracticeDeletionMarkEntity.class,new PracticeDeletionMarkEntity(UUID.randomUUID(),userId,java.time.Instant.now(),false,
-                java.time.Instant.now()));
+        PracticeFixtures.saveDeletionMark(entityManager, userId);
         entityManager.flush();
         // 1:1 메시지(V108)는 두 사람을 가리킨다.
         UUID partnerId=UUID.randomUUID(), directConversationId=UUID.randomUUID();
-        save(UserEntity.class,new UserEntity(partnerId,"partner-"+partnerId+"@example.test",UserStatus.ACTIVE));
-        save(DirectConversationEntity.class,new DirectConversationEntity(directConversationId,userId,partnerId,null,java.time.Instant.now()));
-        entityManager.flush();
-        save(DirectMessageEntity.class,new DirectMessageEntity(UUID.randomUUID(),directConversationId,userId,"안녕하세요",UUID.randomUUID(),
-                "e".repeat(64),java.time.Instant.now()));
+        AuthFixtures.saveUser(entityManager, partnerId, "partner-" + partnerId + "@example.test");
+        MessageFixtures.saveMessages(entityManager, userId, partnerId, directConversationId);
         entityManager.flush();
 
         List<String> statements=List.copyOf(SqlRecorder.STATEMENTS.get());
-        assertThat(statements.stream().filter(sql->sql.startsWith("insert into "))
-                .map(sql->sql.substring("insert into ".length()).split(" ")[0]).distinct()).hasSize(53);
+        var inserted = statements.stream().filter(sql -> sql.startsWith("insert into "))
+                .map(sql -> sql.substring("insert into ".length()).split(" ")[0]).distinct();
+        assertThat(inserted).as("기능별로 실제 저장한 표").containsExactlyInAnyOrder(
+                // account/auth
+                "refresh_tokens", "user_identities", "users",
+                // account/consent
+                "consent_documents", "user_consents",
+                // account/portfolio
+                "portfolio_credits", "portfolio_photos", "portfolios",
+                // account/profile
+                "user_profile_directions", "user_profiles",
+                // account/transfer
+                "guest_transfer_codes",
+                // billing/billing
+                "billing_checkouts", "billing_payments", "billing_pro_grants", "billing_subscriptions",
+                // coaching/analysis
+                "analyses", "anomalies", "summaries", "transcripts",
+                // coaching/coach
+                "actor_journals", "coach_conversations", "coach_messages", "coach_notes", "note_ratings",
+                // coaching/feedback
+                "practice_feedback",
+                // coaching/memory
+                "actor_memories",
+                // coaching/practice
+                "practice_deletion_marks", "practices",
+                // community/community
+                "community_post_images",
+                // community/message
+                "direct_conversations", "direct_messages",
+                // content/ads
+                "ad_events", "ad_serves", "ads",
+                // content/blog
+                "blog_posts",
+                // content/poster
+                "app_posters",
+                // content/support
+                "support_inquiries",
+                // library/video
+                "video_transcripts", "videos",
+                // operation
+                "account_cleanup_operations", "ai_jobs", "external_operations",
+                // reading/reading
+                "line_memorization", "reading_pronunciation_reports", "reading_recordings",
+                "reading_session_ratings", "reading_sessions", "script_characters", "script_cocreations",
+                "script_imports", "script_lines", "script_uploads", "scripts");
         assertThat(statements).noneMatch(sql->sql.stripLeading().toLowerCase().startsWith("select"));
         assertThat(jdbc.queryForObject("SELECT intent_impact FROM anomalies WHERE summary_id=?",String.class,summaryId)).isEqualTo("반전");
     }
@@ -418,9 +335,8 @@ class EntityMappingIT {
     void jsonbPreservesFourCases() {
         UUID user=UUID.randomUUID();
         UUID sqlNullPractice=UUID.randomUUID(),jsonNullPractice=UUID.randomUUID();
-        entityManager.persist(new UserEntity(user,"json-"+user+"@example.test",UserStatus.ACTIVE));
-        entityManager.persist(new PracticeEntity(jsonNullPractice,user,"conversing","legacy","분석","캐릭터 분석",
-                java.time.Instant.now()));
+        entityManager.persist(AuthFixtures.user(user,"json-"+user+"@example.test",UserStatus.ACTIVE));
+        PracticeFixtures.persistLegacyPractice(entityManager, jsonNullPractice, user);
         entityManager.flush();
         UUID sqlNull=UUID.randomUUID(),jsonNull=UUID.randomUUID();
         ExternalOperationEntity first = new ExternalOperationEntity(sqlNull, sqlNullPractice, user,
@@ -432,9 +348,7 @@ class EntityMappingIT {
         entityManager.persist(first);
         entityManager.persist(second);
         UUID summaryId = UUID.randomUUID();
-        entityManager.persist(new SummaryEntity(summaryId, jsonNullPractice, "m",
-                JsonNodeFactory.instance.objectNode().put("scene_summary", "장면"),
-                JsonNodeFactory.instance.arrayNode().add("관찰"), JsonNodeFactory.instance.arrayNode()));
+        AnalysisFixtures.persistSummary(entityManager, summaryId, jsonNullPractice);
         entityManager.flush();
         entityManager.clear();
         assertThat(jdbc.queryForObject("SELECT response_payload IS NULL FROM external_operations WHERE id=?",
@@ -445,23 +359,11 @@ class EntityMappingIT {
                 .isNull();
         assertThat(ReflectionTestUtils.getField(entityManager.find(ExternalOperationEntity.class, jsonNull), "responsePayload"))
                 .isEqualTo(JsonNodeFactory.instance.nullNode());
-        assertThat(entityManager.find(SummaryEntity.class, summaryId).getRaw())
-                .isEqualTo(JsonNodeFactory.instance.objectNode().put("scene_summary", "장면"));
-        assertThat(entityManager.find(SummaryEntity.class, summaryId).getObservationsJson())
-                .isEqualTo(JsonNodeFactory.instance.arrayNode().add("관찰"));
+        AnalysisFixtures.assertSummary(entityManager, summaryId);
     }
 
     private <T> T save(Class<T> type,T entity){
         var information=JpaEntityInformationSupport.getEntityInformation(type,entityManager);
         return new SimpleJpaRepository<T,UUID>(information,entityManager).save(entity);
-    }
-
-    private static Stream<Class<?>> hierarchy(Class<?> type) {
-        Stream.Builder<Class<?>> classes = Stream.builder();
-        for (Class<?> current = type; current != null && current != Object.class;
-                current = current.getSuperclass()) {
-            classes.add(current);
-        }
-        return classes.build();
     }
 }

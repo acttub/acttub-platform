@@ -3,12 +3,13 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageModal } from '@/components/ui/page-modal';
-import { palette } from '@/constants/palette';
 import { translate as t } from '@/lib/i18n';
+import { limitVideoBuffer } from '@/lib/video-memory';
 
 function Player({ uri }: { uri: string }) {
   const player = useVideoPlayer(uri, (p) => {
     p.loop = false;
+    limitVideoBuffer(p);
     p.play();
   });
   return <VideoView style={styles.video} player={player} nativeControls contentFit="contain" />;

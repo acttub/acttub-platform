@@ -24,7 +24,8 @@ function notice(overrides: Partial<Notice> = {}): Notice {
   return {
     slug: 'terms-billing-2026-11', revision: 1, live: true, published_at: '2026-10-27T00:00:00Z', ends_at: null,
     badge: '안내', title: '약관 개정과 11월 결제 안내', body: '11월부터 Pro 가 생겨요.', image_url: null,
-    image_asset: 'mascot-reading', cta_label: '요금 보기', cta_action: 'route', cta_target: '/pro', ...overrides,
+    image_asset: 'mascot-reading', image_bg: null, footnote: null,
+    cta_label: '요금 보기', cta_action: 'route', cta_target: '/pro', ...overrides,
   };
 }
 const ENDED = notice({ slug: 'cloud-voice-launch', live: false, ends_at: '2026-10-31T15:00:00Z', title: '고품질 목소리 출시', published_at: '2026-09-01T00:00:00Z', cta_label: null, cta_action: 'none', cta_target: null });

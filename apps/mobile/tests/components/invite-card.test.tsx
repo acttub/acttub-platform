@@ -54,6 +54,7 @@ const me = {
   redeemed: false,
   rewarded: false,
   reward_count: 0,
+  pro_until: null as string | null,
 };
 
 beforeEach(() => {

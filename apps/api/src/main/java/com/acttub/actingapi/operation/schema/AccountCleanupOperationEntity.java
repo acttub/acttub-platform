@@ -24,32 +24,30 @@ import jakarta.persistence.Table;
 public class AccountCleanupOperationEntity extends AppGeneratedUuidEntity {
 
     /** 만 14세 미만 계정 닫기가 계정 행을 지우면 비워진다(V104). 일을 실행하는 데는 쓰지 않는다. */
-    @Column(name = "user_id")
-    private UUID userId;
+    public UUID userId;
 
     @Convert(converter = AccountCleanupKind.JpaConverter.class)
-    @Column(name = "kind", nullable = false, columnDefinition = "text")
-    private AccountCleanupKind kind;
+    @Column(nullable = false, columnDefinition = "text")
+    public AccountCleanupKind kind;
 
-    @Column(name = "payload_encrypted", nullable = false)
+    @Column(nullable = false)
     private String payloadEncrypted;
 
-    @Column(name = "attempt_count", nullable = false)
+    @Column(nullable = false)
     private int attemptCount;
 
-    @Column(name = "next_attempt_at", nullable = false)
+    @Column(nullable = false)
     private Instant nextAttemptAt;
 
-    @Column(name = "expires_at", nullable = false)
+    @Column(nullable = false)
     private Instant expiresAt;
 
-    @Column(name = "last_error")
     private String lastError;
 
-    @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
+    @Column(nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
 
-    @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
+    @Column(nullable = false, insertable = false, updatable = false)
     private Instant updatedAt;
 
     protected AccountCleanupOperationEntity() {
@@ -70,11 +68,4 @@ public class AccountCleanupOperationEntity extends AppGeneratedUuidEntity {
         this.expiresAt = expiresAt;
     }
 
-    public UUID getUserId() {
-        return userId;
-    }
-
-    public AccountCleanupKind getKind() {
-        return kind;
-    }
 }

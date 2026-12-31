@@ -15,13 +15,13 @@ const submitSignup = jest.fn();
 const reloadSignupDocuments = jest.fn();
 const cancelSignup = jest.fn();
 
-function doc(id: string, type: string, title: string, required: boolean): ConsentDocument {
+function doc(id: string, type: ConsentDocument['type'], title: string, required: boolean): ConsentDocument {
   return { id, type, version: 'v1', title, body: `${title} 본문`, required, published_at: '2026-01-01T00:00:00Z' };
 }
 
 const terms = doc('d-terms', 'terms', '이용약관', true);
 const privacy = doc('d-privacy', 'privacy', '개인정보 처리방침', true);
-const retention = doc('d-ret', 'post_withdrawal_retention', '탈퇴 후 보관', false);
+const retention = doc('d-ret', 'retention', '탈퇴 후 보관', false);
 const email = doc('d-email', 'marketing_email', '광고성 이메일', false);
 const push = doc('d-push', 'marketing_push', '광고성 푸시', false);
 const voice = doc('d-voice', 'cloud_voice', '고품질 목소리', false);

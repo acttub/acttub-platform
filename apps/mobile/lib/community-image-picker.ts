@@ -1,23 +1,20 @@
-import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 
-import { discardDeviceFiles, trackTemporaryDeviceFile } from '@/lib/account-files';
+import { discardDeviceFiles } from '@/lib/account-files';
 import { api } from '@/lib/api';
-import { uploadCommunityImage } from '@/lib/community-image';
-import { translate } from '@/lib/i18n';
+import { PHOTO_MIME, uploadShrunkPhoto } from '@/lib/photo-upload';
+
+export type PickResult = { kind: 'picked'; uris: string[] } | { kind: 'cancelled' | 'denied' | 'blocked' };
 
 /**
- * 게시판 사진 고르기·올리기의 기기 쪽(SOMA-873). 순서는 lib/community-image, 줄이기·올리기 모듈은 포트폴리오 사진과 같다.
- *
- * 고르기 전에 사진 접근 권한을 묻는다. 다시 물을 수 없게 거절돼 있으면 'blocked' 를 돌려 화면이 설정 열기 안내를 띄운다.
+ * 게시판 사진 고르기(SOMA-873). 고르기 전에 사진 접근 권한을 묻고, 다시 물을 수 없게 거절돼 있으면 'blocked' 를 돌려 화면이
+ * 설정 열기 안내를 띄운다.
  */
-export type PickResult = { kind: 'picked'; uris: string[] } | { kind: 'cancelled' } | { kind: 'denied' } | { kind: 'blocked' };
-
 export async function pickCommunityImages(limit: number): Promise<PickResult> {
   if (limit <= 0) return { kind: 'cancelled' };
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted && permission.accessPrivileges !== 'limited') {
-    return permission.canAskAgain === false ? { kind: 'blocked' } : { kind: 'denied' };
+    return { kind: permission.canAskAgain === false ? 'blocked' : 'denied' };
   }
   const picked = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
@@ -30,28 +27,21 @@ export async function pickCommunityImages(limit: number): Promise<PickResult> {
   return { kind: 'picked', uris: picked.assets.map((a) => a.uri) };
 }
 
-/** 고른 사진 한 장을 줄여 올리고 서버 사진 id 를 돌려준다. 줄이는 모듈이 없는 빌드에서는 원본을 올리지 않고 실패한다. */
-export async function uploadPickedImage(uri: string): Promise<string> {
-  let compressor: typeof import('react-native-compressor');
-  try {
-    compressor = require('react-native-compressor');
-  } catch {
-    throw new Error(translate('communityNew.imageUnavailable'));
-  }
-  return uploadCommunityImage(uri, {
-    compress: (input, options) => compressor.Image.compress(input, options),
-    trackTemporary: trackTemporaryDeviceFile,
-    discard: discardDeviceFiles,
-    sizeOf: async (input) => {
-      const info = await FileSystem.getInfoAsync(input);
-      return info.exists && typeof info.size === 'number' ? info.size : null;
+/** 고른 사진 한 장을 줄여 올리고 서버 사진 id 를 돌려준다. */
+export function uploadPickedImage(uri: string): Promise<string> {
+  return uploadShrunkPhoto(uri, {
+    maxEdge: 1600,
+    keepPicked: true,
+    text: {
+      unavailable: 'communityNew.imageUnavailable',
+      unreadable: 'communityNew.imageUnreadable',
+      failed: 'communityNew.imageFail',
     },
-    createIntent: (input) => api.createCommunityImageIntent(input),
-    put: async (uploadUrl, input, headers) => {
-      const upload = await api.startUploadToUrl(uploadUrl, input, headers['Content-Type'] ?? 'image/jpeg', headers).result;
-      if (upload.kind !== 'uploaded') throw new Error(translate('communityNew.imageFail'));
+    createIntent: (size_bytes) => api.createCommunityImageIntent({ mime_type: PHOTO_MIME, size_bytes }),
+    complete: async ({ image_id }) => {
+      await api.completeCommunityImage(image_id);
+      return image_id;
     },
-    complete: (imageId) => api.completeCommunityImage(imageId),
   });
 }
 

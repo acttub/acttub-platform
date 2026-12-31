@@ -3,6 +3,7 @@ package com.acttub.actingapi.flyway;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -13,6 +14,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import com.acttub.actingapi.support.PostgresContainerSupport;
+import com.acttub.actingapi.support.SchemaFingerprint;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
@@ -26,6 +28,22 @@ import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 final class FlywaySupport {
 
     private FlywaySupport() {
+    }
+
+    /** regen-fingerprint.sh 전용. 빈 PostgreSQL에 V1부터 적용해 임시 파일로 낸다. */
+    public static void main(String[] args) throws Exception {
+        String url = PostgresContainerSupport.createDatabase("fingerprint");
+        var result = flywayFor(url).migrate();
+        if (result.migrationsExecuted == 0 || !"1".equals(result.migrations.getFirst().version)) {
+            throw new IllegalStateException("빈 DB에 V1부터 마이그레이션을 적용하지 못했다");
+        }
+        try (Connection connection = connect(url)) {
+            List<String> lines = SchemaFingerprint.of(connection);
+            if (lines.isEmpty()) {
+                throw new IllegalStateException("스키마 지문이 비었다");
+            }
+            Files.write(Path.of(args[0]), lines);
+        }
     }
 
     /**

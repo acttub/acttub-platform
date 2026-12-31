@@ -11,7 +11,7 @@
 신고 판정은 [challenge.create](../challenge/create.md)·[challenge.report](../challenge/report.md), 포스터·광고·문의의 운영 경로는
 [app.poster](poster.md)·[app.ads](ads.md)·[app.support-inquiry](support-inquiry.md)가 정본이다. 구독자 목록(`GET /v2/admin/subscribers`)은
 [billing.subscription](../billing/subscription.md)이 `plan` 칸만 적는다. `GET /v2/admin/sessions`·`GET /v2/admin/actor-names`, 광고 설정
-(`/v2/admin/ad-settings`)은 아직 스펙이 없다(코드 `AdminController`·`AdSettingsAdminController`). 블로그 운영 경로(`/v2/admin/blog/**`·
+(`/v2/admin/ad-settings`)은 아직 스펙이 없다(코드 `AdminCoachController`·`AdSettingsAdminController`). 블로그 운영 경로(`/v2/admin/blog/**`·
 `/v2/admin/blog-images`)는 [app.blog](blog.md)가 정본이다.
 
 ## 입력·출력
@@ -23,6 +23,7 @@
 |---|---|---|---|
 | `GET /v2/admin/ops-core` | `exclude_actors` | 운영 스냅샷 객체 200. 아래 「규칙·제약」의 `activity_rows`·`signup_rows`·`features.challenges`·`upload_only_rows`를 담는다 | 401 `Unauthorized`, `exclude_actors` 형식 422(배열) |
 | `GET /v2/admin/advisor-sessions` | `limit`(1~200, 기본 100) | 자문단 대화 목록 200 | 401, `limit` 422(배열) |
+| `GET /v2/admin/advisor-actors` | - | `{actors: [{actor, advisor_hash}]}` 200 | 401 |
 | `GET /v2/admin/challenge-videos` | `limit`(1~100, 기본 50), `visibility`(all·public·private), `exclude_actors` | `{entries, count}` 200 | 401, 질의 값 422(배열) |
 | `GET /v2/admin/challenge-videos/{id}/playback` | 참여작 id, `exclude_actors` | `{playback_url, expires_in: 600}` 200 | `challenge_video_not_found` 404, `playback_unavailable` 503, 401 |
 | `GET /v2/admin/upload-only-videos/{id}/playback` | `upload_only_rows[].upload_intent_id`, `exclude_actors` | `{playback_url, expires_in: 600}` 200 | `upload_video_not_found` 404, `playback_unavailable` 503, 401 |
@@ -91,9 +92,11 @@ ops-core
 자문단 대화
 
 - 자문위원(코치 성격 배정과 같은 자문위원 목록)의 새 대화와 이관 전 옛 코치 세션을 최신순(같은 시각이면 id)으로 낸다. 가명,
-  자문위원 해시(`advisor_hash`, 목록에 이미 있는 값이라 새로 드러나는 것이 없다), 코치 성격(없으면 null), 대화 원문, 세션 목록과
+  자문위원 해시(`advisor_hash`), 코치 성격(없으면 null), 대화 원문, 세션 목록과
   같은 1시간 영상 재생 주소(`video_url`, 지워진 영상·서명 실패면 null)를 싣는다. 이메일·원본 user id는 싣지 않는다.
 - 팀 제외는 하지 않는다. 자문위원 목록 자체가 범위다.
+- `advisor-actors`는 세션 화면에 자문위원 이름표를 붙이는 표다. 자문위원 계정마다 가명과 `advisor_hash`만 가명순으로 내고 대화와
+  영상은 읽지 않는다. 대화를 한 적이 없는 자문위원도 있다.
 
 챌린지 영상
 
@@ -162,7 +165,8 @@ ops-core
 - ops-core `activity_rows`: 팀·삭제·미래 행이 없고, 기록이 없으면 `[]`.
 - 팀 계정이 연 챌린지: 목록에 있고 `host_is_team=true`, `host_actor`는 그 계정의 가명이다. 운영 개설 챌린지(`origin=team`, 주최
   계정 없음): `host_actor`는 null, `host_is_team=false`.
-- 토큰을 둔 서버의 OpenAPI: 커밋된 `spec/openapi.json`에 없는 경로가 운영 경로 목록과 정확히 같다.
+- 토큰을 둔 서버의 OpenAPI: 공개 문서 `spec/openapi.json`에 없는 경로는 모두 `/v2/admin`이고, 그 모양은 내부 문서
+  `spec/openapi-internal.json`과 같다.
 
 ## 범위 밖
 

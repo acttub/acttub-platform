@@ -3,28 +3,20 @@ import { canBlock } from './moderation.ts';
 import { canReact } from './react.ts';
 
 /** 챌린지 상세 머리 오른쪽 칸 — 공유 아이콘 하나이거나 ⋯ 메뉴 하나다. 불러오기 전·실패면 비운다. */
-export type DetailHeader =
+type DetailHeader =
   | { kind: 'none' }
   | { kind: 'share' }
   | { kind: 'menu'; items: readonly DetailMenuItem[] };
 export type DetailMenuItem = 'share' | 'report' | 'delete';
 
-type DetailRole = 'viewer' | 'host_deletable' | 'host_locked';
-
 /**
  * 보는 사람의 역할 → 머리 오른쪽. 내가 연 챌린지는 신고하지 않고, 참여작이 생겨 지울 수 없으면 남는 동작이 공유뿐이라
  * 메뉴 대신 공유 아이콘 하나다. 지우기는 되돌릴 수 없어 메뉴 맨 아래(danger)에 둔다.
  */
-const DETAIL_HEADER: Record<DetailRole, DetailHeader> = {
-  viewer: { kind: 'menu', items: ['share', 'report'] },
-  host_deletable: { kind: 'menu', items: ['share', 'delete'] },
-  host_locked: { kind: 'share' },
-};
-
-export function detailHeader(challenge: { is_host?: boolean; entry_count: number } | null): DetailHeader {
+export function detailHeader(challenge: Parameters<typeof canDelete>[0] | null): DetailHeader {
   if (!challenge) return { kind: 'none' };
-  const role: DetailRole = !challenge.is_host ? 'viewer' : canDelete(challenge) ? 'host_deletable' : 'host_locked';
-  return DETAIL_HEADER[role];
+  if (!challenge.is_host) return { kind: 'menu', items: ['share', 'report'] };
+  return canDelete(challenge) ? { kind: 'menu', items: ['share', 'delete'] } : { kind: 'share' };
 }
 
 /**
@@ -39,12 +31,10 @@ type PlayMenuContext = {
   myId: string | null;
 };
 
-const PLAY_MENU: readonly { item: PlayMenuItem; shows: (c: PlayMenuContext) => boolean }[] = [
-  { item: 'report_entry', shows: (c) => canReact(c.entry) },
-  { item: 'report_challenge', shows: (c) => c.challenge !== null && !c.challenge.is_host },
-  { item: 'block', shows: (c) => canBlock({ authorId: c.entry.author.user_id ?? null, myId: c.myId }) },
-];
-
-export function playMenuItems(context: PlayMenuContext): PlayMenuItem[] {
-  return PLAY_MENU.filter((row) => row.shows(context)).map((row) => row.item);
+export function playMenuItems({ entry, challenge, myId }: PlayMenuContext): PlayMenuItem[] {
+  const items: PlayMenuItem[] = [];
+  if (canReact(entry)) items.push('report_entry');
+  if (challenge !== null && !challenge.is_host) items.push('report_challenge');
+  if (canBlock({ authorId: entry.author.user_id ?? null, myId })) items.push('block');
+  return items;
 }

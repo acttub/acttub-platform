@@ -1,0 +1,3 @@
+account.transfer.GuestTransferController|404|transfer_code_not_found | 1 | account.transfer.GuestTransferIT
+account.transfer.GuestTransferController|429|rate limit exceeded | 1 | account.transfer.GuestTransferIT
+account.transfer.GuestTransferService|409|memory_choice_required | 1 | account.transfer.GuestTransferIT

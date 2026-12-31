@@ -4,10 +4,13 @@
  *
  * 누를 수 없는 자리(빈 배경·스크롤)는 기록하지 않는다. 이름은 ph-label → accessibilityLabel →
  * 안에 든 글자 → testID 순서로 고른다. 운영 빌드는 컴포넌트 이름이 줄어들므로 쓰지 않는다.
+ * accessibilityLabel 과 안에 든 글자는 앱 문구만 쓴다(app-text) — 대본·메시지·이름처럼 사람이 쓴 글이나 서버가 준 글은
+ * 이름에서 빼고 누름만 남긴다. 그런 글만 든 자리는 ph-label 로 이름을 준다. 아이콘 글꼴의 글자는 그대로 둔다.
  * 누른 요소 바깥에 붙은 ph-label 은 구역 이름(area)으로 따로 남긴다. 'ph-no-capture' 가 붙은 요소 안의 탭은 버린다.
  *
- * ⚠️ lib/posthog.ts 와 같은 규칙 — CI 는 설치 없이 node --test 로 읽으므로 import 를 두지 않는다.
+ * ⚠️ lib/posthog.ts 와 같은 규칙 — CI 는 설치 없이 node --test 로 읽으므로 네이티브 모듈을 import 하지 않는다.
  */
+import { appText } from './app-text.ts';
 
 export const LABEL_PROP = 'ph-label';
 export const NO_CAPTURE_PROP = 'ph-no-capture';
@@ -69,7 +72,11 @@ function targetFiber(e: TouchEventLike): FiberLike | null {
   return null;
 }
 
-/** 요소 안에 보이는 글자를 순서대로 모은다. 같은 글자가 Text·호스트 노드에 겹쳐 있으면 한 번만 쓴다. */
+/** 아이콘 글꼴의 글자(사용자 정의 영역)·문장 부호만 있으면 사람이 쓴 글이 아니다. */
+const SYMBOLS_ONLY = /^[\p{Co}\p{P}\s]+$/u;
+const sendable = (text: string): string | null => (SYMBOLS_ONLY.test(text) ? text : appText(text));
+
+/** 요소 안에 보이는 글자 가운데 보내도 되는 것을 순서대로 모은다. 같은 글자가 Text·호스트 노드에 겹쳐 있으면 한 번만 쓴다. */
 export function textInside(root: FiberLike): string {
   const parts: string[] = [];
   const stack: FiberLike[] = [];
@@ -81,9 +88,10 @@ export function textInside(root: FiberLike): string {
     if (fiber.sibling) stack.push(fiber.sibling);
     const children = fiber.memoizedProps?.children;
     const pieces = Array.isArray(children) ? children : [children];
-    const own = nonEmpty(
+    const written = nonEmpty(
       pieces.filter((p) => typeof p === 'string' || typeof p === 'number').join(''),
     );
+    const own = written && sendable(written);
     if (own && parts[parts.length - 1] !== own) parts.push(own);
     if (fiber.child) stack.push(fiber.child);
     if (parts.join(' ').length > MAX_LABEL_LENGTH) break;
@@ -118,7 +126,8 @@ export function tapFromTouch(e: TouchEventLike): Tap | null {
     ...(area ? { area: clip(area) } : {}),
   };
   if (inner) return { label: clip(inner), source: 'ph-label', ...base };
-  const a11y = nonEmpty(props?.accessibilityLabel) ?? nonEmpty(props?.['aria-label']);
+  const spoken = nonEmpty(props?.accessibilityLabel) ?? nonEmpty(props?.['aria-label']);
+  const a11y = spoken && sendable(spoken);
   if (a11y) return { label: clip(a11y), source: 'accessibilityLabel', ...base };
   const text = textInside(pressable);
   if (text) return { label: clip(text), source: 'text', ...base };

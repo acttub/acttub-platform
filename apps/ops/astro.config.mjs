@@ -4,29 +4,19 @@ import { parseOpsHosts } from './src/lib/ops-hosts'
 
 const hosts = parseOpsHosts(process.env)
 
-/**
- * /ops 는 전부 요청 시점에 도는 화면이다(각 페이지의 `prerender = false`).
- * 정적으로 구울 것이 없어도 output 은 'static' 그대로 두고 어댑터로 서버 라우트를
- * 만든다 — coo001.com 에 있던 때와 같은 조합이라 동작 차이가 생기지 않는다.
- */
+/** 모든 화면을 요청 때 그린다. 미리 구워 두는 것은 없다. */
 export default defineConfig({
   site: `https://${hosts.site}`,
-  output: 'static',
-  adapter: node({ mode: 'standalone' }),
+  output: 'server',
+  // 가장 큰 본문은 광고·블로그 그림(2MB)이다. 양식은 src/lib/form-body.ts 가 더 작게 끊는다.
+  adapter: node({ mode: 'standalone', bodySizeLimit: 3 * 1024 * 1024 }),
   // Astro 는 이 목록에 맞는 Host·X-Forwarded-Proto 만 Astro.url 에 쓰고, 맞지 않으면 http://localhost:<포트> 로 본다.
   security: {
     allowedDomains: [hosts.site, ...hosts.ads].map((hostname) => ({ hostname, protocol: 'https' })),
   },
   vite: {
+    // 작은 스크립트도 화면에 적지 않고 파일로 낸다. 보안 헤더(CSP, src/lib/site-rules.ts)가 화면에 적힌 것을 막는다.
+    build: { assetsInlineLimit: 0 },
     define: { __OPS_HOSTS__: JSON.stringify(hosts) },
-    ssr: {
-      // es5-ext contains '#' directory names. Bundle this dependency family so
-      // Vercel's URL-based file copier does not turn those paths into fragments.
-      noExternal: [
-        'google-play-scraper', 'memoizee', 'es5-ext', 'es6-iterator',
-        'es6-symbol', 'es6-weak-map', 'd', 'event-emitter', 'lru-queue', 'timers-ext',
-        'type', 'ext', 'esniff', 'is-promise', 'next-tick',
-      ],
-    },
   },
 })

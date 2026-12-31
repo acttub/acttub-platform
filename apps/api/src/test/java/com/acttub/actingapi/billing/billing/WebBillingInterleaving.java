@@ -2,20 +2,6 @@ package com.acttub.actingapi.billing.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.acttub.actingapi.account.profile.app.ProfileService;
-import com.acttub.actingapi.billing.billing.app.AppBillingGateway;
-import com.acttub.actingapi.billing.billing.app.BillingKeyCipher;
-import com.acttub.actingapi.billing.billing.app.BillingMailer;
-import com.acttub.actingapi.billing.billing.app.BillingRepository;
-import com.acttub.actingapi.billing.billing.app.BillingSettings;
-import com.acttub.actingapi.billing.billing.app.PgReviewGateway;
-import com.acttub.actingapi.billing.billing.app.PgReviewGateway.GatewayException;
-import com.acttub.actingapi.billing.billing.app.RefundNotifier;
-import com.acttub.actingapi.billing.billing.app.RenewalWorker;
-import com.acttub.actingapi.billing.billing.app.SubscriptionService;
-import com.acttub.actingapi.support.MutableClock;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,6 +10,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
+
+import com.acttub.actingapi.account.profile.ProfileService;
+import com.acttub.actingapi.billing.billing.PgReviewGateway.GatewayException;
+import com.acttub.actingapi.platform.security.AccountSecrets;
+import com.acttub.actingapi.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -56,7 +47,7 @@ abstract class WebBillingInterleaving {
     @Autowired
     BillingSettings settings;
     @Autowired
-    BillingKeyCipher cipher;
+    AccountSecrets secrets;
     @Autowired
     MutableClock clock;
     @Autowired
@@ -65,8 +56,10 @@ abstract class WebBillingInterleaving {
     final Map<String, Runnable> before = new HashMap<>();
     Toss toss;
     List<RefundNotifier.Refund> refunds;
+    /** 여러 번 물어도 결과를 모른다고 알린 결제. */
+    List<RefundNotifier.Refund> stuck;
     List<BillingMailer.PaidMail> mails;
-    SubscriptionService service;
+    WebBilling service;
     RenewalWorker worker;
     UUID user;
     /** 지금까지 부른 저장소 메서드 수. {@link #preemptAt} 번째 호출 직전에 {@link #preempt} 를 한 번 돌린다. */
@@ -81,31 +74,34 @@ abstract class WebBillingInterleaving {
         before.clear();
         toss = new Toss();
         refunds = new ArrayList<>();
+        stuck = new ArrayList<>();
         mails = new ArrayList<>();
         calls = 0;
         preemptAt = 0;
         preempt = null;
         user = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,status,email) VALUES (?,'active',?)", user, user + "@example.test");
-        BillingRepository repository = (BillingRepository) Proxy.newProxyInstance(getClass().getClassLoader(),
-                new Class<?>[] {BillingRepository.class}, (proxy, method, args) -> {
-                    calls++;
-                    if (!runHook(method.getName()) && preempt != null && calls == preemptAt) {
-                        Runnable hook = preempt;
-                        preempt = null;
-                        hook.run();
-                    }
-                    try {
-                        return method.invoke(realRepository, args);
-                    } catch (InvocationTargetException e) {
-                        throw e.getCause();
-                    }
-                });
-        service = new SubscriptionService(settings, repository, toss, cipher, clock, mails::add, refund -> {
-            runHook("refundNeeded");
-            refunds.add(refund);
+        BillingRepository repository = WebBilling.intercept(realRepository, name -> {
+            calls++;
+            if (!runHook(name) && preempt != null && calls == preemptAt) {
+                Runnable hook = preempt;
+                preempt = null;
+                hook.run();
+            }
         });
-        worker = new RenewalWorker(service, repository, clock);
+        service = new WebBilling(settings, repository, toss, secrets, clock, mails::add, new RefundNotifier() {
+            @Override
+            public void refundNeeded(Refund refund) {
+                runHook("refundNeeded");
+                refunds.add(refund);
+            }
+
+            @Override
+            public void resultUnknown(Refund payment) {
+                stuck.add(payment);
+            }
+        });
+        worker = new RenewalWorker(service.payments, repository, clock);
     }
 
     private boolean runHook(String name) {
@@ -129,13 +125,13 @@ abstract class WebBillingInterleaving {
         return url.substring(url.lastIndexOf('/') + 1);
     }
 
-    SubscriptionService.Result complete(String state) {
+    CheckoutService.Result complete(String state) {
         String customerKey = service.page(state).orElseThrow().customerKey();
         return service.complete(state, customerKey, "auth_" + UUID.randomUUID());
     }
 
     void subscribeActive() {
-        assertThat(complete(open("subscribe"))).isEqualTo(SubscriptionService.Result.DONE);
+        assertThat(complete(open("subscribe"))).isEqualTo(CheckoutService.Result.DONE);
         assertThat(subscription()).startsWith("active ");
     }
 
@@ -150,18 +146,26 @@ abstract class WebBillingInterleaving {
                 status);
     }
 
-    /** 토스: 주문마다 처음 받은 요청에서 결과를 정하고, 같은 주문은 같은 결과를 다시 준다. 조회는 정한 결과를 읽기만 한다. */
+    /**
+     * 토스: 주문마다 처음 받은 요청에서 결과를 정하고, 같은 주문은 같은 결과를 다시 준다. 조회는 정한 결과를 읽기만 한다. 멱등 키는
+     * 승인 주소와 함께 보고 그 주소에 빌링키가 들어가므로, 이미 승인한 주문을 다른 빌링키로 다시 보내면 {@code DUPLICATED_ORDER_ID} 다.
+     */
     static final class Toss implements AppBillingGateway {
         final Map<String, String> decided = new HashMap<>();
         final Map<String, Long> amounts = new HashMap<>();
+        final Map<String, String> askedWith = new HashMap<>();
         final List<String> calls = new ArrayList<>();
         final List<String> lookups = new ArrayList<>();
+        /** 토스 관리자에서 환불한 주문과 그 뒤 조회에 나오는 상태. */
+        final Map<String, String> refunded = new HashMap<>();
         Function<String, String> decide = order -> "charged";
         Consumer<String> during;
         /** 승인 응답을 잃는다(시간 초과). */
         boolean lose;
         /** 조회에서 토스가 주문을 모른다(404)고 답한다. */
         boolean lookupNotFound;
+        /** 조회가 실패한다(토스 장애). */
+        boolean lookupFails;
         int keys;
 
         List<String> charged() {
@@ -179,6 +183,9 @@ abstract class WebBillingInterleaving {
             calls.add(orderId);
             String result = decided.computeIfAbsent(orderId, decide);
             amounts.putIfAbsent(orderId, amount);
+            if (!billingKey.equals(askedWith.computeIfAbsent(orderId, order -> billingKey)) && "charged".equals(result)) {
+                throw new GatewayException(GatewayException.Outcome.UNKNOWN, "DUPLICATED_ORDER_ID");
+            }
             Consumer<String> hook = during;
             during = null;
             if (hook != null) {
@@ -196,12 +203,15 @@ abstract class WebBillingInterleaving {
         @Override
         public PgReviewGateway.Approval lookup(String orderId) {
             lookups.add(orderId);
+            if (lookupFails) {
+                throw new GatewayException(GatewayException.Outcome.UNKNOWN, "lookup_failed");
+            }
             String result = decided.get(orderId);
             if (result == null || lookupNotFound) {
                 throw new GatewayException(GatewayException.Outcome.UNKNOWN, "NOT_FOUND_PAYMENT");
             }
             boolean charged = "charged".equals(result);
-            return new PgReviewGateway.Approval(charged ? "DONE" : "ABORTED", orderId, amounts.get(orderId),
+            return new PgReviewGateway.Approval(refunded.getOrDefault(orderId, charged ? "DONE" : "ABORTED"), orderId, amounts.get(orderId),
                     charged ? "2026-11-02T10:00:00+09:00" : null);
         }
     }

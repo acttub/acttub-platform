@@ -3,6 +3,7 @@ package com.acttub.actingapi.platform.observability;
 import java.time.Clock;
 import java.time.Duration;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -21,22 +22,41 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "LANGFUSE_RETENTION_ENABLED", havingValue = "true")
 class LangfuseRetentionScheduler {
     static final Duration RETENTION = Duration.ofDays(28);
+    /** 읽기 API 는 분당 30번이다. dev·운영이 같은 시각에 돌아도 넘지 않게 쉰다. */
+    private static final Duration BETWEEN_PAGES = Duration.ofSeconds(5);
     private final LangfuseTelemetry telemetry;
     private final Clock clock;
     private final FailureReporter failures;
+    private final Duration betweenPages;
 
+    @Autowired
     LangfuseRetentionScheduler(LangfuseTelemetry telemetry, Clock clock, FailureReporter failures) {
+        this(telemetry, clock, failures, BETWEEN_PAGES);
+    }
+
+    LangfuseRetentionScheduler(
+            LangfuseTelemetry telemetry, Clock clock, FailureReporter failures, Duration betweenPages) {
         this.telemetry = telemetry;
         this.clock = clock;
         this.failures = failures;
+        this.betweenPages = betweenPages;
     }
 
     @Scheduled(cron = "${LANGFUSE_RETENTION_CRON:0 50 4 * * *}", zone = "Asia/Seoul")
     void run() {
         try {
-            telemetry.deleteTracesStartedBefore(clock.instant().minus(RETENTION));
+            telemetry.deleteTracesStartedBefore(clock.instant().minus(RETENTION), this::rest);
         } catch (RuntimeException failure) {
             failures.report(failure, new FailureContext("LangfuseRetentionScheduler.run"));
+        }
+    }
+
+    private void rest() {
+        try {
+            Thread.sleep(betweenPages);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Langfuse 기록 지우기가 끝나기 전에 서버가 멈춘다", stopped);
         }
     }
 }

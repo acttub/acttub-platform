@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.Connection;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -11,14 +12,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
-import com.acttub.actingapi.reading.reading.app.RecordingRepository;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository.NewRecording;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository.Precheck;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository.PrecheckOutcome;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository.StoreOutcome;
-import com.acttub.actingapi.reading.reading.app.RecordingRepository.Stored;
-import com.acttub.actingapi.reading.reading.app.SessionViews.RecordingView;
+import com.acttub.actingapi.reading.reading.Recordings.NewRecording;
+import com.acttub.actingapi.reading.reading.Recordings.Precheck;
+import com.acttub.actingapi.reading.reading.Recordings.PrecheckOutcome;
+import com.acttub.actingapi.reading.reading.Recordings.StoreOutcome;
+import com.acttub.actingapi.reading.reading.Recordings.Stored;
+import com.acttub.actingapi.reading.reading.SessionViews.RecordingView;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,7 +36,16 @@ class RecordingRepositoryIT extends ReadingRepositoryFixture {
     private static final long QUOTA = 1_000_000L;
 
     @Autowired
-    RecordingRepository recordings;
+    Recordings recordings;
+
+    @Autowired
+    ReadingSessions sessions;
+
+    @Autowired
+    Scripts scripts;
+
+    @Autowired
+    MemorizationService memorization;
 
     private UUID owner;
     private UUID script;
@@ -257,7 +267,7 @@ class RecordingRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("같은 요청 id 의 올리기 둘이 겹치면 뒤의 것이 회차 행에서 앞의 커밋을 기다렸다가 REPLAYED 다 — 행은 하나이고 저장된 행이 가리키는 키를 장부에 올리지 않는다(SOMA-1115)")
+    @DisplayName("같은 요청 id 의 올리기 둘이 겹치면 뒤의 것이 계정 행에서 앞의 커밋을 기다렸다가 REPLAYED 다 — 행은 하나이고 저장된 행이 가리키는 키를 장부에 올리지 않는다(SOMA-1115)")
     void twoStoresOfTheSameRequest() throws Exception {
         UUID request = UUID.randomUUID();
         NewRecording same = take(request, mine, 1, "reading/same.m4a", 10, null, "none");
@@ -273,7 +283,7 @@ class RecordingRepositoryIT extends ReadingRepositoryFixture {
             }));
             await(stored);
             Future<Stored> second = pool.submit(() -> recordings.store(owner, session, same, QUOTA, now.plusSeconds(1)));
-            assertThat(awaitWaiting("from reading_sessions")).contains("for update");
+            assertThat(awaitWaiting("from users")).contains("for update");
             release.countDown();
 
             assertThat(first.get(20, TimeUnit.SECONDS).outcome()).isEqualTo(StoreOutcome.CREATED);
@@ -304,7 +314,7 @@ class RecordingRepositoryIT extends ReadingRepositoryFixture {
                 await(stored);
                 Future<Stored> second = pool.submit(() -> recordings.store(owner, session,
                         take(UUID.randomUUID(), mine, attempts[1], "reading/" + attempts[1] + ".m4a", 10, null, "none"), QUOTA, now));
-                awaitWaiting("from reading_sessions");
+                awaitWaiting("from users");
                 release.countDown();
 
                 first.get(20, TimeUnit.SECONDS);
@@ -346,8 +356,47 @@ class RecordingRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("요청 하나가 보내는 문장: 검사는 조회 넷, 새 녹음 저장은 회차 잠금·줄·요청 id·줄의 앞 녹음 잠금·총량·INSERT·다시 읽기 일곱이다. 대체는 UPDATE 와 장부 한 줄이 되고, 거절은 거기서 멈추고 장부에 올린다")
+    @DisplayName("녹음 저장·삭제, 회차 시작·삭제, 대본 삭제, 암기 저장은 계정 행부터 잡는다 — 탈퇴가 그 행을 쥐고 있으면 다른 행을 잡지 않은 채 기다리고, 탈퇴가 끝나면 아무것도 쓰지 않는다")
+    void everyWriteWaitsForTheAccountRowBeforeTakingAnyOtherRow() throws Exception {
+        UUID id = recordings.store(owner, session, take(UUID.randomUUID(), mine, 1, "reading/a.m4a", 10, null, "none"), QUOTA, now)
+                .recording().id();
+        SessionPlan plan = new SessionPlan(List.of(nina), "read", mine, mineToo, "manual", true);
+        List<Supplier<Object>> writes = List.of(
+                () -> recordings.store(owner, session, take(UUID.randomUUID(), mineToo, 1, "reading/late.m4a", 10, null, "none"),
+                        QUOTA, now).outcome(),
+                () -> recordings.delete(owner, id, now),
+                () -> sessions.start(owner, script, UUID.randomUUID(), plan, now),
+                () -> sessions.delete(owner, session, now),
+                () -> memorization.set(owner, mine, "memorized", now),
+                () -> scripts.delete(owner, script, now));
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection withdrawal = probe()) {
+            List<Object> results = new ArrayList<>();
+            for (Supplier<Object> write : writes) {
+                run(withdrawal, "SELECT 1 FROM users WHERE id=? FOR UPDATE", owner);
+                Future<Object> waiting = pool.submit(write::get);
+                assertThat(awaitWaiting("from users")).contains("for update");
+                for (String table : List.of("scripts", "reading_sessions", "reading_recordings")) {
+                    run(withdrawal, "SELECT 1 FROM " + table + " WHERE user_id=? FOR UPDATE NOWAIT", owner);
+                }
+                run(withdrawal, "UPDATE users SET status='deactivated' WHERE id=?", owner);
+                withdrawal.commit();
+                results.add(waiting.get(20, TimeUnit.SECONDS));
+                jdbc.update("UPDATE users SET status='active' WHERE id=?", owner);
+            }
+            assertThat(results).containsExactly(StoreOutcome.NOT_FOUND, null, null, null, null, null);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(count("reading_recordings")).isEqualTo(1);
+        assertThat(count("reading_sessions")).isEqualTo(1);
+        assertThat(count("line_memorization")).isZero();
+    }
+
+    @Test
+    @DisplayName("요청 하나가 보내는 문장: 검사는 조회 넷, 새 녹음 저장은 계정 잠금·회차 잠금·줄·요청 id·줄의 앞 녹음 잠금·총량·INSERT·다시 읽기 여덟이다. 대체는 UPDATE 와 장부 한 줄이 되고, 거절은 거기서 멈추고 장부에 올린다")
     void eachRequestSendsTheseStatements() {
+        String ownerLock = "select users for update";
         String sessionRead = "select reading_sessions";
         String sessionLock = "select reading_sessions for update";
         String read = "select reading_recordings";
@@ -359,20 +408,20 @@ class RecordingRepositoryIT extends ReadingRepositoryFixture {
                 .containsExactly(sessionRead, sessionRead, read, read);
         assertThat(statementsOf(() -> recordings.store(owner, session, take(request, mine, 1, "reading/a.m4a", 10, null, "none"),
                 QUOTA, now))).as("새 녹음")
-                .containsExactly(sessionLock, sessionRead, read, lock, read, "insert reading_recordings", read);
+                .containsExactly(ownerLock, sessionLock, sessionRead, read, lock, read, "insert reading_recordings", read);
         UUID id = jdbc.queryForObject("SELECT id FROM reading_recordings", UUID.class);
         assertThat(statementsOf(() -> recordings.store(owner, session, take(UUID.randomUUID(), mine, 2, "reading/b.m4a", 10, null, "none"),
                 QUOTA, now))).as("대체")
-                .containsExactly(sessionLock, sessionRead, read, lock, read, "update reading_recordings", read, ledger);
+                .containsExactly(ownerLock, sessionLock, sessionRead, read, lock, read, "update reading_recordings", read, ledger);
         assertThat(statementsOf(() -> recordings.store(owner, session, take(request, mine, 1, "reading/a.m4a", 10, null, "none"),
                 QUOTA, now))).as("다른 키로 온 같은 줄의 늦은 시도")
-                .containsExactly(sessionLock, sessionRead, read, lock, read, ledger);
+                .containsExactly(ownerLock, sessionLock, sessionRead, read, lock, read, ledger);
         assertThat(statementsOf(() -> recordings.store(owner, session, take(UUID.randomUUID(), theirs, 1, "reading/c.m4a", 10, null, "none"),
-                QUOTA, now))).as("내 대사 줄이 아니다").containsExactly(sessionLock, sessionRead, read, ledger);
+                QUOTA, now))).as("내 대사 줄이 아니다").containsExactly(ownerLock, sessionLock, sessionRead, read, ledger);
         assertThat(statementsOf(() -> recordings.store(member(), session, take(UUID.randomUUID(), mine, 1, "reading/d.m4a", 10, null, "none"),
-                QUOTA, now))).as("남의 회차").containsExactly(sessionLock, read, ledger);
-        assertThat(statementsOf(() -> recordings.delete(owner, id, now))).containsExactly(lock, "delete reading_recordings", ledger);
-        assertThat(statementsOf(() -> recordings.delete(owner, id, now))).containsExactly(lock);
+                QUOTA, now))).as("남의 회차").containsExactly(ownerLock, sessionLock, read, ledger);
+        assertThat(statementsOf(() -> recordings.delete(owner, id, now))).containsExactly(ownerLock, lock, "delete reading_recordings", ledger);
+        assertThat(statementsOf(() -> recordings.delete(owner, id, now))).containsExactly(ownerLock, lock);
     }
 
     /** 길이 1200ms 의 audio/mp4 녹음. */

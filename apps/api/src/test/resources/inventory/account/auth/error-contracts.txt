@@ -1,0 +1,16 @@
+account.auth.AppleTransferService|503|provider_not_configured | 1 | account.auth.AppleTransferIT
+# 로그인·가입 제출·갱신이 함께 쓰는 IP·주체 한도 둘, 그리고 게스트 만들기의 시간당 한도.
+account.auth.AuthController|429|rate limit exceeded | 3 | platform.security.RateLimitContractIT
+account.auth.AuthService|400|unsupported_provider | 1 | platform.web.AuthErrorContractIT
+account.auth.AuthService|401|invalid_provider_token | 1 | platform.web.AuthErrorContractIT
+account.auth.SessionTokens|401|invalid_refresh_token | 1 | platform.web.AuthErrorContractIT
+account.auth.AuthService|401|invalid_signup_token | 1 | account.auth.AccountLoginIT
+account.auth.AuthService|422|authorization_code_required | 1 | account.auth.AccountLoginIT
+account.auth.AuthService|409|account_exists_with_different_provider | 1 | account.auth.AccountStatusContractIT
+account.auth.AuthService|503|provider_not_configured | 1 | platform.web.AuthErrorContractIT
+account.auth.PostgresAuthRepository|403|account_deactivated | 1 | account.auth.AuthStoreIT
+account.auth.SessionTokens|401|guest_transferred | 1 | account.transfer.GuestTransferIT
+account.auth.AuthService|502|provider_unavailable | 1 | account.auth.AccountProvidersIT
+account.auth.ProviderDisconnectController|401|invalid_provider_signature | 1 | account.auth.ProviderDisconnectCallbackIT
+account.auth.ProviderDisconnectController|413|upload_too_large | 1 | account.auth.ProviderDisconnectCallbackIT
+account.auth.ProviderDisconnectController|503|provider_not_configured | 1 | account.auth.AccountDisabledProvidersIT

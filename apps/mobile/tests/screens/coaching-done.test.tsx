@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Share } from 'react-native';
 
@@ -8,7 +9,7 @@ import { showRewarded } from '@/lib/full-screen-ad';
 import { practiceNote } from '../helpers/practice-note';
 
 const mockRouter = { dismissTo: jest.fn(), replace: jest.fn() };
-let mockParams: { practiceId?: string; saved?: string; startedAt?: string } = {};
+let mockParams: { practiceId?: string; startedAt?: string } = {};
 jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
   useRouter: () => mockRouter,
@@ -23,12 +24,12 @@ jest.mock('@/lib/api', () => ({
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: '11111111-1111-4111-8111-111111111111' } }) }));
 jest.mock('@/lib/full-screen-ad', () => ({ showRewarded: jest.fn() }));
-jest.mock('@/lib/ads', () => ({
-  ...jest.requireActual('@/lib/ads'),
-  confirmReward: jest.fn((check: () => Promise<boolean>) =>
-    jest.requireActual('@/lib/ads').confirmReward(check, () => Promise.resolve(), [0, 0]),
-  ),
-}));
+jest.mock('@/lib/ads', () => {
+  const ads = jest.requireActual('@/lib/ads');
+  // 이 시험의 모듈에서만 실제 지급 확인을 두 번, 대기 없이 실행한다.
+  ads.REWARD_CONFIRM_DELAYS_MS.splice(0, Infinity, 0, 0);
+  return { ...ads, confirmReward: jest.fn(ads.confirmReward) };
+});
 jest.mock('@/lib/practice/first-use-graduation', () => ({ markFirstUseDone: jest.fn(async () => undefined), currentFirstUseOwner: () => 'u1' }));
 jest.mock('@/lib/practice-days', () => ({ rememberSessionPracticeDay: jest.fn() }));
 
@@ -42,7 +43,7 @@ const { rememberSessionPracticeDay } = jest.requireMock('@/lib/practice-days');
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockParams = { practiceId: 'p1', saved: '1' };
+  mockParams = { practiceId: 'p1' };
   getPracticeNote.mockRejectedValue(Object.assign(new Error('nf'), { code: 'note_not_found' }));
   status.mockReset().mockResolvedValue({ available: false });
   granted.mockReset();
@@ -112,6 +113,32 @@ describe('연습한 날 미리 적기', () => {
     await view.unmount();
     await act(async () => resolve(practiceNote()));
     expect(rememberSessionPracticeDay).not.toHaveBeenCalled();
+  });
+});
+
+describe('앱 평가 부탁', () => {
+  const CARD = 'Acttub 어떠셨어요?';
+  const finish = async (practiceId: string) => {
+    mockParams = { practiceId };
+    const view = await render(<CoachingDoneScreen />);
+    await act(async () => undefined);
+    const asked = screen.queryByText(CARD) !== null;
+    await view.unmount();
+    return asked;
+  };
+  beforeEach(() => AsyncStorage.clear());
+
+  test('코칭을 두 번째 마치면 묻는다. 같은 회차를 다시 열면 세지 않는다', async () => {
+    getPracticeNote.mockResolvedValue(practiceNote());
+    expect(await finish('p1')).toBe(false);
+    expect(await finish('p1')).toBe(false);
+    expect(await finish('p2')).toBe(true);
+  });
+
+  test('노트가 없는 회차는 마친 것으로 세지 않는다', async () => {
+    expect(await finish('p1')).toBe(false);
+    expect(await finish('p2')).toBe(false);
+    expect(await finish('p3')).toBe(false);
   });
 });
 

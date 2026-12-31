@@ -7,7 +7,7 @@ import { newRequestId } from '../lib/request-id.ts';
 // 대체 생성기가 실제로 쓰일 수 있으니, crypto 를 잠시 없앤 채로 그 출력이 UUID v4 꼴인지 본다.
 // 버전 자리가 우연히 4 일 확률이 1/16 이라 한 번으로는 못 거른다 — 여러 번 부른다.
 const RUNS = 20;
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function withoutCrypto(t) {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'crypto');

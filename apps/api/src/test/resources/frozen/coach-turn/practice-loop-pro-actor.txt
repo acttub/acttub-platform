@@ -6,7 +6,7 @@
 [1] inspect · main
   파일: 임시 파일 «original video bytes»
   ← InputInspection[hasAudioTrack=true, fullBlack=false, hasAudioSignal=true]
-[2] upload/4 · main
+[2] upload · main
   파일: 임시 파일 «original video bytes»
   형식: video/mp4
   검사: InputInspection[hasAudioTrack=true, fullBlack=false, hasAudioSignal=true]
@@ -52,7 +52,7 @@
     |- 지난 기억은 이 대화에서 많아야 두 번 쓴다. 지난 장면의 대사·상황을 이번 장면 것처럼 말하지 않는다.
     |- 11/20 「이별 장면」 짚은 것: 말끝이 길다 · 다음 테이크로 정한 것: 끝을 짧게 끊는다
     |
-    |⟪practiceLoop(ko) sha256:a48ac9ea54c2b210⟫
+    |⟪practiceLoop(ko) sha256:fd822b7a1a7673e5⟫
     |
     |[예시 답 칸]
     |배우에게 질문으로 끝나는 말을 했으면, 응답 맨 끝(다른 칸을 다 쓴 뒤)에 숨은 칸 <보기>를 하나 더 쓴다. 이 칸은 위의 "그 밖에는 쓰지 않는다"는 형식 규칙의 예외다.
@@ -86,7 +86,6 @@
   프롬프트: coach.practice-loop
     |⟪direct-video/practice-loop.txt⟫
   metadata:
-    already_arm=off
     broken_retry=false
     candidates_tokens=-1
     classify_ms=(시간)
@@ -146,7 +145,7 @@
     |- 지난 기억은 이 대화에서 많아야 두 번 쓴다. 지난 장면의 대사·상황을 이번 장면 것처럼 말하지 않는다.
     |- 11/20 「이별 장면」 짚은 것: 말끝이 길다 · 다음 테이크로 정한 것: 끝을 짧게 끊는다
     |
-    |⟪practiceLoop(ko) sha256:a48ac9ea54c2b210⟫
+    |⟪practiceLoop(ko) sha256:fd822b7a1a7673e5⟫
     |
     |[예시 답 칸]
     |배우에게 질문으로 끝나는 말을 했으면, 응답 맨 끝(다른 칸을 다 쓴 뒤)에 숨은 칸 <보기>를 하나 더 쓴다. 이 칸은 위의 "그 밖에는 쓰지 않는다"는 형식 규칙의 예외다.
@@ -189,30 +188,12 @@
 저장 상태:
   |{
   |  "revision" : 1,
-  |  "context" : {
-  |    "direction" : null,
-  |    "scene_context" : {
-  |      "situation" : null,
-  |      "character_goal" : null,
-  |      "partner_action" : null
-  |    },
-  |    "focus" : null,
-  |    "reading" : null,
-  |    "open_points" : [ ]
-  |  },
-  |  "active_proposal_id" : null,
-  |  "proposals" : [ ],
-  |  "attempts" : [ ],
-  |  "response_style" : "normal",
-  |  "source_catalog" : [ ],
   |  "layer1" : {
   |    "arm" : "off"
   |  },
   |  "practice_loop" : {
   |    "coach_model" : "b",
   |    "flow" : "a",
-  |    "already_ab" : "off",
-  |    "evidence_ab" : "off",
   |    "design" : "영상: 연기\n관찰 근거: 영상과 음성\n대사 확인: 확인됨\n확인된 대사: \"가지 마\", \"됐어\"\n말 거는 대상: 떠나는 연인\n인물: 혼자 선 척 붙잡히길 바란다\n근본 문제: 2 목적성이 안 보인다\n버릇: 말끝을 길게 끈다\n왜 이 배우의 문제인가: 붙잡는 말이 부탁처럼 들린다\n버릇이 가리는 것: 붙잡고 싶은 마음\n다른 쪽 살아 있는 곳: \"됐어\"에서 눈을 피한다\n확인할 대사: 가지 마\n이번 목표: 붙잡는 말이 상대에게 가게 한다\n다음 테이크: 반대로: \"가지 마\"를 짧게 끊어 본다\n첫 질문 모양: 2",
   |    "statuses" : [ "" ]
   |  },
@@ -223,8 +204,6 @@
   |  },
   |  "answer_examples" : [ "붙잡고 싶었어요", "떠나게 두고 싶었어요" ]
   |}
-handoff:
-  |(없음)
 화면의 목적 칸: null
 화면의 예시 답: [붙잡고 싶었어요, 떠나게 두고 싶었어요]
 
@@ -354,7 +333,7 @@ handoff:
     transport=gemini_text_routing
   입력:
     |⟪호출 1 지시문⟫
-    |⟪호출 1 기록⟫
+    |[Message[role=model, text=이 장면에서 인물은 상대한테서 결국 뭘 얻어 내고 싶었어요?], Message[role=user, text=[redacted]인 저는 붙잡고 싶었어요]]
   출력:
     |⟪호출 1 답⟫
 - COACH_TURN · gemini-3.8-flash · 실패 없음
@@ -363,7 +342,6 @@ handoff:
   프롬프트: coach.practice-loop.turn
     |⟪direct-video/practice-loop-turn.txt⟫
   metadata:
-    already_arm=off
     broken_retry=false
     candidates_tokens=-1
     classify_ms=(시간)
@@ -438,8 +416,8 @@ handoff:
     |- 다른 쪽 살아 있는 곳: "됐어"에서 눈을 피한다
     |- 인물: 혼자 선 척 붙잡히길 바란다
     |- 말 거는 대상: 떠나는 연인
-    |- 배우가 말한 첫 답: 김배우인 저는 붙잡고 싶었어요
-    |- 배우가 방금 한 말: 김배우인 저는 붙잡고 싶었어요
+    |- 배우가 말한 첫 답: [redacted]인 저는 붙잡고 싶었어요
+    |- 배우가 방금 한 말: [redacted]인 저는 붙잡고 싶었어요
     |- 코치가 앞에서 이미 한 질문(같은 뜻으로 다시 묻지 않는다. 같은 걸 알아야 하면 다른 쪽에서 묻거나 질문 없이 끝낸다): 이 장면에서 인물은 상대한테서 결국 뭘 얻어 내고 싶었어요?
     |관찰 근거: 영상과 음성
     |대사 확인: 확인됨
@@ -459,7 +437,26 @@ handoff:
     |저를 오해한 엄마한테요
     |</보기>
     |
-    |⟪호출 3 기록⟫
+    |[Message[role=model, text=<설계>
+    |영상: 연기
+    |관찰 근거: 영상과 음성
+    |대사 확인: 확인됨
+    |확인된 대사: "가지 마", "됐어"
+    |말 거는 대상: 떠나는 연인
+    |인물: 혼자 선 척 붙잡히길 바란다
+    |근본 문제: 2 목적성이 안 보인다
+    |버릇: 말끝을 길게 끈다
+    |왜 이 배우의 문제인가: 붙잡는 말이 부탁처럼 들린다
+    |버릇이 가리는 것: 붙잡고 싶은 마음
+    |다른 쪽 살아 있는 곳: "됐어"에서 눈을 피한다
+    |확인할 대사: 가지 마
+    |이번 목표: 붙잡는 말이 상대에게 가게 한다
+    |다음 테이크: 반대로: "가지 마"를 짧게 끊어 본다
+    |첫 질문 모양: 2
+    |</설계>
+    |<코치>
+    |이 장면에서 인물은 상대한테서 결국 뭘 얻어 내고 싶었어요?
+    |</코치>], Message[role=user, text=[redacted]인 저는 붙잡고 싶었어요]]
   출력:
     |⟪호출 3 답⟫
 
@@ -477,30 +474,12 @@ handoff:
 저장 상태:
   |{
   |  "revision" : 2,
-  |  "context" : {
-  |    "direction" : null,
-  |    "scene_context" : {
-  |      "situation" : null,
-  |      "character_goal" : null,
-  |      "partner_action" : null
-  |    },
-  |    "focus" : null,
-  |    "reading" : null,
-  |    "open_points" : [ ]
-  |  },
-  |  "active_proposal_id" : null,
-  |  "proposals" : [ ],
-  |  "attempts" : [ ],
-  |  "response_style" : "normal",
-  |  "source_catalog" : [ ],
   |  "layer1" : {
   |    "arm" : "off"
   |  },
   |  "practice_loop" : {
   |    "coach_model" : "b",
   |    "flow" : "a",
-  |    "already_ab" : "off",
-  |    "evidence_ab" : "off",
   |    "design" : "⟪받은 상태와 같음⟫",
   |    "statuses" : [ "", "관찰 근거: 영상과 음성\n대사 확인: 확인됨\n배우의 말: 답\n지금까지: 같은 버릇 질문 1번 · 짚어주기 0번 · 방법 주기 0번 · 응답 2번째\n이번 목표: 붙잡는 말이 상대에게 가게 한다\n피할 것: 없음\n할 일: 어긋남 보기\n다음 테이크: 없음\n단계: 3\n첫 답: 김배우인 저는 붙잡고 싶었어요\n분류: model" ]
   |  },
@@ -510,7 +489,5 @@ handoff:
   |    "block" : "⟪받은 상태와 같음⟫"
   |  }
   |}
-handoff:
-  |(없음)
 화면의 목적 칸: null
 화면의 예시 답: []

@@ -4,15 +4,11 @@
  * 이 파일은 화면이 쓰는 값(길이 제한·실패 분류·영상 상태 문구)만 모은다. 요청·응답 모양은 생성 타입(v2-schema)이 정본이다.
  */
 
-import type { components } from './api/v2-schema';
-import { classifyUnprocessable, errorCode, errorStatus } from './api-request.ts';
+import type { Schema } from '@/lib/api/schema';
+import { failures } from './api-request.ts';
 import { translate } from './i18n.ts';
 
-export type FeedbackVideo = components['schemas']['FeedbackVideoPayload'];
-export type FeedbackVideoStatus = FeedbackVideo['status'];
-export type FeedbackRequestBody = components['schemas']['FeedbackRequestCreate'];
-export type FeedbackRequestCreated = components['schemas']['FeedbackRequestCreated'];
-
+export type FeedbackVideo = Schema<'FeedbackVideoPayload'>;
 /** 궁금한 점의 길이 제한 — 서버는 5000자까지 받지만 게시판 글(2000자)보다 짧게 둔다. */
 export const QUESTION_MAX = 1000;
 
@@ -21,23 +17,18 @@ export function canSubmitFeedbackRequest(input: { question: string; acknowledged
   return input.acknowledged && length > 0 && length <= QUESTION_MAX;
 }
 
-export type FeedbackRequestFailure = 'contact' | 'video_gone' | 'member_only' | 'other';
-
 /** 올리기 실패 — 연락처(422 community_contact_info)는 질문 칸에, 영상이 없어졌거나 파기됐으면 영상 줄에, 그 밖은 버튼 위에 알린다. */
-export function feedbackRequestFailure(error: unknown): FeedbackRequestFailure {
-  const unprocessable = classifyUnprocessable(error);
-  if (unprocessable?.kind === 'reason') {
-    if (unprocessable.code === 'community_contact_info') return 'contact';
-    if (unprocessable.code === 'video_not_ready') return 'video_gone';
-  }
-  const code = errorCode(error);
-  if (errorStatus(error) === 404 && code === 'video_not_found') return 'video_gone';
-  if (errorStatus(error) === 403 && code !== 'account_deactivated') return 'member_only';
-  return 'other';
-}
+export const feedbackRequestFailure = failures({
+  '422 community_contact_info': 'contact',
+  '422 video_not_ready': 'video_gone',
+  '404 video_not_found': 'video_gone',
+  '403 account_deactivated': 'other',
+  403: 'member_only',
+});
+export type FeedbackRequestFailure = ReturnType<typeof feedbackRequestFailure>;
 
 /** 재생할 수 없는 상태의 안내 문장. 재생 가능(available)이면 null. */
-export function feedbackVideoNotice(status: FeedbackVideoStatus, mine: boolean): string | null {
+export function feedbackVideoNotice(status: FeedbackVideo['status'], mine: boolean): string | null {
   if (status === 'available') return null;
   if (status === 'withdrawn') return translate(mine ? 'feedbackRequest.withdrawnMine' : 'feedbackRequest.withdrawnOther');
   return translate('feedbackRequest.unavailable');

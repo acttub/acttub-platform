@@ -25,3 +25,9 @@ test('저장소를 못 읽으면 기본(켜짐)으로 본다 — 동의·서버 
   state.broken = true;
   assert.equal(await loadCloudVoiceEnabled(), true);
 });
+
+test('저장을 못 하면 동의 창이 실패를 알릴 수 있게 오류를 돌려준다', async () => {
+  state.broken = true;
+  await assert.rejects(saveCloudVoiceEnabled(true), /storage unavailable/);
+  await assert.rejects(saveCloudVoiceEnabled(false), /storage unavailable/);
+});

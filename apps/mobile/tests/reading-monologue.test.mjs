@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { alignSentences, isMonologue, livePosition, monologueResults, similarity } from '../lib/reading/monologue.ts';
+import { alignSentences, isMonologue, livePosition, monologueResults, pieceLine, similarity, withMonologueSaid } from '../lib/reading/monologue.ts';
 
 const SENTENCES = ['그래서 더 말하기 싫었어.', '네가 그걸 아니까.', '나도 내가 얼마나 준비했는지 알아.', '그래서 더 아팠어.'];
 
@@ -71,4 +71,31 @@ test('SOMA-597: 끝내기는 말한 것을 싣고 실행을 끝낸다 — 진행
     complete: true,
   });
   assert.equal(finishMonologueRun(done, { l2: 'x' }), done);
+});
+
+const RUN = {
+  lines: [{ type: 'direction', text: '무대' }, ...SENTENCES.map((text) => ({ type: 'dialogue', role: '민지', text }))],
+  lineIds: ['l0', 'l1', 'l2', 'l3', 'l4'],
+  startIndex: 0,
+  endIndex: 4,
+  index: 1,
+  status: 'mine',
+  said: {},
+};
+
+test('녹음 조각은 연 문장부터 녹음이 없는 문장에 올린다 — 뒤가 차면 앞의 가까운 빈 문장, 모두 차면 연 문장', () => {
+  const at = (index, ...recorded) => pieceLine(RUN, index, (id) => recorded.includes(id));
+  assert.equal(at(1), 'l1');
+  assert.equal(at(1, 'l1'), 'l2');
+  assert.equal(at(3, 'l3'), 'l4');
+  assert.equal(at(4, 'l1', 'l4'), 'l3');
+  assert.equal(at(2, 'l1', 'l2', 'l3', 'l4'), 'l2');
+});
+
+test('멈추거나 나갈 때는 지금 문장 앞까지만 말한 것으로 싣고, 앞서 저장한 것은 그대로 둔다', () => {
+  const heard = '네가 그걸 아니까 나도 내가 얼마나';
+  const run = { ...RUN, index: 3, said: { l1: '그래서 더 말하기 싫었어' } };
+  assert.deepEqual(withMonologueSaid(run, 2, heard).said, { l1: '그래서 더 말하기 싫었어', l2: '네가 그걸 아니까' });
+  assert.equal(withMonologueSaid(run, 3, heard), run, '아직 끝낸 문장이 없다');
+  assert.equal(withMonologueSaid(run, 2, ' '), run, '받아쓴 글이 없다');
 });

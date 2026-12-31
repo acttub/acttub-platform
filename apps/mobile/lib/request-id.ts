@@ -2,8 +2,8 @@
 export function newRequestId(): string {
   const cryptoApi = globalThis.crypto;
   if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID();
-  const part = () => Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0');
-  return `${part()}${part()}-${part()}-4${part().slice(1)}-${part()}-${part()}${part()}${part()}`;
+  const part = (base = 0, width = 0x10000) => (base + Math.floor(Math.random() * width)).toString(16).padStart(4, '0');
+  return `${part()}${part()}-${part()}-4${part().slice(1)}-${part(0x8000, 0x4000)}-${part()}${part()}${part()}`;
 }
 
 /** 한 번의 시도 — 보낸 요청 id 와 그때 본문의 지문. */
@@ -20,4 +20,12 @@ export function attemptFor(
 ): RequestAttempt {
   if (previous && previous.fingerprint === fingerprint) return previous;
   return { requestId: makeId(), fingerprint };
+}
+
+/**
+ * 실패한 뒤 다음에 쓸 시도. 처음 것이 만들어졌다가 지워졌으면(404) 같은 id 로는 끝내 만들 수 없으니 버린다.
+ * 그 밖에는 서버에 닿았는지 모르므로 그대로 들고 다시 보낸다.
+ */
+export function attemptAfterFailure(attempt: RequestAttempt | null, status: number | null): RequestAttempt | null {
+  return status === 404 ? null : attempt;
 }

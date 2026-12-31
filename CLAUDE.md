@@ -18,7 +18,7 @@
 | `apps/mobile` | Expo 앱. npm/EAS로 자립하며 pnpm 워크스페이스 밖에 있습니다. |
 | `apps/ops` | 운영 대시보드(Astro, Node 서버). 읽기만 합니다([지침](apps/ops/CLAUDE.md)). |
 | `apps/pron` | 리딩 발음 채점 실험 서비스(파이썬). api만 내부망으로 부르고, compose의 `pron` 프로필로 dev·운영에 띄웁니다. 이 앱이 바뀐 PR에서 CI `smoke` 잡의 「pron 테스트」 단계가 테스트를 돌립니다([README](apps/pron/README.md)). |
-| `packages/*` | 실제 두 번째 사용처가 생긴 뒤에만 공유 패키지로 분리합니다. |
+| `packages/*` | 실제 두 번째 사용처가 생긴 뒤에만 공유 패키지로 분리합니다. 웹과 앱이 함께 쓰는 규칙은 `packages/shared`에 한 벌만 둡니다([안내](packages/README.md)). |
 
 ## 조건부 정본
 
@@ -82,11 +82,14 @@
 |---|---|
 | 파일·제목·§ 번호·ADR 번호를 지우거나 옮기면 그것을 가리키는 문서·코드의 링크·앵커·「절」·번호 인용도 고친다. 지운 번호는 비워 두고 다시 쓰지 않는다 | `python3 .github/scripts/doc-refs.py`(CI `web` 잡 「문서 참조」) |
 | api 코드는 jar 안 파일(지시문·JSON·글꼴·모델)을 직접 열지 않고 `AppResources`에서 꺼낸다. 요청 중에 jar를 읽으면 서버 전체가 멈출 수 있다(SOMA-1312) | `JarResourceBoundaryTest`(CI `api` 잡) |
+| 이미 합친 DB 마이그레이션(`V*.sql`)은 지우거나 고치지 않는다. 되돌리기 PR에서도 파일은 남기고, 스키마를 되돌릴 것은 새 번호로 쓴다 | `python3 .github/scripts/repo-rules.py`(CI `web` 잡 「저장소 배치」) |
+| 워크플로는 바깥 액션을 태그가 아니라 커밋으로 부르고 버전을 주석에 적는다 | `python3 .github/scripts/repo-rules.py`(CI `web` 잡 「저장소 배치」) |
 | 예약 작업(`@Scheduled`)을 더하면 DB 복구 때 끌 스위치를 [DEPLOY-HOME §7](docs/deploy/DEPLOY-HOME.md#7-db와-호스트-복구) 표에 적는다 | `ScheduledSwitchDocTest`(CI `api` 잡) |
+| `apps/api` 밖의 파일(스펙·배포 문서 등)을 읽는 api 시험에는 `@Tag("docs")`를 붙인다. 그 파일만 바뀐 PR은 이 태그의 시험만 돈다 | `DocsTagTest`(CI `api` 잡) |
 | api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
 | 화면·코드를 지우면 그것만 읽던 앱 번역 키도 `locales/ko.ts`·`en.ts`에서 지운다 | `apps/mobile/tests/locale-keys-used.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
-| 웹·앱 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행하거나 화면을 렌더한 결과를 단언한다 | `apps/web/tests/test-style-guard.test.mjs`(CI `web` 잡, `pnpm --filter web test`), `apps/mobile/tests/test-style-guard.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
-| dev와 운영의 동작을 배포 워크플로의 환경별 값으로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」) |
+| 웹·앱 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행하거나 화면을 렌더한 결과를 단언한다 | ESLint `acttub/test-style`(CI `web` 잡의 `pnpm lint`, `mobile` 잡의 `npm run test:coverage`) |
+| dev와 운영의 동작을 배포 워크플로의 환경별 값이나 코드 안 dev 주소로 가르지 않는다 | `deploy/env-parity.sh`(CI `smoke` 잡 「Deploy guard tests」), `EnvironmentAddressTest`(CI `api` 잡) |
 | 앱 문구와 동의 문서에서 버전을 「판」이라고 쓰지 않고 「새 버전」·시행일로 말한다 | `apps/mobile/tests/i18n.test.mjs`, `ConsentDocumentWordingTest`(CI `mobile`·`api` 잡) |
 | 동의 문서에는 마크다운 표를 쓰지 않고 목록으로 적는다. 앱이 표를 그리지 못한다 | `ConsentDocumentWordingTest`(CI `api` 잡) |
 | 기능 스펙은 [specs/README 「쓰는 법」](docs/specs/README.md#쓰는-법)의 틀(id·도입 줄·필수 절과 순서)을 따른다 | `SpecStructureTest`(CI `api` 잡) |
@@ -96,8 +99,8 @@
 | Langfuse로 보내는 속성을 더하면 처리방침 7-1항·8항과 `privacy`·`ai_analysis` 동의 문서에도 적어 새 버전으로 낸다 | `LangfusePolicyParityTest`(CI `api` 잡) |
 | 웹 계측 이벤트·속성을 바꾸면 `apps/web/ANALYTICS.md` §3 표도 고친다 | `apps/web/tests/analytics-posthog.test.mjs`(CI `web` 잡) |
 | 웹·ops·백업 Dockerfile이 새 경로를 `COPY`하면 `deploy/image-tag.sh`의 표에 넣는다. 이미지 이름이 그 입력의 지문이라 빠지면 바뀐 코드가 옛 이미지로 나간다 | `deploy/guard-test.sh`(CI `smoke` 잡 「Deploy guard tests」) |
-| OpenAPI(`apps/api/spec/openapi.json`)를 바꾸면 웹 타입은 `pnpm --filter web generate:v2-schema`로, 앱 타입은 `apps/mobile`에서 `npm run generate:v2-schema`로 다시 만들어 함께 커밋한다 | CI `web` 잡 「웹 API 타입」, `mobile` 잡 「앱 API 타입」 |
 | 새 기능 스펙은 [specs/README](docs/specs/README.md) 기능 표에 넣고, 지운 스펙은 표에서도 지운다 | `SpecStructureTest`(CI `api` 잡) |
-| 뒤로 가기를 막는 화면(`usePreventRemove`·`useWaitExit`)은 막는 동안 iOS 밀어서 나가기를 끄거나(`gestureEnabled`) 막는 조건에서 iOS를 뺀다 | `apps/mobile/tests/ios-swipe-back.test.mjs`(CI `mobile` 잡) |
-| 스크린리더에서 숨기는 요소는 `accessibilityElementsHidden`과 안드로이드 짝 `importantForAccessibility`를 같은 태그에 붙인다 | `apps/mobile/tests/screen-reader-hidden.test.mjs`(CI `mobile` 잡) |
+| 뒤로 가기를 막는 화면(`usePreventRemove`·`useWaitExit`)은 막는 동안 iOS 밀어서 나가기를 끄거나(`gestureEnabled`) 막는 조건에서 iOS를 뺀다. 쓰던 내용을 버릴지 묻는 화면은 `useDiscardGuard`를 쓴다 | ESLint `acttub/ios-swipe-back`(CI `mobile` 잡, `npm run test:coverage`) |
+| 스크린리더에서 숨기는 요소는 `accessibilityElementsHidden`과 안드로이드 짝 `importantForAccessibility`를 같은 태그에 붙인다 | ESLint `acttub/screen-reader-hidden`(CI `mobile` 잡, `npm run test:coverage`) |
+| 앱에서 React Compiler가 건너뛰는 함수를 늘리지 않는다. `finally`는 `lib/run-task.ts`, 한 번 도는 효과의 린트 끄기 주석은 `hooks/use-on-mount.ts`를 쓴다. 줄었으면 그 시험의 목록에서도 지운다 | `apps/mobile/tests/react-compiler-skips.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
 | 앱 코드·테스트에 타입 오류를 남기지 않는다. 응답 타입에 없는 필드를 읽거나 없는 라우트로 보내면 실패한다 | `apps/mobile`의 `npm run typecheck`(CI `mobile` 잡 「타입 검사」) |

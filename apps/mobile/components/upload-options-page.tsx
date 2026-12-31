@@ -8,32 +8,30 @@ import { CoachBubble } from '@/components/ui/mascot-bubble';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { translate as t } from '@/lib/i18n';
-
-export type UploadOptions = { purgeAfterAnalysis: boolean; faceMosaic: boolean };
+import type { UploadOptions } from '@/lib/practice/start';
 
 /** P3.26 올리기 옵션 「이렇게 올려 볼까요?」 — 토글 둘(영상 바로 지우기 · 얼굴 가리기)과 「이대로 올리기」. */
 export function UploadOptionsPage({ initial, onDone }: { initial?: UploadOptions | null; onDone: (options: UploadOptions) => void }) {
   const [purge, setPurge] = useState(initial?.purgeAfterAnalysis ?? true);
   const [mosaic, setMosaic] = useState(initial?.faceMosaic ?? false);
+  const switches = [
+    { key: 'purge', value: purge, onValueChange: setPurge },
+    { key: 'mosaic', value: mosaic, onValueChange: setMosaic },
+  ] as const;
   return (
     <View style={styles.root}>
       <View style={styles.body}>
         <CoachBubble title={t('uploadFlow.optionsBubble')} />
         <View style={styles.card}>
-          <View style={styles.row}>
-            <View style={styles.text}>
-              <Text style={styles.title}>{t('uploadFlow.purge')}</Text>
-              <Text style={styles.sub}>{t('uploadFlow.purgeSub')}</Text>
+          {switches.map(({ key, ...toggle }) => (
+            <View key={key} style={styles.row}>
+              <View style={styles.text}>
+                <Text style={styles.title}>{t(`uploadFlow.${key}`)}</Text>
+                <Text style={styles.sub}>{t(`uploadFlow.${key}Sub`)}</Text>
+              </View>
+              <BlueSwitch {...toggle} accessibilityLabel={t(`uploadFlow.${key}`)} />
             </View>
-            <BlueSwitch value={purge} onValueChange={setPurge} accessibilityLabel={t('uploadFlow.purge')} />
-          </View>
-          <View style={styles.row}>
-            <View style={styles.text}>
-              <Text style={styles.title}>{t('uploadFlow.mosaic')}</Text>
-              <Text style={styles.sub}>{t('uploadFlow.mosaicSub')}</Text>
-            </View>
-            <BlueSwitch value={mosaic} onValueChange={setMosaic} accessibilityLabel={t('uploadFlow.mosaic')} />
-          </View>
+          ))}
         </View>
       </View>
       {/* 화면 전체를 덮는 겹침 화면이라 부모의 아래 여백을 못 받는다 — 아래 바가 안전영역만큼 띄운다. */}

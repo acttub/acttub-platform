@@ -2,22 +2,21 @@ package com.acttub.actingapi.account.consent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.account.consent.app.ConsentRepository;
-import com.acttub.actingapi.account.consent.app.ConsentService;
-import com.acttub.actingapi.account.consent.app.ReconsentSchedule;
-import com.acttub.actingapi.account.consent.domain.ConsentDocument;
-import com.acttub.actingapi.account.consent.domain.ConsentEntry;
+import com.acttub.actingapi.account.auth.AgeConfirmation;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.platform.schema.UserStatus;
 import com.acttub.actingapi.platform.security.AccessGate;
 import com.acttub.actingapi.platform.security.AuthenticatedUser;
@@ -26,20 +25,21 @@ import com.acttub.actingapi.platform.security.FixedWindowRateLimiter;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * account.consent 의 "검증 방법"을 HTTP 와 실제 Postgres 로 본다.
@@ -79,7 +79,13 @@ class ConsentEndpointIT {
     MutableClock clock;
 
     @Autowired
-    ConsentRepository repository;
+    ConsentDocumentJpaRepository repository;
+
+    @Autowired
+    UserConsentJpaRepository decisions;
+
+    @Autowired
+    AgeConfirmation ages;
 
     @BeforeEach
     void setUp() {
@@ -410,9 +416,9 @@ class ConsentEndpointIT {
         insertConsent(id(303), AI_ANALYSIS, "granted", DECIDED);
         insertConsent(id(304), RETENTION, "declined", DECIDED);
         Instant from = clock.instant().plusSeconds(60);
-        ConsentService service = new ConsentService(repository, List::of, clock, termsV2Schedule(from));
+        ConsentService service = serviceOver(termsV2Schedule(from));
 
-        assertThat(repository.currentConsentsOf(USER_ID))
+        assertThat(decisions.currentConsentsOf(USER_ID))
                 .as("동의 기록과 함께 그 판의 종류·필수 여부를 읽는다")
                 .extracting(consent -> consent.event().documentId(), consent -> consent.documentType(),
                         consent -> consent.documentRequired())
@@ -447,7 +453,7 @@ class ConsentEndpointIT {
         insertConsent(id(303), AI_ANALYSIS, "granted", DECIDED);
         insertConsent(id(304), RETENTION, "declined", DECIDED);
         Instant askFrom = clock.instant();
-        ConsentService service = new ConsentService(repository, List::of, clock, termsV2Schedule(askFrom));
+        ConsentService service = serviceOver(termsV2Schedule(askFrom));
         AccessGate gate = gateOver(service);
 
         ConsentEntry entry = service.entryFor(USER_ID, false);
@@ -479,7 +485,7 @@ class ConsentEndpointIT {
         UUID dataSharing = id(207);
         insertDocument(dataSharing, "data_sharing", "v1", "영상 데이터 제3자 제공", false,
                 OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
-        ConsentService service = new ConsentService(repository, List::of, clock, (type, version) -> null);
+        ConsentService service = serviceOver(mock(DeployedReconsentSchedule.class));
         AccessGate gate = gateOver(service);
 
         assertThat(service.entryFor(USER_ID, false).undecidedDocuments())
@@ -497,11 +503,20 @@ class ConsentEndpointIT {
     }
 
     /** 이 테스트의 현재 판인 약관 v2에만 묻기 시작하는 시각을 둔 일정. */
-    private static ReconsentSchedule termsV2Schedule(Instant reconsentFrom) {
-        return (type, version) -> "terms".equals(type) && "v2".equals(version) ? reconsentFrom : null;
+    private static DeployedReconsentSchedule termsV2Schedule(Instant reconsentFrom) {
+        DeployedReconsentSchedule schedule = mock(DeployedReconsentSchedule.class);
+        when(schedule.reconsentFrom("terms", "v2")).thenReturn(reconsentFrom);
+        return schedule;
     }
 
     /** 이 테스트의 회원을 요청 주체로 두고 주어진 동의 판정으로 막는 게이트. 프로필은 찼다고 본다. */
+    private ConsentService serviceOver(DeployedReconsentSchedule schedule) {
+        return new ConsentService(
+                repository, decisions, ages,
+                new RecentConsentDocuments(repository, clock, Duration.ZERO),
+                mock(DeployedConsentNotices.class), clock, schedule);
+    }
+
     private static AccessGate gateOver(ConsentService service) {
         AuthenticatedUser member = new AuthenticatedUser(USER_ID, null, UserStatus.ACTIVE);
         return new AccessGate(
@@ -513,7 +528,8 @@ class ConsentEndpointIT {
                 },
                 new FixedWindowRateLimiter(() -> 1L),
                 service,
-                ignored -> true);
+                ignored -> true,
+                mock(PlatformTransactionManager.class));
     }
 
     @Test
@@ -531,7 +547,7 @@ class ConsentEndpointIT {
     /**
      * consents.py:ConsentRequest 는 extra 를 지정하지 않아 unknown key 를 <b>받는다</b>.
      * openapi.json 의 ConsentRequest 에도 additionalProperties 가 없다 —
-     * apps/api/CONTRACT.md §6-3 이 허용 목록에 POST /v2/consents 를 넣은 근거다.
+     * ConsentDtos 가 모르는 키를 여는(apps/api/CONTRACT.md §6-3) 근거다.
      */
     @Test
     void consentRequestAcceptsUnknownKeys() throws Exception {
@@ -595,6 +611,24 @@ class ConsentEndpointIT {
                 INSERT INTO user_consents(id,user_id,document_id,action,occurred_at)
                 VALUES (?,?,?,?,?)
                 """, id, USER_ID, documentId, action, occurredAt);
+    }
+
+    @Test
+    void entryWithoutBodiesKeepsTheDecisionsAndOnlyEmptiesTheBody() throws Exception {
+        JsonNode full = consentEntry();
+        var response = mvc.perform(get("/v2/consents/entry").param("include_body", "false")
+                        .header("Authorization", bearer()))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        JsonNode light = mapper.readTree(response.getContentAsString());
+
+        assertThat(full.path("documents")).isNotEmpty();
+        assertThat(full.path("documents")).allSatisfy(row -> assertThat(row.path("body").asString()).isNotEmpty());
+        for (String list : new String[] {"documents", "undecided_documents"}) {
+            assertThat(light.path(list)).allSatisfy(row -> assertThat(row.path("body").asString()).isEmpty());
+            full.path(list).forEach(row -> ((tools.jackson.databind.node.ObjectNode) row).put("body", ""));
+        }
+        assertThat(light).isEqualTo(full);
     }
 
     private JsonNode pendingDocuments() throws Exception {

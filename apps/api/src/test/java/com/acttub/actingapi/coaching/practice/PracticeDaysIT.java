@@ -11,7 +11,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -88,6 +88,20 @@ class PracticeDaysIT {
 
         assertThat(days(actor)).containsExactly("2026-10-03", "2026-10-05", "2026-10-06", "2026-10-08");
         assertThat(days(other)).containsExactly("2026-10-09");
+        // 종류별 횟수는 같은 날들에 하나씩이다. 하루 두 번 한 코칭은 2다.
+        assertThat(counts(actor)).containsExactly("2026-10-03 1/0/0", "2026-10-05 2/0/0", "2026-10-06 0/1/0",
+                "2026-10-08 0/0/1");
+    }
+
+    @Test
+    @DisplayName("한 회차에 노트가 여럿이어도 한 번으로 센다")
+    void practiceDays_countOnePracticeOnce() throws Exception {
+        UUID actor = member();
+        UUID practice = practice(actor, "2026-10-03T20:00", false);
+        note(conversation(practice, "2026-10-03T20:01"), "2026-10-03T20:10");
+        jdbc.update("UPDATE practices SET previous_conversations='[{\"note\":{}},{\"note\":{}}]'::jsonb WHERE id=?", practice);
+
+        assertThat(counts(actor)).containsExactly("2026-10-03 1/0/0");
     }
 
     @Test
@@ -97,13 +111,24 @@ class PracticeDaysIT {
     }
 
     private List<String> days(UUID userId) throws Exception {
+        List<String> out = new ArrayList<>();
+        body(userId).path("days").forEach(day -> out.add(day.stringValue(null)));
+        return out;
+    }
+
+    /** 「날짜 코칭/리딩/챌린지」. */
+    private List<String> counts(UUID userId) throws Exception {
+        List<String> out = new ArrayList<>();
+        body(userId).path("counts").forEach(day -> out.add("%s %d/%d/%d".formatted(day.path("day").stringValue(null),
+                day.path("coaching").intValue(), day.path("reading").intValue(), day.path("challenge").intValue())));
+        return out;
+    }
+
+    private JsonNode body(UUID userId) throws Exception {
         String bearer = "Bearer " + jwt.issueAccessToken(userId).value();
         var response = mvc.perform(get("/v2/practices/days").header("Authorization", bearer)).andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(200);
-        JsonNode body = mapper.readTree(response.getContentAsString());
-        List<String> out = new ArrayList<>();
-        body.path("days").forEach(day -> out.add(day.stringValue(null)));
-        return out;
+        return mapper.readTree(response.getContentAsString());
     }
 
     private static Timestamp kst(String dateTime) {

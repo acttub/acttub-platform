@@ -78,3 +78,22 @@ test("주소가 없는 빵부스러기는 건드리지 않는다", () => {
 
   assert.deepEqual(scrubBreadcrumb(crumb), { data: { status_code: 500 } });
 });
+
+test("화면 이동 기록의 앞뒤 주소와 Referer 헤더도 씻는다", () => {
+  const event = {
+    request: { headers: { Referer: "https://acttub.com/home?next=/a", "User-Agent": "UA" } },
+    breadcrumbs: [{ category: "navigation", data: { from: "/home?next=/a", to: "/videos/1b4e28ba-2fa1-11d2-883f-0016d3cca427#x" } }],
+  };
+
+  scrubEvent(event);
+
+  assert.deepEqual(event.breadcrumbs[0].data, { from: "/home", to: "/videos/<id>" });
+  assert.deepEqual(event.request.headers, { Referer: "https://acttub.com/home", "User-Agent": "UA" });
+});
+
+test("공유 링크의 이름을 가린다", () => {
+  assert.equal(scrubUrl("https://acttub.com/p/Ab3_x-Yz09"), "https://acttub.com/p/<slug>");
+  assert.equal(scrubUrl("/v2/public/portfolios/Ab3_x-Yz09"), "/v2/public/portfolios/<slug>");
+  assert.equal(scrubUrl("/v2/public/portfolios/Ab3_x-Yz09/photos"), "/v2/public/portfolios/<slug>/photos");
+  assert.equal(scrubUrl("/practice/history"), "/practice/history");
+});

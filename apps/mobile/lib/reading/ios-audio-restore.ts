@@ -2,13 +2,13 @@ import { setAudioModeAsync } from 'expo-audio';
 import { Platform } from 'react-native';
 
 /**
- * 리딩은 배경에서 재생·녹음하지 않는다 — 백그라운드 재생(SOMA-802)을 1.1.1 출시 전에 iOS·안드로이드 모두 뺐다(11/3 사용자 결정).
+ * 리딩은 배경에서 재생·녹음하지 않는다 — 백그라운드 재생을 1.1.1 출시 전에 iOS·안드로이드 모두 뺐다(11/3 사용자 결정).
  * expo-audio 는 setAudioModeAsync 를 부를 때마다 이 값을 새로 받으므로 리딩의 모든 호출에 싣는다.
  */
 const background = () => ({ shouldPlayInBackground: false, allowsBackgroundRecording: false });
 
-/** 리딩을 시작할 때 부른다. 실패해도 리딩은 계속한다(배경에서 멈출 뿐이다). */
-export function keepReadingInBackground(): void {
+/** 리딩을 시작할 때 부른다. 무음 모드에서도 상대 대사가 들리게 한다. 실패해도 리딩은 계속한다. */
+export function startReadingAudio(): void {
   void setAudioModeAsync({ playsInSilentMode: true, ...background() }).catch(() => {});
 }
 

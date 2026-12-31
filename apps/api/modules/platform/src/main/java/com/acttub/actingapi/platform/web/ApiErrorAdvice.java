@@ -22,6 +22,8 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.exc.MismatchedInputException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -42,6 +44,9 @@ import org.springframework.web.util.WebUtils;
 
 @RestControllerAdvice
 public class ApiErrorAdvice {
+    /** 검증 오류 응답 하나에 싣는 오류의 수. 넘으면 앞에서부터 이만큼만 보낸다. */
+    static final int MAX_ERRORS = 100;
+
     private static final int UNKNOWN_ORDER = Integer.MAX_VALUE;
     private static final FailureContext CATCH_ALL_CONTEXT =
             new FailureContext("ApiErrorAdvice.catchAll");
@@ -213,17 +218,53 @@ public class ApiErrorAdvice {
 
     private Map<String, Object> field(FieldError field, ResolvedPath path, Object bodyInput) {
         boolean missing = "NotNull".equals(field.getCode());
+        Object input = valueAt(bodyInput, path.loc(), missing);
+        if ("Size".equals(field.getCode())) {
+            return size(field, path.loc(), input);
+        }
         String type = validationType(field.getCode());
         String message = missing ? "Field required"
                 : Objects.requireNonNullElse(field.getDefaultMessage(), "Invalid value");
-        Object input = valueAt(bodyInput, path.loc(), missing);
         Map<String, Object> value = error(type, path.loc(), message, input);
         if ("Positive".equals(field.getCode())) {
             value.put("ctx", Map.of("gt", 0));
-        } else if ("Size".equals(field.getCode())) {
-            value.put("ctx", Map.of("min_length", 1));
         }
         return value;
+    }
+
+    private static Map<String, Object> size(FieldError field, List<Object> loc, Object input) {
+        ConstraintViolation<?> violation = field.unwrap(ConstraintViolation.class);
+        Size size = (Size) violation.getConstraintDescriptor().getAnnotation();
+        if (length(violation.getInvalidValue()) > size.max()) {
+            return tooLong(loc, size.max(), input);
+        }
+        Map<String, Object> value = error("string_too_short", loc, violation.getMessage(), input);
+        value.put("ctx", Map.of("min_length", size.min()));
+        return value;
+    }
+
+    /** 상한을 넘은 글이나 목록의 오류. 본문을 풀기 전에 잡든 푼 뒤에 잡든 같은 답이다. */
+    static Map<String, Object> tooLong(List<Object> loc, int maximum, Object input) {
+        boolean list = input instanceof Collection<?>;
+        Map<String, Object> error = error(
+                list ? "too_long" : "string_too_long",
+                loc,
+                (list ? "List" : "String") + " should have at most " + maximum + (list ? " item" : " character")
+                        + (maximum == 1 ? "" : "s") + (list ? " after validation, not " + length(input) : ""),
+                input);
+        error.put("ctx", list
+                ? Map.of("field_type", "List", "max_length", maximum, "actual_length", length(input))
+                : Map.of("max_length", maximum));
+        return error;
+    }
+
+    /** 글은 코드 포인트 수, 목록은 항목 수. */
+    private static int length(Object input) {
+        return switch (input) {
+            case String text -> text.codePointCount(0, text.length());
+            case Collection<?> items -> items.size();
+            case null, default -> 0;
+        };
     }
 
     private static Map<String, Object> global(ObjectError error, Object bodyInput) {
@@ -246,9 +287,6 @@ public class ApiErrorAdvice {
         }
         if ("Positive".equals(code)) {
             return "greater_than";
-        }
-        if ("Size".equals(code)) {
-            return "string_too_short";
         }
         return "value_error";
     }
@@ -375,6 +413,11 @@ public class ApiErrorAdvice {
         return new ResolvedPath(List.copyOf(loc), List.of());
     }
 
+    /** 검증 오류의 자리. {@link #compareOrder} 로 견주면 요청 칸의 선언 순서, 목록 안에서는 항목 순서다. */
+    List<Integer> order(Class<?> bodyType, String beanPath) {
+        return resolveBeanPath(mapper.constructType(bodyType), beanPath).order();
+    }
+
     private ResolvedPath resolveBeanPath(JavaType rootType, String beanPath) {
         List<Object> loc = new ArrayList<>();
         List<Integer> order = new ArrayList<>();
@@ -484,7 +527,7 @@ public class ApiErrorAdvice {
         }
     }
 
-    private static int compareOrder(List<Integer> left, List<Integer> right) {
+    static int compareOrder(List<Integer> left, List<Integer> right) {
         int common = Math.min(left.size(), right.size());
         for (int index = 0; index < common; index++) {
             int compared = Integer.compare(left.get(index), right.get(index));

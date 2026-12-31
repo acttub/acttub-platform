@@ -6,7 +6,7 @@
  * 고른 묶음을 「앞에서 N 대사 먼저」로 앞으로 늘릴 수 있다 — 대사만 세고 지문·장면은 세지 않으며 대본 처음을 넘지 않는다.
  * 서버는 그대로 시작·끝 한 구간을 받는다.
  */
-import { turnRoles, type LineRange } from './session-plan.ts';
+import { countRoleDialogues, snapRangeToDialogues, turnRoles, type LineRange } from './session-plan.ts';
 import type { ScriptCharacter, ScriptLine } from './types.ts';
 
 export type AppearanceScene = LineRange & { no: number; title: string | null };
@@ -17,8 +17,8 @@ export function countRoleLines(
   characterId: string,
   characters: Pick<ScriptCharacter, 'id' | 'name' | 'member_ids'>[],
 ): number {
-  const roles = new Set(turnRoles(characters, [characterId]));
-  return lines.slice(Math.max(0, range.startIndex), range.endIndex + 1).filter((l) => l.type === 'dialogue' && roles.has(l.role)).length;
+  const span = lines.slice(Math.max(0, range.startIndex), range.endIndex + 1);
+  return countRoleDialogues(span, turnRoles(characters, [characterId]));
 }
 
 /** scene 이 null 이면 장면 나눔이 없는 대본의 전체 한 묶음이다. */
@@ -39,21 +39,11 @@ export function appearances(
 ): Appearance[] {
   const roles = new Set(turnRoles(characters, [characterId]));
   if (roles.size === 0) return [];
-  const spans: { scene: AppearanceScene | null; startIndex: number; endIndex: number }[] =
-    scenes.length > 0 ? scenes.map((scene) => ({ scene, startIndex: scene.startIndex, endIndex: scene.endIndex })) : [{ scene: null, startIndex: 0, endIndex: lines.length - 1 }];
-  const out: Appearance[] = [];
-  for (const span of spans) {
-    let first = -1;
-    let last = -1;
-    for (let i = Math.max(0, span.startIndex); i <= span.endIndex && i < lines.length; i++) {
-      const line = lines[i];
-      if (line.type !== 'dialogue' || !roles.has(line.role)) continue;
-      if (first < 0) first = i;
-      last = i;
-    }
-    if (first >= 0) out.push({ scene: span.scene, startIndex: first, endIndex: last });
-  }
-  return out;
+  const spans = scenes.length ? scenes : [null];
+  return spans.flatMap((scene) => {
+    const range = snapRangeToDialogues(lines, scene?.startIndex ?? 0, scene?.endIndex ?? lines.length - 1, roles);
+    return range ? [{ ...range, scene }] : [];
+  });
 }
 
 /** startIndex 를 앞 대사 n 줄만큼 당긴다. 앞 대사가 모자라면 대본의 첫 대사까지. n 이 0 이하면 그대로. */

@@ -9,104 +9,32 @@
  * 화면이 쓰는 값은 여기서 한 번에 고른다 — 이름·내 글 여부·작성자 id·미리보기·상대 시각·새 글 점·글쓰기 검사.
  */
 
-import type { components } from './api/v2-schema';
-import { classifyUnprocessable, errorCode, errorStatus } from './api-request.ts';
+import type { Schema } from '@/lib/api/schema';
+import { failures } from './api-request.ts';
 import { translate } from './i18n.ts';
 import { sanitizeInput } from './practice/readable-text.ts';
-import { postedAtLabel } from './time-label.ts';
+import { oldestFirst, postedAtLabel } from './time-label.ts';
 
-export type CommunityAuthor = {
-  id?: string | null;
-  nickname?: string | null;
-  alias?: string | null;
-};
-
+/** 익명으로 올린 글·댓글이면 `author` 에는 `alias` 만 있고 id·이름은 없다. */
 type Authored = {
   author_name?: string | null;
-  author?: CommunityAuthor | null;
+  author?: Partial<Schema<'AuthorPayload'>> | null;
   is_mine?: boolean | null;
   mine?: boolean | null;
-  /** 익명으로 올린 글·댓글. 이때 `author` 에는 `alias` 만 있고 id·이름은 없다. */
   anonymous?: boolean | null;
 };
 
 /** 글에 붙은 사진. 목록 글은 최소 첫 장, 상세 글은 전부(순서대로). */
-export type CommunityImage = { id: string; url: string };
+export type CommunityImage = Schema<'CommunityPostImage'>;
+export type CommunityPost = Schema<'PostPayload'>;
+export type CommunityComment = Schema<'CommentPayload'>;
+export type CommunityCategory = Omit<Schema<'CategoryPayload'>, 'description'>;
+export type PartnerRecruitment = Schema<'PartnerRecruitmentPayload'>;
+export type PracticeMode = PartnerRecruitment['practice_mode'];
 
-/** 글이 묶인 공개 챌린지의 대사(SOMA-1308). 묶이지 않은 글은 없다(null). 문구가 아니라 챌린지 id 로 묶인다. */
-export type CommunityLine = { id: string; line: string; work: string; character?: string | null };
-
-export type CommunityPost = Authored & {
-  id: string;
-  category_slug: string;
-  category_name: string;
-  title: string;
-  body: string;
-  like_count: number;
-  comment_count: number;
-  liked_by_me: boolean;
-  /** 보통 "visible". 신고가 쌓여 가려지면 "hidden" — 쓴 사람만 받는다. */
-  status?: string | null;
-  images?: CommunityImage[] | null;
-  /** 연습 영상 피드백 요청 글이면 영상의 공개 상태(SOMA-1307). 아니면 없거나 null. */
-  feedback_request?: { video_status: 'shared' | 'withdrawn' } | null;
-  /** 글이 묶인 대사. 없으면 일반 게시판 글이다. */
-  challenge?: CommunityLine | null;
-  /** 연습 파트너 모집 글이면 모집 정보, 일반 글이면 비었다(SOMA-1309). 제목의 단어로 가르지 않는다. */
-  partner_recruitment?: PartnerRecruitment | null;
-  created_at: string;
-  updated_at?: string | null;
-};
-
-export type CommunityComment = Authored & {
-  id: string;
-  post_id: string;
-  body: string;
-  created_at: string;
-  updated_at?: string | null;
-  /** 답글이면 아래에 묶일 상위 댓글 id(한 단계). 일반 댓글·옛 서버는 없다. */
-  parent_comment_id?: string | null;
-  /** 지워졌거나 가려진 상위 댓글의 빈자리 — 답글 묶음을 잇는다. 내용·작성자가 없다. */
-  placeholder?: boolean;
-};
-
-export type CommunityCategory = { slug: string; name: string; description?: string | null };
-
-export type CategoryListResponse = { categories: CommunityCategory[] };
-export type PostListResponse = { posts: CommunityPost[]; next_cursor?: string | null };
-export type CommentListResponse = { comments: CommunityComment[]; next_cursor?: string | null };
-export type LikeResponse = { like_count: number; liked_by_me: boolean };
-
-/** 글 만들기. `image_ids` 는 올려 둔 사진 id 0~5개, 보이는 순서대로. */
-export type PostWriteBody = {
-  category_slug: string;
-  title?: string;
-  body: string;
-  image_ids: string[];
-  /** 글을 묶을 공개 챌린지(대사별 이야기). 없으면 일반 글이다. */
-  challenge_id?: string;
-  anonymous?: boolean;
-};
-/** 글 고치기 — 제목·내용·사진(남길 것 + 새로 올린 것, 순서대로)을 통째로 보낸다. 분류는 그대로다. */
-export type PostUpdateBody = { title?: string; body: string; image_ids: string[] };
-
-/** 사진 올릴 주소(POST /v2/community/images). `upload_headers` 를 그대로 붙여 PUT 한다. */
-export type CommunityImageIntent = {
-  image_id: string;
-  upload_url: string;
-  upload_headers?: Record<string, string> | null;
-  expires_at: string;
-};
-
-/** 서버 신고 사유(예전 ReportRequest.reason). 순서가 화면 순서다. */
+/** 서버 신고 사유 가운데 게시판이 쓰는 것. 순서가 화면 순서다. */
 export const COMMUNITY_REPORT_REASONS = ['spam', 'abuse', 'sexual', 'privacy', 'other'] as const;
 export type CommunityReportReason = (typeof COMMUNITY_REPORT_REASONS)[number];
-export type CommunityReportBody = {
-  target_type: 'post' | 'comment';
-  target_id: string;
-  reason: CommunityReportReason;
-  detail?: string;
-};
 
 export const TITLE_MAX = 100;
 export const BODY_MAX = 2000;
@@ -115,21 +43,15 @@ export const REPORT_DETAIL_MAX = 500;
 export const MAX_IMAGES = 5;
 
 /** 화면에 쓸 이름 — 익명이면 앱 언어의 익명 이름, 아니면 서버가 준 `author_name`, 없으면 「배우」. */
-export function displayName(item: Authored): string {
-  const name = item.author_name?.trim() || item.author?.nickname?.trim();
-  if (item.anonymous) return anonymousDisplayName(name || item.author?.alias?.trim());
-  return name || translate('community.actorFallback');
-}
-
-/** 서버가 익명에 붙이는 이름(「글쓴이」·「익명」·「익명N」)을 앱 언어로 옮긴다. 모르는 이름은 받은 그대로 쓴다. */
-function anonymousDisplayName(alias: string | undefined): string {
-  if (!alias) return translate('community.anonymousName');
+export function displayName({ author_name, author, anonymous }: Authored): string {
+  const name = author_name?.trim() || author?.nickname?.trim();
+  if (!anonymous) return name || translate('community.actorFallback');
+  const alias = name || author?.alias?.trim() || '익명';
   if (alias === '글쓴이') return translate('community.writerAlias');
-  const numbered = /^익명(\d*)$/.exec(alias);
-  if (!numbered) return alias;
-  return numbered[1]
-    ? translate('community.anonymousNumbered', { number: numbered[1] })
-    : translate('community.anonymousName');
+  // 서버가 붙인 「익명」·「익명N」은 앱 언어로 옮기고, 모르는 이름은 받은 그대로 쓴다.
+  const number = /^익명(\d*)$/.exec(alias)?.[1];
+  if (number === undefined) return alias;
+  return number ? translate('community.anonymousNumbered', { number }) : translate('community.anonymousName');
 }
 
 /** 내 글·댓글인가. */
@@ -147,6 +69,14 @@ export function avatarSeed(item: Authored): string {
   return authorId(item) ?? displayName(item);
 }
 
+const classifyPost = failures({ 404: 'gone', '403 account_deactivated': 'deactivated', 403: 'member_only' });
+
+/** 글 상세의 실패. 이미 보여 준 글은 지워졌거나 볼 수 없게 됐을 때만 치운다. */
+export function postFailure(error: unknown, shown: boolean) {
+  const failure = error ? classifyPost(error) : null;
+  return failure === 'other' ? (shown ? null : 'error') : failure;
+}
+
 /** 화면에 그릴 댓글 한 줄 — `reply` 면 한 단계 들여 쓴다. */
 export type CommentRow = { comment: CommunityComment; reply: boolean };
 
@@ -155,20 +85,33 @@ export type CommentRow = { comment: CommunityComment; reply: boolean };
  * 상위 댓글이 목록에 없는 답글(차단 등으로 안 보이는 사람의 댓글에 단 것)은 제 자리에 들여 쓴 채 둔다.
  */
 export function threadComments(comments: CommunityComment[]): CommentRow[] {
-  const ids = new Set(comments.map((c) => c.id));
-  const replies = new Map<string, CommunityComment[]>();
-  for (const c of comments) {
-    const parent = c.parent_comment_id;
-    if (parent && ids.has(parent)) replies.set(parent, [...(replies.get(parent) ?? []), c]);
-  }
-  const rows: CommentRow[] = [];
-  for (const c of comments) {
-    const parent = c.parent_comment_id;
-    if (parent && ids.has(parent)) continue;
-    rows.push({ comment: c, reply: !!parent });
-    for (const r of replies.get(c.id) ?? []) rows.push({ comment: r, reply: true });
-  }
-  return rows;
+  const replies = new Map<string | null, CommunityComment[]>(comments.map((c) => [c.id, []]));
+  for (const c of comments) replies.get(c.parent_comment_id ?? null)?.push(c);
+  return comments
+    .filter((c) => !replies.has(c.parent_comment_id ?? null))
+    .flatMap((c) => [
+      { comment: c, reply: !!c.parent_comment_id },
+      ...(replies.get(c.id) ?? []).map((comment) => ({ comment, reply: true })),
+    ]);
+}
+
+/**
+ * 화면에 그릴 댓글. 이어 받은 것과 내가 쓴 것이 어떤 순서로 와도 작성순(시각, 같으면 id)으로 놓는다.
+ * 아직 안 받은 댓글이 있으면(`hasMore`) 내가 방금 쓴 댓글(`written`)과 그 답글은 `late` 로 갈라 「댓글 더 보기」 아래에 둔다 —
+ * 받은 것 바로 뒤에 붙이면 사이의 댓글을 건너뛴 자리에 끼어 보인다. 목록을 다시 받아 거기서 빠졌어도 다 받을 때까지는 보인다.
+ */
+export function commentSections(
+  comments: CommunityComment[],
+  written: CommunityComment[],
+  hasMore: boolean,
+): { rows: CommentRow[]; late: CommentRow[] } {
+  const mine = new Set(written.map((c) => c.id));
+  const have = new Set(comments.map((c) => c.id));
+  const all = hasMore ? [...comments, ...written.filter((c) => !have.has(c.id))] : comments;
+  const sorted = [...all].sort(oldestFirst);
+  // 이미 보이는 댓글에 단 답글은 그 댓글 아래 그대로 둔다.
+  const isLate = (c: CommunityComment) => hasMore && mine.has(c.parent_comment_id ?? c.id);
+  return { rows: threadComments(sorted.filter((c) => !isLate(c))), late: threadComments(sorted.filter(isLate)) };
 }
 
 /**
@@ -212,7 +155,7 @@ export function hasCommentText({ draft, mention }: CommentComposer): boolean {
 }
 
 /** 신고로 가려져 나만 보는 글인가. */
-export function isHiddenPost(post: Pick<CommunityPost, 'status'>): boolean {
+export function isHiddenPost(post: Partial<Pick<CommunityPost, 'status'>>): boolean {
   return post.status === 'hidden';
 }
 
@@ -260,34 +203,23 @@ export function hasPostTitle(post: { title?: string | null }): boolean {
 
 /** 목록·홈·대화방에서 글을 알아볼 한 줄 — 제목, 없으면 본문 첫 부분. */
 export function postHeading(post: { title?: string | null; body?: string | null }): string {
-  return hasPostTitle(post) ? post.title!.trim() : bodyPreview(post.body ?? '');
-}
-
-/** "3분 전" — 챌린지 참여작과 같은 표기(lib/time-label). */
-export function relativeTime(iso: string, now?: Date): string {
-  return postedAtLabel(iso, now);
+  return post.title?.trim() || bodyPreview(post.body ?? '');
 }
 
 /** 목록 메타 한 줄: `이름 · 3분 전`. */
 export function metaLine(item: Authored & { created_at: string }, now?: Date): string {
-  const time = relativeTime(item.created_at, now);
-  return time ? `${displayName(item)} · ${time}` : displayName(item);
+  return [displayName(item), postedAtLabel(item.created_at, now)].filter(Boolean).join(' · ');
 }
 
 /** 앱이 아는 분류(V86). 이 분류는 서버 이름(한국어) 대신 앱 언어의 이름을 쓴다(11/2 폰 QA, 영어 앱에 한국어 칩). */
 // 글쓰기·칩에 쓰는 분류는 자유·질문·홍보 셋이다(V88, 11/2). 오디션 정보·상대역 구함은 꺼졌지만 이름표는 남긴다.
-const KNOWN_CATEGORY_SLUGS = ['free', 'question', 'promo', 'audition', 'partner'] as const;
 const ACTIVE_CATEGORY_SLUGS = ['free', 'question', 'promo'] as const;
-type KnownCategorySlug = (typeof KNOWN_CATEGORY_SLUGS)[number];
-
-function isKnownCategory(slug: string): slug is KnownCategorySlug {
-  return (KNOWN_CATEGORY_SLUGS as readonly string[]).includes(slug);
-}
+const KNOWN_CATEGORY_SLUGS = [...ACTIVE_CATEGORY_SLUGS, 'audition', 'partner'] as const;
 
 /** 분류 이름 — 아는 분류는 앱 언어로, 모르는(새로 생긴) 분류는 서버가 준 이름 그대로. */
 export function categoryLabel(slug: string | null | undefined, serverName: string | null | undefined): string {
-  if (slug && isKnownCategory(slug)) return translate(`community.category.${slug}`);
-  return serverName ?? '';
+  const known = KNOWN_CATEGORY_SLUGS.find((name) => name === slug);
+  return known ? translate(`community.category.${known}`) : (serverName ?? '');
 }
 
 /** 분류 목록을 못 받았을 때(오프라인) 쓰는 기본 분류. 칩이 「전체」 하나만 남지 않게 한다(11/2 폰 QA). */
@@ -300,16 +232,6 @@ export function categoryChips(categories: CommunityCategory[]): { slug: string; 
   return [{ slug: '', name: translate('community.all') }, ...categories.map((c) => ({ slug: c.slug, name: categoryLabel(c.slug, c.name) }))];
 }
 
-/** 게시판에 마지막으로 본 뒤 새 글이 있는가 — 가장 최근 글 시각과 기기에 적어 둔 본 시각을 비교한다. */
-export function hasNewSince(latestCreatedAt: string | null | undefined, seenAt: string | null | undefined): boolean {
-  if (!latestCreatedAt) return false;
-  const latest = Date.parse(latestCreatedAt);
-  if (Number.isNaN(latest)) return false;
-  if (!seenAt) return true;
-  const seen = Date.parse(seenAt);
-  return Number.isNaN(seen) || latest > seen;
-}
-
 /** 글자 수 — 이모지·한글 조합도 사람이 보는 글자 하나로 센다. */
 export function charCount(text: string): number {
   return [...text].length;
@@ -317,14 +239,13 @@ export function charCount(text: string): number {
 
 /** 「올리기」를 켤 수 있는가 — 분류·내용이 있고 길이 안이다. 제목은 선택(SOMA-1306)이라 비어도 되지만 길면 안 된다. */
 export function canSubmitPost(input: { category: string | null; title: string; body: string }): boolean {
-  const title = input.title.trim();
-  const body = input.body.trim();
-  return (
-    !!input.category &&
-    body.length > 0 &&
-    charCount(title) <= TITLE_MAX &&
-    charCount(body) <= BODY_MAX
-  );
+  return !!input.category && charCount(input.title.trim()) <= TITLE_MAX && isFilled(input.body, BODY_MAX);
+}
+
+/** 앞뒤 공백을 걷고 한 글자라도 있으며 길이 안인가. */
+export function isFilled(text: string, max: number): boolean {
+  const count = charCount(text.trim());
+  return count > 0 && count <= max;
 }
 
 /** `1,234 / 2,000` 글자 수 표시. */
@@ -334,9 +255,8 @@ export function bodyCounter(body: string): string {
 }
 
 /** 목록 행 썸네일 — 첫 사진과 장수. 사진이 없으면 null. */
-export function listThumb(post: Pick<CommunityPost, 'images'>): { url: string; count: number } | null {
-  const images = post.images ?? [];
-  return images[0] ? { url: images[0].url, count: images.length } : null;
+export function listThumb({ images }: Partial<Pick<CommunityPost, 'images'>>): { url: string | null; count: number } | null {
+  return images?.[0] ? { url: images[0].url, count: images.length } : null;
 }
 
 /**
@@ -344,42 +264,48 @@ export function listThumb(post: Pick<CommunityPost, 'images'>): { url: string; c
  * 내용 칸에, 사진 수·사진 오류(400 too_many_images · invalid_image)와 그 밖은 버튼 위에 알린다. 글을 묶을 챌린지가 그사이
  * 내려갔으면(404 challenge_not_found) 그대로 다시 보내도 늘 실패하므로 `line_gone` 으로 따로 본다.
  */
-export type PostWriteFailure = 'contact' | 'too_many_images' | 'invalid_image' | 'member_only' | 'line_gone' | 'other';
-
-/** 묶으려는·보려는 챌린지(대사)가 없거나 내려갔다. */
-function isLineGone(error: unknown): boolean {
-  return errorStatus(error) === 404 && errorCode(error) === 'challenge_not_found';
-}
-
-export function postWriteFailure(error: unknown): PostWriteFailure {
-  const unprocessable = classifyUnprocessable(error);
-  if (unprocessable?.kind === 'reason' && unprocessable.code === 'community_contact_info') return 'contact';
-  const code = errorCode(error);
-  if (errorStatus(error) === 400 && code === 'too_many_images') return 'too_many_images';
-  if (errorStatus(error) === 400 && code === 'invalid_image') return 'invalid_image';
-  if (errorStatus(error) === 403 && code !== 'account_deactivated') return 'member_only';
-  if (isLineGone(error)) return 'line_gone';
-  return 'other';
-}
+export const postWriteFailure = failures({
+  '422 community_contact_info': 'contact',
+  '400 too_many_images': 'too_many_images',
+  '400 invalid_image': 'invalid_image',
+  '403 account_deactivated': 'other',
+  403: 'member_only',
+  '404 challenge_not_found': 'line_gone',
+});
+export type PostWriteFailure = ReturnType<typeof postWriteFailure>;
 
 /**
  * 게시판을 읽지 못한 까닭 — 회원 전용(게스트 403 member_only)·탈퇴 계정(403 account_deactivated)·내려간 대사(404 challenge_not_found)는 다시 시도해도 같아
  * 챌린지 목록처럼 한 줄로만 알리고, 그 밖은 「다시 시도」를 단다.
  */
-export type BoardFailure = 'member_only' | 'deactivated' | 'line_gone' | 'other';
+export const boardFailure = failures({
+  '404 challenge_not_found': 'line_gone',
+  '403 account_deactivated': 'deactivated',
+  403: 'member_only',
+});
+export type BoardFailure = ReturnType<typeof boardFailure>;
 
-export function boardFailure(error: unknown): BoardFailure {
-  if (isLineGone(error)) return 'line_gone';
-  if (errorStatus(error) !== 403) return 'other';
-  return errorCode(error) === 'account_deactivated' ? 'deactivated' : 'member_only';
+/**
+ * 글 목록에 보일 실패. 이미 보여 준 목록이 있으면 연결 끊김 같은 실패로 치우지 않는다 — 회원 전용·탈퇴·내려간 대사만 화면을 바꾼다.
+ */
+export function boardListFailure(error: unknown, shown: boolean): BoardFailure | null {
+  if (!error) return null;
+  const failure = boardFailure(error);
+  return shown && failure === 'other' ? null : failure;
 }
 
-/** 실패 까닭의 문장. */
-export function boardFailureMessage(failure: BoardFailure): string {
-  if (failure === 'member_only') return translate('community.memberOnly');
-  if (failure === 'deactivated') return translate('errors.withdrawn');
-  if (failure === 'line_gone') return translate('communityLine.gone');
-  return translate('community.loadFail');
+const BOARD_FAILURE_TEXT = {
+  member_only: 'community.memberOnly',
+  deactivated: 'errors.withdrawn',
+  line_gone: 'communityLine.gone',
+  other: 'community.loadFail',
+  gone: 'communityPost.goneTitle',
+  error: 'communityPost.loadFail',
+} as const;
+
+/** 실패 까닭의 문장(글 상세의 `gone`·`error` 까지). */
+export function boardFailureMessage(failure: keyof typeof BOARD_FAILURE_TEXT): string {
+  return translate(BOARD_FAILURE_TEXT[failure]);
 }
 
 // ─── 글쓰기 사진 ────────────────────────────────────────────────────────────────
@@ -407,7 +333,7 @@ export function takeAllowed<T>(picked: T[], drafts: DraftImage[]): T[] {
 
 /** 글에 실어 보낼 사진 id — 보이는 순서대로, 다 올라간 것만. */
 export function imageIdsOf(drafts: DraftImage[]): string[] {
-  return drafts.filter((d) => d.status === 'done' && d.imageId).map((d) => d.imageId as string);
+  return drafts.flatMap((d) => (d.status === 'done' && d.imageId ? [d.imageId] : []));
 }
 
 /** 사진 상태 요약 — 올리는 중이면 「올리기」를 끄고 「사진 올리는 중…」, 실패한 사진이 있으면 끄고 다시 시도·빼기를 기다린다. */
@@ -418,46 +344,28 @@ export function imagesState(drafts: DraftImage[]): 'ready' | 'uploading' | 'fail
 }
 
 /** 고치는 글의 기존 사진을 글쓰기 사진 줄로 옮긴다. */
-export function draftsFromPost(post: Pick<CommunityPost, 'images'>): DraftImage[] {
-  return (post.images ?? []).map((image) => ({ key: `server-${image.id}`, uri: image.url, imageId: image.id, status: 'done' as const }));
+export function draftsFromPost({ images = [] }: Partial<Pick<CommunityPost, 'images'>>): DraftImage[] {
+  return images.map((image) => ({ key: `server-${image.id}`, uri: image.url ?? '', imageId: image.id, status: 'done' }));
 }
 
 // 연습 파트너 모집(SOMA-1309) -------------------------------------------------------------
-
-export type PartnerRecruitment = components['schemas']['PartnerRecruitmentPayload'];
-export type PracticeMode = PartnerRecruitment['practice_mode'];
-/** 모집 글 만들기 — 글과 모집 칸이 한 번에 올라간다. 익명·사진 칸은 없다. */
-export type PartnerRecruitBody = components['schemas']['PartnerRecruitmentWriteRequest'];
 
 export const PRACTICE_MODES: readonly PracticeMode[] = ['online', 'in_person', 'either'];
 /** 역할·시간대 칸 길이(서버와 같다). */
 export const RECRUIT_FIELD_MAX = 100;
 
-/** 모집 중인 모집 글인가 — 모집 정보가 있고 마감하지 않았다. */
-export function isRecruiting(post: Pick<CommunityPost, 'partner_recruitment'>): boolean {
-  return post.partner_recruitment?.status === 'open';
-}
-
-/** 모집 글인가(마감 포함). */
-export function isRecruitPost(post: Pick<CommunityPost, 'partner_recruitment'>): boolean {
-  return !!post.partner_recruitment;
-}
-
 /** 「올리기」를 켤 수 있는 모집 칸인가 — 역할·시간대가 있고 길이 안이며 연습 방식을 골랐다. */
 export function canSubmitRecruit(input: { title: string; roles: string; timeSlots: string; mode: PracticeMode | null }): boolean {
-  const roles = input.roles.trim();
-  const slots = input.timeSlots.trim();
   return (
     input.title.trim().length > 0 &&
-    roles.length > 0 &&
-    slots.length > 0 &&
-    charCount(roles) <= RECRUIT_FIELD_MAX &&
-    charCount(slots) <= RECRUIT_FIELD_MAX &&
+    isFilled(input.roles, RECRUIT_FIELD_MAX) &&
+    isFilled(input.timeSlots, RECRUIT_FIELD_MAX) &&
     !!input.mode &&
     PRACTICE_MODES.includes(input.mode)
   );
 }
 
 export function practiceModeLabel(mode: string | null | undefined): string {
-  return mode === 'online' || mode === 'in_person' || mode === 'either' ? translate(`community.practiceMode.${mode}`) : '';
+  const known = PRACTICE_MODES.find((name) => name === mode);
+  return known ? translate(`community.practiceMode.${known}`) : '';
 }

@@ -12,11 +12,8 @@
  * 파일 정리는 최선 노력이다 — 어느 동작도 던지지 않아 올리기와 탈퇴를 막지 않는다.
  * 네이티브 모듈 없이 성립하는 부분만 여기 산다(account-files.ts 가 저장소와 파일 삭제를 넣어 쓴다).
  */
-type Storage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-  removeItem(key: string): Promise<void>;
-};
+import { parseStoredObject } from './device-settings.ts';
+import type { DeviceStorage } from './device-storage.ts';
 
 export type DeviceFileEntries = { temporary: string[]; kept: string[] };
 
@@ -35,23 +32,33 @@ function isAppFile(uri: unknown): uri is string {
   return typeof uri === 'string' && uri.startsWith('file://');
 }
 
+/**
+ * 네이티브 모듈이 배우의 목소리·얼굴·대본이 담긴 파일을 만드는 캐시 폴더. 다 쓰기 전에 앱이 꺼지면 장부에 적지 못한 파일이
+ * 여기에 남는다. 그런 파일을 만드는 모듈을 더하면 여기에 폴더를 더한다 — 탈퇴와 앱을 켤 때의 정리가 이 목록을 따른다.
+ */
+export const RECORDING_DIRECTORIES = ['Audio', 'ExpoAudio'];
+export const ACCOUNT_CACHE_DIRECTORIES = [...RECORDING_DIRECTORIES, 'Camera', 'ImagePicker', 'DocumentPicker'];
+
+/** 캐시 폴더 바로 아래의 내 대사 녹음 — 인식기가 남긴 파일과, 안드로이드 인식기가 쓰던 조각. */
+export function isRecordingFileName(name: string): boolean {
+  return /^(reading-line-\d+\.wav|temp_[0-9a-f-]+\.pcm)$/i.test(name);
+}
+
+export function isVideoFileName(name: string): boolean {
+  return /\.(mov|mp4|m4v)$/i.test(name);
+}
+
 function uriList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter(isAppFile) : [];
 }
 
 export function parseDeviceFiles(raw: string | null): DeviceFileEntries {
-  if (!raw) return { temporary: [], kept: [] };
-  try {
-    const value = JSON.parse(raw) as { temporary?: unknown; kept?: unknown } | null;
-    if (value === null || typeof value !== 'object') return { temporary: [], kept: [] };
-    return { temporary: uriList(value.temporary), kept: uriList(value.kept) };
-  } catch {
-    return { temporary: [], kept: [] };
-  }
+  const value = parseStoredObject(raw);
+  return { temporary: uriList(value?.temporary), kept: uriList(value?.kept) };
 }
 
 export function createDeviceFileLedger(dependencies: {
-  storage: Storage;
+  storage: DeviceStorage;
   /** 없는 파일이어도 던지지 않는다(멱등). 지우지 못하면 던진다. */
   deleteFile: (uri: string) => Promise<void>;
   fileExists: (uri: string) => Promise<boolean>;
@@ -94,26 +101,22 @@ export function createDeviceFileLedger(dependencies: {
     return failed;
   }
 
+  function track(kind: keyof DeviceFileEntries, uri: string): Promise<void> {
+    if (!isAppFile(uri)) return Promise.resolve();
+    return enqueue(async () => {
+      const entries = await read();
+      await write({ ...entries, [kind]: [...entries[kind], uri] });
+    });
+  }
+
   return {
     entries: read,
 
     /** 곧 지울 파일(줄인 사진·영상)을 만들자마자 적는다. */
-    trackTemporary(uri: string): Promise<void> {
-      if (!isAppFile(uri)) return Promise.resolve();
-      return enqueue(async () => {
-        const entries = await read();
-        await write({ ...entries, temporary: [...entries.temporary, uri] });
-      });
-    },
+    trackTemporary: (uri: string) => track('temporary', uri),
 
     /** 탈퇴 때까지 둘 파일(고르거나 찍은 영상의 원본 복사본)을 적는다. */
-    keep(uri: string): Promise<void> {
-      if (!isAppFile(uri)) return Promise.resolve();
-      return enqueue(async () => {
-        const entries = await read();
-        await write({ ...entries, kept: [...entries.kept, uri] });
-      });
-    },
+    keep: (uri: string) => track('kept', uri),
 
     /** 다 쓴 파일을 지우고 장부에서 뺀다. 지우지 못한 것은 임시 파일로 남아 다음 실행 때 지운다. */
     discard(uris: readonly (string | null | undefined)[]): Promise<void> {

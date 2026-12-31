@@ -265,7 +265,7 @@ test('한꺼번에 막힌 403 들은 동의 판정을 다시 읽게 하지 않�
   let reads = 0;
   let resolveRead;
   const session = createConsentEntrySession({
-    readEntry: () => {
+    consentEntry: () => {
       reads += 1;
       return new Promise((resolve) => {
         resolveRead = resolve;
@@ -289,7 +289,7 @@ test('한꺼번에 막힌 403 들은 동의 판정을 다시 읽게 하지 않�
 test('allowed 로 알던 중 403 이면 새 판이 나온 것이라 한 번 다시 읽는다', async () => {
   let reads = 0;
   const session = createConsentEntrySession({
-    readEntry: async () => {
+    consentEntry: async () => {
       reads += 1;
       return entryOf(reads === 1 ? 'allowed' : 'decision_required');
     },
@@ -305,7 +305,7 @@ test('allowed 로 알던 중 403 이면 새 판이 나온 것이라 한 번 다�
 
 test('첫 읽기가 실패해 판정이 없으면 403 에 다시 읽는다', async () => {
   const session = createConsentEntrySession({
-    readEntry: async () => {
+    consentEntry: async () => {
       throw new Error('offline');
     },
   });

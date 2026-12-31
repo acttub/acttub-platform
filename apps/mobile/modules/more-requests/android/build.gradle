@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.acttub'
+version = '1.0.0'
+
+android {
+  namespace "com.acttub.morerequests"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // 통신 부품(OkHttp)은 React Native 가 함께 가져온다. 버전을 따로 정하지 않아야 앱과 같은 것을 쓴다.
+  implementation 'com.facebook.react:react-android'
+}

@@ -8,11 +8,9 @@ import java.sql.SQLException;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
-import com.acttub.actingapi.coaching.analysis.app.ObjectETagMismatchError;
-import com.acttub.actingapi.coaching.report.app.ReportParseError;
+import com.acttub.actingapi.coaching.analysis.ObjectETagMismatchError;
 import com.acttub.actingapi.integration.llm.OpenAiConnectionException;
 import com.acttub.actingapi.integration.observation.FileActiveTimeout;
-import com.acttub.actingapi.integration.observation.SummaryParseError;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -54,8 +52,6 @@ class FailureClassifierTest {
     private static Stream<Throwable> markedExternalFailures() {
         return Stream.of(
                 new OpenAiConnectionException(new IllegalArgumentException("transport rejected")),
-                new SummaryParseError("Gemini summary was invalid"),
-                new ReportParseError("report was invalid"),
                 new FileActiveTimeout("Gemini file did not become active"),
                 new ObjectETagMismatchError("S3 object changed"));
     }

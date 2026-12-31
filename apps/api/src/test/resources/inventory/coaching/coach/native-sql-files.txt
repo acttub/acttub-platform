@@ -1,0 +1,5 @@
+coaching/coach/CoachConversationJpaRepository.java 8 남김: 코치가 읽는 회차·영상·분석과 대화를 한 번에 읽고 계정 주인과 다른 열린 회차도 practices로 확인한다. 묶음 첫 회차를 FOR UPDATE로 잠근다. 앞선 옛 대화는 practices.previous_conversations의 JSON 배열에서 LATERAL로 꺼낸다.
+coaching/coach/CoachNoteJpaRepository.java 3 남김: 다른 연습 묶음의 최근 노트를 읽고, 노트 단건과 묶음별 다음 촬영 제안은 practices.previous_conversations의 JSON 배열에서 옛 노트를 LATERAL로 꺼낸다.
+coaching/coach/CoachVideoSource.java 1 남김: 회차의 주인·얼굴 가리기와 영상의 원본 키·파일 검증값·파기 시각을 practices, videos, upload_intents에서 한 번에 읽는다.
+coaching/coach/JournalRepository.java 1 남김: 제목·목적·배역과 일지를 읽을 때 회차(practices)와 계정(users·user_profiles)을 조인한다. 대화 상태의 jsonb 안쪽과 매핑하지 않는 users.nickname도 읽는다.
+coaching/coach/NoteRatingJpaRepository.java 1 남김: 다른 기능의 practices에서 회차 주인을 확인하며 노트 id를 찾는다.

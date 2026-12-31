@@ -11,7 +11,7 @@ test('자동 넘김 기록은 운영 API 빌드와 테스트에서 꺼져 있다
 });
 
 test('자동 넘김 기록에는 받아쓴 글 원문을 넣지 않고 글자 수만 넣는다', () => {
-  for (const rel of ['app/reading/play.tsx', 'hooks/use-reading-stt.ts']) {
+  for (const rel of ['hooks/use-reading-stt.ts']) {
     const calls = read(rel).match(/logAdvance\([^;]*?\}\)/gs) ?? [];
     assert.ok(calls.length > 0, `${rel} 에 기록이 있다`);
     for (const call of calls) {

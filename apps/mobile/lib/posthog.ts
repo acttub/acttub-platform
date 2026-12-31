@@ -1,8 +1,8 @@
 /**
  * PostHog(제품 분석·화면 녹화). 이벤트는 lib/analytics.ts 가 Firebase 와 함께 이리로 보낸다.
  *
- * 켜는 규칙은 decidePostHog 한 곳이다 — 운영 API 빌드이고, 키가 있고, 현재 판 동의를 마쳤을 때
- * (consentEntry 'allowed')만 켠다. 화면을 녹화하므로 Firebase 와 달리 동의 전·로그아웃 뒤에는 끈다.
+ * 켜는 규칙은 decidePostHog 한 곳이다 — 운영 API 빌드이고, 키가 있고, 서버가 지금 버전의 동의를 마쳤다고 확인했을 때만
+ * 켠다. 화면을 녹화하므로 Firebase 와 달리 동의 전·로그아웃 뒤에는 끈다.
  *
  * 클라이언트는 처음 켜질 때 만든다. 리플레이 네이티브 모듈(posthog-react-native-session-replay)은
  * JS 의 optOut 을 받지 않고 만들어지는 순간 녹화를 시작하므로, 미리 만들어 두면 동의 전에 녹화된다.
@@ -14,33 +14,18 @@
 import type { PostHog, PostHogOptions } from 'posthog-react-native';
 
 import { isProductionApiUrl } from './api-env.ts';
+import { optionalSdk } from './optional-sdk.ts';
 import { tapFromTouch, type TouchEventLike } from './touch-capture.ts';
-import type { ConsentEntryState } from './auth.tsx';
-
-type ConsentStatus = ConsentEntryState['status'];
-
-type PostHogClient = Pick<
-  PostHog,
-  | 'capture'
-  | 'autocapture'
-  | 'screen'
-  | 'identify'
-  | 'reset'
-  | 'optIn'
-  | 'optOut'
-  | 'startSessionRecording'
-  | 'stopSessionRecording'
->;
 
 export type PostHogDecision = { on: true; key: string } | { on: false };
 
 export function decidePostHog(input: {
   productionApi: boolean;
   key: string | undefined;
-  consent: ConsentStatus;
+  consented: boolean;
 }): PostHogDecision {
   const key = input.key?.trim() ?? '';
-  return input.productionApi && key !== '' && input.consent === 'allowed'
+  return input.productionApi && key !== '' && input.consented
     ? { on: true, key }
     : { on: false };
 }
@@ -66,112 +51,101 @@ const OPTIONS: PostHogOptions = {
   capturePushNotificationOpened: false,
 };
 
-function createSdkClient(key: string): PostHogClient | null {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { PostHog: Client } = require('posthog-react-native');
-    return new Client(key, OPTIONS);
-  } catch {
-    // 모듈이 없는 환경(Node 테스트·웹) — 계측 없이 간다.
-    return null;
-  }
-}
+let client: PostHog | null = null;
+let on = false;
+let userId: string | null = null;
+let currentScreen: string | null = null;
 
-/** 켜고 끄기와 회원 식별을 한곳에 둔다. 테스트는 가짜 클라이언트를 만드는 함수를 넣는다. */
-export function createPostHogBridge(createClient: (key: string) => PostHogClient | null) {
-  let client: PostHogClient | null = null;
-  let on = false;
-  let userId: string | null = null;
-  let currentScreen: string | null = null;
-
-  return {
-    sync(decision: PostHogDecision): void {
-      if (!decision.on) {
-        if (client && on) {
-          void client.optOut();
-          void client.stopSessionRecording();
-        }
-        on = false;
-        return;
+export const postHog = {
+  sync(decision: PostHogDecision): void {
+    if (!decision.on) {
+      if (client && on) {
+        void client.optOut();
+        void client.stopSessionRecording();
       }
-      if (on) return;
-      if (client) {
-        void client.optIn();
-        void client.startSessionRecording();
-      } else {
-        client = createClient(decision.key);
-        if (!client) return;
-        // 지난 실행에서 끈 채로 끝났으면 opt-out 이 기기에 남아 있다.
-        void client.optIn();
-        if (userId) client.identify(userId);
-      }
-      on = true;
-    },
-
-    capture(name: string, params?: Record<string, string | number | boolean>): void {
-      if (!on) return;
-      try {
-        client?.capture(name, params);
-      } catch {
-        // SDK 가 저장소를 읽다 던질 수 있다. 계측 실패가 앱 흐름을 막으면 안 된다.
-      }
-    },
-
-    screen(name: string): void {
-      currentScreen = name;
-      if (on) void client?.screen(name).catch(() => undefined);
-    },
-
-    /** 버튼 탭(SOMA-732). 누를 수 있는 요소를 누른 경우만 PostHog 자동 수집($autocapture)으로 남긴다. */
-    touch(e: TouchEventLike): void {
-      if (!on || !client) return;
-      let tap;
-      try {
-        tap = tapFromTouch(e);
-      } catch {
-        // 기록 실패가 탭 자체를 깨뜨리면 안 된다.
-        return;
-      }
-      if (!tap) return;
-      const element: { tag_name: string; [key: string]: string } = { tag_name: 'Pressable' };
-      if (tap.label) element.$el_text = tap.label;
-      if (tap.area) element['attr__ph-label'] = tap.area;
-      const properties: Record<string, string | number> = {
-        tap_label: tap.label,
-        tap_label_source: tap.source,
-      };
-      if (tap.area) properties.tap_area = tap.area;
-      if (currentScreen) properties.$screen_name = currentScreen;
-      if (typeof tap.x === 'number') properties.$touch_x = tap.x;
-      if (typeof tap.y === 'number') properties.$touch_y = tap.y;
-      void client.autocapture('touch', [element], properties);
-    },
-
-    /** null 은 로그아웃·탈퇴다. 게스트도 null 이라, 식별한 적이 있을 때만 reset 한다. */
-    setUser(id: string | null): void {
-      if (id === userId) return;
-      const identified = userId !== null;
-      userId = id;
+      on = false;
+      return;
+    }
+    if (on) return;
+    if (client) {
+      void client.optIn();
+      void client.startSessionRecording();
+    } else {
+      // 동의를 확인하기 전에는 SDK를 불러오거나 클라이언트를 만들지 않는다.
+      client = optionalSdk(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { PostHog: Client } = require('posthog-react-native') as typeof import('posthog-react-native');
+        return new Client(decision.key, OPTIONS);
+      });
       if (!client) return;
-      if (id) {
-        client.identify(id);
-      } else if (identified) {
-        client.reset();
-        if (on) void client.optIn();
-      }
-    },
-  };
-}
+      // 지난 실행에서 끈 채로 끝났으면 opt-out 이 기기에 남아 있다.
+      void client.optIn();
+      if (userId) client.identify(userId);
+    }
+    on = true;
+  },
 
-export const postHog = createPostHogBridge(createSdkClient);
+  capture(name: string, params?: Record<string, string | number | boolean>): void {
+    if (!on) return;
+    try {
+      client?.capture(name, params);
+    } catch {
+      // SDK 가 저장소를 읽다 던질 수 있다. 계측 실패가 앱 흐름을 막으면 안 된다.
+    }
+  },
 
-/** 동의 판정이 바뀔 때마다 부른다(app/_layout.tsx). */
-export function syncPostHog(consent: ConsentStatus): void {
+  screen(name: string): void {
+    currentScreen = name;
+    if (on) void client?.screen(name).catch(() => undefined);
+  },
+
+  /** 버튼 탭(SOMA-732). 누를 수 있는 요소를 누른 경우만 PostHog 자동 수집($autocapture)으로 남긴다. */
+  touch(e: TouchEventLike): void {
+    if (!on || !client) return;
+    let tap;
+    try {
+      tap = tapFromTouch(e);
+    } catch {
+      // 기록 실패가 탭 자체를 깨뜨리면 안 된다.
+      return;
+    }
+    if (!tap) return;
+    const element: { tag_name: string; [key: string]: string } = { tag_name: 'Pressable' };
+    if (tap.label) element.$el_text = tap.label;
+    if (tap.area) element['attr__ph-label'] = tap.area;
+    const properties: Record<string, string | number> = {
+      tap_label: tap.label,
+      tap_label_source: tap.source,
+    };
+    if (tap.area) properties.tap_area = tap.area;
+    if (currentScreen) properties.$screen_name = currentScreen;
+    if (typeof tap.x === 'number') properties.$touch_x = tap.x;
+    if (typeof tap.y === 'number') properties.$touch_y = tap.y;
+    void client.autocapture('touch', [element], properties);
+  },
+
+  /** null 은 로그아웃·탈퇴다. 게스트도 null 이라, 식별한 적이 있을 때만 reset 한다. */
+  setUser(id: string | null): void {
+    if (id === userId) return;
+    const identified = userId !== null;
+    userId = id;
+    if (!client) return;
+    if (id) {
+      client.identify(id);
+    } else if (identified) {
+      client.reset();
+      if (on) void client.optIn();
+    }
+  },
+};
+
+/** 동의를 마쳤는지가 바뀔 때마다 부른다(app/_layout.tsx). */
+export function syncPostHog(consented: boolean): void {
   postHog.sync(
     decidePostHog({
       productionApi: isProductionApiUrl(process.env.EXPO_PUBLIC_API_URL),
       key: process.env.EXPO_PUBLIC_POSTHOG_KEY,
-      consent,
+      consented,
     }),
   );
 }

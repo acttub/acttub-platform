@@ -5,9 +5,10 @@ import { Image } from 'expo-image';
 import { router, type Href } from 'expo-router';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Modal, Platform, StyleSheet, Text, View } from 'react-native';
+import { AppState, Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { announcementImage } from '@/components/announcement-content';
 import { disposeAudioPlayer } from '@/lib/audio-dispose';
 import { useCloudVoice } from '@/hooks/use-cloud-voice';
 import { afterHomeReady } from '@/lib/launch-splash';
@@ -17,7 +18,6 @@ import { currentLanguage, translate as t } from '@/lib/i18n';
 import {
   audioAssetOf,
   ctaOf,
-  imageAssetOf,
   localDay,
   loadPosterState,
   markHiddenToday,
@@ -26,15 +26,12 @@ import {
   savePosterState,
   type Poster,
   type PosterAudioAsset,
-  type PosterImageAsset,
 } from '@/lib/poster';
+import { openExternal } from '@/lib/open-external';
 import { Button, TextButton } from '@/components/ui/buttons';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 
-const IMAGES: Record<PosterImageAsset, number> = {
-  'mascot-reading': require('@/assets/images/mascot-reading.png'),
-};
 const AUDIO: Record<PosterAudioAsset, number> = {
   'cloud-voice-sample': require('@/assets/audio/cloud-voice-sample.m4a'),
 };
@@ -114,10 +111,7 @@ export function AnnouncementPoster({ loggedIn, blocked = false, onboardingJustFi
   if (!poster) return cloud.consentSheet;
 
   const ids = { slug: poster.slug, revision: poster.revision };
-  const image = poster.image_url ? { uri: poster.image_url } : (() => {
-    const asset = imageAssetOf(poster);
-    return asset ? IMAGES[asset] : null;
-  })();
+  const image = announcementImage(poster);
   const audio = audioAssetOf(poster);
   const cta = ctaOf(poster);
 
@@ -141,7 +135,7 @@ export function AnnouncementPoster({ loggedIn, blocked = false, onboardingJustFi
     if (!cta) return;
     logEvent('poster_cta', ids);
     setVisible(false);
-    if (cta.kind === 'url') { void Linking.openURL(cta.target).catch(() => undefined); return; }
+    if (cta.kind === 'url') { void openExternal(cta.target); return; }
     await new Promise((resolve) => setTimeout(resolve, 350));
     if (cta.kind === 'cloud_voice_enable') await cloud.enable('promo');
     else router.push(cta.target as Href);

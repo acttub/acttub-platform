@@ -15,10 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdateWorker;
-import com.acttub.actingapi.coaching.memory.app.ActorMemoryUpdates;
-import com.acttub.actingapi.coaching.memory.domain.ActorMemoryFields;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.integration.llm.GeneratedText;
 import com.acttub.actingapi.integration.llm.TextGenerator;
 import com.acttub.actingapi.integration.llm.TokenUsage;
@@ -42,6 +39,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
+import com.acttub.actingapi.coaching.coach.ScriptedCoach;
 
 /**
  * practice.memory 의 「검증 방법」 가운데 <b>서버</b> 항목을 HTTP 와 실제 Postgres 로 본다 —
@@ -54,22 +52,18 @@ import com.acttub.actingapi.platform.ledger.AiJobLedger;
 @AutoConfigureMockMvc
 @Import(ActorMemoryIT.Fixture.class)
 class ActorMemoryIT {
-    private static final String CONTINUE = "{\"message\":\"무엇이 달라졌나요\",\"status\":\"continue\",\"handoff\":null}";
-    private static final String CLOSING =
-            "{\"message\":\"오늘은 여기까지 해요\",\"status\":\"complete\",\"handoff\":{\"end_reason\":\"user_ended\"}}";
-    private static final String REPORT = """
-            {"report_type":"analysis","title":"기억의 출처가 되는 노트",
-             "actor_discovery":"발견","line_meaning":"의미","timing_reason":"타이밍",
-             "target_effect":"효과","next_take":{"direction":"방향","tested":false},
-             "acting_caution":"주의","evidence":[],"uncertainties":[]}
-            """;
+    /** 첫 답에 붙는 숨은 설계. 노트의 제목은 여기 적힌 버릇이다. */
+    private static final String OPENING = "<설계>\n버릇: 기억의 출처가 되는 노트\n</설계>\n<코치>\n무엇이 달라졌나요\n</코치>";
+
     /**
      * 기억 추출기가 낸 칸. 워커는 모델이 쓰는 네 칸을 저장한다 — 옛 화법 칸과 다시 말하지 않을 것은 모델이 내도 버린다
      * (SOMA-603).
      */
     private static final String EXTRACTED = """
-            {"goal":"새 목표","blockage":"문 앞에서 멈춘다","wants":"표정을 봐 달라고 했다",
-             "habits":"감정이 올라오면 고개를 돌린다","speech_self":"또박또박 말한다","avoid":"모델이 쓴 것"}
+            {"goal":{"value":"새 목표","source":"actor_words"},"blockage":{"value":"문 앞에서 멈춘다","source":"actor_words"},
+             "wants":{"value":"표정을 봐 달라고 했다","source":"actor_words"},
+             "habits":{"value":"감정이 올라오면 고개를 돌린다","source":"actor_words"},
+             "speech_self":{"value":"또박또박 말한다","source":"actor_words"},"avoid":{"value":"모델이 쓴 것","source":"actor_words"}}
             """;
     /** 위 가운데 워커가 저장하는 칸 — 칸 목록은 DB 값 목록을 따르므로 새 칸 마이그레이션이 없으면 목표·막히는 지점뿐이다. */
     private static final List<String> WRITTEN_FIELDS = List.of("goal", "blockage", "wants", "habits").stream()
@@ -87,6 +81,8 @@ class ActorMemoryIT {
     @Autowired
     StubGenerator generator;
     @Autowired
+    ScriptedCoach coach;
+    @Autowired
     ActorMemoryUpdateWorker worker;
     @Autowired
     ActorMemoryUpdates updates;
@@ -98,12 +94,13 @@ class ActorMemoryIT {
     void setUp() {
         jdbc.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
         generator.reset();
+        coach.reset();
         member = member();
         bearer = "Bearer " + jwt.issueAccessToken(member).value();
     }
 
     @Test
-    @DisplayName("practice.memory: 기존 갈래 확인 연습 1회 완료 — ai_jobs memory_update 1행이 생기고 워커가 끝나면 "
+    @DisplayName("practice.memory: 확인 연습 1회 완료 — ai_jobs memory_update 1행이 생기고 워커가 끝나면 "
             + "actor_memories 에 written_by = agent 값이 남는다. 그 뒤로도 끝난 대화마다 갱신한다(SOMA-795)")
     void practiceMemory_updatesAfterEveryFinishedConversation() throws Exception {
         closeConversation(analyzedPractice(member));
@@ -396,19 +393,17 @@ class ActorMemoryIT {
                 "SELECT written_by FROM actor_memories WHERE user_id=? AND field=?", String.class, member, field);
     }
 
-    /** 유효한 배우 답 둘 뒤에 종료한다 — 기존 갈래가 노트를 만드는 최소 조건이다(practice.note). */
+    /** 배우 답 둘로 대화를 마쳐 노트를 남긴다. */
     private void closeConversation(UUID practiceId) throws Exception {
-        generator.enqueue(CONTINUE);
+        coach.says(OPENING);
+        coach.says("그때 무엇을 느꼈나요");
+        coach.closes("오늘은 여기까지 해요", "actor_finished");
         UUID conversation = UUID.fromString(json(
                 post("/v2/coach/start").content(
                         "{\"practice_id\":\"%s\",\"request_id\":\"%s\"}".formatted(practiceId, UUID.randomUUID())),
                 200).path("conversation").path("id").stringValue(null));
-        generator.enqueue(CONTINUE);
         json(post("/v2/coach/reply").content(replyBody(conversation, "첫 답")), 200);
-        generator.enqueue(CLOSING);
-        generator.enqueue(REPORT);
         JsonNode closed = json(post("/v2/coach/reply").content(replyBody(conversation, "둘째 답")), 200);
-        assertThat(LenientJson.asText(closed.at("/note/report/report_type"))).isEqualTo("analysis");
         assertThat(LenientJson.asText(closed.at("/note/title"))).isEqualTo("기억의 출처가 되는 노트");
     }
 
@@ -454,7 +449,7 @@ class ActorMemoryIT {
         jdbc.update("""
                 INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,experience_version,
                                       blockage_kind,sub_branch,situation,goal)
-                VALUES (?,?,?,?,1,'conversing','legacy','분석','캐릭터 분석','문 앞에서 돌아선다','망설임을 보여 주기')
+                VALUES (?,?,?,?,1,'conversing','three_layers_v1','분석','캐릭터 분석','문 앞에서 돌아선다','망설임을 보여 주기')
                 """, id, owner, videoId, id);
         jdbc.update("""
                 INSERT INTO analyses(id,practice_id,format,status,model,record,completed_at)
@@ -493,6 +488,11 @@ class ActorMemoryIT {
         @Primary
         StubGenerator stubGenerator() {
             return new StubGenerator();
+        }
+
+        @Bean
+        ScriptedCoach scriptedCoach() {
+            return new ScriptedCoach();
         }
     }
 

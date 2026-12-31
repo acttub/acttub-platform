@@ -34,13 +34,14 @@ test('앱에 넣어 둔 목록은 서버 voice-sets.json 과 같다 — 한쪽�
   }
 });
 
-test('R3 메뉴는 목록 순서다 — 기기 목소리는 성격 이름, 고품질 목소리는 나이대(cast.md 검증)', () => {
+test('R3 메뉴는 목록 순서다 — 고품질 목소리도 느낌을 말하는 이름이다(cast.md 검증)', () => {
   const names = (engine, gender) => slotsOf(voiceSetFor(engine), gender).map((s) => voiceLabel(voiceSetFor(engine), s.preset));
   assert.deepEqual(names('device', 'f'), ['부드러운', '명랑한', '단정한', '밝은', '차분한']);
   assert.deepEqual(names('device', 'm'), ['따뜻한', '밝은', '묵직한', '담백한', '활기찬']);
-  assert.deepEqual(names('cloud', 'f'), ['10대', '20대', '30대', '40대', '50대']);
-  assert.deepEqual(slotsOf(voiceSetFor('cloud'), 'f').map((s) => s.preset), ['F2', 'F4', 'F1', 'F3', 'F5']);
-  assert.deepEqual(slotsOf(voiceSetFor('cloud'), 'm').map((s) => s.preset), ['M1', 'M4', 'M3', 'M2', 'M5']);
+  assert.deepEqual(names('cloud', 'f'), ['부드러운', '명랑한', '단정한', '밝은', '차분한']);
+  assert.deepEqual(names('cloud', 'm'), ['따뜻한', '밝은', '묵직한', '담백한', '활기찬']);
+  assert.deepEqual(slotsOf(voiceSetFor('cloud'), 'f').map((s) => s.preset), ['F2', 'F3', 'F1', 'F4', 'F5']);
+  assert.deepEqual(slotsOf(voiceSetFor('cloud'), 'm').map((s) => s.preset), ['M5', 'M2', 'M3', 'M1', 'M4']);
 });
 
 test('서버 목록을 받으면 같은 엔진에서는 그 목록을, 다른 엔진에서는 넣어 둔 목록을 쓴다', () => {

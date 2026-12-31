@@ -1,4 +1,4 @@
-import { deviceStorage as storage } from '../device-storage.ts';
+import { readSetting, saveSetting } from '../device-settings.ts';
 
 /**
  * 파란 「누를 것 안내」는 첫 챌린지 참여를 끝낼 때까지만 보인다(SOMA-748 최종.pen 화면 메모).
@@ -7,20 +7,11 @@ import { deviceStorage as storage } from '../device-storage.ts';
 const FIRST_ENTRY_KEY = 'acttub.challenge.firstEntryDone';
 
 export async function hasFinishedFirstChallenge(): Promise<boolean> {
-  try {
-    return (await storage().getItem(FIRST_ENTRY_KEY)) === '1';
-  } catch {
-    // 못 읽으면 안내를 보인다 — 안내가 한 번 더 보이는 쪽이 덜 나쁘다.
-    return false;
-  }
+  return (await readSetting(FIRST_ENTRY_KEY)) === '1';
 }
 
-export async function markFirstChallengeFinished(): Promise<void> {
-  try {
-    await storage().setItem(FIRST_ENTRY_KEY, '1');
-  } catch {
-    // 못 적어도 흐름은 그대로 간다.
-  }
+export function markFirstChallengeFinished(): Promise<void> {
+  return saveSetting(FIRST_ENTRY_KEY, '1');
 }
 
 /**
@@ -30,17 +21,9 @@ export async function markFirstChallengeFinished(): Promise<void> {
 const BROWSED_KEY = 'acttub.challenge.browsed';
 
 export async function hasBrowsedChallenges(): Promise<boolean> {
-  try {
-    return (await storage().getItem(BROWSED_KEY)) === '1';
-  } catch {
-    return false;
-  }
+  return (await readSetting(BROWSED_KEY)) === '1';
 }
 
-export async function markChallengesBrowsed(): Promise<void> {
-  try {
-    await storage().setItem(BROWSED_KEY, '1');
-  } catch {
-    // 못 적어도 이번에는 기본 홈으로 간다.
-  }
+export function markChallengesBrowsed(): Promise<void> {
+  return saveSetting(BROWSED_KEY, '1');
 }

@@ -121,6 +121,7 @@ COLUMN app_posters.cta_label ord=19 type=text len=- null=YES default=-
 COLUMN app_posters.cta_target ord=21 type=text len=- null=YES default=-
 COLUMN app_posters.dismissible ord=13 type=bool len=- null=NO default=true
 COLUMN app_posters.ends_at ord=7 type=timestamptz len=- null=YES default=-
+COLUMN app_posters.first_active_at ord=26 type=timestamptz len=- null=YES default=-
 COLUMN app_posters.footnote ord=24 type=text len=- null=YES default=-
 COLUMN app_posters.frequency ord=11 type=text len=- null=NO default='daily'::text
 COLUMN app_posters.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
@@ -199,6 +200,7 @@ COLUMN billing_subscriptions.provider ord=4 type=text len=- null=NO default='tos
 COLUMN billing_subscriptions.retry_count ord=15 type=int4 len=- null=NO default=0
 COLUMN billing_subscriptions.status ord=3 type=text len=- null=NO default=-
 COLUMN billing_subscriptions.store_product_id ord=6 type=text len=- null=YES default=-
+COLUMN billing_subscriptions.store_read_at ord=21 type=timestamptz len=- null=YES default=-
 COLUMN billing_subscriptions.store_transaction_id ord=7 type=text len=- null=YES default=-
 COLUMN billing_subscriptions.updated_at ord=19 type=timestamptz len=- null=NO default=now()
 COLUMN billing_subscriptions.user_id ord=2 type=uuid len=- null=NO default=-
@@ -230,9 +232,11 @@ COLUMN challenge_entries.id ord=1 type=uuid len=- null=NO default=-
 COLUMN challenge_entries.moderated_at ord=26 type=timestamptz len=- null=YES default=-
 COLUMN challenge_entries.moderation_attempts ord=24 type=int4 len=- null=NO default=0
 COLUMN challenge_entries.moderation_model ord=25 type=text len=- null=YES default=-
+COLUMN challenge_entries.moderation_next_at ord=31 type=timestamptz len=- null=YES default=-
 COLUMN challenge_entries.moderation_status ord=23 type=text len=- null=YES default=-
 COLUMN challenge_entries.mosaic_attempts ord=22 type=int4 len=- null=NO default=0
 COLUMN challenge_entries.mosaic_key ord=21 type=text len=- null=YES default=-
+COLUMN challenge_entries.mosaic_next_at ord=30 type=timestamptz len=- null=YES default=-
 COLUMN challenge_entries.mosaic_status ord=20 type=text len=- null=YES default=-
 COLUMN challenge_entries.published_at ord=7 type=timestamptz len=- null=YES default=-
 COLUMN challenge_entries.request_fingerprint ord=15 type=bpchar len=64 null=NO default=-
@@ -321,6 +325,8 @@ COLUMN community_comments.created_at ord=6 type=timestamptz len=- null=NO defaul
 COLUMN community_comments.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN community_comments.parent_comment_id ord=9 type=uuid len=- null=YES default=-
 COLUMN community_comments.post_id ord=2 type=uuid len=- null=NO default=-
+COLUMN community_comments.request_fingerprint ord=11 type=bpchar len=64 null=YES default=-
+COLUMN community_comments.request_id ord=10 type=uuid len=- null=YES default=-
 COLUMN community_comments.status ord=5 type=text len=- null=NO default='visible'::text
 COLUMN community_comments.updated_at ord=7 type=timestamptz len=- null=NO default=now()
 COLUMN community_partner_recruitments.closed_at ord=6 type=timestamptz len=- null=YES default=-
@@ -358,6 +364,8 @@ COLUMN community_posts.comment_count ord=8 type=int4 len=- null=NO default=0
 COLUMN community_posts.created_at ord=10 type=timestamptz len=- null=NO default=now()
 COLUMN community_posts.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN community_posts.like_count ord=7 type=int4 len=- null=NO default=0
+COLUMN community_posts.request_fingerprint ord=15 type=bpchar len=64 null=YES default=-
+COLUMN community_posts.request_id ord=14 type=uuid len=- null=YES default=-
 COLUMN community_posts.status ord=6 type=text len=- null=NO default='visible'::text
 COLUMN community_posts.title ord=4 type=text len=- null=NO default=-
 COLUMN community_posts.updated_at ord=11 type=timestamptz len=- null=NO default=now()
@@ -612,6 +620,7 @@ COLUMN practices.title ord=17 type=text len=- null=YES default=-
 COLUMN practices.updated_at ord=23 type=timestamptz len=- null=NO default=now()
 COLUMN practices.user_id ord=2 type=uuid len=- null=NO default=-
 COLUMN practices.video_id ord=3 type=uuid len=- null=YES default=-
+COLUMN practices.video_purge_after ord=29 type=timestamptz len=- null=YES default=-
 COLUMN push_opens.app_version ord=7 type=text len=- null=YES default=-
 COLUMN push_opens.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN push_opens.kind ord=3 type=text len=- null=NO default=-
@@ -649,11 +658,14 @@ COLUMN reading_pronunciation_reports.failure ord=10 type=text len=- null=YES def
 COLUMN reading_pronunciation_reports.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN reading_pronunciation_reports.lease_token ord=6 type=uuid len=- null=YES default=-
 COLUMN reading_pronunciation_reports.lease_until ord=7 type=timestamptz len=- null=YES default=-
+COLUMN reading_pronunciation_reports.line_scores ord=17 type=jsonb len=- null=YES default=-
 COLUMN reading_pronunciation_reports.model_version ord=8 type=text len=- null=YES default=-
 COLUMN reading_pronunciation_reports.progress_done ord=13 type=int4 len=- null=YES default=-
 COLUMN reading_pronunciation_reports.progress_total ord=14 type=int4 len=- null=YES default=-
 COLUMN reading_pronunciation_reports.reading_session_id ord=2 type=uuid len=- null=NO default=-
+COLUMN reading_pronunciation_reports.release_count ord=15 type=int4 len=- null=NO default=0
 COLUMN reading_pronunciation_reports.result ord=9 type=jsonb len=- null=YES default=-
+COLUMN reading_pronunciation_reports.retry_at ord=16 type=timestamptz len=- null=YES default=-
 COLUMN reading_pronunciation_reports.status ord=4 type=text len=- null=NO default=-
 COLUMN reading_pronunciation_reports.updated_at ord=12 type=timestamptz len=- null=NO default=now()
 COLUMN reading_pronunciation_reports.user_id ord=3 type=uuid len=- null=NO default=-
@@ -719,8 +731,10 @@ COLUMN reading_voice_cache.stage ord=6 type=text len=- null=YES default=-
 COLUMN reading_voice_cache.voice ord=3 type=text len=- null=NO default=-
 COLUMN reading_voice_usage.day ord=2 type=date len=- null=NO default=-
 COLUMN reading_voice_usage.lines ord=3 type=int4 len=- null=NO default=-
+COLUMN reading_voice_usage.retranscriptions ord=4 type=int4 len=- null=NO default=0
 COLUMN reading_voice_usage.user_id ord=1 type=uuid len=- null=NO default=-
 COLUMN refresh_tokens.device_info ord=5 type=text len=- null=YES default=-
+COLUMN refresh_tokens.discarded_at ord=9 type=timestamptz len=- null=YES default=-
 COLUMN refresh_tokens.expires_at ord=7 type=timestamptz len=- null=NO default=-
 COLUMN refresh_tokens.id ord=1 type=uuid len=- null=NO default=gen_random_uuid()
 COLUMN refresh_tokens.issued_at ord=6 type=timestamptz len=- null=NO default=now()
@@ -1200,7 +1214,7 @@ CONSTRAINT challenge_entries ck_challenge_entries_moderation_status CHECK ((mode
 CONSTRAINT challenge_entries ck_challenge_entries_mosaic_attempts CHECK ((mosaic_attempts >= 0))
 CONSTRAINT challenge_entries ck_challenge_entries_mosaic_ready CHECK (((mosaic_status <> 'ready'::text) OR (mosaic_key IS NOT NULL)))
 CONSTRAINT challenge_entries ck_challenge_entries_mosaic_requested CHECK ((face_mosaic = (mosaic_status IS NOT NULL)))
-CONSTRAINT challenge_entries ck_challenge_entries_mosaic_status CHECK ((mosaic_status = ANY (ARRAY['pending'::text, 'ready'::text, 'failed'::text])))
+CONSTRAINT challenge_entries ck_challenge_entries_mosaic_status CHECK ((mosaic_status = ANY (ARRAY['pending'::text, 'ready'::text, 'failed'::text, 'no_face'::text])))
 CONSTRAINT challenge_entries ck_challenge_entries_published CHECK (((visibility <> 'public'::text) OR (published_at IS NOT NULL)))
 CONSTRAINT challenge_entries ck_challenge_entries_purged_caption CHECK (((status <> 'deleted'::text) OR (caption IS NULL)))
 CONSTRAINT challenge_entries ck_challenge_entries_status CHECK ((status = ANY (ARRAY['visible'::text, 'hidden_by_report'::text, 'deleted'::text])))
@@ -1311,6 +1325,7 @@ CONSTRAINT community_categories community_categories_pkey PRIMARY KEY (id)
 CONSTRAINT community_categories community_categories_slug_key UNIQUE (slug)
 CONSTRAINT community_categories community_categories_slug_not_null NOT NULL slug
 CONSTRAINT community_categories community_categories_sort_order_not_null NOT NULL sort_order
+CONSTRAINT community_comments ck_community_comments_request CHECK (((request_id IS NULL) = (request_fingerprint IS NULL)))
 CONSTRAINT community_comments ck_community_comments_status CHECK ((status = ANY (ARRAY['visible'::text, 'hidden'::text, 'deleted'::text])))
 CONSTRAINT community_comments community_comments_anonymous_not_null NOT NULL anonymous
 CONSTRAINT community_comments community_comments_author_id_fkey FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
@@ -1363,6 +1378,7 @@ CONSTRAINT community_post_videos community_post_videos_id_not_null NOT NULL id
 CONSTRAINT community_post_videos community_post_videos_pkey PRIMARY KEY (id)
 CONSTRAINT community_post_videos community_post_videos_post_fkey FOREIGN KEY (id) REFERENCES community_posts(id) ON DELETE CASCADE
 CONSTRAINT community_post_videos community_post_videos_video_fkey FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE SET NULL
+CONSTRAINT community_posts ck_community_posts_request CHECK (((request_id IS NULL) = (request_fingerprint IS NULL)))
 CONSTRAINT community_posts ck_community_posts_status CHECK ((status = ANY (ARRAY['visible'::text, 'hidden'::text, 'deleted'::text])))
 CONSTRAINT community_posts community_posts_anonymous_not_null NOT NULL anonymous
 CONSTRAINT community_posts community_posts_author_id_fkey FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
@@ -1756,6 +1772,7 @@ CONSTRAINT reading_pronunciation_reports reading_pronunciation_reports_id_not_nu
 CONSTRAINT reading_pronunciation_reports reading_pronunciation_reports_pkey PRIMARY KEY (id)
 CONSTRAINT reading_pronunciation_reports reading_pronunciation_reports_reading_session_id_fkey FOREIGN KEY (reading_session_id) REFERENCES reading_sessions(id) ON DELETE CASCADE
 CONSTRAINT reading_pronunciation_reports reading_pronunciation_reports_reading_session_id_not_null NOT NULL reading_session_id
+CONSTRAINT reading_pronunciation_reports reading_pronunciation_reports_release_count_not_null NOT NULL release_count
 CONSTRAINT reading_pronunciation_reports reading_pronunciation_reports_status_not_null NOT NULL status
 CONSTRAINT reading_pronunciation_reports reading_pronunciation_reports_updated_at_not_null NOT NULL updated_at
 CONSTRAINT reading_pronunciation_reports reading_pronunciation_reports_user_id_not_null NOT NULL user_id
@@ -1839,6 +1856,8 @@ CONSTRAINT reading_voice_usage reading_voice_usage_day_not_null NOT NULL day
 CONSTRAINT reading_voice_usage reading_voice_usage_lines_check CHECK ((lines >= 0))
 CONSTRAINT reading_voice_usage reading_voice_usage_lines_not_null NOT NULL lines
 CONSTRAINT reading_voice_usage reading_voice_usage_pkey PRIMARY KEY (user_id, day)
+CONSTRAINT reading_voice_usage reading_voice_usage_retranscriptions_check CHECK ((retranscriptions >= 0))
+CONSTRAINT reading_voice_usage reading_voice_usage_retranscriptions_not_null NOT NULL retranscriptions
 CONSTRAINT reading_voice_usage reading_voice_usage_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT reading_voice_usage reading_voice_usage_user_id_not_null NOT NULL user_id
 CONSTRAINT refresh_tokens refresh_tokens_expires_at_not_null NOT NULL expires_at
@@ -1910,7 +1929,7 @@ CONSTRAINT script_lines script_lines_pkey PRIMARY KEY (id)
 CONSTRAINT script_lines script_lines_script_id_fkey FOREIGN KEY (script_id) REFERENCES scripts(id) ON DELETE CASCADE
 CONSTRAINT script_lines script_lines_script_id_not_null NOT NULL script_id
 CONSTRAINT script_lines script_lines_text_not_null NOT NULL text
-CONSTRAINT script_lines uq_script_lines_script_ordinal UNIQUE (script_id, ordinal)
+CONSTRAINT script_lines uq_script_lines_script_ordinal UNIQUE (script_id, ordinal) DEFERRABLE
 CONSTRAINT script_uploads ck_script_uploads_byte_size CHECK ((byte_size > 0))
 CONSTRAINT script_uploads ck_script_uploads_kept_failure CHECK (((kept_until IS NULL) OR (failure IS NOT NULL)))
 CONSTRAINT script_uploads script_uploads_byte_size_not_null NOT NULL byte_size
@@ -2091,7 +2110,6 @@ CONSTRAINT videos videos_poster_attempts_not_null NOT NULL poster_attempts
 CONSTRAINT videos videos_updated_at_not_null NOT NULL updated_at
 CONSTRAINT videos videos_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 CONSTRAINT videos videos_user_id_not_null NOT NULL user_id
-INDEX CREATE INDEX community_partner_recruitments_open_idx ON public.community_partner_recruitments USING btree (post_id) WHERE (status = 'open'::text)
 INDEX CREATE INDEX idx_account_cleanup_operations_due ON public.account_cleanup_operations USING btree (next_attempt_at)
 INDEX CREATE INDEX idx_account_cleanup_operations_user ON public.account_cleanup_operations USING btree (user_id)
 INDEX CREATE INDEX idx_ai_jobs_due ON public.ai_jobs USING btree (status, created_at)
@@ -2100,8 +2118,6 @@ INDEX CREATE INDEX idx_anomalies_summary ON public.anomalies USING btree (summar
 INDEX CREATE INDEX idx_audition_postings_apply_end ON public.audition_postings USING btree (apply_end) WHERE (apply_end IS NOT NULL)
 INDEX CREATE INDEX idx_audition_postings_posted_on_without_end ON public.audition_postings USING btree (posted_on) WHERE (apply_end IS NULL)
 INDEX CREATE INDEX idx_blog_posts_status_published ON public.blog_posts USING btree (status, published_at DESC)
-INDEX CREATE INDEX idx_community_alias_post ON public.community_anonymous_aliases USING btree (post_id, ordinal)
-INDEX CREATE INDEX idx_community_blocks_blocker ON public.community_blocks USING btree (blocker_id)
 INDEX CREATE INDEX idx_community_comments_author ON public.community_comments USING btree (author_id)
 INDEX CREATE INDEX idx_community_comments_parent ON public.community_comments USING btree (parent_comment_id) WHERE (parent_comment_id IS NOT NULL)
 INDEX CREATE INDEX idx_community_comments_post_created ON public.community_comments USING btree (post_id, created_at, id)
@@ -2110,8 +2126,8 @@ INDEX CREATE INDEX idx_community_post_images_uploader ON public.community_post_i
 INDEX CREATE INDEX idx_community_post_likes_user ON public.community_post_likes USING btree (user_id)
 INDEX CREATE INDEX idx_community_post_videos_video ON public.community_post_videos USING btree (video_id) WHERE (video_id IS NOT NULL)
 INDEX CREATE INDEX idx_community_posts_author ON public.community_posts USING btree (author_id)
-INDEX CREATE INDEX idx_community_posts_category_created ON public.community_posts USING btree (category_id, created_at DESC, id DESC) WHERE (status = 'visible'::text)
-INDEX CREATE INDEX idx_community_posts_created ON public.community_posts USING btree (created_at DESC, id DESC) WHERE (status = 'visible'::text)
+INDEX CREATE INDEX idx_community_posts_category_created ON public.community_posts USING btree (category_id, created_at DESC, id DESC) WHERE (status <> 'deleted'::text)
+INDEX CREATE INDEX idx_community_posts_created ON public.community_posts USING btree (created_at DESC, id DESC) WHERE (status <> 'deleted'::text)
 INDEX CREATE INDEX idx_community_reports_status_created ON public.community_reports USING btree (status, created_at DESC)
 INDEX CREATE INDEX idx_consent_documents_latest ON public.consent_documents USING btree (type, locale, published_at DESC)
 INDEX CREATE INDEX idx_deleted_practice_videos_user ON public.deleted_practice_videos USING btree (user_id)
@@ -2130,22 +2146,25 @@ INDEX CREATE INDEX idx_portfolio_photos_user_order ON public.portfolio_photos US
 INDEX CREATE INDEX idx_practice_deletion_marks_user ON public.practice_deletion_marks USING btree (user_id, practice_created_at)
 INDEX CREATE INDEX idx_practice_feedback_sheet_pending ON public.practice_feedback USING btree (created_at) WHERE (sheet_synced_at IS NULL)
 INDEX CREATE INDEX idx_practice_migration_step ON public.practice_migration_entries USING btree (step, created_at)
-INDEX CREATE INDEX idx_practices_root ON public.practices USING btree (root_id, ordinal)
 INDEX CREATE INDEX idx_practices_user_created ON public.practices USING btree (user_id, created_at DESC)
 INDEX CREATE INDEX idx_practices_video ON public.practices USING btree (video_id)
+INDEX CREATE INDEX idx_practices_video_purge ON public.practices USING btree (video_purge_after) WHERE (video_purge_after IS NOT NULL)
 INDEX CREATE INDEX idx_push_opens_opened ON public.push_opens USING btree (opened_at)
 INDEX CREATE INDEX idx_push_opens_user_opened ON public.push_opens USING btree (user_id, opened_at)
 INDEX CREATE INDEX idx_push_tickets_sent ON public.push_tickets USING btree (sent_at)
 INDEX CREATE INDEX idx_push_tickets_token ON public.push_tickets USING btree (push_token_id)
 INDEX CREATE INDEX idx_push_tokens_user ON public.push_tokens USING btree (user_id)
 INDEX CREATE INDEX idx_reading_pronunciation_reports_queue ON public.reading_pronunciation_reports USING btree (status, lease_until) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]))
+INDEX CREATE INDEX idx_reading_pronunciation_reports_user ON public.reading_pronunciation_reports USING btree (user_id, updated_at)
 INDEX CREATE INDEX idx_reading_recording_retranscripts_queue ON public.reading_recording_retranscripts USING btree (status, lease_until) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]))
-INDEX CREATE INDEX idx_reading_recording_retranscripts_transcribed ON public.reading_recording_retranscripts USING btree (transcribed_at) WHERE (transcribed_at IS NOT NULL)
-INDEX CREATE INDEX idx_reading_recordings_user ON public.reading_recordings USING btree (user_id)
+INDEX CREATE INDEX idx_reading_recordings_line ON public.reading_recordings USING btree (line_id)
 INDEX CREATE INDEX idx_reading_session_ratings_user ON public.reading_session_ratings USING btree (user_id)
+INDEX CREATE INDEX idx_reading_sessions_current_line ON public.reading_sessions USING btree (current_line_id)
+INDEX CREATE INDEX idx_reading_sessions_end_line ON public.reading_sessions USING btree (end_line_id)
 INDEX CREATE INDEX idx_reading_sessions_script_started ON public.reading_sessions USING btree (script_id, started_at DESC)
-INDEX CREATE INDEX idx_reading_sessions_user ON public.reading_sessions USING btree (user_id)
+INDEX CREATE INDEX idx_reading_sessions_start_line ON public.reading_sessions USING btree (start_line_id)
 INDEX CREATE INDEX idx_reading_voice_usage_day ON public.reading_voice_usage USING btree (day)
+INDEX CREATE INDEX idx_refresh_tokens_replaced_by ON public.refresh_tokens USING btree (replaced_by_id) WHERE (replaced_by_id IS NOT NULL)
 INDEX CREATE INDEX idx_refresh_tokens_user_expires ON public.refresh_tokens USING btree (user_id, expires_at)
 INDEX CREATE INDEX idx_script_imports_user_raw_hash ON public.script_imports USING btree (user_id, raw_hash)
 INDEX CREATE INDEX idx_script_lines_character ON public.script_lines USING btree (character_id)
@@ -2157,6 +2176,7 @@ INDEX CREATE INDEX idx_scripts_user_updated ON public.scripts USING btree (user_
 INDEX CREATE INDEX idx_support_inquiries_status_created ON public.support_inquiries USING btree (status, created_at DESC)
 INDEX CREATE INDEX idx_upload_intents_expiry ON public.upload_intents USING btree (status, expires_at)
 INDEX CREATE INDEX idx_upload_intents_user_created ON public.upload_intents USING btree (user_id, created_at DESC)
+INDEX CREATE INDEX idx_upload_intents_video ON public.upload_intents USING btree (video_id) WHERE (video_id IS NOT NULL)
 INDEX CREATE INDEX idx_user_airbridge_device_lookups_due ON public.user_airbridge_device_lookups USING btree (next_attempt_at)
 INDEX CREATE INDEX idx_user_consents_current ON public.user_consents USING btree (user_id, document_id, occurred_at DESC)
 INDEX CREATE INDEX idx_user_identities_uid_hash ON public.user_identities USING btree (uid_hash) WHERE (uid_hash IS NOT NULL)
@@ -2176,6 +2196,7 @@ INDEX CREATE INDEX ix_challenge_entries_moderation_pending ON public.challenge_e
 INDEX CREATE INDEX ix_challenge_entries_mosaic_pending ON public.challenge_entries USING btree (created_at, id) WHERE (mosaic_status = 'pending'::text)
 INDEX CREATE INDEX ix_challenge_entries_owner ON public.challenge_entries USING btree (user_id, created_at)
 INDEX CREATE INDEX ix_challenge_entries_public ON public.challenge_entries USING btree (challenge_id, published_at DESC, id DESC) WHERE ((visibility = 'public'::text) AND (status = 'visible'::text))
+INDEX CREATE INDEX ix_challenge_entries_video ON public.challenge_entries USING btree (video_id)
 INDEX CREATE INDEX ix_challenges_host_created ON public.challenges USING btree (host_user_id, starts_at)
 INDEX CREATE INDEX ix_challenges_visible_ends ON public.challenges USING btree (ends_at, starts_at, id) WHERE ((moderation = 'visible'::text) AND (deleted_at IS NULL))
 INDEX CREATE INDEX ix_community_posts_challenge_created ON public.community_posts USING btree (challenge_id, created_at DESC, id DESC)
@@ -2316,8 +2337,10 @@ INDEX CREATE UNIQUE INDEX uq_coaching_rewards_request ON public.coaching_rewards
 INDEX CREATE UNIQUE INDEX uq_community_alias_post_ordinal ON public.community_anonymous_aliases USING btree (post_id, ordinal)
 INDEX CREATE UNIQUE INDEX uq_community_alias_post_user ON public.community_anonymous_aliases USING btree (post_id, user_id)
 INDEX CREATE UNIQUE INDEX uq_community_blocks_pair ON public.community_blocks USING btree (blocker_id, blocked_id)
+INDEX CREATE UNIQUE INDEX uq_community_comments_author_request ON public.community_comments USING btree (author_id, request_id) WHERE (request_id IS NOT NULL)
 INDEX CREATE UNIQUE INDEX uq_community_post_images_post_order ON public.community_post_images USING btree (post_id, sort_order) WHERE (post_id IS NOT NULL)
 INDEX CREATE UNIQUE INDEX uq_community_post_likes ON public.community_post_likes USING btree (post_id, user_id)
+INDEX CREATE UNIQUE INDEX uq_community_posts_author_request ON public.community_posts USING btree (author_id, request_id) WHERE (request_id IS NOT NULL)
 INDEX CREATE UNIQUE INDEX uq_community_reports_reporter_target ON public.community_reports USING btree (reporter_id, target_type, target_id)
 INDEX CREATE UNIQUE INDEX uq_consent_documents_type_version ON public.consent_documents USING btree (type, version, locale)
 INDEX CREATE UNIQUE INDEX uq_direct_conversations_pair ON public.direct_conversations USING btree (starter_user_id, recipient_user_id)

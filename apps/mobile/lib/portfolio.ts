@@ -1,8 +1,6 @@
-import type { components } from './api/v2-schema';
-import { ApiError, classifyUnprocessable } from './api-request.ts';
+import type { Schema } from '@/lib/api/schema';
+import { ApiError, classifyUnprocessable, failures } from './api-request.ts';
 import { KST_OFFSET_MS } from './kst.ts';
-
-type Schemas = components['schemas'];
 
 /**
  * 포트폴리오 편집의 순수 로직(account.portfolio). 배우가 오디션에 낼 소개글·경력·사진을 적어
@@ -20,24 +18,17 @@ export const CREDIT_MAX = 50;
 export const PHOTO_MAX = 10;
 export const CREDIT_YEAR_MIN = 1900;
 
-export type PortfolioCredit = Schemas['PortfolioCredit'];
+export type PortfolioCredit = Schema<'PortfolioCredit'>;
 
 /**
  * `url` 은 시한이 있는 조회 주소다. 서버에 저장소가 설정돼 있지 않으면 null 로 온다
  * (CONTRACT §6-1). 그때도 사진은 목록에 남긴다 — 순서 바꾸기는 지금 있는 id 를 전부 보내야 한다.
+ * 공유 주소도 서버가 주는 share.url을 그대로 쓴다.
  */
-export type PortfolioPhoto = Schemas['PortfolioPhoto'];
+export type Portfolio = Schema<'Portfolio'>;
 
-/** 공유 링크. 주소는 서버가 주는 url 을 그대로 쓴다 — 앱이 조립하지 않는다. */
-export type PortfolioShare = Schemas['PortfolioShare'];
-
-export type Portfolio = Schemas['Portfolio'];
-
-export type CreditPayload = Schemas['PortfolioCreditRequest'];
-export type CreditPatch = Schemas['PortfolioCreditPatch'];
-export type PortfolioOrder = Schemas['PortfolioOrderRequest'];
-export type PortfolioPhotoIntentRequest = Schemas['PortfolioPhotoUploadRequest'];
-export type PortfolioPhotoIntent = Schemas['PortfolioPhotoUploadResponse'];
+type CreditPayload = Schema<'PortfolioCreditRequest'>;
+type CreditPatch = Schema<'PortfolioCreditPatch'>;
 
 /** 편집 중인 경력. 연도는 입력 중인 글자 그대로 든다. */
 export type CreditDraft = { title: string; role: string; year: string; kind: CreditKind | null };
@@ -48,7 +39,7 @@ export type CreditDraftErrors = Partial<Record<keyof CreditDraft, CreditFieldErr
 /** 여러 줄 글이다. 앞뒤 공백만 떼고, 비었으면 null(소개글 지우기)이다. */
 export function normalizeIntro(text: string | null | undefined): string | null {
   const intro = text?.trim() ?? '';
-  return intro.length > 0 ? intro : null;
+  return intro || null;
 }
 
 export function isIntroValid(text: string | null | undefined): boolean {
@@ -80,10 +71,10 @@ export function validateCreditDraft(
   now: Date,
 ): { ok: true; payload: CreditPayload } | { ok: false; errors: CreditDraftErrors } {
   const errors: CreditDraftErrors = {};
-  const titleError = textError(draft.title);
-  const roleError = textError(draft.role);
-  if (titleError) errors.title = titleError;
-  if (roleError) errors.role = roleError;
+  for (const field of ['title', 'role'] as const) {
+    const error = textError(draft[field]);
+    if (error) errors[field] = error;
+  }
 
   const yearText = draft.year.trim();
   const year = /^[0-9]{4}$/.test(yearText) ? Number(yearText) : null;
@@ -123,55 +114,32 @@ export function canAddPhoto(portfolio: Pick<Portfolio, 'photos'>): boolean {
 }
 
 /** 순서 바꾸기는 지금 있는 id 를 원하는 순서로 전부 보낸다. */
-export function orderPayload(items: readonly { id: string }[]): PortfolioOrder {
+export function orderPayload(items: readonly { id: string }[]): Schema<'PortfolioOrderRequest'> {
   return { ids: items.map((item) => item.id) };
 }
 
-export type PortfolioFailureKind =
-  /** 이미 10장(열한 번째 사진). */
-  | 'photo_limit'
-  /** 이미 50개(쉰한 번째 경력). */
-  | 'credit_limit'
-  /** 보낸 순서가 지금 목록과 다르다 — 다른 기기에서 그 사이 추가·삭제했다. */
-  | 'order_mismatch'
-  /** 이미 지운 경력·사진. 없는 것과 남의 것을 구분하지 않는다. */
-  | 'gone'
-  /** 413·415 는 앱을 거치지 않은 올리기를 막는 안전망이다. 정상 앱에서는 나오지 않는다. */
-  | 'photo_too_large'
-  | 'photo_not_image'
-  /** 올린 객체가 없거나 주소가 만료됐다. 주소부터 다시 받는다. */
-  | 'upload_again'
-  /** 본문 모양이 틀린 422(배열). 화면 검증이 놓친 앱 버그다. */
-  | 'client_bug'
-  | 'retry';
+const failureKind = failures({
+  portfolio_photo_limit_exceeded: 'photo_limit', // 열한 번째 사진
+  portfolio_credit_limit_exceeded: 'credit_limit', // 쉰한 번째 경력
+  order_mismatch: 'order_mismatch', // 다른 기기에서 그 사이 추가·삭제했다.
+  portfolio_credit_not_found: 'gone', // 이미 지운 것과 남의 것을 구분하지 않는다.
+  portfolio_photo_not_found: 'gone',
+  // 413·415는 앱을 거치지 않은 올리기를 막는 안전망이다.
+  upload_too_large: 'photo_too_large',
+  unsupported_media_type: 'photo_not_image',
+  // 올린 객체가 없거나 주소가 만료됐으면 주소부터 다시 받는다.
+  upload_not_found: 'upload_again',
+  upload_intent_expired: 'upload_again',
+  upload_size_mismatch: 'upload_again',
+});
 
 /** 실패의 종류와, 목록을 다시 받아야 하는지. */
-export function portfolioFailure(error: unknown): { kind: PortfolioFailureKind; reload: boolean } {
+export function portfolioFailure(error: unknown) {
   if (error instanceof ApiError) {
-    switch (error.code) {
-      case 'portfolio_photo_limit_exceeded':
-        return { kind: 'photo_limit', reload: true };
-      case 'portfolio_credit_limit_exceeded':
-        return { kind: 'credit_limit', reload: true };
-      case 'order_mismatch':
-        return { kind: 'order_mismatch', reload: true };
-      case 'portfolio_credit_not_found':
-      case 'portfolio_photo_not_found':
-        return { kind: 'gone', reload: true };
-      case 'upload_too_large':
-        return { kind: 'photo_too_large', reload: false };
-      case 'unsupported_media_type':
-        return { kind: 'photo_not_image', reload: false };
-      case 'upload_not_found':
-      case 'upload_intent_expired':
-      case 'upload_size_mismatch':
-        return { kind: 'upload_again', reload: true };
-      default:
-        break;
-    }
-    if (classifyUnprocessable(error)?.kind === 'client_bug') {
-      return { kind: 'client_bug', reload: false };
-    }
+    const kind = failureKind(error);
+    if (kind !== 'other') return { kind, reload: kind !== 'photo_too_large' && kind !== 'photo_not_image' };
+    // 본문 모양이 틀린 422(배열)는 화면 검증이 놓친 앱 버그다.
+    if (classifyUnprocessable(error)?.kind === 'client_bug') return { kind: 'client_bug' as const, reload: false };
   }
-  return { kind: 'retry', reload: false };
+  return { kind: 'retry' as const, reload: false };
 }

@@ -8,8 +8,6 @@ import { saidEnough, spokenCoverage, stableAdvanceDelay } from '../lib/reading/l
 test('기준을 넘긴 글만 stableAdvanceMs 뒤 넘김을 건다 — 리딩과 촬영 프롬프터가 같은 규칙을 쓴다', () => {
   assert.equal(stableAdvanceDelay('가나다라마바사아자차', '가나다라마바사아자'), DEFAULT_APP_CONFIG.reading.stableAdvanceMs);
   assert.equal(stableAdvanceDelay('가나다라마바사아자차', '가나다라마바사아'), null);
-  const play = readFileSync(new URL('../app/reading/play.tsx', import.meta.url), 'utf8');
-  assert.match(play, /const ms = stableAdvanceDelay\(turnText, saidRef\.current\);/);
   const voice = readFileSync(new URL('../hooks/use-prompt-voice.ts', import.meta.url), 'utf8');
   assert.match(voice, /const ms = stableAdvanceDelay\(line, now\);/);
 });
@@ -30,15 +28,6 @@ test('SOMA-804: 대본 글자 수의 90% 이상 말했을 때만 넘길 만하�
   assert.equal(saidEnough('안녕', '안녕하세요 반가워요'), true);
   // 셀 글자가 없는 줄(괄호 지시뿐)은 막지 않는다
   assert.equal(saidEnough('(한숨)', ''), true);
-});
-
-test('SOMA-804: 받아쓰기가 켜진 내 차례는 충분히 말했을 때만 침묵으로 넘긴다', () => {
-  const src = readFileSync(new URL('../app/reading/play.tsx', import.meta.url), 'utf8');
-  assert.match(src, /const short = sttActive\.current && !sttGaveUp\(\) && !saidEnough\(turnText, saidRef\.current\);/);
-  assert.match(src, /if \(short\) \{\n\s*shortAtEnd = true;\n\s*return;/);
-  // 말 끝 뒤에 늦게 온 글이 기준을 넘으면 다시 말하지 않아도 넘긴다.
-  assert.match(src, /if \(shortAtEnd && session\.advance === 'silence' && saidEnough\(turnText, text\)\) armLate\(/);
-  assert.match(src, /const sttGaveUp = \(\) => sttStopped \|\| stt\.failed\(\) \|\| !saidRef\.current\.trim\(\);/);
 });
 
 test('SOMA-727: 대사 속 괄호 지문 자리에서 멈춰도 지문 앞까지만 말했으면 침묵으로 넘기지 않는다', () => {

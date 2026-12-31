@@ -1,22 +1,24 @@
 package com.acttub.actingapi.integration.observation;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
+import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.support.LocalHttp;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import com.google.genai.Client;
 import com.google.genai.types.HttpOptions;
-import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import com.acttub.actingapi.platform.json.LenientJson;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 분류 요청에서 우리 코드가 Gemini SDK 에 넘기는 값을 고정한다. 대화 기록은 우리 코드가 JSON 글로 만들어 넘기므로 그 글을
@@ -28,31 +30,22 @@ class GeminiDirectVideoModelWireBytesTest {
     /** 한글, 따옴표, 빗금, 역빗금, 줄바꿈, 탭, 제어 문자, 이모지. */
     private static final String TRICKY = "따옴표\"와 빗금/와 역빗금\\ 줄\n탭\t제어\u001f 이모지😀";
 
-    private final List<byte[]> bodies = new ArrayList<>();
-    private HttpServer server;
+    @RegisterExtension
+    static final WireMockExtension server = LocalHttp.server();
+
     private Client client;
 
     @BeforeEach
-    void start() throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", exchange -> {
-            bodies.add(exchange.getRequestBody().readAllBytes());
-            byte[] out = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"signals\\\":[]}\"}],\"role\":\"model\"}}]}"
-                    .getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, out.length);
-            exchange.getResponseBody().write(out);
-            exchange.close();
-        });
-        server.start();
+    void start() {
+        server.stubFor(post(anyUrl()).willReturn(okJson(
+                "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"signals\\\":[]}\"}],\"role\":\"model\"}}]}")));
         client = Client.builder().apiKey("not-a-real-key").httpOptions(HttpOptions.builder()
-                .baseUrl("http://127.0.0.1:" + server.getAddress().getPort()).build()).build();
+                .baseUrl(server.baseUrl()).build()).build();
     }
 
     @AfterEach
     void stop() {
         client.close();
-        server.stop(0);
     }
 
     @Test
@@ -63,8 +56,9 @@ class GeminiDirectVideoModelWireBytesTest {
         model.classify(List.of(new DirectVideoModel.Message("model", "첫 질문 \"왜\"/어떻게"),
                 new DirectVideoModel.Message("user", TRICKY)), "분류 지침", List.of("answered", "asked_back"));
 
-        assertThat(bodies).hasSize(1);
-        JsonNode request = JSON.readTree(bodies.getFirst());
+        var requests = LocalHttp.requests(server);
+        assertThat(requests).hasSize(1);
+        JsonNode request = JSON.readTree(requests.getFirst().getBody());
         assertThat(LenientJson.asText(request.path("contents").path(0).path("parts").path(0).path("text"))).isEqualTo("""
                 [{"role":"model","text":"첫 질문 \\"왜\\"/어떻게"},\
                 {"role":"user","text":"따옴표\\"와 빗금/와 역빗금\\\\ 줄\\n탭\\t제어\\u001F 이모지😀"}]""");

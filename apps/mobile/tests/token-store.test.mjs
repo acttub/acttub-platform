@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 
-// 키체인(SecureStore)만 메모리 Map 으로 바꾼다. 저장 형식·큐·구독은 실제 lib 코드가 돈다.
+// 키체인(SecureStore)과 기기 저장소만 메모리 Map 으로 바꾼다. 저장 형식·큐·구독은 실제 lib 코드가 돈다.
 const secureStore = new Map();
 globalThis.__apiSecureStore = secureStore;
+const deviceKeys = new Map();
+globalThis.__apiDeviceKeys = deviceKeys;
 const stubs = {
+  '@react-native-async-storage/async-storage': 'const v = globalThis.__apiDeviceKeys; export default { getAllKeys: async () => [...v.keys()], getItem: async (k) => v.get(k) ?? null, setItem: async (k, x) => { v.set(k, x); }, removeItem: async (k) => { v.delete(k); } };',
   'expo-secure-store': 'const v = globalThis.__apiSecureStore; export const getItemAsync = async k => v.get(k) ?? null; export const setItemAsync = async (k, x) => { v.set(k, x); }; export const deleteItemAsync = async k => { v.delete(k); };',
 };
 registerHooks({
@@ -28,12 +31,14 @@ const accessA = jwtWithSubject(userA.id);
 const stored = () => JSON.parse(secureStore.get('acttub.authCredentials') ?? 'null');
 
 // 모듈 하나의 세션을 앱이 쓰는 순서대로 이어 간다: 시작 → 로그인 → 갱신 → 계정 교정 → 로그아웃.
-test('앱 시작: 저장된 자격증명이 없으면 로그인 전 상태다', async () => {
+test('앱 시작: 새로 깐 앱이면 키체인에 남은 로그인을 지우고 로그인 전 상태다', async () => {
+  secureStore.set('acttub.authCredentials', JSON.stringify({ schemaVersion: 1, accessToken: accessA, refreshToken: 'refresh-0', user: userA }));
   assert.equal(await store.loadTokens(), false);
   await store.waitForCredentialReady();
   assert.equal(store.getAccessToken(), null);
   assert.equal(store.getRefreshToken(), null);
   assert.equal(store.getStoredUser(), null);
+  assert.equal(stored(), null);
 });
 
 test('로그인: 토큰과 사용자를 키체인에 한 기록으로 남기고 세션 경계를 하나 올린다', async () => {
@@ -125,4 +130,86 @@ test('게이트 알림: 동의·프로필·업데이트·탈퇴 구독자는 끊
   store.emitUpdateRequired();
   store.emitAccountDeactivated();
   assert.deepEqual(seen, [['consent', pending], ['profile'], ['update'], ['deactivated']]);
+});
+
+test('동의·프로필·점검·업데이트·계정 종료 알림은 그 자리에서 해제·추가한 구독까지 등록 순서대로 반영한다', () => {
+  const notice = { until: null, message: '점검' };
+  for (const [subscribe, emit, args] of [
+    [store.onConsentRequired, store.emitConsentRequired, [[{ id: 'd-1' }]]],
+    [store.onProfileRequired, store.emitProfileRequired, []],
+    [store.onMaintenance, store.emitMaintenance, [notice]],
+    [store.onUpdateRequired, store.emitUpdateRequired, []],
+    [store.onAccountDeactivated, store.emitAccountDeactivated, []],
+  ]) {
+    const seen = [];
+    const last = (...values) => seen.push(['새 구독', ...values]);
+    let stopLast;
+    const stopFirst = subscribe((...values) => {
+      seen.push(['처음', ...values]);
+      stopRemoved();
+      stopLast = subscribe(last);
+    });
+    const stopRemoved = subscribe(() => assert.fail('차례가 오기 전에 해제했다'));
+    const stopNext = subscribe((...values) => seen.push(['다음', ...values]));
+    emit(...args);
+    emit(...args);
+    const expected = [['처음', ...args], ['다음', ...args], ['새 구독', ...args]];
+    assert.deepEqual(seen, [...expected, ...expected]);
+    stopFirst();
+    stopNext();
+    stopLast();
+    emit(...args);
+    assert.equal(seen.length, 6);
+  }
+});
+
+test('토큰 갱신은 저장한 계정을 먼저 공개하고, 구독 중 요청한 다음 갱신은 알림을 끝낸 뒤 처리한다', async () => {
+  await store.setTokens(accessA, 'a1', userA);
+  const seen = [];
+  const epoch = store.getAuthSessionEpoch();
+  const refresh = (user, token) => store.commitRefreshedTokens(jwtWithSubject(user.id), token, {
+    authSessionEpoch: store.getAuthSessionEpoch(),
+    refreshToken: store.getRefreshToken(),
+  });
+  const observe = (who, user) => {
+    assert.deepEqual(stored().user, user);
+    assert.deepEqual(store.getStoredUser(), user);
+    seen.push([who, store.getRefreshToken(), store.getAuthSessionEpoch() - epoch]);
+  };
+  let following;
+  const last = (user) => observe('새 구독', user);
+  let stopLast;
+  const stopFirst = store.onStoredUserChanged((user) => {
+    observe('처음', user);
+    stopRemoved();
+    stopLast = store.onStoredUserChanged(last);
+    if (user.id === userB.id) following = refresh(userA, 'a2');
+  });
+  const stopRemoved = store.onStoredUserChanged(() => assert.fail('알림 중 해제한 구독'));
+  const stopNext = store.onStoredUserChanged((user) => observe('다음', user));
+  assert.equal(await refresh(userB, 'b1'), 'principal_changed');
+  assert.equal(await following, 'principal_changed');
+  assert.deepEqual(seen, [
+    ['처음', 'b1', 1], ['다음', 'b1', 1], ['새 구독', 'b1', 1],
+    ['처음', 'a2', 2], ['다음', 'a2', 2], ['새 구독', 'a2', 2],
+  ]);
+  stopFirst();
+  stopNext();
+  stopLast();
+  const cleared = [];
+  let stopAdded;
+  const stopClear = store.onTokensCleared(() => {
+    assert.equal(stored(), null);
+    assert.equal(store.getStoredUser(), null);
+    cleared.push('시작');
+    stopSkipped();
+    stopAdded = store.onTokensCleared(() => cleared.push('추가'));
+  });
+  const stopSkipped = store.onTokensCleared(() => assert.fail('토큰 삭제 알림 중 해제한 구독'));
+  const stopEnd = store.onTokensCleared(() => cleared.push('기존'));
+  await store.clearTokens();
+  assert.deepEqual(cleared, ['시작', '기존', '추가']);
+  stopClear();
+  stopEnd();
+  stopAdded();
 });

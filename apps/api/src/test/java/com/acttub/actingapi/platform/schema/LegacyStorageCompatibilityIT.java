@@ -19,13 +19,21 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.acttub.actingapi.ActingApiApplication;
-import com.acttub.actingapi.content.admin.app.AdminMetricsRepository;
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.coach.app.CoachMemory;
-import com.acttub.actingapi.coaching.memory.app.ActorMemoryStore;
-import com.acttub.actingapi.account.profile.app.ProfileRepository;
-import com.acttub.actingapi.notification.push.app.PushTokenRepository;
-import com.acttub.actingapi.account.transfer.app.MemoryOwnership;
+import com.acttub.actingapi.content.admin.AdminMetrics;
+import com.acttub.actingapi.content.admin.AdminMetricsRepository;
+import com.acttub.actingapi.content.admin.TeamFilter;
+
+import com.acttub.actingapi.account.auth.JwtService;
+
+import com.acttub.actingapi.coaching.coach.CoachMemory;
+import com.acttub.actingapi.coaching.memory.ActorMemoryStore;
+
+import com.acttub.actingapi.account.auth.IdleGuests;
+
+import com.acttub.actingapi.notification.push.PushTokenRepository;
+
+import com.acttub.actingapi.account.transfer.MemoryOwnership;
+
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.DefaultClientHeader;
 import com.acttub.actingapi.support.PostgresContainerSupport;
@@ -41,7 +49,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.annotation.JsonNaming;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -64,8 +74,15 @@ class LegacyStorageCompatibilityIT {
     private static final ObjectMapper MAPPER = JsonMapper.builder()
             .enable(SerializationFeature.INDENT_OUTPUT)
             .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+            // 포트가 돌려준 내부 값은 camelCase, 그 안의 HTTP 응답 두 타입만 snake_case 로 고정해 왔다.
+            .addMixIn(AdminMetrics.AdminTurn.class, SnakeCase.class)
+            .addMixIn(AdminMetrics.AdminAdvisorSession.class, SnakeCase.class)
             .build();
     private static final Path GOLDEN = Path.of("src/test/resources/frozen/legacy-practice-leftovers.json");
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    private interface SnakeCase {
+    }
 
     /** 옛 마이그레이션의 마지막 판. 옛 자료는 이 스키마에 심는다. */
     private static final String LAST_LEGACY_SCHEMA = "108";
@@ -181,23 +198,24 @@ class LegacyStorageCompatibilityIT {
         MemoryOwnership ownership = context.getBean(MemoryOwnership.class);
         ports.put("member has memory", ownership.hasMemory(MEMBER));
         ports.put("other has memory", ownership.hasMemory(OTHER));
-        ProfileRepository profiles = context.getBean(ProfileRepository.class);
+        IdleGuests idleGuests = context.getBean(IdleGuests.class);
         // 매일 도는 일이 쓰는 기준(30일)이다. 옛 연습은 모두 그보다 오래돼 게스트는 언제 돌려도 쉰 게스트다.
         ports.set("idle guests", MAPPER.valueToTree(
-                tx.execute(status -> profiles.idleGuests(Instant.now().minus(java.time.Duration.ofDays(30))))));
+                tx.execute(status -> idleGuests.find(Instant.now().minus(java.time.Duration.ofDays(30))))));
         ports.set("analysis done targets", MAPPER.valueToTree(
                 tx.execute(status -> context.getBean(PushTokenRepository.class).analysisDoneTargets(FIRST))));
 
         AdminMetricsRepository admin = context.getBean(AdminMetricsRepository.class);
-        ports.set("admin sessions", MAPPER.valueToTree(tx.execute(status -> admin.sessions(50, List.of(), List.of()))));
+        TeamFilter noTeam = new TeamFilter(List.of(), List.of());
+        ports.set("admin sessions", MAPPER.valueToTree(tx.execute(status -> admin.sessions(50, noTeam, List.of()))));
         ports.set("admin sessions by id", MAPPER.valueToTree(tx.execute(status ->
-                admin.sessions(50, List.of(), List.of(FIRST_OLDEST, SECOND_LATEST)))));
+                admin.sessions(50, noTeam, List.of(FIRST_OLDEST, SECOND_LATEST)))));
         Set<String> advisors = Set.of(sha256(MEMBER_EMAIL));
         ports.set("admin advisor sessions", MAPPER.valueToTree(tx.execute(status -> admin.advisorSessions(50, advisors))));
         String uploadOnly = tx.execute(status ->
-                admin.uploadOnlyVideoObjectKey(FIRST_UPLOAD, List.of(), List.of()).orElse("(없음)"));
+                admin.uploadOnlyVideoObjectKey(FIRST_UPLOAD, noTeam).orElse("(없음)"));
         ports.put("admin upload-only video of a legacy practice", uploadOnly);
-        String opsCore = tx.execute(status -> admin.opsCore(List.of(), List.of()));
+        String opsCore = tx.execute(status -> admin.opsCore(noTeam));
         JsonNode core = MAPPER.readTree(opsCore);
         ObjectNode kept = MAPPER.createObjectNode();
         // 오늘 날짜로 구간을 잡는 칸(일별 활동·주간 목표 등)은 뺀다. 심은 자료는 모두 몇 달 전이라 아래 칸은 날이 바뀌어도 같다.

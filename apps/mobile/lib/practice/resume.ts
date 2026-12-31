@@ -1,4 +1,4 @@
-import { emptySceneDraft, type SceneDraft } from './start.ts';
+import { emptySceneDraft, type SceneDraft, type VideoStart } from './start.ts';
 import type { PracticeGroup } from './types.ts';
 
 /**
@@ -14,24 +14,15 @@ import type { PracticeGroup } from './types.ts';
 export type ContinueOrigin =
   /** A1.2 연습 기록 상세·A12 지난 노트·닫힌 코치 대화의 「다음 테이크 찍기」. 장면은 비운다. */
   | { kind: 'group'; rootId: string; practiceId: string }
-  /** 리딩 마무리 「이 장면, 찍어서 코치에게 보여 주기」. 새 연습에 대본의 장면을 채운다(SOMA-772). */
-  | { kind: 'reading'; scene: SceneDraft };
+  /** 대본에서 왔다. 새 연습에 대본의 장면을 채우고(SOMA-772), 내 대본이면 시작한 뒤에 「코칭 받음」으로 적는다. */
+  | { kind: 'reading'; scene: SceneDraft; scriptId?: string };
 
-export type StartPlan = {
-  /** 이어하기면 그 묶음, 새 연습이면 null. */
-  continueFrom: { rootId: string; practiceId: string } | null;
-  scene: SceneDraft;
-};
+export type StartPlan = Pick<VideoStart, 'continueFrom' | 'scene' | 'scriptId'>;
 
 export function planFor(origin: ContinueOrigin | null): StartPlan {
   if (!origin) return { continueFrom: null, scene: emptySceneDraft };
-  if (origin.kind === 'reading') return { continueFrom: null, scene: { ...emptySceneDraft, ...origin.scene } };
+  if (origin.kind === 'reading') return { continueFrom: null, scene: { ...emptySceneDraft, ...origin.scene }, scriptId: origin.scriptId };
   return { continueFrom: { rootId: origin.rootId, practiceId: origin.practiceId }, scene: emptySceneDraft };
-}
-
-/** 시작 버튼을 누를 수 있는 상태인지 — 새 연습이든 다음 테이크든 확정된 영상이 있어야 한다. */
-export function canStart(pickedVideoId: string | null): boolean {
-  return Boolean(pickedVideoId);
 }
 
 /** 묶음에서 이어 가는 버튼 하나. 열린 테이크가 있으면 그 대화로, 없으면 다음 테이크다. */

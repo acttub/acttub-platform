@@ -26,9 +26,6 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.content.blog.app.BlogRepository;
-import com.acttub.actingapi.content.blog.domain.BlogDraft;
-import com.acttub.actingapi.content.blog.domain.BlogPost;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;

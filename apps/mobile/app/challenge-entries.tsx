@@ -1,10 +1,14 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Screen } from '@/components/ui/screen';
+import { runTask } from '@/lib/run-task';
+import { useFocusRefresh } from '@/hooks/use-focus-refresh';
+import { useKeptChange } from '@/hooks/use-focus-load';
 import { useAppDialog } from '@/components/app-dialog';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { Button, TextButton } from '@/components/ui/buttons';
@@ -19,8 +23,10 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { browseFailure, browseFailureMessage, isEnded } from '@/lib/challenge/browse';
-import { canGoPublic, deleteNotice, entryFailure, entryFailureMessage, mosaicNotice } from '@/lib/challenge/entry';
+import { destructivePrompt } from '@/lib/challenge/moderation';
+import { canGoPublic, entryFailure, entryFailureMessage, mosaicNotice } from '@/lib/challenge/entry';
 import { CAPTION_MAX, type MyEntriesResponse, type MyEntryCard } from '@/lib/challenge/types';
 import { entryStatusLabel, type EntryBucket } from '@/lib/challenge/views';
 import { formatKoreanDate } from '@/lib/format';
@@ -28,6 +34,7 @@ import { translate as t } from '@/lib/i18n';
 import type { GestureResponderEvent } from 'react-native';
 
 import { pt } from '@/components/ui/anchored-menu';
+import { signedImage } from '@/lib/signed-image';
 
 /**
  * P03 프로필 챌린지 기록(challenge.browse · challenge.entry).
@@ -49,7 +56,7 @@ export default function ChallengeEntriesScreen() {
   const router = useRouter();
   const { alert, confirm, sheet, dialog } = useAppDialog();
   const [entries, setEntries] = useState<MyEntryCard[] | null>(null);
-  const [serverCounts, setServerCounts] = useState<MyEntriesResponse['counts'] | null>(null);
+  const [counts, setCounts] = useState(NO_COUNTS);
   const [truncated, setTruncated] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [error, setError] = useState<string | null>(null);
@@ -65,45 +72,55 @@ export default function ChallengeEntriesScreen() {
 
   const load = useCallback(async () => {
     setError(null);
-    try {
-      // 분류 수는 서버가 전체로 센다. 목록은 20개씩이라 다음 쪽이 있으면 이어 받는다(하루 3개 참여라 길지 않다).
-      const first = await api.listMyChallengeEntries();
-      const all = [...first.entries];
-      let cursor = first.next_cursor;
-      for (let page = 1; cursor && page < MAX_PAGES; page += 1) {
-        const next = await api.listMyChallengeEntries(undefined, cursor);
-        all.push(...next.entries);
-        cursor = next.next_cursor;
-      }
-      setEntries(all);
-      setServerCounts(first.counts);
-      setTruncated(Boolean(cursor));
-    } catch (e) {
-      setEntries([]);
-      setError(browseFailureMessage(browseFailure(e)));
-    }
+    await runTask(
+      async () => {
+        // 분류 수는 서버가 전체로 센다. 목록은 20개씩이라 다음 쪽이 있으면 이어 받는다(하루 3개 참여라 길지 않다).
+        const first = await screenApi.listMyChallengeEntries();
+        const all = [...first.entries];
+        let cursor = first.next_cursor;
+        for (let page = 1; cursor && page < MAX_PAGES; page += 1) {
+          const next = await screenApi.listMyChallengeEntries(undefined, cursor);
+          all.push(...next.entries);
+          cursor = next.next_cursor;
+        }
+        setEntries(all);
+        setCounts(first.counts ?? NO_COUNTS);
+        setTruncated(Boolean(cursor));
+      },
+      (e) => {
+        setEntries([]);
+        setError(browseFailureMessage(browseFailure(e)));
+      },
+    );
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load]),
-  );
+  useFocusRefresh(load);
+  useKeptChange(load);
 
-  const counts = serverCounts ?? NO_COUNTS;
   const visible = (entries ?? []).filter((entry) => entry.status !== 'deleted');
   const shown = filter === 'all' ? visible : visible.filter((entry) => entry.category === filter);
 
-  const saveCaption = async () => {
-    if (!editing) return;
+  // 확인과 입력은 동작마다 다르다. 성공한 경우에만 화면·계측을 반영하고 목록을 다시 읽는다.
+  const changeEntry = async (request: () => Promise<unknown>, failTitle: string, done: () => void) => {
     try {
-      await api.updateEntry(editing.id, { caption: draft.trim() });
-      setEditing(null);
-      setToast(true);
+      await request();
+      done();
       void load();
     } catch (e) {
-      void alert({ title: t('challengeEntries.captionFailTitle'), message: entryFailureMessage(entryFailure(e)) });
+      void alert({ title: t(failTitle), message: entryFailureMessage(entryFailure(e)) });
     }
+  };
+
+  const saveCaption = () => {
+    if (!editing) return;
+    return changeEntry(
+      () => api.updateEntry(editing.id, { caption: draft.trim() }),
+      'challengeEntries.captionFailTitle',
+      () => {
+        setEditing(null);
+        setToast(true);
+      },
+    );
   };
 
   const toggleVisibility = async (entry: MyEntryCard) => {
@@ -129,54 +146,53 @@ export default function ChallengeEntriesScreen() {
         faceMosaic = choice || undefined;
       }
     }
-    try {
-      await api.updateEntry(entry.id, faceMosaic ? { visibility: next, face_mosaic: true } : { visibility: next });
-      logEvent('challenge_entry_visibility', { to: next });
-      void load();
-    } catch (e) {
-      void alert({ title: t('challengeEntries.visibilityFailTitle'), message: entryFailureMessage(entryFailure(e)) });
-    }
+    const patch = { visibility: next, ...(faceMosaic ? { face_mosaic: true } : {}) } as const;
+    await changeEntry(
+      () => api.updateEntry(entry.id, patch),
+      'challengeEntries.visibilityFailTitle',
+      () => logEvent('challenge_entry_visibility', { to: next }),
+    );
   };
 
-  /** 얼굴 모자이크를 켜거나(실패했으면 다시 만들기) 끈다. 끄면 공개 참여작은 원본이 보이므로 한 번 묻는다. */
+  /** 얼굴 모자이크를 켜거나(만들다 실패했으면 다시 만들기) 끈다. 끄면 공개 참여작은 원본이 보이므로 한 번 묻는다. */
   const toggleMosaic = async (entry: MyEntryCard) => {
-    const on = !entry.face_mosaic || entry.mosaic_status === 'failed';
+    const notice = mosaicNotice(entry);
+    const on = !entry.face_mosaic || notice === 'failed';
     if (!on) {
-      const ok = await confirm({
-        title: t('challengeEntries.mosaicOffTitle'),
-        message: t('challengeEntries.mosaicOffBody'),
-        confirmLabel: t('challengeEntries.mosaicOff'),
-      });
+      const ok = await confirm(
+        notice === 'no_face'
+          ? {
+              title: t('challengeEntries.mosaicNoFace'),
+              message: t('challengeEntries.mosaicNoFaceBody'),
+              confirmLabel: t('challengeEntries.mosaicNoFaceConfirm'),
+            }
+          : {
+              title: t('challengeEntries.mosaicOffTitle'),
+              message: t('challengeEntries.mosaicOffBody'),
+              confirmLabel: t('challengeEntries.mosaicOff'),
+            },
+      );
       if (!ok) return;
     }
-    try {
-      await api.updateEntry(entry.id, { face_mosaic: on });
-      logEvent('challenge_entry_face_mosaic', { on });
-      void load();
-    } catch (e) {
-      void alert({ title: t('challengeEntries.mosaicFailTitle'), message: entryFailureMessage(entryFailure(e)) });
-    }
+    await changeEntry(
+      () => api.updateEntry(entry.id, { face_mosaic: on }),
+      'challengeEntries.mosaicFailTitle',
+      () => logEvent('challenge_entry_face_mosaic', { on }),
+    );
   };
 
   const remove = async (entry: MyEntryCard) => {
-    const ok = await confirm({
-      title: t('challengeUpload.deleteTitle'),
-      message: deleteNotice(),
-      confirmLabel: t('challengeUpload.deleteConfirm'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await api.deleteEntry(entry.id);
-      logEvent('challenge_entry_deleted', {});
-      void load();
-    } catch (e) {
-      void alert({ title: t('challengeEntries.deleteFailTitle'), message: entryFailureMessage(entryFailure(e)) });
-    }
+    if (!(await confirm(destructivePrompt('entry')))) return;
+    await changeEntry(
+      () => api.deleteEntry(entry.id),
+      'challengeEntries.deleteFailTitle',
+      () => logEvent('challenge_entry_deleted', {}),
+    );
   };
 
   const openMenu = (entry: MyEntryCard, e?: GestureResponderEvent) => {
     // 다시 공개는 진행 중·정상·파일이 남아 있을 때만 된다. 아니면 서버가 422 로 막는다.
+    const notice = mosaicNotice(entry);
     const canPublish = canGoPublic({
       status: entry.status,
       challengeEnded: isEnded({ ends_at: entry.challenge.ends_at }),
@@ -214,9 +230,11 @@ export default function ChallengeEntriesScreen() {
           label: t(
             !entry.face_mosaic
               ? 'challengeEntries.mosaicOn'
-              : entry.mosaic_status === 'failed'
+              : notice === 'failed'
                 ? 'challengeEntries.mosaicRetry'
-                : 'challengeEntries.mosaicOff',
+                : notice === 'no_face'
+                  ? 'challengeEntries.mosaicNoFaceConfirm'
+                  : 'challengeEntries.mosaicOff',
           ),
           onPress: () => void toggleMosaic(entry),
         },
@@ -226,7 +244,7 @@ export default function ChallengeEntriesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <Screen header={null} edges={['top']}>
       <KeyboardLift>
       <Stack.Screen options={{ headerShown: false }} />
       <NavHeader
@@ -262,47 +280,53 @@ export default function ChallengeEntriesScreen() {
           <InlineEmpty title={t('challengeEntries.emptyTitle')} description={t('challengeEntries.emptySub')} />
         )}
 
-        {shown.map((entry, index) => (
-          <Pressable
-            key={entry.id}
-            style={[styles.row, index > 0 && styles.rowDivider]}
-            onPress={() => router.push({ pathname: '/challenge-play', params: { id: entry.challenge.id, entryId: entry.id } })}
-            onLongPress={(e) => openMenu(entry, e)}
-            accessibilityRole="button">
-            {/* 첫 장면 사진(SOMA-845). 아직 없거나 파기된 영상은 아이콘. */}
-            <View style={styles.thumb}>
-              {entry.poster_url ? (
-                <Image
-                  testID={`entry-poster-${entry.id}`}
-                  source={{ uri: entry.poster_url, cacheKey: entry.poster_url.split('?')[0] }}
-                  style={StyleSheet.absoluteFill}
-                  contentFit="cover"
-                  transition={150}
-                />
-              ) : (
-                <Feather testID={`entry-poster-empty-${entry.id}`} name="video" size={20} color={palette.blue} />
-              )}
-            </View>
-            <View style={styles.rowBody}>
-              <Text style={styles.rowLine} numberOfLines={1}>
-                “{entry.challenge.line}”
-              </Text>
-              <Text style={styles.rowMeta} numberOfLines={1}>
-                {[entry.challenge.work, entry.challenge.character].filter(Boolean).join(' · ')} ·{' '}
-                {formatKoreanDate(entry.created_at, { month: 'long', day: 'numeric' })}
-              </Text>
-              <Text style={styles.rowStatus}>{entryStatusLabel(entry)}</Text>
-              {mosaicNotice(entry) && (
-                <Text style={styles.rowStatus}>
-                  {t(mosaicNotice(entry) === 'pending' ? 'challengeEntries.mosaicPending' : 'challengeEntries.mosaicFailed')}
+        {shown.map((entry, index) => {
+          const notice = mosaicNotice(entry);
+          return (
+            <Pressable
+              ph-label="challenge_entries_row"
+              key={entry.id}
+              style={[styles.row, index > 0 && styles.rowDivider]}
+              onPress={() => router.push({ pathname: '/challenge-play', params: { id: entry.challenge.id, entryId: entry.id } })}
+              onLongPress={(e) => openMenu(entry, e)}
+              accessibilityRole="button">
+              {/* 첫 장면 사진(SOMA-845). 아직 없거나 파기된 영상은 아이콘. */}
+              <View style={styles.thumb}>
+                {entry.poster_url ? (
+                  <Image
+                    testID={`entry-poster-${entry.id}`}
+                    source={signedImage(entry.poster_url)}
+                    style={StyleSheet.absoluteFill}
+                    contentFit="cover"
+                    transition={150}
+                  />
+                ) : (
+                  <Feather testID={`entry-poster-empty-${entry.id}`} name="video" size={20} color={palette.blue} />
+                )}
+              </View>
+              <View style={styles.rowBody}>
+                <Text style={styles.rowLine} numberOfLines={1}>
+                  “{entry.challenge.line}”
                 </Text>
-              )}
-            </View>
-            <Pressable onPress={(e) => openMenu(entry, e)} hitSlop={10} accessibilityRole="button" ph-label="challenge_entries_more">
-              <Feather name="more-horizontal" size={20} color={palette.iconFaint} />
+                <Text style={styles.rowMeta} numberOfLines={1}>
+                  {[entry.challenge.work, entry.challenge.character].filter(Boolean).join(' · ')} ·{' '}
+                  {formatKoreanDate(entry.created_at, { month: 'long', day: 'numeric' })}
+                </Text>
+                <Text style={styles.rowStatus}>{entryStatusLabel(entry)}</Text>
+                {notice === 'pending' && <Text style={styles.rowStatus}>{t('challengeEntries.mosaicPending')}</Text>}
+                {notice === 'failed' && <Text style={styles.rowStatus}>{t('challengeEntries.mosaicFailed')}</Text>}
+                {notice === 'no_face' && (
+                  <Pressable onPress={() => void toggleMosaic(entry)} hitSlop={10} accessibilityRole="button" ph-label="challenge_entries_no_face">
+                    <Text style={[styles.rowStatus, styles.rowAsk]}>{t('challengeEntries.mosaicNoFace')}</Text>
+                  </Pressable>
+                )}
+              </View>
+              <Pressable onPress={(e) => openMenu(entry, e)} hitSlop={10} accessibilityRole="button" ph-label="challenge_entries_more">
+                <Feather name="more-horizontal" size={20} color={palette.iconFaint} />
+              </Pressable>
             </Pressable>
-          </Pressable>
-        ))}
+          );
+        })}
         {truncated && <Text style={styles.truncated}>{t('challengeEntries.truncated')}</Text>}
       </ScrollView>
 
@@ -327,12 +351,11 @@ export default function ChallengeEntriesScreen() {
       </KeyboardLift>
       {toast && <Toast message={t('challengeEntries.captionSaved')} bottom={insets.bottom + space[3]} />}
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   flush: { paddingHorizontal: 0 },
   tabsScroll: { flexGrow: 0 },
   tabs: { gap: space[1.5], paddingHorizontal: space.gutter, paddingVertical: space[3] },
@@ -358,6 +381,7 @@ const styles = StyleSheet.create({
   rowLine: { ...type.body1Bold, color: palette.text },
   rowMeta: { ...type.caption, color: palette.textMeta },
   rowStatus: { ...type.captionBold, color: palette.textMeta },
+  rowAsk: { color: palette.blue },
   editor: {
     backgroundColor: palette.bg,
     borderTopWidth: 1,

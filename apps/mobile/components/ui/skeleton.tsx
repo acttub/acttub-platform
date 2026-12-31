@@ -38,7 +38,6 @@ export function SkeletonBlock({
   return <Animated.View style={[styles.block, { width, height, borderRadius: radius }, animated, style]} />;
 }
 
-/** 뼈대 묶음의 바깥 틀. 화면 낭독기에는 「불러오는 중」 하나로 읽힌다. */
 /**
  * 글 한 줄 자리. 실제 글과 같은 줄 높이(lineHeight)를 차지하고, 가운데에 글자 크기만 한 회색 막대를 둔다.
  * 실제 화면의 글 스타일(type.*)을 그대로 넘기면 뼈대와 실제 화면의 세로 배치가 같아진다.
@@ -60,6 +59,7 @@ export function SkeletonLine({
   );
 }
 
+/** 뼈대 묶음의 바깥 틀. 화면 낭독기에는 「불러오는 중」 하나로 읽힌다. */
 export function SkeletonGroup({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return (
     <View
@@ -103,6 +103,8 @@ export function SkeletonRows({
   );
 }
 
+const PORTRAIT_RATIO = 9 / 16;
+
 /**
  * 카드·타일 뼈대(챌린지·영상·오디션처럼 썸네일이 있는 화면).
  * columns: 한 줄 칸 수. aspectRatio: 썸네일 가로/세로 비(세로 영상이면 9/16).
@@ -110,7 +112,7 @@ export function SkeletonRows({
 export function SkeletonCards({
   count = 4,
   columns = 2,
-  aspectRatio = 9 / 16,
+  aspectRatio = PORTRAIT_RATIO,
   caption = true,
   style,
 }: {
@@ -158,7 +160,7 @@ const styles = StyleSheet.create({
   block: { backgroundColor: palette.border },
   rows: { gap: 10, paddingHorizontal: 20, paddingVertical: 16 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
-  card: { backgroundColor: palette.bg, borderRadius: 16, padding: 14 },
+  card: { backgroundColor: palette.bg, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14 },
   rowLines: { flex: 1, gap: 8 },
   cards: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 18, paddingHorizontal: 20, paddingVertical: 16 },
   cardCell: { gap: 8 },

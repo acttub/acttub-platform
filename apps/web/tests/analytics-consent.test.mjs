@@ -2,12 +2,30 @@
 // 게스트 토큰이 있고 GET /v2/consents/entry 의 privacy 행이 granted 일 때만 켠다. 토큰이 없거나,
 // 행이 없거나, 값이 다르거나, 조회가 실패하면 끈다. 계측 판단용 localStorage 복제는 두지 않는다.
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { afterEach, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
 import { window } from "./dom-setup.mjs";
+import { sdk } from "./fixtures/posthog-js.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
+process.env.NEXT_PUBLIC_POSTHOG_KEY = "test-posthog-key";
+// jsdom 주소가 localhost 라 개발자 PC 가드에 걸린다.
+process.env.NEXT_PUBLIC_POSTHOG_LOCAL = "1";
+
+// SDK 의 네트워크가 아니라 우리가 켜고 끄는지만 본다(analytics-posthog.test.mjs 와 같은 SDK 대역).
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "posthog-js") {
+      return { url: new URL("./fixtures/posthog-js.mjs", import.meta.url).href, shortCircuit: true };
+    }
+    if (specifier === "next/navigation") {
+      return { url: "data:text/javascript,export const usePathname = () => \"/home\";", shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+});
 
 const { createAnalyticsConsentGate, isPrivacyGranted } = await import(
   "../src/features/consent/analytics-consent.ts"
@@ -15,6 +33,8 @@ const { createAnalyticsConsentGate, isPrivacyGranted } = await import(
 const { clearTokens, setTokens } = await import(
   "../src/lib/auth/token-store.ts"
 );
+
+const { analyticsConsentGate } = await import("../src/features/analytics/analytics.tsx");
 
 const originalFetch = globalThis.fetch;
 
@@ -123,6 +143,32 @@ test("계측 I-6: 게스트의 privacy 가 granted 면 게스트 토큰으로 �
   assert.deepEqual(server.calls, [
     { route: "GET /v2/consents/entry", authorization: "Bearer guest-1-access" },
   ]);
+});
+
+test("계측 I-6: 서버가 granted 라고 답한 뒤에만 GA4·PostHog 를 켜고, 끌 때는 셋 다 끈다", async () => {
+  const sent = [];
+  window.gtag = (...command) => sent.push(command);
+  const server = serveEntry(entry(entryDocument("privacy", "declined")));
+  await analyticsConsentGate.check();
+  assert.deepEqual(sent, []);
+  assert.deepEqual(sdk.calls, []);
+
+  server.current = entry(entryDocument("privacy", "granted"));
+  await analyticsConsentGate.check();
+  for (let i = 0; i < 50 && !sdk.recording; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(sent.splice(0), [
+    ["consent", "update", { analytics_storage: "granted" }],
+    ["set", { user_id: "guest-1" }],
+  ]);
+  assert.deepEqual([sdk.distinctId, sdk.recording, sdk.optedOut], ["guest-1", true, false]);
+
+  analyticsConsentGate.suspend();
+  assert.deepEqual(sent, [
+    ["consent", "update", { analytics_storage: "denied" }],
+    ["set", { user_id: null }],
+  ]);
+  assert.deepEqual([sdk.recording, sdk.optedOut], [false, true]);
+  delete window.gtag;
 });
 
 test("계측 I-6: declined·미결정·행 없음은 끈다", async () => {

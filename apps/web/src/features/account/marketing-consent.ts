@@ -2,20 +2,16 @@
 // 현재 결정은 GET /v2/consents/entry 의 documents[].current_decision, 바꾸기는 POST /v2/consents(문서마다 granted·declined).
 import { getConsentEntry, recordConsent } from "@/lib/api/v2/consents";
 
-import { MARKETING_TYPES } from "./account-format";
-
-export type MarketingState = { documentIds: string[]; on: boolean } | null;
+export type Marketing = { documentIds: string[]; on: boolean };
 
 /** 마케팅 문서가 없으면 null(토글을 그리지 않는다). 모든 마케팅 문서가 granted 일 때만 켜진 것으로 본다. */
-export async function loadMarketing(signal?: AbortSignal): Promise<MarketingState> {
-  const entry = await getConsentEntry({ signal });
-  const docs = entry.documents.filter((d) => MARKETING_TYPES.includes(d.type));
+export async function loadMarketing(signal: AbortSignal): Promise<Marketing | null> {
+  const { documents } = await getConsentEntry({ signal });
+  const docs = documents.filter(({ type }) => type === "marketing_email" || type === "marketing_push");
   if (docs.length === 0) return null;
-  return { documentIds: docs.map((d) => d.id), on: docs.every((d) => d.current_decision === "granted") };
+  return { documentIds: docs.map((doc) => doc.id), on: docs.every((doc) => doc.current_decision === "granted") };
 }
 
 export async function saveMarketing(documentIds: readonly string[], on: boolean): Promise<void> {
-  for (const id of documentIds) {
-    await recordConsent({ document_id: id, action: on ? "granted" : "declined" });
-  }
+  for (const id of documentIds) await recordConsent({ document_id: id, action: on ? "granted" : "declined" });
 }

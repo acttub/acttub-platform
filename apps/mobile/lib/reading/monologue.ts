@@ -2,12 +2,15 @@
  * 독백 리딩(SOMA-597, reading.session 「독백」) — 순수 함수. 화면·오디오·서버를 모른다.
  *
  * 배역이 하나뿐인 대본은 서버가 문장마다 한 줄로 나눠 둔다. 독백은 처음부터 끝까지 끊지 않고 한 번에 녹음하고, 읽는 동안에는 판정하지
- * 않는다. 받아쓴 글 전체를 문장들과 글자 단위로 맞춰(최장 공통 부분열, 띄어쓰기·문장부호·괄호 안 지시·낱자모는 빼고 — word-diff 와 같은
- * 글자 규칙) 강조할 문장을 옮기고, 끝난 뒤 문장마다 말한 부분을 떼어 맞게 읽음·빠뜨림·다르게 읽음을 정한다. 맞게 읽음의 통과선은
+ * 않는다. 받아쓴 글 전체를 문장들과 글자 단위로 맞춰(최장 공통 부분열, 띄어쓰기·문장부호·괄호 안 지시·낱자모는 빼고 —
+ * spoken-chars) 강조할 문장을 옮기고, 끝난 뒤 문장마다 말한 부분을 떼어 맞게 읽음·빠뜨림·다르게 읽음을 정한다. 맞게 읽음의 통과선은
  * 서버 LineMatch 와 같은 자모 편집 거리 0.72 다 — 떼어 낸 말을 진행 저장에 실으면 서버도 같은 판정을 낸다.
  */
 import { getAppConfig } from '../app-config.ts';
+import { replaceBracketed } from './bracketed.ts';
+import { individualCharacters } from './session-plan.ts';
 import type { RunState } from './session-run.ts';
+import { isComparable, outsideDirections } from './spoken-chars.ts';
 
 export type SentenceStatus = 'read' | 'missed' | 'different';
 export type AlignedSentence = { status: SentenceStatus; said: string };
@@ -22,30 +25,15 @@ export type AlignedSentence = { status: SentenceStatus; said: string };
 /** 맞춰 볼 표의 칸 수 상한(원문 글자 × 받아쓴 글자). 넘으면 강조를 옮기지 않는다 — 녹음 3분이면 대개 1,000자 안쪽이다. */
 const CELLS_MAX = 4_000_000;
 
-const OPEN = /[(（[【]/;
-const CLOSE = /[)）\]】]/;
-const COMPARABLE = /[\p{L}\p{N}]/u;
-const JAMO = /[ㄱ-ㆎ]/;
-const comparable = (c: string) => COMPARABLE.test(c) && !JAMO.test(c);
-
 /** 배역이 하나뿐인 대본인가 — 함께 말하는 줄의 묶음 배역은 세지 않는다. */
 export function isMonologue(characters: { member_ids?: string[] }[]): boolean {
-  return characters.filter((c) => !(c.member_ids?.length)).length === 1;
+  return individualCharacters(characters).length === 1;
 }
 
 type Unit = { sentence: number; ch: string };
 
 function sentenceUnits(sentences: string[]): Unit[] {
-  const units: Unit[] = [];
-  sentences.forEach((text, sentence) => {
-    let depth = 0;
-    for (const c of text) {
-      if (OPEN.test(c)) depth += 1;
-      else if (CLOSE.test(c)) depth = Math.max(0, depth - 1);
-      else if (depth === 0 && comparable(c)) units.push({ sentence, ch: c.toLowerCase() });
-    }
-  });
-  return units;
+  return sentences.flatMap((text, sentence) => outsideDirections(text).filter(isComparable).map((c) => ({ sentence, ch: c.toLowerCase() })));
 }
 
 /** 받아쓴 글의 비교할 글자와 그 글자의 자리(UTF-16, 떼어 낼 때 쓴다). */
@@ -53,7 +41,7 @@ function spokenUnits(said: string): { ch: string; at: number }[] {
   const out: { ch: string; at: number }[] = [];
   let at = 0;
   for (const c of said) {
-    if (comparable(c)) out.push({ ch: c.toLowerCase(), at });
+    if (isComparable(c)) out.push({ ch: c.toLowerCase(), at });
     at += c.length;
   }
   return out;
@@ -141,14 +129,13 @@ export function monologueResults(lineIds: string[], sentences: string[], said: s
 }
 
 // ── 서버 LineMatch 와 같은 가까움 ───────────────────────────────────────────────
-const BRACKETED = /[(（[【][^)）\]】]*[)）\]】]/g;
 const NOT_SPOKEN = /[^\p{L}\p{N}]+|[ㄱ-ㆎ]+/gu;
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 const JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
 const JONG = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
 
 function jamo(text: string): string {
-  const plain = text.replace(BRACKETED, '').replace(NOT_SPOKEN, '').toLowerCase();
+  const plain = replaceBracketed(text, '').replace(NOT_SPOKEN, '').toLowerCase();
   let out = '';
   for (const c of plain) {
     const code = c.codePointAt(0)!;
@@ -182,6 +169,27 @@ export function similarity(said: string, target: string): number {
 export function finishMonologueRun(run: RunState, said: Record<string, string>): RunState {
   if (run.status === 'done') return run;
   return { ...run, said: { ...run.said, ...said }, index: run.endIndex + 1, status: 'done', resumeTo: null, leadInUntil: null };
+}
+
+/**
+ * 읽다 멈추거나 나갈 때 — 지금 문장 앞까지 맞춰 문장별 말한 것을 싣는다. 이어서 할 때 앞 문장을 다시 말하지 않으므로 여기서
+ * 싣지 않으면 남지 않는다. 지금 문장은 덜 읽었을 수 있어 뺀다. from 은 이번에 처음 듣기 시작한 줄이다.
+ */
+export function withMonologueSaid(run: RunState, from: number, heard: string): RunState {
+  const idx = sentenceIndexes(run, from).filter((i) => i < run.index);
+  if (run.status === 'done' || idx.length === 0 || !heard.trim()) return run;
+  const { said } = monologueResults(idx.map((i) => run.lineIds[i]), idx.map((i) => run.lines[i].text), heard);
+  return { ...run, said: { ...run.said, ...said } };
+}
+
+/**
+ * 녹음 조각을 올릴 줄. 서버는 줄 하나에 녹음 하나만 두므로, 조각을 연 문장(at)에 이번 회차의 녹음이 이미 있으면 그다음 빈
+ * 문장에, 뒤에 빈 문장이 없으면 앞의 가까운 빈 문장에 올린다. 모두 찼으면 조각을 연 문장의 녹음을 바꾼다.
+ */
+export function pieceLine(run: Pick<RunState, 'lines' | 'lineIds' | 'startIndex' | 'endIndex'>, at: number, recorded: (lineId: string) => boolean): string {
+  const idx = sentenceIndexes(run, run.startIndex);
+  const order = [...idx.filter((i) => i >= at), ...idx.filter((i) => i < at).reverse()];
+  return run.lineIds[order.find((i) => !recorded(run.lineIds[i])) ?? at];
 }
 
 /** 독백 말풍선 하나에 담는 대사 수(SOMA-934). */

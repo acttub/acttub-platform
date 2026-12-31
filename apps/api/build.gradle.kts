@@ -11,7 +11,7 @@ buildscript {
 plugins {
     java
     jacoco
-    id("org.springframework.boot") version "4.2.0"
+    id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
 }
 
@@ -73,22 +73,62 @@ dependencies {
     }
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testImplementation("org.wiremock:wiremock-standalone:3.13.3") // Apache-2.0
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
-    // 패키지 순환과 층 방향을 CI 에서 빨간불로 잡는다 (ADR-016). 모듈 사이 방향은 컴파일러가 막지만,
-    // 한 모듈 안의 층과 기능 사이는 이 검사가 막는다(ADR-042).
+    // 패키지 순환과 층 방향을 CI 에서 빨간불로 잡는다 (docs/ARCHITECTURE.md 「api 층 규칙」).
+    // 모듈 사이 방향은 컴파일러가 막지만, 한 모듈 안의 층과 기능 사이는 이 검사가 막는다(ADR-042).
     testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
 
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// CI 는 시험을 러너 둘에서 나눠 돌린다(-PtestHalf=1 과 2, ci.yml 의 api_test). 1 은 아래 도메인이고 2 는 나머지 전부라, 새 패키지가
+// 생겨도 빠지지 않는다. 같은 Spring 설정을 쓰는 클래스가 갈리면 기동이 늘어 도메인으로 가른다. 12-25 에 잰 시간의 51% 가 1 이다.
+val firstHalf = listOf("account", "coaching", "community").map { "com/acttub/actingapi/$it/**" }
+// 저장소 문서만 바뀐 PR 은 그 문서를 읽는 시험만 돌린다(-PtestTag=docs, DocsTagTest).
+val testTag = providers.gradleProperty("testTag").orNull
+
+fun JavaForkOptions.configureTestDocker() {
+    // testcontainers 가 쓰는 docker-java 는 기본 Docker API 버전이 1.32 인데,
+    // 최신 Docker Engine 은 그 버전을 400 으로 거부한다("Could not find a valid Docker environment"
+    // 로 보인다). 최소로 올려 준다.
+    // 환경변수가 이미 있으면 그 값을 존중하되, 시스템 프로퍼티에는 항상 같은 값을 넣는다.
+    // docker-java 는 api.version 시스템 프로퍼티를 우선 보므로, 환경변수만 있으면
+    // 기본 1.32 로 접속하다 최신 Engine 에서 400 을 받는다.
+    val dockerApiVersion = System.getenv("DOCKER_API_VERSION") ?: "1.41"
+    environment("DOCKER_API_VERSION", dockerApiVersion)
+    systemProperty("api.version", dockerApiVersion)
+    // Docker Desktop(macOS)은 소켓을 ~/.docker/run/docker.sock 에 둔다.
+    val desktopSocket = File(System.getProperty("user.home"), ".docker/run/docker.sock")
+    if (System.getenv("DOCKER_HOST") == null && desktopSocket.exists()) {
+        environment("DOCKER_HOST", "unix://${desktopSocket.absolutePath}")
+        environment("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
+    }
+}
+
+tasks.register<JavaExec>("regenerateFingerprint") {
+    configureTestDocker()
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "com.acttub.actingapi.flyway.FlywaySupport"
+}
+
 tasks.withType<Test>().configureEach {
-    useJUnitPlatform()
+    configureTestDocker()
+    useJUnitPlatform { testTag?.let { includeTags(it) } }
+    when (val half = providers.gradleProperty("testHalf").orNull) {
+        null -> {}
+        "1" -> include(firstHalf)
+        "2" -> exclude(firstHalf)
+        else -> error("testHalf 는 1 이나 2 다: $half")
+    }
     // Spring context가 많은 전체 스위트는 기본 512MB worker에서 후반부 OOM이 재현됐다.
     // CI 정본 명령(./gradlew test)이 추적되지 않는 로컬 init script 없이 완주하게 고정한다.
     // 1g 에서도 블로그 IT 가 더해진 뒤 종료 단계 OOM(memory-worker)이 났다(2026-11-01).
     // 1536m 에서는 저장소 고정 테스트가 300개쯤 더해진 뒤 CI 와 로컬에서 "Java heap space" 로 실행기가 죽었다(2026-11-26).
-    maxHeapSize = "2g"
+    // 2g 에서는 띄워 둔 Spring 컨텍스트만 1.8GB 라 끝 무렵 ScriptSplitLongLineTest 에서 다시 죽었다(2026-12-29).
+    maxHeapSize = "3g"
     // 설정(@Import·properties)이 다른 클래스마다 Spring 컨텍스트가 새로 떠서 한 줄로 돌면 느리다(SOMA-552).
     // fork 마다 JVM 이 따로라 PostgresContainerSupport 의 컨테이너도 fork 마다 따로 뜬다.
     // 3·4 로 올려도 CI(4코어)에서 빨라지지 않았다. 2 에서 이미 CPU 를 85% 넘게 쓰고, 늘린 fork 마다 컨텍스트가
@@ -115,21 +155,6 @@ tasks.withType<Test>().configureEach {
     // 기록을 지우지 않게 주소를 비운다(BackgroundSchedulesIT 가 지우기 작업을 매초 돌린다).
     environment("LANGFUSE_HOST", "")
 
-    // testcontainers 가 쓰는 docker-java 는 기본 Docker API 버전이 1.32 인데,
-    // 최신 Docker Engine 은 그 버전을 400 으로 거부한다("Could not find a valid Docker environment"
-    // 로 보인다). 최소로 올려 준다. 환경변수가 이미 있으면 그쪽을 존중한다.
-    // 환경변수가 이미 있으면 그 값을 존중하되, 시스템 프로퍼티에는 항상 같은 값을 넣는다.
-    // docker-java 는 api.version 시스템 프로퍼티를 우선 보므로, 환경변수만 있으면
-    // 기본 1.32 로 접속하다 최신 Engine 에서 400 을 받는다.
-    val dockerApiVersion = System.getenv("DOCKER_API_VERSION") ?: "1.41"
-    environment("DOCKER_API_VERSION", dockerApiVersion)
-    systemProperty("api.version", dockerApiVersion)
-    // Docker Desktop(macOS)은 소켓을 ~/.docker/run/docker.sock 에 둔다.
-    val desktopSocket = File(System.getProperty("user.home"), ".docker/run/docker.sock")
-    if (System.getenv("DOCKER_HOST") == null && desktopSocket.exists()) {
-        environment("DOCKER_HOST", "unix://${desktopSocket.absolutePath}")
-        environment("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
-    }
     testLogging {
         events("passed", "skipped", "failed")
         showStandardStreams = false
@@ -139,7 +164,7 @@ tasks.withType<Test>().configureEach {
 
 // `./gradlew test jacocoTestReport` → build/reports/jacoco/test/ (html, Sonar 가 읽는 xml).
 // 시험은 모두 이 프로젝트에 있으므로 모듈의 클래스도 이 보고서가 함께 센다.
-// schema(JPA 엔티티·JpaConverter)는 JPQL 이 이름으로만 참조해 0% 로 잡히는 선언이라 뺀다.
+// platform/schema와 operation/schema를 뺀다. 각 기능 패키지에 둔 엔티티는 보고서에 포함한다.
 tasks.named<JacocoReport>("jacocoTestReport") {
     reports {
         xml.required = true

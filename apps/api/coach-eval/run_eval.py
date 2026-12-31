@@ -39,13 +39,21 @@ DEFAULT_MAX_SCENARIOS = 9
 REPLY_TOKEN_LIMIT = 4096  # GeminiDirectVideoModel.REPLY_TOKEN_LIMIT 와 같다
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 PLACEHOLDER = re.compile(r"\[(?:인물|상대|대사|바람|동사|지금 단계|이번 응답|버릇이 나온 대사|짧은 이유 한 구절)\]")
+SHARED = re.compile(r"^\{\{(shared/[a-z-]+)}}$", re.M)
 TIME_REF = re.compile(r"\d+\s*:\s*\d{2}|\d+\s*초(?!록)")
 
 
 # ---------------------------------------------------------------- 프롬프트 조립
 
 def read(name, prompt_dir=PROMPT_DIR):
-    return (Path(prompt_dir) / (name + ".txt")).read_text(encoding="utf-8").strip()
+    """지시문 하나. {{shared/이름}} 줄에는 서버(DirectVideoPrompts)처럼 그 문단을 넣는다."""
+    text = (Path(prompt_dir) / (name + ".txt")).read_text(encoding="utf-8").strip()
+    return SHARED.sub(lambda found: read(found[1], prompt_dir), text)
+
+
+def with_shared(name):
+    """이 지시문과 그 안에 넣는 문단의 파일 이름."""
+    return [name] + SHARED.findall((PROMPT_DIR / (name + ".txt")).read_text(encoding="utf-8"))
 
 
 def prompt_names(scenario):
@@ -105,7 +113,7 @@ def changed_scenarios(scenarios, before_dir, prompt_dir=PROMPT_DIR):
 
 def unseen_files(scenarios, changed_files):
     """바뀐 코칭 파일 가운데 어느 장면도 읽지 않는 것."""
-    seen = {COACHING_ROOT + "direct-video/" + name + ".txt" for s in scenarios for name in prompt_names(s)}
+    seen = {COACHING_ROOT + "direct-video/" + name + ".txt" for s in scenarios for prompt in prompt_names(s) for name in with_shared(prompt)}
     return sorted(f for f in changed_files if f.startswith(COACHING_ROOT) and f not in seen)
 
 

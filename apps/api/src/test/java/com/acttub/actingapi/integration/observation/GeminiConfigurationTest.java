@@ -3,7 +3,6 @@ package com.acttub.actingapi.integration.observation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.acttub.actingapi.integration.media.GeminiVideoCompressor;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import tools.jackson.databind.ObjectMapper;
@@ -24,37 +23,24 @@ class GeminiConfigurationTest {
 
     @Test
     void missingOrBlankGeminiApiKeyFailsStartup() {
-        assertThatThrownBy(() -> new GeminiConfiguration().geminiSettings(
-                "", " ", GeminiConfiguration.DEFAULT_MODEL))
+        assertThatThrownBy(() -> new GeminiConfiguration().geminiClient("", " "))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("GEMINI_COACH_API_KEY or GEMINI_API_KEY not found. Set it in ../video-feedback/.env or the environment.");
+                .hasMessage("GEMINI_COACH_API_KEY or GEMINI_API_KEY must be set.");
         runner.withPropertyValues("GEMINI_API_KEY=")
                 .run(context -> assertThat(context).hasFailed());
     }
 
     @Test
-    void configuredApiKeyUsesDefaultModelAndCreatesTheObservationLayer() {
+    void configuredApiKeyCreatesTheObservationLayer() {
         runner.withPropertyValues("GEMINI_API_KEY=not-a-real-key")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
-                    assertThat(context.getBean(GeminiSettings.class).model())
-                            .isEqualTo("gemini-2.5-flash");
                     // 코칭·TTS·챌린지 클라이언트 셋, 한정자 없는 주입은 @Primary 코칭 클라이언트다.
                     assertThat(context.getBeansOfType(Client.class)).hasSize(3);
                     assertThat(context.getBean(Client.class)).isSameAs(context.getBean("geminiClient"));
-                    assertThat(context).hasSingleBean(ObservationAnalyzer.class);
+                    assertThat(context).hasSingleBean(LayerOneObserver.class);
                     assertThat(context).hasSingleBean(SpeechAnalyzer.class);
-                    assertThat(context).hasSingleBean(GeminiVideoCompressor.class);
                 });
-    }
-
-    @Test
-    void configuredModelOverridesTheDefault() {
-        runner.withPropertyValues(
-                        "GEMINI_API_KEY=not-a-real-key",
-                        "GEMINI_MODEL=gemini-test-model")
-                .run(context -> assertThat(context.getBean(GeminiSettings.class).model())
-                        .isEqualTo("gemini-test-model"));
     }
 
     @Test
@@ -133,10 +119,10 @@ class GeminiConfigurationTest {
 
     @Test
     void consumersAskForTheirOwnFeatureClient() throws Exception {
-        assertThat(qualifierOf(Class.forName("com.acttub.actingapi.reading.reading.adapter.ReadingConfiguration"),
+        assertThat(qualifierOf(Class.forName("com.acttub.actingapi.reading.reading.ReadingConfiguration"),
                 "voiceEngine")).isEqualTo("geminiTtsClient");
         assertThat(qualifierOfConstructor(Class.forName(
-                "com.acttub.actingapi.community.challenge.adapter.media.GeminiChallengeReportModel")))
+                "com.acttub.actingapi.community.challenge.GeminiEntryModerationModel")))
                 .isEqualTo("geminiChallengeClient");
         assertThat(qualifierOf(GeminiConfiguration.class, "geminiGateway")).isEqualTo("geminiClient");
     }

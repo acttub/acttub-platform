@@ -1,19 +1,20 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Stack, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
 import { MarketingNoticeDialog } from '@/components/marketing-notice-dialog';
 import { Markdown } from '@/components/markdown';
 import { BlueSwitch } from '@/components/ui/list-rows';
-import { NavBackButton, NavHeader } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useLoad } from '@/hooks/use-load';
 import { api } from '@/lib/api';
 import { consentChangeFailureAction, consentSettingsRows, type ConsentSettingsRow } from '@/lib/consent-entry';
+import { requiredFirst } from '@/lib/consent-entry-submission';
 import { translate as t } from '@/lib/i18n';
 import { isMarketingConsent, marketingDecisionNotice, type MarketingNotice } from '@/lib/marketing-consent';
 import { SkeletonRows } from '@/components/ui/skeleton';
@@ -33,93 +34,66 @@ export default function ConsentHistoryScreen() {
   const router = useRouter();
   const { alert, dialog } = useAppDialog();
   const [notice, setNotice] = useState<MarketingNotice | null>(null);
-  const [rows, setRows] = useState<ConsentSettingsRow[]>([]);
+  const { data: rows, error, reload, setData } = useLoad('consents', async () =>
+    requiredFirst(consentSettingsRows(await api.consentEntry())),
+  );
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  const loadConsents = useCallback(async () => {
-    setRows(consentSettingsRows(await api.consentEntry()));
-  }, []);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError(false);
-    try {
-      await loadConsents();
-    } catch {
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [loadConsents]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   // 선택 문서는 동의와 거절을 오간다. 바꾸는 즉시 저장하고, 되돌리려면 다시 바꾼다.
-  const toggleConsent = useCallback(
-    async (row: ConsentSettingsRow, granted: boolean) => {
-      if (updatingId || !row.canChange) return;
-      const decision = granted ? 'granted' : 'declined';
-      setUpdatingId(row.id);
-      setRows((current) => current.map((item) => (item.id === row.id ? { ...item, decision } : item))); // 낙관적 업데이트
-      try {
-        await api.recordConsent(row.id, decision);
-        // 결정 시각은 서버가 정한다. 다시 받아 그린다.
-        await loadConsents().catch(() => undefined);
-        // 광고성 정보 수신 동의·거부는 처리 결과를 알린다(정보통신망법 제50조 제7항).
-        if (isMarketingConsent(row.type)) {
-          setNotice(marketingDecisionNotice([{ type: row.type, decision }], new Date()));
-        }
-      } catch (err) {
-        if (consentChangeFailureAction(err) === 'reload') {
-          // 보는 사이 새 판이 나왔다. 목록을 다시 받아 현재 판을 보여 준다.
-          await loadConsents().catch(() => undefined);
-          void alert({ title: t('settings.consentOutdatedTitle'), message: t('settings.consentOutdatedBody') });
-        } else {
-          setRows((current) => current.map((item) => (item.id === row.id ? { ...item, decision: row.decision } : item))); // 실패 시 롤백
-          void alert({
-            title: t('settings.changeFailTitle'),
-            message: err instanceof Error ? err.message : t('common.tryLater'),
-          });
-        }
-      } finally {
-        setUpdatingId(null);
+  const toggleConsent = async (row: ConsentSettingsRow, granted: boolean) => {
+    if (updatingId || !row.canChange) return;
+    const decision = granted ? 'granted' : 'declined';
+    const show = (value: ConsentSettingsRow['decision']) =>
+      setData((current) => current?.map((item) => item.id === row.id ? { ...item, decision: value } : item) ?? null);
+    setUpdatingId(row.id);
+    show(decision);
+    try {
+      await api.recordConsent(row.id, decision);
+      // 결정 시각은 서버에서 받는다. 다시 읽지 못하면 방금 고른 값을 남긴다.
+      await reload();
+      // 광고성 정보 수신 동의·거부는 처리 결과를 알린다(정보통신망법 제50조 제7항).
+      if (isMarketingConsent(row.type)) {
+        setNotice(marketingDecisionNotice([{ type: row.type, decision }], new Date()));
       }
-    },
-    [updatingId, loadConsents, alert],
-  );
+    } catch (err) {
+      if (consentChangeFailureAction(err) === 'reload') {
+        await reload();
+        void alert({ title: t('settings.consentOutdatedTitle'), message: t('settings.consentOutdatedBody') });
+      } else {
+        show(row.decision);
+        void alert({
+          title: t('settings.changeFailTitle'),
+          message: err instanceof Error ? err.message : t('common.tryLater'),
+        });
+      }
+    }
+    setUpdatingId(null);
+  };
 
-  // 필수를 먼저, 선택을 뒤에.
-  const ordered = [...rows.filter((row) => row.required), ...rows.filter((row) => !row.required)];
-
-  if (loadError) {
+  if (!rows && error) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <Screen header={null}>
         <Stack.Screen options={{ headerShown: false }} />
         <StatusScreen
           header={t('settings.consentHistory')}
           onBack={() => router.back()}
           title={t('settings.consentLoadFail')}
           body={t('settings.retryLater')}
-          primary={{ label: t('consent.reload'), onPress: () => void load() }}
+          primary={{ label: t('consent.reload'), onPress: () => void reload() }}
         />
-      </SafeAreaView>
+      </Screen>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <Screen title={t('settings.consentHistory')}>
       <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader title={t('settings.consentHistory')} left={<NavBackButton onPress={() => router.back()} />} />
-      {loading ? (
+      {!rows ? (
         <SkeletonRows count={6} avatar={false} card={false} />
       ) : (
         <ScrollView contentContainerStyle={styles.list}>
-          {ordered.map((row, i) => {
+          {rows.map((row, i) => {
             const open = !!expanded[row.id];
             const title = row.required ? row.title : `${row.title}${t('settings.optionalSuffix')}`;
             return (
@@ -164,12 +138,11 @@ export default function ConsentHistoryScreen() {
       )}
       {dialog}
       <MarketingNoticeDialog notice={notice} onClose={() => setNotice(null)} />
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   list: { paddingHorizontal: space.gutter, paddingBottom: space[6] },
   divider: { borderTopWidth: 1, borderTopColor: palette.border },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingVertical: space[3] },

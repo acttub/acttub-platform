@@ -20,6 +20,7 @@ function doc(overrides: Partial<ConsentEntryDocument> & Pick<ConsentEntryDocumen
     body: `# ${overrides.title}\n\n제1조 목적`,
     published_at: '2026-10-01T00:00:00+09:00',
     current_decision: null,
+    decided_at: null,
     ...overrides,
   };
 }
@@ -116,6 +117,29 @@ test('광고성 정보 수신에 동의하면 저장 뒤 처리 결과를 알린
   const [notice] = (showMarketingNotice as jest.Mock).mock.calls[0];
   expect(notice.title).toBe('광고성 정보 수신에 동의했어요');
   expect(notice.rows).toEqual([{ channel: '이메일', result: '수신 동의', granted: true }]);
+});
+
+test('필수부터 문서마다 보내고, 서버가 다시 확인한 뒤에만 광고성 동의 결과를 알린다', async () => {
+  mockAuth.consentEntry = decisionRequired([MAIL, PRIVACY, RETENTION, TERMS]);
+  let verify!: (value: ConsentEntryResponse) => void;
+  mockAuth.refreshConsentEntry.mockReturnValue(new Promise<ConsentEntryResponse>((resolve) => { verify = resolve; }));
+  recordConsent.mockResolvedValue(undefined);
+  await render(<ReconsentPopup visible />);
+  await fireEvent.press(row('광고성 정보 수신 동의 (이메일)'));
+  await fireEvent.press(row('서비스 이용약관'));
+  await fireEvent.press(row('개인정보 수집·이용 동의'));
+  await fireEvent.press(cta());
+  expect(recordConsent.mock.calls).toEqual([
+    ['d-privacy', 'granted'], ['d-terms', 'granted'], ['d-mail', 'granted'], ['d-retention', 'declined'],
+  ]);
+  expect(mockAuth.refreshConsentEntry).toHaveBeenCalledTimes(1);
+  expect(showMarketingNotice).not.toHaveBeenCalled();
+  await act(async () => verify(ALLOWED));
+  expect(showMarketingNotice).toHaveBeenCalledTimes(1);
+  expect(showMarketingNotice).toHaveBeenCalledWith(expect.objectContaining({
+    title: '광고성 정보 수신에 동의했어요',
+    rows: [{ channel: '이메일', result: '수신 동의', granted: true }],
+  }));
 });
 
 test('광고성 문서를 비워 두면 거절로 보내고 알림은 띄우지 않는다', async () => {

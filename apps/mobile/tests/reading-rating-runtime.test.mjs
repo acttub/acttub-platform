@@ -3,10 +3,11 @@ import { test } from 'node:test';
 
 import { memoryStorage, stubModules } from './helpers/stub-modules.mjs';
 
-const state = { storage: memoryStorage(), sent: [], fail: null };
+const state = { storage: memoryStorage(), sent: [], fail: null, user: null };
 globalThis.__readingRating = state;
 stubModules({
   '@react-native-async-storage/async-storage': 'export default globalThis.__readingRating.storage;',
+  '@/lib/token-store': 'export const getStoredUser = () => globalThis.__readingRating.user;',
   '@/lib/api': `const s = globalThis.__readingRating;
     export const api = { putReadingSessionRating: async (id, body) => { if (s.fail) throw s.fail; s.sent.push([id, body]); } };`,
 });

@@ -74,6 +74,23 @@ test('account.logout: 비행기 모드에서 로그아웃하면 지우지 못한
   assert.deepEqual(storedPendingDeletions(storage), []);
 });
 
+test('account.logout: 서버 삭제를 기다리다 앱이 꺼져도 다음 실행이 그 토큰을 지운다', async () => {
+  const storage = memoryStorage();
+  const server = fakeServer();
+  await createPushTokenLifecycle({ storage, api: server.api }).register('T1', 'ios');
+  // 응답이 오지 않는 사이 앱이 꺼진다.
+  let asked;
+  const sent = new Promise((resolve) => { asked = resolve; });
+  const dying = createPushTokenLifecycle({ storage, api: { ...server.api, unregister: () => { asked(); return new Promise(() => {}); } } });
+  void dying.detach();
+  await sent;
+
+  assert.equal(storedToken(storage), null);
+  assert.deepEqual(storedPendingDeletions(storage), ['T1']);
+  await createPushTokenLifecycle({ storage, api: server.api }).flushPending();
+  assert.equal(server.state.tokens.has('T1'), false);
+});
+
 test('account.notification: 다음 실행의 재시도도 실패하면 밀린 삭제를 그대로 두고 그다음 실행에 다시 보낸다', async () => {
   const storage = memoryStorage();
   const server = fakeServer();
@@ -90,7 +107,43 @@ test('account.notification: 다음 실행의 재시도도 실패하면 밀린 �
   assert.deepEqual(storedPendingDeletions(storage), []);
 });
 
-test('account.notification: 새 로그인으로 등록에 성공하면 밀린 삭제를 버려 새 회원의 등록을 지우지 않는다', async () => {
+test('account.notification: 새 로그인의 등록은 앞 회원의 밀린 삭제를 먼저 보낸 뒤에 한다', async () => {
+  const storage = memoryStorage();
+  const server = fakeServer();
+  const lifecycle = createPushTokenLifecycle({ storage, api: server.api });
+  await lifecycle.register('T1', 'ios');
+  server.state.online = false;
+  await lifecycle.detach();
+  server.state.online = true;
+  server.state.calls.length = 0;
+
+  await lifecycle.register('T1', 'ios');
+
+  assert.deepEqual(server.state.calls, ['DELETE T1', 'POST T1']);
+  assert.equal(server.state.tokens.has('T1'), true);
+});
+
+test('account.logout: 등록의 답을 못 받았어도 로그아웃하면 그 토큰을 지운다', async () => {
+  const storage = memoryStorage();
+  const server = fakeServer();
+  const lifecycle = createPushTokenLifecycle({
+    storage,
+    api: {
+      ...server.api,
+      register: async (...args) => {
+        await server.api.register(...args);
+        throw new TypeError('no response');
+      },
+    },
+  });
+  await assert.rejects(lifecycle.register('T1', 'ios'));
+  assert.equal(server.state.tokens.has('T1'), true);
+
+  await lifecycle.detach();
+  assert.equal(server.state.tokens.has('T1'), false);
+});
+
+test('account.notification: 새 로그인으로 등록에 성공하면 그때까지 보내지 못한 삭제는 버려 새 회원의 등록을 지우지 않는다', async () => {
   const storage = memoryStorage();
   const server = fakeServer();
   const lifecycle = createPushTokenLifecycle({ storage, api: server.api });
@@ -99,13 +152,15 @@ test('account.notification: 새 로그인으로 등록에 성공하면 밀린 �
   await lifecycle.detach();
   server.state.online = true;
 
-  // 다음 사람이 이 폰으로 로그인해 게이트를 통과했다. 같은 폰이라 토큰도 같다.
+  // 다음 사람이 이 폰으로 로그인해 게이트를 통과했다. 같은 폰이라 토큰도 같다. 등록에 앞서 보낸 삭제는 또 실패한다.
+  const { unregister } = server.api;
+  server.api.unregister = async () => { throw new TypeError('offline'); };
   await lifecycle.register('T1', 'ios');
+  server.api.unregister = unregister;
   assert.deepEqual(storedPendingDeletions(storage), []);
 
   await lifecycle.flushPending();
   assert.equal(server.state.tokens.has('T1'), true, '밀린 삭제가 새 등록을 지웠다');
-  assert.equal(server.state.calls.filter((call) => call === 'DELETE T1').length, 1);
 });
 
 test('account.notification: 등록에 실패하면 밀린 삭제는 남아 옛 계정의 토큰을 계속 지우려 한다', async () => {
@@ -119,7 +174,6 @@ test('account.notification: 등록에 실패하면 밀린 삭제는 남아 옛 �
   await assert.rejects(lifecycle.register('T1', 'ios'));
 
   assert.deepEqual(storedPendingDeletions(storage), ['T1']);
-  assert.equal(storedToken(storage), null);
 });
 
 test('account.notification: 앱을 열 때의 재시도와 새 등록이 겹쳐도 삭제가 등록 뒤에 도착하지 않는다', async () => {

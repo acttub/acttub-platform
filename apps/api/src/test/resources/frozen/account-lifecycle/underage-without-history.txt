@@ -1,6 +1,8 @@
 == 표 ==
-account_cleanup_operations: 1행 → 8행
+account_cleanup_operations: 1행 → 10행
   user_id=남: 1 → 1
+  + attempt_count=0, created_at=<now>, expires_at=<now+PT168H30M>, id=<새 id>, kind='object_delete', next_attempt_at=<now+PT30M>, payload_encrypted=<암호문: ["users/본인/profile/pending.jpg","users/본인/profile/photo.jpg"]>, updated_at=<now>
+  + attempt_count=0, created_at=<now>, expires_at=<now+PT169H>, id=<새 id>, kind='object_delete', next_attempt_at=<now+PT1H>, payload_encrypted=<암호문: ["users/본인/portfolio/1.jpg","users/본인/portfolio/pending.jpg"]>, updated_at=<now>
   + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='apple_revoke', last_error='ProviderUnavailable', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: apple-grant:본인>, updated_at=<now>
   + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='kakao_unlink', last_error='ProviderUnavailable', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: kakao-본인>, updated_at=<now>
   + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='naver_revoke', last_error='ProviderUnavailable', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: naver-refresh:본인>, updated_at=<now>
@@ -209,7 +211,7 @@ videos: 5행 → 5행
 == 문장 ==
   select user_identities, users
   select consent_documents
-  select user_consents, consent_documents
+  select consent_documents, user_consents
   select user_identities, user_profile_directions, users, user_profiles
 BEGIN
   select users for update
@@ -273,8 +275,10 @@ BEGIN
   update users
   select user_profiles for update
   insert account_cleanup_operations
+  insert account_cleanup_operations
   update user_profiles
   select portfolio_photos
+  insert account_cleanup_operations
   insert account_cleanup_operations
   delete portfolios
   delete guest_transfer_codes

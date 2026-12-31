@@ -4,13 +4,18 @@
  * 앱을 다시 열어도 큐가 남는다(AsyncStorage). 7일 지난 파일은 버린다. 같은 요청 id 의 재전송은 서버가 같은
  * 결과로 답한다(멱등). 404(대본·회차가 지워짐)·422(한도·구간 밖 줄)·403 은 다시 보내도 같아 버린다.
  *
- * 네이티브 모듈 없이 성립하도록 저장소·올리기·파일 삭제를 넣어 받는다.
+ * 녹음마다 넣은 계정(owner)을 적어 지금 로그인한 사람의 것만 올리고 센다 — 다른 사람이 남긴 녹음은 그 사람이 다시
+ * 로그인하거나 7일이 지날 때까지 둔다. owner 가 없는 옛 항목은 지금 사람의 것으로 본다.
  */
-import { ApiError, NetworkError, RequestAbortError } from '../api-request.ts';
-import type { DeviceStorage } from '../device-storage.ts';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { File } from 'expo-file-system';
+
+import { discardDeviceFiles } from '@/lib/account-files';
+import { api } from '@/lib/api';
+import { getStoredUser } from '@/lib/token-store';
 import { DAY_MS } from '../kst.ts';
-import { dropStale, storedList } from '../stored-queue.ts';
-import type { SessionRecording } from './types.ts';
+import { dropStale, sendStored, storedList } from '../stored-queue.ts';
+import { fileNameFor } from './recording-plan.ts';
 
 export const RECORDING_QUEUE_KEY = 'acttub.reading.recordingQueue';
 export const RECORDING_QUEUE_TTL_MS = 7 * DAY_MS;
@@ -26,80 +31,68 @@ export type QueuedRecording = {
   transcript: string | null;
   transcriptSource: 'stt' | 'none';
   createdAt: number;
+  owner?: string;
 };
 
-export type RecordingQueueDependencies = {
-  storage: DeviceStorage;
-  upload: (entry: QueuedRecording) => Promise<Pick<SessionRecording, 'id' | 'line_id' | 'attempt_no'> | unknown>;
-  /** 없는 파일이어도 던지지 않는다. */
-  deleteFile: (uri: string) => Promise<void>;
-  now?: () => number;
-  onUploaded?: (entry: QueuedRecording) => void;
-  onDropped?: (entry: QueuedRecording, reason: unknown) => void;
-};
+const listeners = new Set<(pending: number) => void>();
+const list = storedList<QueuedRecording>(AsyncStorage, RECORDING_QUEUE_KEY, () => void notify());
+const mine = (entry: QueuedRecording) => !entry.owner || entry.owner === getStoredUser()?.id;
+// 파일은 넣을 때 장부에 적었다. 지우면서 장부에서도 뺀다.
+const deleteFile = (uri: string) => discardDeviceFiles([uri]);
 
-export type FlushResult = { sent: number; dropped: number; failed: number };
-
-function isPermanent(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return false;
-  if (error instanceof NetworkError || error instanceof RequestAbortError) return false;
-  return error.status === 404 || error.status === 422 || error.status === 403 || error.status === 409;
+async function notify(): Promise<void> {
+  const pending = (await recordingQueue.pending()).length;
+  for (const fn of listeners) fn(pending);
 }
 
-export function createRecordingQueue(deps: RecordingQueueDependencies) {
-  const now = deps.now ?? Date.now;
-  let flushing: Promise<FlushResult> | null = null;
-  const { read, write } = storedList<QueuedRecording>(deps.storage, RECORDING_QUEUE_KEY);
+export function onRecordingQueueChange(fn: (pending: number) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 
-  async function runFlush(): Promise<FlushResult> {
-    const result: FlushResult = { sent: 0, dropped: 0, failed: 0 };
-    let list = await read();
-    // 7일 지난 파일은 버린다.
-    const { stale, fresh } = await dropStale(list, now() - RECORDING_QUEUE_TTL_MS, deps.deleteFile);
-    if (stale.length > 0) {
-      list = fresh;
-      result.dropped += stale.length;
-      await write(list);
-    }
-    while (list.length > 0) {
-      const entry = list[0];
-      try {
-        await deps.upload(entry);
-        result.sent += 1;
-        deps.onUploaded?.(entry);
-      } catch (error) {
-        if (!isPermanent(error)) {
-          // 오프라인·503 — 파일과 요청 id 를 들고 있다가 다음에 같은 id 로 다시 보낸다.
-          result.failed += list.length;
-          break;
-        }
-        result.dropped += 1;
-        deps.onDropped?.(entry, error);
-      }
-      await deps.deleteFile(entry.uri).catch(() => undefined);
-      list = list.slice(1);
-      await write(list);
-    }
-    return result;
+let flushing: ReturnType<typeof runFlush> | null = null;
+
+async function runFlush() {
+  const { stale } = await dropStale(await list.read(), Date.now() - RECORDING_QUEUE_TTL_MS, deleteFile);
+  if (stale.length > 0) {
+    const ids = new Set(stale.map((e) => e.requestId));
+    await list.change((entries) => entries.filter((e) => !ids.has(e.requestId)));
   }
-
-  return {
-    async enqueue(entry: QueuedRecording): Promise<void> {
-      const list = await read();
-      await write([...list.filter((e) => e.requestId !== entry.requestId), entry]);
-    },
-    /** 한 번에 하나씩만 돈다. 도는 중에 부르면 그 결과를 함께 기다린다. */
-    flush(): Promise<FlushResult> {
-      if (flushing) return flushing;
-      flushing = runFlush().finally(() => {
-        flushing = null;
-      });
-      return flushing;
-    },
-    pending(): Promise<QueuedRecording[]> {
-      return read();
-    },
-  };
+  const { sent, dropped, kept } = await sendStored(list, {
+    id: (entry) => entry.requestId,
+    mine,
+    send: (entry) =>
+      api.uploadReadingRecording(entry.sessionId, {
+        request_id: entry.requestId,
+        line_id: entry.lineId,
+        attempt_no: entry.attemptNo,
+        duration_ms: entry.durationMs,
+        transcript: entry.transcript,
+        transcript_source: entry.transcriptSource,
+        audio: { name: fileNameFor(entry.contentType), type: entry.contentType, bytes: () => new File(entry.uri).bytes() },
+      }),
+    onRemoved: (entry) => deleteFile(entry.uri).catch(() => undefined),
+  });
+  return { sent, dropped: dropped + stale.length, failed: kept };
 }
 
-export type RecordingQueue = ReturnType<typeof createRecordingQueue>;
+export const recordingQueue = {
+  async enqueue(entry: Omit<QueuedRecording, 'owner'>) {
+    const owner = getStoredUser()?.id;
+    await list.change((entries) => [...entries.filter((e) => e.requestId !== entry.requestId), { ...entry, ...(owner ? { owner } : {}) }]);
+  },
+  /** 한 번에 하나씩만 돈다. 도는 중에 부르면 그 결과를 함께 기다린다. */
+  flush() {
+    flushing ??= runFlush().finally(() => {
+      flushing = null;
+    });
+    return flushing;
+  },
+  /** 누구의 것이든 아직 못 올린 녹음 전부. 목록을 못 읽으면 던진다 — 빈 목록으로 알고 파일을 지우지 않게. */
+  all() {
+    return list.change((entries) => entries);
+  },
+  async pending() {
+    return (await list.read()).filter(mine);
+  },
+};

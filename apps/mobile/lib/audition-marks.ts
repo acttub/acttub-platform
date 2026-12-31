@@ -6,17 +6,12 @@ import { deviceStorage as storage } from './device-storage.ts';
  * (CI mobile 잡이 무설치 node --test 라 AsyncStorage 는 lazy require.)
  */
 
-const STARRED_KEY = 'acttub.auditions.starred';
-const SEEN_KEY = 'acttub.auditions.seen';
-
 /** 봤음은 계속 쌓이기만 하므로 최근 것만 남긴다. 공고는 마감 30일 뒤 서버에서 지워진다. */
 const SEEN_LIMIT = 500;
 
 export type AuditionMark = 'starred' | 'seen';
 
-function keyOf(mark: AuditionMark): string {
-  return mark === 'starred' ? STARRED_KEY : SEEN_KEY;
-}
+const keyOf = (mark: AuditionMark) => `acttub.auditions.${mark}`;
 
 export async function readAuditionMarks(mark: AuditionMark): Promise<Set<string>> {
   try {

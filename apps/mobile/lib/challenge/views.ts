@@ -1,3 +1,5 @@
+import { api } from '@/lib/api';
+import { newRequestId } from '../request-id.ts';
 import type { MyEntryCard } from './types.ts';
 import { translate } from '../i18n.ts';
 
@@ -20,21 +22,14 @@ export type ViewSignal = {
 };
 
 export function shouldCountView(signal: ViewSignal): boolean {
-  if (signal.alreadySent) return false;
-  if (signal.isOwn || signal.isRepeat) return false;
-  return signal.elapsedMs >= VIEW_THRESHOLD_MS;
+  return !signal.alreadySent && !signal.isOwn && !signal.isRepeat && signal.elapsedMs >= VIEW_THRESHOLD_MS;
 }
-
-export type ViewTrackerDeps = {
-  send: (entryId: string, eventId: string) => Promise<unknown>;
-  newEventId: () => string;
-};
 
 /**
  * 한 재생에 한 번만 사건을 보낸다. 다음 참여작으로 넘어가면(또는 같은 것을 다시 열면) 새 재생이다.
  * 보내기 실패는 삼킨다 — 조회수 때문에 재생을 막지 않는다.
  */
-export function createViewTracker(dependencies: ViewTrackerDeps) {
+export function createViewTracker() {
   const sent = new Set<string>();
 
   /** 재생이 진행될 때마다 부른다. 조건을 채우면 한 번만 보낸다. */
@@ -42,7 +37,7 @@ export function createViewTracker(dependencies: ViewTrackerDeps) {
     if (!shouldCountView({ ...signal, alreadySent: sent.has(entryId) })) return false;
     sent.add(entryId);
     try {
-      await dependencies.send(entryId, dependencies.newEventId());
+      await api.recordEntryView(entryId, newRequestId());
       return true;
     } catch {
       // 조회수 요청이 실패해도 재생은 된다.

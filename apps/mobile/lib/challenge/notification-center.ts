@@ -1,4 +1,5 @@
 import { translate } from '../i18n.ts';
+import { isPushObject, pushId } from '../push-open.ts';
 import type { NotificationGroup } from './types.ts';
 
 /**
@@ -13,6 +14,14 @@ import type { NotificationGroup } from './types.ts';
 /** 서버가 탈퇴한 행동자에게 붙이는 이름 — 이름처럼 쓰지 않는다. */
 const WITHDRAWN_NAME = '탈퇴한 사용자';
 
+// 익명 게시판은 이름이 오지 않는다. 이름이 없을 때와 여러 사람일 때의 번역 키를 한데 둔다.
+const ACTIVITY = {
+  entry_liked: { one: 'someoneLiked', many: 'liked', by: 'likedBy', byMany: 'likedByMany' },
+  entry_commented: { one: 'someoneCommented', many: 'commented', by: 'commentedBy', byMany: 'commentedByMany' },
+  post_commented: { one: 'someonePostCommented', many: 'postCommentedMany', by: 'postCommentedBy', byMany: 'postCommentedByMany' },
+  comment_replied: { one: 'someoneReplied', many: 'repliedMany', by: 'repliedBy', byMany: 'repliedByMany' },
+};
+
 /**
  * 묶음 한 줄의 문구 — 인스타처럼 누가 했는지 말한다(11/2 QA). 「윤서님이 좋아요를 눌렀어요」,
  * 여러 명이면 「윤서님 외 2명이…」. 이름을 모르거나 탈퇴한 사람이면 「누군가」·「N명이」로 쓴다.
@@ -21,43 +30,15 @@ const WITHDRAWN_NAME = '탈퇴한 사용자';
 export function groupLabel(
   group: Pick<NotificationGroup, 'kind' | 'actor_count' | 'actor_name'> & { comment_excerpt?: string | null },
 ): string {
+  if (!Object.hasOwn(ACTIVITY, group.kind)) return translate('notifications.challengeEnded');
+  const words = ACTIVITY[group.kind as keyof typeof ACTIVITY];
   const count = Math.max(1, group.actor_count);
   const name = group.actor_name?.trim();
-  const named = !!name && name !== WITHDRAWN_NAME;
-  const others = count - 1;
-  switch (group.kind) {
-    case 'entry_liked':
-      if (!named) return others > 0 ? translate('notifications.liked', { count }) : translate('notifications.someoneLiked');
-      return others > 0 ? translate('notifications.likedByMany', { name, count: others }) : translate('notifications.likedBy', { name });
-    case 'entry_commented': {
-      let head: string;
-      if (!named) head = others > 0 ? translate('notifications.commented', { count }) : translate('notifications.someoneCommented');
-      else head = others > 0 ? translate('notifications.commentedByMany', { name, count: others }) : translate('notifications.commentedBy', { name });
-      const excerpt = group.comment_excerpt?.trim();
-      return excerpt ? `${head}: ${excerpt}` : head;
-    }
-    case 'post_commented':
-    case 'comment_replied': {
-      // 익명으로 쓴 사람은 서버가 이름을 주지 않는다 — 「누군가」로만 말한다. 푸시와 같은 문구다.
-      const reply = group.kind === 'comment_replied';
-      let head: string;
-      if (!named) {
-        head = others > 0
-          ? translate(reply ? 'notifications.repliedMany' : 'notifications.postCommentedMany', { count })
-          : translate(reply ? 'notifications.someoneReplied' : 'notifications.someonePostCommented');
-      } else {
-        head = others > 0
-          ? translate(reply ? 'notifications.repliedByMany' : 'notifications.postCommentedByMany', { name, count: others })
-          : translate(reply ? 'notifications.repliedBy' : 'notifications.postCommentedBy', { name });
-      }
-      const excerpt = group.comment_excerpt?.trim();
-      return excerpt ? `${head}: ${excerpt}` : head;
-    }
-    case 'challenge_ended':
-      return translate('notifications.challengeEnded');
-    default:
-      return translate('notifications.challengeEnded');
-  }
+  const named = name && name !== WITHDRAWN_NAME;
+  const key = named ? (count > 1 ? words.byMany : words.by) : (count > 1 ? words.many : words.one);
+  const head = translate(`notifications.${key}`, { name: named ? name : '', count: named ? count - 1 : count });
+  const excerpt = group.kind !== 'entry_liked' && group.comment_excerpt?.trim();
+  return excerpt ? `${head}: ${excerpt}` : head;
 }
 
 /**
@@ -81,17 +62,12 @@ export type NotificationTarget =
   | { kind: 'entry'; challengeId: string; entryId: string }
   | { kind: 'challenge'; challengeId: string }
   | { kind: 'post'; postId: string; commentId: string | null }
-  | { kind: 'home' }
   | { kind: 'unavailable'; hidden?: true; post?: true };
 
 /**
- * 묶음을 눌렀을 때 갈 곳. 대상이 보이지 않으면 안내만 한다. 없앤 AI 리포트 알림(옛 알림이 남아 있을 수 있다)은
- * 그 챌린지 화면으로, 챌린지를 모르면 홈으로 보낸다(SOMA-820).
+ * 묶음을 눌렀을 때 갈 곳. 대상이 보이지 않으면 안내만 한다.
  */
 export function targetOf(group: NotificationGroup): NotificationTarget {
-  if (group.kind === 'entry_ai_report_ready') {
-    return group.challenge_id ? { kind: 'challenge', challengeId: group.challenge_id } : { kind: 'home' };
-  }
   if (group.kind === 'post_commented' || group.kind === 'comment_replied') {
     // 삭제·숨김·차단으로 볼 수 없으면 서버가 target_available=false 를 준다 — 내용 없이 안내만 한다.
     return group.target_available && group.post_id
@@ -147,11 +123,10 @@ export type ChallengePushTarget = { groupKey: string } | { notificationId: strin
  * 푸시를 눌렀을 때 — 잠금 화면 문구에는 이름·본문이 없고 알림 식별자만 있다. 그 식별자로
  * 알림함을 열어 대상으로 간다.
  */
-export function challengePushTarget(data: unknown): ChallengePushTarget | null {
-  if (data === null || typeof data !== 'object') return null;
-  const payload = data as { kind?: unknown; type?: unknown; group_key?: unknown; notification_id?: unknown };
-  const kind = typeof payload.kind === 'string' ? payload.kind : payload.type;
-  if (kind !== 'challenge_notification') return null;
+export function challengePushTarget(payload: unknown): ChallengePushTarget | null {
+  if (!isPushObject(payload)) return null;
+  // 서버는 type 에 challenge_notification 을, kind 에 사건 종류(entry_liked 등)를 싣는다.
+  if (payload.type !== 'challenge_notification' && payload.kind !== 'challenge_notification') return null;
   if (typeof payload.group_key === 'string' && payload.group_key) return { groupKey: payload.group_key };
   if (typeof payload.notification_id === 'string' && payload.notification_id) {
     return { notificationId: payload.notification_id };
@@ -159,18 +134,15 @@ export function challengePushTarget(data: unknown): ChallengePushTarget | null {
   return null;
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * 하루 조회 요약 푸시(SOMA-958, kind=entry_views_daily)를 눌렀을 때 열 화면 — 그날 가장 많은 사람이 본 참여작.
  * /entry/{id} 가 노출 조건을 다시 확인하고 그 참여작부터 피드를 연다. 참여작이 없으면 챌린지 탭이다. 다른 푸시는 null.
  */
-export function viewDigestTarget(data: unknown): string | null {
-  if (data === null || typeof data !== 'object') return null;
-  const payload = data as { kind?: unknown; type?: unknown; entry_id?: unknown };
+export function viewDigestTarget(payload: unknown): string | null {
+  if (!isPushObject(payload)) return null;
   const kind = typeof payload.kind === 'string' ? payload.kind : payload.type;
   if (kind !== 'entry_views_daily') return null;
-  const entry = typeof payload.entry_id === 'string' && UUID_RE.test(payload.entry_id) ? payload.entry_id : null;
+  const entry = pushId(payload.entry_id);
   return entry ? '/entry/' + encodeURIComponent(entry) : '/challenges';
 }
 
@@ -178,12 +150,11 @@ export function viewDigestTarget(data: unknown): string | null {
  * 게시판 댓글·답글 푸시(SOMA-1304)를 눌렀을 때 열 화면 — 그 글을 열고 새 댓글로 간다. 글·댓글이 지워졌거나 가려졌으면 글 화면이 그렇게
  * 알린다(내용은 서버가 주지 않는다). 챌린지 푸시와 같은 type 으로 오므로 kind 로 가른다. 다른 푸시는 null.
  */
-export function communityPushPath(data: unknown): string | null {
-  if (data === null || typeof data !== 'object') return null;
-  const payload = data as { kind?: unknown; post_id?: unknown; community_comment_id?: unknown };
+export function communityPushPath(payload: unknown): string | null {
+  if (!isPushObject(payload)) return null;
   if (payload.kind !== 'post_commented' && payload.kind !== 'comment_replied') return null;
-  if (typeof payload.post_id !== 'string' || !UUID_RE.test(payload.post_id)) return null;
-  const comment =
-    typeof payload.community_comment_id === 'string' && UUID_RE.test(payload.community_comment_id) ? payload.community_comment_id : null;
-  return `/community-post?id=${encodeURIComponent(payload.post_id)}${comment ? `&commentId=${encodeURIComponent(comment)}` : ''}`;
+  const post = pushId(payload.post_id);
+  if (!post) return null;
+  const comment = pushId(payload.community_comment_id);
+  return `/community-post?id=${encodeURIComponent(post)}${comment ? `&commentId=${encodeURIComponent(comment)}` : ''}`;
 }

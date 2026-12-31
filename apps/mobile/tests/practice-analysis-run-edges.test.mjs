@@ -63,29 +63,27 @@ test('practice.analyze: 회차가 닫혔는데 작업 사유가 없으면 회차
   assert.deepEqual(await run({ stage: 'closed', job: null, analysis_status: null, close_reason: 'account_deactivated' }), {
     kind: 'failed',
     reason: 'account_deactivated',
-    retriable: false,
   });
   assert.deepEqual(await run({ stage: 'closed', job: null, analysis_status: null, close_reason: null }), {
     kind: 'failed',
     reason: null,
-    retriable: true,
   });
 });
 
-test('practice.analyze: 간격을 주지 않으면 4초마다 읽는다', async () => {
+test('practice.analyze: 조회가 실패한 뒤에는 4초를 기다리고, 분석 중인 것을 본 뒤에만 짧게 묻는다', async () => {
   const waits = [];
-  const statuses = [analyzing, ready];
+  const statuses = [Promise.reject(new Error('끊김')), analyzing, ready];
   const outcome = await watchAnalysis('p-5', new AbortController().signal, {
     getStatus: async () => statuses.shift(),
     delay: async (ms) => { waits.push(ms); },
   });
   assert.deepEqual(outcome, { kind: 'ready', analysis: 'complete' });
-  assert.deepEqual(waits, [4_000]);
+  assert.deepEqual(waits, [4_000, 300]);
 });
 
 test('practice.analyze: 실패 사유마다 사람 말로 알린다', () => {
   assert.deepEqual(
-    ['timeout', 'parse', 'unsupported', 'cancelled', 'account_deactivated', 'gpu_lost', null].map(analysisFailureMessage),
+    ['gemini_timeout', 'gemini_parse_error', 'unsupported_media', 'cancelled', 'account_deactivated', 'max_attempts', null].map(analysisFailureMessage),
     [
       '분석 시간이 초과됐어요. 영상을 더 짧게 잘라서 다시 시도해 주세요.',
       '분석 결과를 정리하지 못했어요. 다시 시도해 주세요.',

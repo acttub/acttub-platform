@@ -5,6 +5,10 @@ export function init(options) {
   sentryCalls.push(["init", options]);
 }
 
+export function captureException(...args) {
+  sentryCalls.push(["captureException", args]);
+}
+
 export function captureRequestError(...args) {
   sentryCalls.push(["captureRequestError", args]);
 }

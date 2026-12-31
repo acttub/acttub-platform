@@ -21,19 +21,12 @@ test('안드로이드 릴리스 빌드는 R8·리소스 축소를 켜고 onnxrun
   assert.match(props.android.extraProguardRules, /-keep class ai\.onnxruntime\.\*\* \{ \*; \}/);
 });
 
-test('expo-audio 의 포그라운드 서비스는 빼고, 안드로이드 리딩 서비스는 재생(mediaPlayback)만 쓴다', () => {
+// 리딩은 배경에서 재생하지 않는다(11/3 사용자 결정). expo-audio 플러그인은 따로 끄지 않으면 재생용 포그라운드 서비스와 권한, iOS 의
+// 배경 오디오 선언을 넣는다 — 남으면 Play 포그라운드 서비스 선언(사용 장면 동영상 필수) 대상이 된다.
+test('expo-audio 의 배경 재생을 끄고 포그라운드 서비스 권한을 막는다', () => {
   const appJson = JSON.parse(readFileSync(path.join(appRoot, 'app.json'), 'utf8'));
-  const plugins = appJson.expo.plugins.map((p) => (Array.isArray(p) ? p[0] : p));
-  assert.ok(plugins.includes('./plugins/with-remove-audio-foreground-service.js'));
-  const plugin = readFileSync(path.join(appRoot, 'plugins/with-remove-audio-foreground-service.js'), 'utf8');
-  assert.match(plugin, /expo\.modules\.audio\.service\.AudioControlsService/);
-  assert.match(plugin, /expo\.modules\.audio\.service\.AudioRecordingService/);
-  assert.match(plugin, /'tools:node': 'remove'/);
-  // 1.1.1 출시 전(11/3 사용자 결정): 리딩 백그라운드 재생을 iOS·안드로이드 모두 뺀다. 안드로이드 리딩 모듈(재생 포그라운드
-  // 서비스·Live Update 알림 권한)을 연결하지 않고 재생 서비스 권한도 막는다 — Play 포그라운드 서비스 선언(사용 장면 동영상 필수) 대상이 안 생긴다.
-  const moduleConfig = JSON.parse(readFileSync(path.join(appRoot, 'modules/reading-live/expo-module.config.json'), 'utf8'));
-  assert.deepEqual(moduleConfig.platforms, ['apple']);
-  assert.equal(moduleConfig.android, undefined);
+  const [, audio] = appJson.expo.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-audio');
+  assert.equal(audio.enableBackgroundPlayback, false);
   const blocked = appJson.expo.android.blockedPermissions;
   assert.ok(blocked.includes('android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK'));
   assert.ok(blocked.includes('android.permission.FOREGROUND_SERVICE_MICROPHONE'));

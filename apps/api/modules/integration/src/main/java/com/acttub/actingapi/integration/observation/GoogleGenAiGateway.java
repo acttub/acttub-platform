@@ -12,13 +12,7 @@ import com.google.genai.types.GenerateContentResponse;
 import com.google.genai.types.GetFileConfig;
 import com.google.genai.types.UploadFileConfig;
 
-final class GoogleGenAiGateway implements GeminiGateway {
-
-    private final Client client;
-
-    GoogleGenAiGateway(Client client) {
-        this.client = client;
-    }
+record GoogleGenAiGateway(Client client) implements GeminiGateway {
 
     @Override
     public GeminiFile upload(Path path, String mimeType) {

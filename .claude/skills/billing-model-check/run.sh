@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# 웹 토스 결제 모델(WebBilling.tla)을 시나리오마다, 성질마다 TLC 로 검사하고 expected.tsv 와 견준다.
+# 웹 토스 결제 모델(WebBilling.tla)을 시나리오마다 TLC 로 검사하고 expected.tsv 와 견준다.
 #
 #   .claude/skills/billing-model-check/run.sh                 # 모든 시나리오
 #   .claude/skills/billing-model-check/run.sh renewal_cancel  # 고른 시나리오만
 #   .claude/skills/billing-model-check/run.sh --sync [커밋]    # SKILL.md 「덮는 코드」를 그 커밋(기본 HEAD)의 내용으로 맞춘다
 #
 # 끝 코드: 0 모든 결과가 expected.tsv 와 같다, 1 다른 결과가 있다, 2 도구·모델 오류(범위 초과 포함).
-# TLC 출력은 OUT(기본: 새 임시 폴더)의 <시나리오>-<성질>.out 에 남는다. 위반 경로는 그 파일에 있다.
+# TLC 출력은 OUT(기본: 새 임시 폴더)의 <시나리오>.out 에 남는다. 어긋난 시나리오의 위반 경로는 <시나리오>-<성질>.out 에 있다.
+# JOBS(기본 4)는 나란히 돌릴 시나리오 수, THREADS(기본 2)는 시나리오 하나가 쓸 스레드 수다.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,7 +15,7 @@ REPO="$(git -C "$HERE" rev-parse --show-toplevel)"
 TLA_VERSION="1.7.4"
 TLA_SHA256="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
 JAR="${TLA2TOOLS_JAR:-$HOME/.cache/tla/tla2tools-$TLA_VERSION.jar}"
-CHECKS=(NoDoubleCharge LedgerMatchesToss PaidIsServedOrRefunded PaidProKept PeriodOnlyMovesWhenPaid)
+CHECKS=(NoDoubleCharge LedgerMatchesToss PaidIsServedOrRefunded PaidProKept PeriodOnlyMovesWhenPaid StoreKept NoRenewalAfterRefund)
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
@@ -87,30 +88,78 @@ fi
 
 expected_of() { awk -F'\t' -v s="$1" -v c="$2" '$1==s && $2==c {print $3}' "$HERE/expected.tsv"; }
 
+# 스토어 구독과 환불의 성질은 그 일이 일어나는 시나리오에서만 본다.
+checks_of() {
+  local check
+  for check in "${CHECKS[@]}"; do
+    case "$check" in
+      StoreKept) grep -q "CanStore = TRUE" "$HERE/scenarios/$1.cfg" || continue ;;
+      NoRenewalAfterRefund) grep -q "CanRefund = TRUE" "$HERE/scenarios/$1.cfg" || continue ;;
+    esac
+    echo "$check"
+  done
+}
+
+# tlc <시나리오> <출력 이름> <성질…> — 준 성질을 한 번의 탐색에서 모두 본다.
+tlc() {
+  local sc="$1" name="$2" check cfg="$OUT/$2.cfg"; shift 2
+  cp "$HERE/scenarios/$sc.cfg" "$cfg"
+  echo "INVARIANT TypeOK" >>"$cfg"
+  for check in "$@"; do
+    case "$check" in
+      PeriodOnlyMovesWhenPaid | StoreKept | NoRenewalAfterRefund) echo "PROPERTY $check" >>"$cfg" ;;
+      *) echo "INVARIANT $check" >>"$cfg" ;;
+    esac
+  done
+  (cd "$OUT" && java -XX:+UseParallelGC -XX:ParallelGCThreads=2 -Xmx3g -cp "$JAR" tlc2.TLC -workers "$THREADS" -difftrace \
+    -metadir "$OUT/meta/$name" -config "$cfg" WebBilling.tla) >"$OUT/$name.out" 2>&1 || true
+  rm -rf "$OUT/meta/$name"  # TLC 의 상태 저장소(시나리오 하나에 수백 MB). 위반 경로는 .out 에 있다.
+}
+held() { grep -q "Model checking completed. No error has been found." "$OUT/$1.out"; }
+states_of() { sed -n 's/.* \([0-9]*\) distinct states found.*/\1/p' "$OUT/$1.out" | tail -1; }
+
+# 시나리오 하나. 모든 성질을 한 번에 보고, 하나라도 어긋나면(TLC 는 첫 위반에서 멈춘다) 성질마다 따로 돌려 가른다.
+scenario() {
+  local sc="$1" check log result want mark checks=()
+  while read -r check; do checks+=("$check"); done < <(checks_of "$sc")
+  tlc "$sc" "$sc" "${checks[@]}"
+  for check in "${checks[@]}"; do
+    log="$sc"
+    if held "$sc"; then result=holds
+    else
+      log="$sc-$check"
+      tlc "$sc" "$log" "$check"
+      if held "$log"; then result=holds
+      elif grep -q "Invariant TypeOK is violated" "$OUT/$log.out"; then result=error
+      elif grep -qE "Invariant $check is violated|Action property $check is violated|Temporal properties were violated" "$OUT/$log.out"; then result=violated
+      else result=error; fi
+    fi
+    want="$(expected_of "$sc" "$check")"
+    mark=""
+    if [[ "$result" == error ]]; then mark="  <- 모델 오류: $OUT/$log.out"
+    elif [[ "$result" != "$want" ]]; then mark="  <- 기록과 다름"; fi
+    printf '%-22s %-24s %-9s %-9s %s%s\n' "$sc" "$check" "$result" "${want:-없음}" "$(states_of "$log")" "$mark"
+  done >"$OUT/$sc.rows"
+}
+
+# 시나리오 JOBS 개를 나란히, 하나에 스레드 THREADS 개로 돌린다. 끝난 자리는 다음 시나리오가 바로 쓴다.
+JOBS="${JOBS:-4}" THREADS="${THREADS:-2}"
+rm -f "$OUT"/*.rows
+for sc in "${scenarios[@]}"; do
+  [[ -f "$HERE/scenarios/$sc.cfg" ]] || { echo "시나리오 없음: $sc" >&2; exit 2; }
+done
+export HERE OUT JAR THREADS CHECK_LIST="${CHECKS[*]}"
+export -f expected_of checks_of tlc held states_of scenario
+printf '%s\n' "${scenarios[@]}" | xargs -P "$JOBS" -I{} bash -c 'set -uo pipefail; read -ra CHECKS <<<"$CHECK_LIST"; scenario "$1"' _ {}
+
 status=0
 printf '%-22s %-24s %-9s %-9s %s\n' "시나리오" "성질" "결과" "기록" "상태 수"
 for sc in "${scenarios[@]}"; do
-  [[ -f "$HERE/scenarios/$sc.cfg" ]] || { echo "시나리오 없음: $sc" >&2; exit 2; }
-  for check in "${CHECKS[@]}"; do
-    cfg="$OUT/$sc-$check.cfg"
-    cp "$HERE/scenarios/$sc.cfg" "$cfg"
-    echo "INVARIANT TypeOK" >>"$cfg"
-    if [[ "$check" == PeriodOnlyMovesWhenPaid ]]; then echo "PROPERTY $check" >>"$cfg"; else echo "INVARIANT $check" >>"$cfg"; fi
-    log="$OUT/$sc-$check.out"
-    (cd "$OUT" && java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers auto -difftrace \
-      -metadir "$OUT/meta/$sc-$check" -config "$cfg" WebBilling.tla) >"$log" 2>&1 || true
-    rm -rf "$OUT/meta/$sc-$check"  # TLC 의 상태 저장소(시나리오 하나에 수백 MB). 위반 경로는 $log 에 있다.
-    if grep -q "Model checking completed. No error has been found." "$log"; then result=holds
-    elif grep -q "Invariant TypeOK is violated" "$log"; then result=error
-    elif grep -qE "Invariant $check is violated|Action property $check is violated|Temporal properties were violated" "$log"; then result=violated
-    else result=error; fi
-    states="$(sed -n 's/.* \([0-9]*\) distinct states found.*/\1/p' "$log" | tail -1)"
-    want="$(expected_of "$sc" "$check")"
-    mark=""
-    if [[ "$result" == error ]]; then mark="  <- 모델 오류: $log"; status=2
-    elif [[ "$result" != "$want" ]]; then mark="  <- 기록과 다름"; [[ $status -eq 0 ]] && status=1; fi
-    printf '%-22s %-24s %-9s %-9s %s%s\n' "$sc" "$check" "$result" "${want:-없음}" "${states:-?}" "$mark"
-  done
+  want_rows="$(checks_of "$sc" | wc -l)"
+  [[ -f "$OUT/$sc.rows" && "$(wc -l <"$OUT/$sc.rows")" -eq "$want_rows" ]] || { echo "$sc: 결과가 모자란다" >&2; status=2; }
+  cat "$OUT/$sc.rows" || true
+  if grep -q "모델 오류" "$OUT/$sc.rows"; then status=2
+  elif grep -q "기록과 다름" "$OUT/$sc.rows" && [[ $status -eq 0 ]]; then status=1; fi
 done
 echo
 echo "TLC 출력: $OUT"

@@ -16,10 +16,15 @@ const nextConfig: NextConfig = {
   // 런타임 이미지에 필요한 의존성만 담는 자립 실행 번들(.next/standalone).
   // `next dev`에는 영향이 없다 — `next build`에서만 쓰인다.
   output: "standalone",
+  // 앱과 함께 쓰는 규칙(packages/shared)은 타입스크립트 원본 그대로라 웹이 함께 변환한다.
+  transpilePackages: ["@acttub/shared"],
   // 이미지 최적화를 쓰지 않는다. 그럼에도 standalone 산출물에는 sharp의 플랫폼
   // 전용 바이너리가 딸려온다(Next의 의존성 트레이싱이 무조건 포함시킨다).
   // Dockerfile은 빌드·런타임을 같은 리눅스로 맞춰 해당 바이너리도 함께 복사한다.
   images: { unoptimized: true },
+  // 띄운 뒤에 만든 화면은 메모리에만 둔다(기본 50MB, 넘치면 오래된 것부터 버린다). 디스크에 쓰면 주소를 지어내 열 때마다
+  // 「없는 페이지」 파일이 쌓이고 지워지지 않는다(/blog/<글>, /go/<기기>/<자리>). 빌드 때 만든 화면은 그대로 디스크에서 읽는다.
+  experimental: { isrFlushToDisk: false },
   // 켜 두면 `next dev` 가 에이전트를 감지할 때마다 AGENTS.md(= CLAUDE.md 링크)에 안내 덩어리를 붙인다. 지침은 저장소가 정한다.
   agentRules: false,
   // 참여작 공유 페이지(/e/<id>, challenge.share)는 메신저 미리보기 때문에 요청마다 서버에서 렌더하고, 그때
@@ -36,9 +41,6 @@ const nextConfig: NextConfig = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
-  // rewrites 프록시가 API 응답을 기다리는 시간(배포의 `/v2`는 Next를 거치지 않아 로컬 개발에만 걸린다). Next 기본값
-  // 30초는 30초를 넘는 코치 답을 500으로 끊는다. 60초는 사용자 결정이다.
-  experimental: { proxyTimeout: 60_000 },
   async rewrites() {
     return [
       { source: "/v2/:path*", destination: `${apiOrigin}/v2/:path*` },
@@ -59,10 +61,21 @@ const nextConfig: NextConfig = {
       ...["/reading", "/reading/:path*", "/practice", "/practice/:path*", "/home", "/library", "/library/:path*", "/memory"].map(
         (source) => ({ source, destination: "/app", permanent: true as const }),
       ),
+      // 없앤 웹 체험 화면의 설치 링크. 그 자리 이름은 더 세지 않는다.
+      { source: "/go/:os/:surface(trial_bar|trial_done)/:source*", destination: "/app", permanent: true },
     ];
   },
   async headers() {
     return [
+      {
+        // 다른 사이트가 우리 화면을 자기 화면 속에 넣지 못하게 한다. 토스 카드 등록 창은 우리 화면 위에 뜨지만, 끝나면
+        // 우리 창 전체를 옮기므로 걸리지 않는다. nosniff 는 응답을 적힌 종류로만 읽게 한다.
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
       {
         source: "/fonts/pretendard/:path*",
         headers: [

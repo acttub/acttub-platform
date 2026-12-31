@@ -2,10 +2,13 @@ import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BackHandler, type ImageRequireSource, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
+import { BackHandler, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PRACTICE_STEPS, type PracticeStepKey } from '@/components/practice/practice-steps';
+import { ddayTone } from '@/components/announcement-styles';
 import { AdSlot } from '@/components/ad-slot';
+import { dropKept } from '@/lib/kept-reads';
 import { AD_SIZES, AD_SLOTS } from '@/lib/ads';
 import { BandGradient } from '@/components/ui/band-gradient';
 import { TextButton } from '@/components/ui/buttons';
@@ -17,19 +20,18 @@ import { MascotBubble } from '@/components/ui/mascot-bubble';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import { logEvent } from '@/lib/analytics';
 import { boardFailure, type CommunityPost } from '@/lib/community';
 import { seedCommunityPost } from '@/lib/community-post-seed';
 import { HOME_BOARD_PAGE } from '@/lib/home-board';
-import { buildRecentActivity, withPracticeCounts } from '@/lib/practice-activity';
+import { buildRecentActivity, practiceTotal, withPracticeCounts } from '@/lib/practice-activity';
 import { practiceDayTotal, practiceStreak } from '@/lib/practice/groups';
-import type { PracticeGroup } from '@/lib/practice/types';
-import { rememberPracticeDays, serverPracticeDayRecords, sessionPracticeDays, subscribeSessionPracticeDays } from '@/lib/practice-days';
-import { countedPractices, type CountedPractice } from '@/lib/practice/counted';
+import { sessionPracticeDays, subscribeSessionPracticeDays } from '@/lib/practice-days';
 import { skipsHomeGuide } from '@/lib/returning-account';
 import { hasSeenSpotlight, hasSeenTutorial, markSpotlightSeen, markTutorialSeen } from '@/lib/guide-state';
-import { kstDate } from '@/lib/auditions';
-import { upcomingNotices, type AdmissionsResponse } from '@/lib/admissions';
+import { kstDayKey } from '@/lib/kst';
+import { groupByUniversity, upcomingNotices } from '@/lib/admissions';
 import { isKorean, translate as t } from '@/lib/i18n';
 import {
   firstTimeStateFrom,
@@ -39,11 +41,9 @@ import {
   shouldRememberGraduation,
   subscribeFirstTimeState,
 } from '@/lib/practice/first-time';
-import { readSplitJobs } from '@/lib/reading/split-jobs';
 import { rememberSkeletonHints, useSkeletonHints } from '@/lib/skeleton-hint';
-import { currentFirstUseOwner, firstUseDone, graduatedInMemory, hasGraduatedFirstUse, markFirstUseGraduated, type FirstUseDone } from '@/lib/practice/first-use-graduation';
+import { firstUseDone, graduatedInMemory, hasGraduatedFirstUse, markFirstUseGraduated, type FirstUseDone } from '@/lib/practice/first-use-graduation';
 import { firstDoneStep } from '@/lib/guide-spotlight';
-import type { ScriptCard } from '@/lib/reading/types';
 import { SpotlightGuide } from '@/components/spotlight-guide';
 import { StreakCelebrationScreen } from '@/components/streak-celebration-screen';
 import { AnnouncementPoster } from '@/components/announcement-poster';
@@ -53,63 +53,36 @@ import { HomeUploadCard } from '@/components/home-upload-card';
 import { WeekPracticeCard } from '@/components/week-practice-card';
 import { HomePlanBadge } from '@/components/home-plan-badge';
 import { useBillingMe } from '@/hooks/use-billing-me';
+import { useLoad } from '@/hooks/use-load';
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
+import { useFocusLoad } from '@/hooks/use-focus-load';
+import { useHomeRecords } from '@/hooks/use-home-records';
 import { homePlan, settingsTarget } from '@/lib/billing';
 import { useWaitingUpload } from '@/hooks/use-waiting-upload';
 import { useAuth } from '@/lib/auth';
 import { showsHomeAdmissions } from '@/lib/home-sections';
 import { markHomeReady } from '@/lib/launch-splash';
 import { INSTAGRAM_HANDLE, INSTAGRAM_PROFILE_URL, SUPPORT_EMAIL } from '@/lib/contact-channels';
-import { readHomeSnapshot, writeHomeSnapshot } from '@/lib/home-snapshot';
+import { nextHomeOverlay, type HomeGuide } from '@/lib/home-overlay';
+import { readHomeBoard, writeHomeBoard } from '@/lib/home-snapshot';
+import { readGeneration } from '@/lib/last-reads';
 import { SkeletonBlock, SkeletonGroup, SkeletonLine } from '@/components/ui/skeleton';
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
 import {
   readLastSeenStreak,
   celebrationDots,
   streakCelebrationStep,
-  kstToday,
   readLastSeenStreakDay,
   writeLastSeenStreak,
 } from '@/lib/streak-celebration';
 
-/**
- * 첫 홈의 세 행동(SOMA-1292) — 연습 탭 맨 위 단계 칸(components/practice/practice-steps)과 같은 이름·그림·순서·한 줄 설명.
- * 누르면 「다음」 없이 바로 그 기능을 연다(연습 탭에서 같은 기능을 다시 고르게 하지 않는다).
- */
-type FirstStep = 'read' | 'shoot' | 'coach';
-const FIRST_STEPS: { key: FirstStep; title: string; sub: string; art: ImageRequireSource }[] = [
-  { key: 'read', title: 'practiceTab.stepRead', sub: 'practiceTab.stepReadSub', art: MASCOT.reading },
-  { key: 'shoot', title: 'practiceTab.stepShoot', sub: 'practiceTab.stepShootSub', art: MASCOT.slate },
-  { key: 'coach', title: 'practiceTab.stepCoach', sub: 'practiceTab.stepCoachSub', art: MASCOT.coach },
-];
-
 /** 안드로이드 뒤로가기를 이 시간 안에 한 번 더 누르면 앱을 닫는다. */
 const EXIT_BACK_WINDOW_MS = 2000;
 
-/** 홈이 리딩 회차를 읽을 대본 — 최근 14일 안에 연습한 것만(연속일·주간 원에 쓰는 만큼). */
-const READING_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
-function recentlyPracticedScripts(scripts: readonly ScriptCard[], now = Date.now()): ScriptCard[] {
-  return scripts.filter((s) => {
-    const at = Date.parse(s.last_practiced_at ?? '');
-    return Number.isFinite(at) && now - at <= READING_LOOKBACK_MS;
-  });
-}
-
-/** 첫 사용자인지 따질 때만 더 보는 대본 — 14일보다 전에 읽은 것, 최근에 읽은 순으로 몇 개만(11/2). */
-const OLDER_READING_CHECK_LIMIT = 10;
-function olderPracticedScripts(scripts: readonly ScriptCard[], now = Date.now()): ScriptCard[] {
-  return scripts
-    .filter((s) => {
-      const at = Date.parse(s.last_practiced_at ?? '');
-      return Number.isFinite(at) && now - at > READING_LOOKBACK_MS;
-    })
-    .sort((a, b) => Date.parse(b.last_practiced_at ?? '') - Date.parse(a.last_practiced_at ?? ''))
-    .slice(0, OLDER_READING_CHECK_LIMIT);
-}
-
 /**
  * A1. 홈(pen 일반 홈 BTT6at·SSeGm·gVzpd, 첫 사용자 홈 bHxn1I, SOMA-748).
- * 첫 연습 전이면 인사·소개 말풍선과 「뭐부터 해 볼까요?」 선택 카드(고르면 펼쳐지고 「계속하기」로 들어간다), 그 뒤로는 히어로(인사·액티·이번 주 연습) +
- * 광고 칸 + (올리는 중이면 올리는 카드) + 게시판·인기 글(components/home-board) + 마감 임박(app.audition) + 의견 보내기 + 팀 연락처다.
+ * 첫 연습 전이면 인사·소개 말풍선과 「뭐부터 해 볼까요?」 선택 카드(누르면 그 기능이 열린다), 그 뒤로는 히어로(인사·액티·이번 주 연습) +
+ * 광고 칸 + (올리는 중이면 올리는 카드) + 게시판·인기 글(components/home-board) + 입시 마감 임박 + 의견 보내기 + 팀 연락처다.
  * 리딩·코칭 이어 하기는 연습 탭 맨 위에 있어 홈에 두지 않는다.
  * 디자인의 「업데이트 소식」 띠와 일정 D-day 줄은 서버 기능이 없어 그리지 않는다.
  */
@@ -130,49 +103,45 @@ export default function HomeScreen() {
     const timer = setTimeout(() => setOverlaysReady(true), 800);
     return () => clearTimeout(timer);
   }, [consentAllowed]);
-  const [groups, setGroups] = useState<PracticeGroup[]>([]);
-  /** 이번에 서버에서 홈 기록을 새로 받았나 — 받았으면 기기에 남긴 지난번 홈으로 덮지 않는다. */
-  const freshRecords = useRef(false);
-  // 묶음을 한 번이라도 받아 봤는지(실패도 받은 셈) — 받기 전엔 첫 사용자 화면을 함부로 띄우지 않는다.
-  const [groupsLoaded, setGroupsLoaded] = useState(false);
-  const [groupsFailed, setGroupsFailed] = useState(false);
-  // 대본 목록·리딩 회차·참여작 중 못 받은 것이 있다 — 그러면 첫 사용자로 보지 않는다(11/2).
-  const [recordsFailed, setRecordsFailed] = useState(false);
-  const [scripts, setScripts] = useState<ScriptCard[] | null>(null);
-  // 이 기기에서 나누는 중인 대본 수(lib/reading/split-jobs, 기기 기록이라 네트워크를 쓰지 않는다) — 첫 사용자 하단바에만 쓴다.
-  const [splitJobCount, setSplitJobCount] = useState(0);
+  const gateOpen = consentAllowed && profile.status === 'complete';
+  const owner = user?.id ?? null;
+  const records = useHomeRecords({ gateOpen, userId: owner });
   // 게시판 첫 쪽 — 「게시판」·「인기 글」 두 구역이 같이 쓴다(components/home-board). 홈이 보일 때와 당길 때 다시 받는다.
   const [board, setBoard] = useState<HomeBoardState>(null);
   const boardRequest = useRef(0);
-  const loadBoard = useCallback(async () => {
+  const loadBoard = useCallback(() => {
     const id = ++boardRequest.current;
-    try {
-      const r = await api.communityPosts({ limit: HOME_BOARD_PAGE });
-      if (id === boardRequest.current) setBoard({ posts: r.posts });
-    } catch (e) {
-      if (id === boardRequest.current) setBoard({ failure: boardFailure(e) });
-    }
-  }, []);
-  // 연속일·주간 원용 날짜 — 서버 기록 ∪ 기기에 누적된 연습일(지워도 남는다).
-  // null 이면 기록을 아직 한 번도 못 받은 것이다 — 그때의 연속일(0)로 축하를 판단하면 안 된다.
-  const [activityDays, setActivityDays] = useState<{ created_at: string }[] | null>(null);
+    const askedAt = readGeneration();
+    return api.communityPosts({ limit: HOME_BOARD_PAGE }).then(
+      ({ posts }) => {
+        if (id === boardRequest.current) setBoard({ posts });
+        // 그사이 로그아웃했으면 지운 자리에 다시 남기지 않는다.
+        if (owner && askedAt === readGeneration()) void writeHomeBoard(owner, posts);
+        return true;
+      },
+      (e: unknown) => {
+        const failure = boardFailure(e);
+        // 보이던 글은 연결 문제로 치우지 않는다. 볼 수 없게 됐을 때만 치운다.
+        if (id === boardRequest.current) setBoard((now) => (failure === 'other' && now && 'posts' in now ? now : { failure }));
+        return false;
+      },
+    );
+  }, [owner]);
+  useFocusLoad(loadBoard, [loadBoard]);
+  // 기록과 게시판은 따로 받는다. 새 답이 먼저 왔으면 지난번 글로 덮지 않는다(연결 문제는 제외).
+  const { data: savedPosts } = useLoad(gateOpen ? owner : null, readHomeBoard);
+  useEffect(() => {
+    if (!savedPosts) return;
+    setBoard((now) => (now && ('posts' in now || now.failure !== 'other') ? now : { posts: savedPosts }));
+  }, [savedPosts]);
+
   /** 이 기기에서 리딩·코칭을 끝까지 해 본 계정인가(SOMA-827). 읽기 전엔 null — 첫 사용자 화면을 함부로 띄우지 않는다. */
   const [graduated, setGraduated] = useState<boolean | null>(null);
-  // 주 기능 판단용 — 센 연습(코칭·리딩·챌린지) 목록.
-  const [practices, setPractices] = useState<CountedPractice[]>([]);
-  const [admissions, setAdmissions] = useState<AdmissionsResponse | null>(null);
   const [celebrateStreak, setCelebrateStreak] = useState<number | null>(null);
   // 불꽃 축하를 따져 본 연속일 — 따지기 전에는 「첫 연습 끝!」 안내를 띄우지 않는다(11/2 QA: 안내가 먼저 떠 축하가 다음 방문으로 밀렸다).
   const [streakCheckedFor, setStreakCheckedFor] = useState<number | null>(null);
-  // 처음 한 번만 가이드 — 누를 자리를 비춰 준다.
-  const [guideOpen, setGuideOpen] = useState(false);
-  // 안내는 앱 맨 바깥에 그려져 다른 화면 위에도 덮인다 — 홈이 보일 때만 연다.
-  const guideFocused = useRef(false);
-  // 홈 안내를 띄울지 확인을 마쳤는지, 그리고 이번 방문에 안내를 봤는지. 안내를 본 방문에는 공지 포스터(AI 목소리 홍보 등)·
-  // 연속일 축하를 미룬다 — 안내가 끝나자마자 다른 팝업이 연달아 뜨지 않게(SOMA-771).
-  const [guideChecked, setGuideChecked] = useState(false);
-  const [guideShownThisVisit, setGuideShownThisVisit] = useState(false);
-  const [introChecked, setIntroChecked] = useState(false);
+  // 첫 연습 안내를 띄울 차례인가 — 홈에 올 때마다 다시 묻는다.
+  const [guide, setGuide] = useState<HomeGuide>('unknown');
   const [onboardingJustFinished, setOnboardingJustFinished] = useState(false);
   // 첫 사용 때 마친 기능(SOMA-1292) — 첫 완료 안내 문구를 고른다. 둘러보기만 했거나 모르면 null.
   const [doneKind, setDoneKind] = useState<FirstUseDone | null>(null);
@@ -187,16 +156,35 @@ export default function HomeScreen() {
   const graduatedSignal = useSyncExternalStore(subscribeFirstTimeState, () => graduatedInMemory(meId));
   // 이번 실행에서 막 끝낸 코칭의 날(코칭 끝 화면이 노트를 확인하고 적는다) — 서버 기록을 다시 받기 전에도 연속일에 센다.
   const sessionDays = useSyncExternalStore(subscribeSessionPracticeDays, () => sessionPracticeDays(meId));
-  // 홈이 보이는지 — 숨어 있을 때(코칭 끝 화면 뒤) 불꽃 축하를 따지면 보지 못한 축하를 본 것으로 남긴다.
+  // 홈이 보이는지 — 숨어 있을 때(코칭 끝 화면 뒤) 불꽃 축하를 따지면 보지 못한 축하를 본 것으로 남긴다. 안내는 앱 맨 바깥에
+  // 그려져 다른 화면 위에도 덮이므로 홈을 떠나면 닫는다.
   const [focused, setFocused] = useState(false);
+  const [graduationCheck, setGraduationCheck] = useState(0);
   useFocusEffect(
     useCallback(() => {
+      let on = true;
       setFocused(true);
-      return () => setFocused(false);
+      setGraduationCheck((n) => n + 1);
+      // 본 적 있는지는 올 때마다 묻는다(기기에서 읽는 값이라 싸다). 한 번만 물으면 설정에서 되살린 안내가 앱을 껐다 켜야 보인다.
+      setGuide('unknown');
+      void hasSeenTutorial()
+        .then((seen) => {
+          // 예전 「연습 한 바퀴」 시트는 새 디자인에서 첫 사용자 홈(뭐부터 해 볼까요?)이 대신한다(SOMA-748).
+          if (!seen) {
+            void markTutorialSeen();
+            setOnboardingJustFinished(true);
+          }
+          return hasSeenSpotlight('home');
+        })
+        .then((seen) => {
+          if (on) setGuide(seen ? 'seen' : 'open');
+        });
+      return () => {
+        on = false;
+        setFocused(false);
+      };
     }, []),
   );
-  const [graduationCheck, setGraduationCheck] = useState(0);
-  useFocusEffect(useCallback(() => setGraduationCheck((n) => n + 1), []));
   useEffect(() => {
     if (!meId) return;
     let live = true;
@@ -212,257 +200,45 @@ export default function HomeScreen() {
   }, [meId, graduationCheck]);
 
   // 이미 연습이 쌓인 계정(앱을 다시 깐 기존 사용자)에게는 「첫 연습 끝!」 안내를 띄우지 않고 본 것으로 남긴다(10/26).
+  const returning = skipsHomeGuide(practiceTotal(records.counts));
   useEffect(() => {
-    if (!guideOpen || !skipsHomeGuide(practices.length)) return;
-    setGuideOpen(false);
+    if (guide !== 'open' || !returning) return;
+    setGuide('seen');
     void markSpotlightSeen('home');
-  }, [guideOpen, practices.length]);
+  }, [guide, returning]);
 
-  const openHomeGuideIfNew = useCallback(() => {
-    void hasSeenSpotlight('home').then((seen) => {
-      if (!seen && guideFocused.current) setGuideOpen(true);
-      setGuideChecked(true);
-    });
-  }, []);
-
-  // 마지막 기록 읽기 — 이 계정으로 다 받았으면 true. 게이트가 열릴 때 다시 읽을지 정한다(아래 gateOpen).
-  const recordsRead = useRef<Promise<boolean>>(Promise.resolve(false));
-  // 기록(연습 묶음·대본·리딩 회차·참여작)을 읽는다. 화면에 들어올 때와 맨 위에서 당길 때 같이 쓴다 —
-  // 당길 때는 첫 안내를 다시 띄우지 않도록 이 부분만 다시 부른다.
-  const loadRecords = useCallback((isCancelled: () => boolean) => {
-    let groupsOk = true;
-    const groupsRead = api
-      .listPracticeGroups('all')
-      .then((r) => {
-        if (isCancelled()) return r.groups;
-        setGroups(r.groups);
-        setGroupsFailed(false);
-        setGroupsLoaded(true);
-        return r.groups;
-      })
-      .catch(() => {
-        groupsOk = false;
-        if (!isCancelled()) {
-          setGroups([]);
-          setGroupsFailed(true);
-          setGroupsLoaded(true);
-        }
-        return [] as PracticeGroup[];
-      });
-    // 나누는 중인 대본 — 첫 홈에서 대본을 넣고 나누는 중에 나온 첫 사용자에게 하단바(연습 탭 길)를 보이려고 읽는다.
-    void readSplitJobs().then((jobs) => {
-      if (!isCancelled()) setSplitJobCount(jobs.length);
-    });
-    // 오늘 할 것의 리딩 후보 — 이어 읽을 대본. 실패하면 리딩 후보만 빠진다.
-    let readFailed = false;
-    const scriptsRead = Promise.resolve()
-      .then(() => api.listReadingScripts())
-      .then((r) => {
-        if (!isCancelled()) setScripts(r.scripts);
-        return r.scripts;
-      })
-      .catch(() => {
-        readFailed = true;
-        if (!isCancelled()) setScripts([]);
-        return [] as ScriptCard[];
-      });
-    const sessionsOf = (s: ScriptCard) =>
-      api
-        .listReadingSessions(s.id)
-        .then((x) => x.sessions)
-        .catch(() => {
-          readFailed = true;
-          return [];
-        });
-    // 연속일·주간 원·「첫 연습 끝!」은 「연습 1회」 기준 하나로 센다(SOMA-773) — 노트가 생긴 코칭 회차, 끝까지 읽은
-    // 리딩 회차, 올린 참여작. 리딩 회차는 대본별로만 받으므로 최근에 연습한 대본만 읽는다(지난 날은 기기에 쌓여 있다).
-    const readingRead = scriptsRead
-      .then((list) => Promise.all(recentlyPracticedScripts(list).map(sessionsOf)))
-      .then((lists) => lists.flat())
-      .catch(() => []);
-    const entriesRead = Promise.resolve()
-      .then(() => api.listMyChallengeEntries())
-      .then((r) => r.entries)
-      .catch(() => {
-        readFailed = true;
-        return [];
-      });
-    // 서버가 센 연습일 전체(SOMA-1003) — 리딩은 위에서 최근 대본만 읽으니, 재설치·새 로그인 뒤에도 지난 날이 빠지지 않게
-    // 함께 쓴다. 실패하면 지금처럼 위 기록과 기기 누적분만 쓴다(구역을 비우지 않는다).
-    const serverDaysRead = Promise.resolve()
-      .then(() => api.practiceDays())
-      .then((r) => r.days)
-      .catch(() => [] as string[]);
-    const run = Promise.all([groupsRead, scriptsRead, readingRead, entriesRead, serverDaysRead]).then(async ([groupList, scriptList, readingSessions, entries, serverDays]) => {
-      // 화면을 떠난 뒤 온 응답은 버린다 — 기기에 쌓지도 않는다.
-      if (isCancelled()) return;
-      // 연습한 날은 기기에도 쌓아 둔다 — 기록을 숨겨도 "그 날 연습했다"는 사실은 남는다.
-      const counted = countedPractices({ groups: groupList, readingSessions, entries });
-      setPractices(counted);
-      // 최근 연습이 하나도 안 보이면 14일보다 전에 읽은 대본도 본다 — 오래전에 끝까지 읽은 사람을 첫 사용자로 보지 않게(11/2).
-      // 찾으면 졸업 표시를 남겨 다음부터는 다시 따지지 않는다. 불꽃·주간 원은 그대로 최근 기록만 쓴다.
-      if (counted.length === 0) {
-        const older = olderPracticedScripts(scriptList);
-        if (older.length > 0) {
-          const olderSessions = (await Promise.all(older.map(sessionsOf))).flat();
-          if (isCancelled()) return;
-          if (countedPractices({ readingSessions: olderSessions }).length > 0) {
-            const owner = currentFirstUseOwner();
-            await markFirstUseGraduated(owner);
-            if (isCancelled()) return;
-            if (owner) setGraduated(true);
-          }
-        }
-      }
-      setRecordsFailed(readFailed);
-      const records = [...counted.map((p) => ({ created_at: p.at })), ...serverPracticeDayRecords(serverDays)];
-      const owner = currentFirstUseOwner();
-      return rememberPracticeDays(records, owner).then((days) => {
-        if (isCancelled()) return;
-        freshRecords.current = true;
-        setActivityDays(days);
-        // 다음에 앱을 켤 때 이 홈을 먼저 그린다(lib/home-snapshot). 받기에 실패한 갈래가 있으면 남기지 않는다.
-        if (owner && !readFailed) {
-          void writeHomeSnapshot({
-            owner,
-            groups: groupList,
-            scripts: scriptList,
-            practices: counted,
-            activityDays: days,
-            enteredChallengeIds: entries.flatMap((entry) => (entry.challenge?.id ? [entry.challenge.id] : [])),
-          });
-        }
-      });
-    }).then(
-      () => !isCancelled() && groupsOk && !readFailed && currentFirstUseOwner() !== null,
-      () => false,
-    );
-    recordsRead.current = run;
-    return run;
-  }, []);
-  const homeFocused = useRef(false);
+  // 맨 위에서 당기면 기록과 게시판만 다시 받는다 — 첫 안내는 다시 묻지 않는다.
   const [refreshing, setRefreshing] = useState(false);
-  const refreshRecords = useCallback(async () => {
+  const refresh = async () => {
     setRefreshing(true);
+    dropKept();
     setGraduationCheck((n) => n + 1);
-    try {
-      await Promise.all([loadRecords(() => !homeFocused.current), loadBoard()]);
-    } finally {
-      setRefreshing(false);
-    }
-  }, [loadRecords, loadBoard]);
+    await Promise.all([records.refresh(), loadBoard()]).finally(() => setRefreshing(false));
+  };
 
-  useFocusEffect(
-    useCallback(() => {
-      // 올 때마다 본 적 있는지 묻는다(기기에서 읽는 값이라 싸다). 한 번만 묻고 말면,
-      // 설정에서 되살린 뒤 앱을 껐다 켜야 보인다 — 실기기에서 그렇게 걸렸다.
-      guideFocused.current = true;
-      setGuideShownThisVisit(false);
-      void hasSeenTutorial().then((seen) => {
-        setIntroChecked(true);
-        // 예전 「연습 한 바퀴」 시트는 새 디자인에서 첫 사용자 홈(뭐부터 해 볼까요?)이 대신한다(SOMA-748).
-        if (!seen) {
-          void markTutorialSeen();
-          setOnboardingJustFinished(true);
-        }
-        openHomeGuideIfNew();
-      });
-      let cancelled = false;
-      homeFocused.current = true;
-      void loadRecords(() => cancelled);
-      void loadBoard();
-      return () => {
-        cancelled = true;
-        homeFocused.current = false;
-        // 떠나면 닫는다 — 설정에 다녀오면 다시 묻고 연다.
-        guideFocused.current = false;
-        setGuideOpen(false);
-      };
-    }, [openHomeGuideIfNew, loadRecords, loadBoard]),
-  );
+  const refreshControl = <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={palette.blue} />;
 
-  // 오프라인으로 켜면 홈이 동의 팝업 뒤에서 기록을 먼저 읽고 실패한 채 남는다. 동의·프로필을 다시 읽어 게이트가
-  // 열리는 순간 홈에 있으면 기록을 한 번 더 읽는다 — 이번 주 칸·이어 읽기·참여 표시가 비어 있던 것(11/2 폰 QA).
-  const gateOpen = consentAllowed && profile.status === 'complete';
-  const gateWasOpen = useRef(gateOpen);
-  useEffect(() => {
-    const opened = gateOpen && !gateWasOpen.current;
-    gateWasOpen.current = gateOpen;
-    if (!opened) return;
-    // 게이트 전에 읽은 기록을 이 계정으로 다 받았으면 다시 읽지 않는다 — 앱을 켤 때마다 같은 기록을 두 번 받았다(11/3 측정).
-    // 받는 중이면 끝나기를 기다린다.
-    let stale = false;
-    void recordsRead.current.then((ok) => {
-      if (ok || stale) return;
-      // 로그인 전·게이트 전에 읽은(실패했거나 계정을 모르고 센) 기록은 버리고 뼈대로 돌린다 — 로그인 직후 「이번 주 연습」이
-      // 빈 칸으로 보였다가 나중에 채워지던 것(11/2 폰 QA). 지금 홈에 있으면 바로 다시 읽고, 아니면 홈에 올 때 읽는다.
-      freshRecords.current = false;
-      setActivityDays(null);
-      if (homeFocused.current) void loadRecords(() => !homeFocused.current);
-    });
-    return () => {
-      stale = true;
-    };
-  }, [gateOpen, loadRecords]);
-
-  // 앱을 켤 때 지난번 홈(같은 계정, 7일 안)을 먼저 그린다 — 로고를 홈 기록 받기까지 붙잡지 않는다(11/3 폰 QA: 켜는 데 4~6초).
-  // 새 답이 먼저 왔으면 쓰지 않는다. 새 답이 오면 칸만 바뀐다.
-  const snapshotOwner = gateOpen ? (user?.id ?? null) : null;
-  useEffect(() => {
-    if (!snapshotOwner) return;
-    let live = true;
-    void readHomeSnapshot<PracticeGroup, ScriptCard, CountedPractice>(snapshotOwner).then((snap) => {
-      if (!live || !snap || freshRecords.current) return;
-      setGroups(snap.groups);
-      setGroupsFailed(false);
-      setGroupsLoaded(true);
-      setScripts(snap.scripts);
-      setPractices(snap.practices);
-      setActivityDays(snap.activityDays);
-    });
-    return () => {
-      live = false;
-    };
-  }, [snapshotOwner]);
-
-  // 오디션 공고는 홈에서 뺐다(12/2 사용자 「오디션은 제거해」) — 받아오지도 않는다. 공고는 커뮤니티 탭 「오디션」 분류에 있다(SOMA-1268).
-
-  // 연기 입시 일정 — 입시생에게만 보이는 구역이라 입시생일 때만 읽는다(SOMA-654). 실패하면 구역만 빠진다.
+  // 오디션은 커뮤니티에서만 받는다. 입시도 한국어로 보는 입시생일 때만 읽고 실패하면 구역만 뺀다.
   const wantsAdmissions = isKorean() && showsHomeAdmissions(profile.me?.profile);
-  useEffect(() => {
-    if (!wantsAdmissions) return;
-    let cancelled = false;
-    api
-      .admissions()
-      .then((data) => {
-        if (!cancelled) setAdmissions(data);
-      })
-      .catch(() => {
-        if (!cancelled) setAdmissions(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [wantsAdmissions]);
-
-
+  const { data: admissions } = useLoad(wantsAdmissions ? 'admissions' : null, () => screenApi.admissions());
 
   // 화면에 그리는 연습한 날 — 받은 기록에 이번 실행에서 막 끝낸 코칭의 날을 더한다. 기기 누적분에는 넣지 않는다(SOMA-1075).
   const shownDays = useMemo(
-    () => (activityDays && sessionDays.length > 0 ? [...activityDays, ...sessionDays] : activityDays),
-    [activityDays, sessionDays],
+    () => (sessionDays.length > 0 ? [...records.days, ...sessionDays] : records.days),
+    [records.days, sessionDays],
   );
   // 오늘이 맨 오른쪽인 최근 7일.
-  const { days } = useMemo(() => buildRecentActivity(shownDays ?? []), [shownDays]);
+  const { days } = useMemo(() => buildRecentActivity(shownDays), [shownDays]);
   // 「이번 주 연습」 원에 쓰는 날마다 횟수 — 연습한 날은 최소 1, 그 날 센 연습(코칭·리딩·챌린지)이 더 많으면 그 수.
-  const weekDays = useMemo(() => withPracticeCounts(days, practices), [days, practices]);
+  const weekDays = useMemo(() => withPracticeCounts(days, records.counts), [days, records.counts]);
   // 연속 연습 일수는 회차 시작 날짜를 한국 시간으로 센다(practice.library).
-  const streak = useMemo(() => practiceStreak((shownDays ?? []).map((d) => d.created_at)), [shownDays]);
+  const startedAt = useMemo(() => shownDays.map((d) => d.created_at), [shownDays]);
+  const streak = useMemo(() => practiceStreak(startedAt), [startedAt]);
   // 누적 연습일(SOMA-1003) — 연속이 끊겨도 줄지 않는 숫자. 같은 날 여러 번 해도 하루다.
-  const totalDays = useMemo(() => practiceDayTotal((shownDays ?? []).map((d) => d.created_at)), [shownDays]);
-  const activityLoaded = shownDays !== null;
+  const totalDays = useMemo(() => practiceDayTotal(startedAt), [startedAt]);
+  const activityLoaded = records.status !== 'loading';
   // 「첫 연습 끝!」 안내는 연습 1회(노트 생긴 코칭·끝낸 리딩·올린 참여작)를 한 뒤에만 띄운다(SOMA-773).
-  const practiced = (shownDays?.length ?? 0) > 0;
+  const practiced = activityLoaded && shownDays.length > 0;
 
   // 연속일이 오늘 늘었으면(마지막으로 본 값보다 크면) 딱 한 번 축하한다 (SOMA-479).
   // 기록을 받기 전엔 판단하지 않는다 — 그 판정은 streakCelebrationStep 이 한다(SOMA-494).
@@ -478,9 +254,9 @@ export default function HomeScreen() {
         lastSeen,
         current: streak,
         practicedToday,
-        failed: recordsFailed,
+        failed: records.recordsFailed,
         lastSeenDay,
-        today: kstToday(),
+        today: kstDayKey(Date.now()),
       });
       if (step.celebrate) setCelebrateStreak(streak);
       if (step.remember !== null) void writeLastSeenStreak(step.remember);
@@ -489,20 +265,19 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [focused, activityLoaded, streak, practicedToday, recordsFailed]);
+  }, [focused, activityLoaded, streak, practicedToday, records.recordsFailed]);
 
   // 방금 끝낸 연습으로 졸업했으면 저장값을 다시 읽기 전에도 안다 — 첫 사용자 홈이 잠깐 보이지 않게(11/2 QA).
   const graduatedNow = graduated === true || graduatedSignal;
-  const loaded = groupsLoaded && scripts !== null && activityLoaded && (graduated !== null || graduatedNow);
+  const loaded = activityLoaded && (graduated !== null || graduatedNow);
   // 첫 사용자 화면(뭐부터 해 볼까요?)은 다른 탭과 같은 판단 하나를 쓴다(lib/practice/first-time) — 묶음·대본·연습한 날이 모두 없는 사람.
   // 묶음을 못 받았으면 첫 사용자로 보지 않는다 — 시작한 사람에게 첫 화면을 보이는 쪽이 더 이상하다.
   const firstTime = firstTimeStateFrom({
     loaded,
-    groupsFailed,
-    recordsFailed,
-    groups,
-    scripts: scripts ?? [],
-    practicedDays: shownDays?.length ?? 0,
+    partial: records.status === 'partial',
+    groups: records.groups,
+    scripts: records.scripts,
+    practicedDays: shownDays.length,
     graduated: graduatedNow,
   });
   const firstUser = firstTime === 'first';
@@ -513,7 +288,7 @@ export default function HomeScreen() {
     setFirstTimeState(firstTime);
   }, [firstTime]);
   // 첫 사용자라도 진행 중인 연습(나누는 중·나눈 대본, 노트 전 코칭)이 있으면 하단바를 보인다 — 첫 홈엔 연습 탭으로 돌아갈 길이 없다.
-  const inProgress = firstUserHasPracticeInProgress({ groups, scripts: scripts ?? [], splitJobs: splitJobCount });
+  const inProgress = firstUserHasPracticeInProgress(records);
   useEffect(() => {
     setFirstUserInProgress(inProgress);
   }, [inProgress]);
@@ -564,9 +339,9 @@ export default function HomeScreen() {
     }, []),
   );
 
-  // 첫 홈의 세 행동 — 연습 탭 단계 칸과 같은 곳으로 바로 간다(SOMA-1292). 대사 익히기는 예시 대본 고르기를 펼친 새 대본 화면(연습 탭 「대사 익히기」의 대본 없는 경우와 같다, SOMA-1269),
+  // 첫 홈의 세 행동 — 연습 탭과 같은 이름·그림·순서로 보이고 같은 곳으로 바로 간다(SOMA-1292). 대사 익히기는 예시 대본 고르기를 펼친 새 대본 화면(연습 탭 「대사 익히기」의 대본 없는 경우와 같다, SOMA-1269),
   // 촬영은 대본 고르기(맨 위 「대본 없이 찍기」), 코칭은 첫 코칭(영상 올리기·바로 찍기)이다.
-  const startFirstStep = (step: FirstStep) => {
+  const startFirstStep = (step: PracticeStepKey) => {
     logEvent('home_first_step_tap', { step });
     if (step === 'read') router.push({ pathname: '/reading/new', params: { start: 'sample' } });
     else if (step === 'shoot') router.push({ pathname: '/coach-scripts', params: { purpose: 'scene' } });
@@ -595,27 +370,16 @@ export default function HomeScreen() {
     router.push('/community-new');
   };
 
-  // 연기 입시 마감 임박(pen P1.1·P1.3, 한국어 입시생만). 가까운 순 둘, 없으면 구역을 그리지 않는다. 오디션 공고는 커뮤니티 탭 「오디션」에 있다.
-  const todayKst = kstDate();
-  const deadlineBlocks: DeadlineBlock[] = [];
-  if (wantsAdmissions && admissions) {
-    const rows = upcomingNotices(admissions, todayKst, 2).map(({ university, notice, remaining }) => ({
-      id: notice.id,
-      days: remaining.days,
-      title: university.name,
-      sub: [notice.department, notice.practical_date ? t('home.admissionPractical', { date: monthDay(notice.practical_date) }) : remaining.label]
-        .filter(Boolean)
-        .join(' · '),
-    }));
-    if (rows.length > 0) deadlineBlocks.push({ key: 'admissions', title: t('home.admissionsTitle'), a11y: t('home.admissionsA11y'), route: '/admissions', rows });
-  }
-
+  // 접수 일정이 가까운 순으로 두 건만 보인다.
+  const todayKst = useRenderSnapshot(kstDayKey);
+  const deadlines = admissions ? upcomingNotices(groupByUniversity(admissions, todayKst), todayKst, 2) : [];
+  const openAdmissions = () => router.push('/admissions');
 
   // 지금 플랜(SOMA-981). 다시 받는 동안은 지난 값을 그대로 두고, 처음 받기 전·실패면 그리지 않는다.
-  const billing = useBillingMe();
-  const plan = homePlan(billing.me);
+  const { me: billing } = useBillingMe();
+  const plan = homePlan(billing);
   const planBadge = (style?: typeof styles.heroPlan) =>
-    plan && billing.me ? <HomePlanBadge plan={plan} style={style} onPress={() => billing.me && router.push(settingsTarget(billing.me))} /> : null;
+    plan && billing ? <HomePlanBadge plan={plan} style={style} onPress={() => router.push(settingsTarget(billing))} /> : null;
 
   const bell = (
     <Pressable
@@ -656,22 +420,19 @@ export default function HomeScreen() {
     </View>
   );
 
-  // 불꽃 축하가 먼저, 「첫 연습 끝!」 안내는 그다음 — 축하를 따져 보기 전·축하 중에는 안내를 띄우지 않는다(11/2 QA).
-  // 촬영만 마친 사람은 「연습 1회」 날이 없어도 마친 기능(doneKind)이 있으면 띄운다(SOMA-1292). 둘러보기만 했으면 둘 다 없다.
-  const guideVisible =
-    guideOpen &&
-    overlaysReady &&
-    loaded &&
-    !firstUser &&
-    (practiced || doneKind !== null) &&
-    !skipsHomeGuide(practices.length) &&
-    streakCheckedFor === streak &&
-    celebrateStreak === null;
+  // 촬영만 마친 사람은 「연습 1회」 날이 없어도 마친 기능(doneKind)이 있으면 안내한다(SOMA-1292). 둘러보기만 했으면 둘 다 없다.
+  const overlay = nextHomeOverlay({
+    ready: focused && overlaysReady,
+    celebrating: celebrateStreak !== null,
+    streakChecked: streakCheckedFor === streak,
+    guide,
+    guideAllowed: loaded && !firstUser && !returning && (practiced || doneKind !== null),
+  });
   // 안내는 연습 탭 한 단계뿐이다 — 챌린지·프로필은 홈에서 소개하지 않는다(SOMA-1292).
   const guideSteps = useMemo(() => [firstDoneStep(doneKind)], [doneKind]);
   return (
     <SafeAreaView style={[styles.safe, (loaded ? !firstUser : skeletonHints.home === 'returning') && styles.safeHero]} edges={['top']}>
-      {celebrateStreak !== null && overlaysReady && !guideVisible && (
+      {overlay === 'streak' && celebrateStreak !== null && (
         <StreakCelebrationScreen
           streak={celebrateStreak}
           dots={celebrationDots(days)}
@@ -690,7 +451,7 @@ export default function HomeScreen() {
         // 첫 홈(SOMA-1292) — 하단바 없이 액티 인사 · 「뭐부터 해 볼까요?」 아래 연습 탭과 같은 세 행동을 두고, 누르면 바로 그 기능을 연다.
         // 하단바가 숨어 있어 설정(로그아웃·탈퇴) 길을 오른쪽 위에 둔다. 맨 아래 「먼저 둘러볼게요」는 일반 홈과 하단바로 간다.
         <View style={styles.flex}>
-          <ScrollView contentContainerStyle={styles.firstContainer} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refreshRecords()} tintColor={palette.blue} />}>
+          <ScrollView contentContainerStyle={styles.firstContainer} refreshControl={refreshControl}>
             <View style={styles.firstTop}>
               {/* 처음 온 사람에게 FREE·「Pro 알아보기」는 이르다(11/2 QA) — Pro 를 받은 사람만 PRO 를 보인다. */}
               {plan === 'pro' && planBadge()}
@@ -705,7 +466,7 @@ export default function HomeScreen() {
               <Text style={styles.firstQuestionTitle} accessibilityRole="header">{t('home.firstQuestion')}</Text>
             </View>
             <View style={styles.firstChoices}>
-              {FIRST_STEPS.map((step) => (
+              {PRACTICE_STEPS.map((step) => (
                 <Pressable
                   key={step.key}
                   onPress={() => startFirstStep(step.key)}
@@ -733,7 +494,7 @@ export default function HomeScreen() {
           style={styles.scrollBg}
           contentContainerStyle={{ paddingBottom: tabBarSpace + space[5] }}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refreshRecords()} tintColor={palette.blue} />}>
+          refreshControl={refreshControl}>
           {/* 히어로(pen 「홈」) — 인사·책 읽는 액티·알림 버튼과 이번 주 연습 카드. */}
           {/* 요소·배치는 개편본, 배경은 흰색까지 옅어지는 파랑 띠와 창문 빛(SOMA-923). */}
           {heroBand(false)}
@@ -752,35 +513,47 @@ export default function HomeScreen() {
           <HomeBoard board={board} onOpen={openBoardPost} onMore={openBoardMore} onWrite={writeFirstPost} onRetry={() => void loadBoard()} />
 
           {/* 연기 입시 마감 임박(입시생만) — 가까운 마감 두 줄(pen P1.1). 없으면 구역째 그리지 않는다(P1.3). */}
-          {deadlineBlocks.map((block) => (
-            <View key={block.key} style={styles.deadlineBlock}>
+          {deadlines.length > 0 && (
+            <View style={styles.deadlineBlock}>
               <View style={styles.sectionHead}>
-                <Text style={styles.sectionTitle} accessibilityRole="header">{block.title}</Text>
-                <Pressable onPress={() => router.push(block.route)} hitSlop={8} accessibilityRole="link" accessibilityLabel={block.a11y} ph-label={`home_${block.key}_all`}>
+                <Text style={styles.sectionTitle} accessibilityRole="header">{t('home.admissionsTitle')}</Text>
+                <Pressable
+                  onPress={openAdmissions}
+                  hitSlop={8}
+                  accessibilityRole="link"
+                  accessibilityLabel={t('home.admissionsA11y')}
+                  ph-label="home_admissions_all">
                   <Text style={styles.sectionAll}>{t('home.seeAll')}</Text>
                 </Pressable>
               </View>
               <View style={styles.deadlineList}>
-                {block.rows.map((row) => (
-                  <Pressable
-                    key={row.id}
-                    onPress={() => router.push(block.route)}
-                    accessibilityRole="button"
-                    ph-label={`home_${block.key}_row`}
-                    style={({ pressed }) => [styles.deadlineRow, pressed && styles.pressed]}>
-                    <View style={[styles.dday, ddayTone(row.days).box]}>
-                      <Text style={[styles.ddayText, ddayTone(row.days).text]}>D-{row.days === 0 ? 'DAY' : row.days}</Text>
-                    </View>
-                    <View style={styles.flex}>
-                      <Text style={styles.listTitle} numberOfLines={2}>{row.title}</Text>
-                      <Text style={styles.listMeta} numberOfLines={1}>{row.sub}</Text>
-                    </View>
-                    <Feather name="chevron-right" size={18} color={palette.iconFaint} />
-                  </Pressable>
-                ))}
+                {deadlines.map(({ university, notice, remaining }) => {
+                  const { days, label } = remaining;
+                  const tone = ddayTone(days);
+                  const practical = notice.practical_date && t('home.admissionPractical', { date: monthDay(notice.practical_date) });
+                  return (
+                    <Pressable
+                      key={notice.id}
+                      onPress={openAdmissions}
+                      accessibilityRole="button"
+                      ph-label="home_admissions_row"
+                      style={({ pressed }) => [styles.deadlineRow, pressed && styles.pressed]}>
+                      <View style={[styles.dday, tone.box]}>
+                        <Text style={[styles.ddayText, tone.text]}>D-{days === 0 ? 'DAY' : days}</Text>
+                      </View>
+                      <View style={styles.flex}>
+                        <Text style={styles.listTitle} numberOfLines={2}>{university.name}</Text>
+                        <Text style={styles.listMeta} numberOfLines={1}>
+                          {[notice.department, label, practical].filter(Boolean).join(' · ')}
+                        </Text>
+                      </View>
+                      <Feather name="chevron-right" size={18} color={palette.iconFaint} />
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
-          ))}
+          )}
           {/* 의견 보내기(11/1 사용자: 프로필보다 자주 보는 홈에 둔다, SOMA-953) — 연락처 바로 위에 테두리 없는 한 줄로. */}
           <SettingsCard
             icon="message-circle"
@@ -805,36 +578,21 @@ export default function HomeScreen() {
       )}
 
       <SpotlightGuide
-        visible={guideVisible}
+        visible={overlay === 'guide'}
         topic="home"
         steps={guideSteps}
         onDone={() => {
-          setGuideOpen(false);
-          setGuideShownThisVisit(true);
+          setGuide('shown');
           void markSpotlightSeen('home');
         }}
       />
       <AnnouncementPoster
         loggedIn={!!user}
-        blocked={!overlaysReady || !introChecked || !guideChecked || guideOpen || guideShownThisVisit || celebrateStreak !== null}
+        blocked={overlay !== 'poster'}
         onboardingJustFinished={onboardingJustFinished}
       />
     </SafeAreaView>
   );
-}
-
-type DeadlineBlock = {
-  key: 'admissions';
-  title: string;
-  a11y: string;
-  route: '/admissions';
-  rows: { id: string; days: number; title: string; sub: string }[];
-};
-
-/** D-day 배지 — 3일 안은 danger, 그 밖은 파랑. 한 화면에 상태색은 하나만 쓴다. */
-function ddayTone(days: number): { box: { backgroundColor: string }; text: { color: string } } {
-  if (days <= 3) return { box: { backgroundColor: palette.dangerSoft }, text: { color: palette.danger } };
-  return { box: { backgroundColor: palette.blueSoft }, text: { color: palette.blueDeep } };
 }
 
 /** 2026-10-26 → 10월 26일. */
@@ -870,7 +628,7 @@ function HomeSkeleton({
             <Text style={styles.firstQuestionTitle}>{t('home.firstQuestion')}</Text>
           </View>
           <View style={styles.firstChoices}>
-            {FIRST_STEPS.map((step) => (
+            {PRACTICE_STEPS.map((step) => (
               <View key={step.key} style={styles.firstStep}>
                 <SkeletonBlock width={40} height={40} radius={radius.full} />
                 <View style={styles.flex}>

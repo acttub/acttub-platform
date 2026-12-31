@@ -173,7 +173,6 @@ practice_feedback: 2행 → 2행
   ~ <본인/의견>
       contact_email: '본인@example.test' → NULL
       contact_phone: '010-0000-0000' → NULL
-      sheet_seq: 1 → 2
       updated_at: <DB 시각> → <now>
       user_id: <본인> → <지운 연습 보관 계정>
 practice_reminder_sends: 2행 → 2행
@@ -282,9 +281,11 @@ videos: 8행 → 8행
       user_id: <본인> → <지운 연습 보관 계정>
 == 문장 ==
   select user_identities, users
+BEGIN
   select consent_documents
-  select user_consents, consent_documents
-  select user_identities, user_profile_directions, users, user_profiles
+  select consent_documents, user_consents
+  select user_profiles, user_profile_directions
+COMMIT
 BEGIN
   select users for update
   select videos, practices for update
@@ -294,6 +295,7 @@ BEGIN
   insert practice_deletion_marks
   update ai_jobs (읽기 coach_conversations)
   update ai_jobs (읽기 coach_conversations)
+  update ai_jobs
   delete actor_journals
   update note_ratings
   update practice_feedback

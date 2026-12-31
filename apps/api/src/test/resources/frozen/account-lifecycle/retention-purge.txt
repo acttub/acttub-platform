@@ -1,7 +1,9 @@
 == 표 ==
-account_cleanup_operations: 0행 → 5행
+account_cleanup_operations: 0행 → 7행
   user_id=본인: 0 → 4
-  user_id=남: 0 → 1
+  user_id=남: 0 → 3
+  + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='object_delete', last_error='IllegalStateException', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: ["users/남/portfolio/pending.jpg"]>, updated_at=<now>, user_id=<남>
+  + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='object_delete', last_error='IllegalStateException', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: ["users/남/profile/pending.jpg"]>, updated_at=<now>, user_id=<남>
   + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='object_delete', last_error='IllegalStateException', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: ["users/남/videos/deleted.jpg","users/남/videos/deleted.mp4"]>, updated_at=<now>, user_id=<남>
   + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='object_delete', last_error='IllegalStateException', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: ["users/본인/mosaic/1.mp4","users/본인/share-frames/1.jpg","users/본인/share-frames/1.mp4"]>, updated_at=<now>, user_id=<본인>
   + attempt_count=1, created_at=<now>, expires_at=<now+PT168H>, id=<새 id>, kind='object_delete', last_error='IllegalStateException', next_attempt_at=<now+PT5M>, payload_encrypted=<암호문: ["users/본인/uploads/legacy.mp4","users/본인/uploads/pending.mp4","users/본인/videos/1.jpg","users/본인/videos/1.mp4","users/본인/videos/3.jpg","users/본인/videos/3.mp4"]>, updated_at=<now>, user_id=<본인>
@@ -18,9 +20,10 @@ ad_events: 2행 → 2행
 ad_serves: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
-ai_jobs: 10행 → 10행
-  user_id=본인: 5 → 5
+ai_jobs: 10행 → 9행
+  user_id=본인: 5 → 4
   user_id=남: 5 → 5
+  - <본인/작업/기억 갱신>
 analyses: 2행 → 2행
 anomalies: 2행 → 2행
 billing_checkouts: 4행 → 4행
@@ -124,8 +127,9 @@ notifications: 2행 → 2행
   user_id=남: 2 → 2
 portfolio_credits: 1행 → 1행
   user_id=남: 1 → 1
-portfolio_photos: 2행 → 2행
-  user_id=남: 2 → 2
+portfolio_photos: 2행 → 1행
+  user_id=남: 2 → 1
+  - <남/포트폴리오 사진/올리는 중>
 portfolios: 1행 → 1행
   user_id=남: 1 → 1
 practice_deletion_marks: 1행 → 0행
@@ -134,8 +138,9 @@ practice_deletion_marks: 1행 → 0행
 practice_feedback: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
-practice_reminder_sends: 1행 → 1행
-  user_id=남: 1 → 1
+practice_reminder_sends: 1행 → 0행
+  user_id=남: 1 → 0
+  - <남>, 1998-11-19, 'practice'
 practices: 8행 → 8행
   user_id=본인: 4 → 4
   user_id=남: 4 → 4
@@ -205,6 +210,11 @@ user_profile_directions: 4행 → 4행
 user_profiles: 2행 → 2행
   user_id=본인: 1 → 1
   user_id=남: 1 → 1
+  ~ <남>
+      photo_upload_expires_at: <now-PT26327H> → NULL
+      photo_upload_key: 'users/남/profile/pending.jpg' → NULL
+      photo_upload_mime_type: 'image/jpeg' → NULL
+      photo_upload_size_bytes: 10 → NULL
 user_signup_attributions: 1행 → 1행
   user_id=남: 1 → 1
 users: 3행 → 3행
@@ -286,6 +296,20 @@ BEGIN
   update account_cleanup_operations returning
   set local synchronous_commit = off
 COMMIT
+  select user_profiles
+BEGIN
+  select users for update
+  select user_profiles
+  update user_profiles
+  insert account_cleanup_operations
+COMMIT
+  select portfolio_photos
+BEGIN
+  select users for update
+  select portfolio_photos for update
+  delete portfolio_photos
+  insert account_cleanup_operations
+COMMIT
 BEGIN
   delete account_cleanup_operations returning
 COMMIT
@@ -294,10 +318,25 @@ BEGIN
 COMMIT
 BEGIN
   update account_cleanup_operations returning for update skip locked
+  set local synchronous_commit = off
+COMMIT
+BEGIN
+  update account_cleanup_operations returning
+  set local synchronous_commit = off
+COMMIT
+BEGIN
+  update account_cleanup_operations returning
+  set local synchronous_commit = off
 COMMIT
 BEGIN
   delete guest_transfer_codes
 COMMIT
 BEGIN
   delete user_signup_attributions
+COMMIT
+BEGIN
+  delete ai_jobs
+COMMIT
+BEGIN
+  delete practice_reminder_sends
 COMMIT

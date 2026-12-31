@@ -11,9 +11,8 @@
  */
 
 import type { FirstUseDone } from './practice/first-use-graduation.ts';
-import { TARGET } from './spotlight-targets.ts';
+import { TARGET, type TargetRect as Rect } from './spotlight-targets.ts';
 
-export type Rect = { x: number; y: number; width: number; height: number };
 export type Screen = { width: number; height: number };
 
 export type SpotlightStep = {

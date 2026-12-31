@@ -15,7 +15,7 @@ import org.springframework.data.domain.Persistable;
 public abstract class AppGeneratedUuidEntity implements Persistable<UUID> {
 
     @Id
-    @Column(name = "id", nullable = false)
+    @Column(nullable = false)
     protected UUID id;
 
     @Transient

@@ -1,11 +1,12 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image } from 'expo-image';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 
-import { useAppDialog } from '@/components/app-dialog';
+import { useLoad } from '@/hooks/use-load';
+import { useKeptChange } from '@/hooks/use-focus-load';
+import { useAppDialog, type DialogAction } from '@/components/app-dialog';
 import { pt } from '@/components/ui/anchored-menu';
 import { Button, PrimaryButton, TextButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
@@ -14,17 +15,20 @@ import { StatusScreen } from '@/components/ui/status-screen';
 import { MASCOT, MASCOT_SIZE } from '@/components/ui/mascot';
 import { RenameDialog } from '@/components/ui/coach-rename-dialog';
 import { NavIconButton } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
+import { lastRead } from '@/lib/last-reads';
 import { formatKoreanDate } from '@/lib/format';
 import { PracticeVideoModal } from '@/components/practice-video-modal';
-import { purgeVideoFileIfDue } from '@/lib/practice/upload-options';
-import { forgetLocalCopy } from '@/lib/library/library-runner';
-import { videoErrorMessage } from '@/lib/library/video-checks';
+import { deleteVideo } from '@/lib/library/delete-video';
 import { translate as t } from '@/lib/i18n';
 import { groupTitle, roundSummary } from '@/lib/practice/groups';
-import { orderedMessages } from '@/lib/practice/coach';
+import { visibleMessages } from '@/lib/practice/coach';
+import { practiceGroupMenu } from '@/lib/practice-group-menu';
+import { practiceGroupActions } from '@/lib/practice/group-actions';
 import { continueActionFor, continueActionLabel } from '@/lib/practice/resume';
 import { setContinueOrigin } from '@/lib/practice/session-state';
 import { PRACTICE_TITLE_MAX } from '@/lib/practice/start';
@@ -34,7 +38,8 @@ import { hasSeenSpotlight, markSpotlightSeen } from '@/lib/guide-state';
 import { countedPractices } from '@/lib/practice/counted';
 import { skipsGroupGuide } from '@/lib/returning-account';
 import { TARGET } from '@/lib/spotlight-targets';
-import type { CoachConversation, PracticeGroupDetail } from '@/lib/practice/types';
+import type { PracticeGroupDetail } from '@/lib/practice/types';
+import { openAhead, pressAhead } from '@/lib/open-ahead';
 import { SkeletonRows } from '@/components/ui/skeleton';
 
 /** 처음 한 번 비추는 자리 — 「다음 테이크 찍기」 버튼. */
@@ -55,23 +60,34 @@ const CONTINUE_STEPS: SpotlightStep[] = [{ target: TARGET.groupContinue, text: '
 export default function PracticeGroupScreen() {
   const router = useRouter();
   const { rootId } = useLocalSearchParams<{ rootId?: string }>();
-  const { confirm, alert, sheet, dialog } = useAppDialog();
-  const [group, setGroup] = useState<PracticeGroupDetail | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [conversation, setConversation] = useState<CoachConversation | null>(null);
-  const [conversationError, setConversationError] = useState<string | null>(null);
-  const conversationRequest = useRef(0);
-  // P10.2 「연습 영상 보기」 — 묶음 영상의 재생 주소. 파기됐으면 purged.
-  const [video, setVideo] = useState<{ url: string | null; purged: boolean } | null>(null);
+  const dialogs = useAppDialog();
+  // 목록에서 이미 받은 묶음이 있으면 그것으로 먼저 그린다.
+  const [cached] = useState(
+    () => lastRead<{ groups: PracticeGroupDetail[] }>('practiceGroups')?.groups.find((g) => g.root_id === rootId) ?? null,
+  );
+  const { data, error, reload: load, setData } = useLoad(rootId || null, screenApi.getPracticeGroup);
+  useKeptChange(load);
+  const group = data ?? cached;
+  // 처음 열 때만 뼈대를 그린다. 실패 뒤 다시 읽을 때는 오류만 걷는다.
+  const [firstLoad, setFirstLoad] = useState(!cached);
+  if (firstLoad && (data || error)) setFirstLoad(false);
+  const setGroup = (next: PracticeGroupDetail) => setData(() => next);
+
+  // 묶음 영상의 재생 주소는 영상 상세에서만 준다.
+  const { data: video } = useLoad(group?.video_id || null, async (id) => {
+    const v = await api.getVideo(id);
+    return { url: v.purged_at ? null : v.playback_url ?? null, purged: Boolean(v.purged_at) };
+  });
   const [playing, setPlaying] = useState(false);
-  // 지금 펼쳐 둔 대화의 id. 같은 줄을 다시 누르면 접는다(카드를 누르면 아래로 펼친다).
-  const [openId, setOpenId] = useState<string | null>(null);
-  // 같은 대화가 「마지막 대화」와 회차 카드의 「대화」 두 줄에 걸려 있어 둘 다 펼쳐지던 것을 막는다 — 누른 줄 아래에만 붙인다.
-  const [openSlot, setOpenSlot] = useState<'last' | 'round' | null>(null);
+  // 같은 대화를 「마지막 대화」와 회차 줄에서 열어도 한 번만 받아 누른 줄 아래로 옮긴다.
+  const [open, setOpen] = useState<{ id: string; slot: 'last' | 'round' } | null>(null);
+  const { data: conversation, error: conversationError, reload } = useLoad(open?.id, screenApi.getConversation);
+  const openConversation = (id: string, slot: 'last' | 'round' = 'round') =>
+    setOpen(open?.id === id && open.slot === slot ? null : { id, slot });
+
   // 처음 한 번만 "이어서 연습할 수 있어요!"를 비춘다(버튼은 아래 고정 바).
   // 대화 중인 묶음은 「다음 테이크 찍기」가 없으니 비추지 않는다(다음에 들어왔을 때 비춘다).
-  const continueTarget = useSpotlightTarget(TARGET.groupContinue);
+  const { ref: continueRef, onLayout: measureContinue } = useSpotlightTarget(TARGET.groupContinue);
   const [guideOpen, setGuideOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
 
@@ -102,86 +118,7 @@ export default function PracticeGroupScreen() {
     };
   }, [group]);
 
-  const openConversation = async (id: string, slot: 'last' | 'round' = 'round') => {
-    if (openId === id && openSlot !== slot) {
-      // 이미 받은 대화를 다른 줄 아래로 옮기기만 한다.
-      setOpenSlot(slot);
-      return;
-    }
-    const request = ++conversationRequest.current;
-    if (openId === id) {
-      setOpenId(null);
-      setOpenSlot(null);
-      setConversation(null);
-      setConversationError(null);
-      return;
-    }
-    setOpenId(id);
-    setOpenSlot(slot);
-    await fetchConversation(id, request);
-  };
-
-  const fetchConversation = async (id: string, request = ++conversationRequest.current) => {
-    setConversation(null);
-    setConversationError(null);
-    try {
-      const loaded = await api.getConversation(id);
-      if (request === conversationRequest.current) setConversation(loaded);
-    } catch {
-      if (request === conversationRequest.current) setConversationError(t('history.conversationLoadFail'));
-    }
-  };
-
-  const load = useCallback(async () => {
-    if (!rootId) {
-      setError(t('history.groupLoadFail'));
-      setLoading(false);
-      return;
-    }
-    setError(null);
-    try {
-      setGroup(await api.getPracticeGroup(rootId));
-    } catch {
-      setError(t('history.groupLoadFail'));
-    } finally {
-      setLoading(false);
-    }
-  }, [rootId]);
-
-  useEffect(() => {
-    void load();
-    return () => { conversationRequest.current += 1; };
-  }, [load]);
-
-  // 노트가 있는 회차는 분석이 끝난 것이다 — 「분석 끝나면 영상 바로 지우기」를 골랐다면 지우고 다시 읽는다.
-  useEffect(() => {
-    if (!group) return;
-    let alive = true;
-    void Promise.all(group.practices.filter((round) => round.note).map((round) => purgeVideoFileIfDue(round.id, forgetLocalCopy)))
-      .then((done) => { if (alive && done.some(Boolean)) void load(); })
-      .catch(() => undefined);
-    return () => { alive = false; };
-  }, [group, load]);
-
-  // 묶음 영상의 재생 주소는 영상 상세에서만 준다.
-  const groupVideoId = group?.video_id ?? null;
-  useEffect(() => {
-    setVideo(null);
-    if (!groupVideoId) return;
-    let alive = true;
-    void Promise.resolve()
-      .then(() => api.getVideo(groupVideoId))
-      .then((v) => { if (alive) setVideo({ url: v.purged_at ? null : v.playback_url ?? null, purged: Boolean(v.purged_at) }); })
-      .catch(() => undefined);
-    return () => { alive = false; };
-  }, [groupVideoId]);
-
   const action = continueActionFor(group);
-
-  /** 열린 테이크의 대화로 바로 돌아간다 — 코치 화면이 단계를 보고 분석 중이면 기다렸다가 대화를 연다. */
-  const resumeConversation = (practiceId: string) => {
-    router.push({ pathname: '/coach', params: { practiceId } });
-  };
 
   /** 같은 묶음의 다음 회차를 만든다. 영상은 새로 고르고 장면은 비운 채 시작한다. */
   const startNextTake = () => {
@@ -191,53 +128,9 @@ export default function PracticeGroupScreen() {
     router.push('/upload');
   };
 
-  /** 숨김은 묶음 전체이고 되돌릴 수 있다. 메뉴에서 숨기면 돌아갈 목록이 있을 때 그 목록으로 간다. */
-  const toggleHidden = async () => {
-    if (!group) return;
-    const hiding = !group.hidden_at;
-    if (hiding) {
-      const ok = await confirm({
-        title: t('history.hideTitle'),
-        message: t('history.hideNotice'),
-        confirmLabel: t('history.hideConfirm'),
-      });
-      if (!ok) return;
-    }
-    try {
-      const next = await api.patchPracticeGroup(group.root_id, { hidden: hiding });
-      if (hiding && router.canGoBack()) {
-        router.back();
-        return;
-      }
-      setGroup(next);
-    } catch (e) {
-      await alert({
-        title: t('history.deleteFailTitle'),
-        message: e instanceof Error ? e.message : t('history.deleteFail'),
-      });
-    }
-  };
-
-  /** 영구 삭제 — 확인 뒤 지우고 돌아간다. 이미 없는 묶음(404)도 지운 것으로 본다. */
-  const deleteGroup = async () => {
-    if (!group) return;
-    const ok = await confirm({
-      title: t('history.deleteConfirmTitle'),
-      message: t('history.deleteConfirmBody'),
-      confirmLabel: t('history.deleteConfirm'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await api.deletePracticeGroup(group.root_id);
-      if (router.canGoBack()) router.back();
-      else router.replace('/history');
-    } catch (e) {
-      await alert({
-        title: t('history.deleteGroupFailTitle'),
-        message: e instanceof Error ? e.message : t('history.deleteFail'),
-      });
-    }
+  const unhideGroup = async () => {
+    const next = group && (await practiceGroupActions(dialogs).setHidden(group, false));
+    if (next) setGroup(next);
   };
 
   const rename = async (title: string) => {
@@ -248,54 +141,40 @@ export default function PracticeGroupScreen() {
   /** 영상 지우기 — 회차·노트·대화는 남기고 영상 파일만 파기한다(practice.library 「파일만 파기」). */
   const purgeVideo = async () => {
     if (!group?.video_id) return;
-    const ok = await confirm({
-      title: t('history.purgeTitle'),
-      message: t('history.purgeBody'),
-      confirmLabel: t('history.purgeConfirm'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await api.purgeVideoFile(group.video_id);
-      await forgetLocalCopy(group.video_id).catch(() => undefined);
-      void alert({ title: t('history.purgeDone') });
-      void load();
-    } catch (e) {
-      void alert({ title: t('history.purgeFail'), message: videoErrorMessage(e) });
-    }
+    if (!(await deleteVideo(dialogs, group.video_id, true))) return;
+    void dialogs.alert({ title: t('history.purgeDone') });
+    void load();
   };
 
-  const openMenu = (e?: GestureResponderEvent) =>
-    void sheet({
-      anchor: pt(e),
-      title: t('history.menuTitle'),
-      actions: [
-        // 이름 바꾸기 창은 따로 뜨는 모달이라 메뉴가 닫힌 뒤에 연다 — iOS 는 닫히는 모달 위에 새 창을 띄우지 못한다.
-        { label: t('history.menuRename'), icon: 'edit-2', onPress: () => setTimeout(() => setRenameOpen(true), Platform.OS === 'ios' ? 450 : 0) },
-        { label: t('history.menuHide'), icon: 'eye-off', onPress: () => void toggleHidden() },
-        // 피드백 요청(SOMA-1307) — 이 묶음의 영상 하나만 들고 간다. 파일을 파기한 영상은 보낼 수 없다.
-        ...(group?.video_id && video && !video.purged
-          ? [{ label: t('feedbackRequest.menuFeedback'), icon: 'message-circle' as const, onPress: () => router.push({ pathname: '/feedback-request', params: { videoId: group.video_id } }) }]
-          : []),
-        ...(group?.video_id && !video?.purged
-          ? [{ label: t('history.menuPurge'), icon: 'video-off' as const, destructive: true, onPress: () => void purgeVideo() }]
-          : []),
-        { label: t('history.menuDelete'), icon: 'trash-2' as const, destructive: true, onPress: () => void deleteGroup() },
-      ],
+  const openMenu = (e?: GestureResponderEvent) => {
+    if (!group) return;
+    const videoActions: DialogAction[] = [];
+    const videoId = group.video_id;
+    // 피드백 요청은 영상이 있는지 확인한 뒤에만, 파일 파기는 확인 중에도 할 수 있다.
+    if (videoId && !video?.purged) {
+      if (video) videoActions.push({
+        label: t('feedbackRequest.menuFeedback'), icon: 'message-circle',
+        onPress: () => router.push({ pathname: '/feedback-request', params: { videoId } }),
+      });
+      videoActions.push({ label: t('history.menuPurge'), icon: 'video-off', destructive: true, onPress: () => void purgeVideo() });
+    }
+    practiceGroupMenu(dialogs, group, pt(e), {
+      rename: () => setRenameOpen(true),
+      videoActions,
+      // 돌아갈 목록이 없으면 숨긴 묶음은 그대로 보이고 삭제한 묶음은 기록으로 보낸다.
+      onHidden: (hidden) => router.canGoBack() ? router.back() : setGroup(hidden),
+      onDeleted: () => router.canGoBack() ? router.back() : router.replace('/history'),
     });
-
-  const openNote = (practiceId: string) => {
-    router.push({ pathname: '/report-detail', params: { practiceId } });
   };
 
   /** 펼친 대화 — 코치는 왼쪽 bg-soft 말풍선(마스코트 머리), 나는 오른쪽 blue-deep 말풍선. 대화 줄 바로 아래에 붙는다. */
   const renderOpen = (id: string, slot: 'last' | 'round' = 'round') => {
-    if (openId !== id || openSlot !== slot) return null;
+    if (open?.id !== id || open.slot !== slot) return null;
     return (
       <View key={`open-${id}`} style={styles.chat}>
-        {conversationError && <InlineError message={conversationError} onRetry={() => void fetchConversation(id)} />}
+        {!!conversationError && <InlineError message={t('history.conversationLoadFail')} onRetry={() => void reload()} />}
         {conversation &&
-          orderedMessages(conversation).map((message) =>
+          visibleMessages(conversation).map((message) =>
             message.role === 'coach' ? (
               <View key={message.turn_index} style={styles.coachRow}>
                 <Image source={MASCOT.coach} style={MASCOT_SIZE.chat} contentFit="contain" cachePolicy="memory-disk" accessibilityLabel={t('coach.roleCoach')} />
@@ -314,6 +193,22 @@ export default function PracticeGroupScreen() {
   };
 
   const dayLabel = (iso: string) => formatKoreanDate(iso, { month: 'long', day: 'numeric' });
+  // 「노트 보기」는 다른 화면으로 가는 꺾쇠, 대화는 이 자리에 펼치는 꺾쇠다(10/28 폰 확인).
+  const conversationRow = (id: string, date?: string) => {
+    const label = date !== undefined ? t('history.previousConversation') : t('history.conversation');
+    return (
+      <Pressable
+        key={id}
+        style={styles.roundLine}
+        onPress={() => openConversation(id)}
+        accessibilityRole="button"
+        accessibilityLabel={date !== undefined ? `${label} · ${date}` : label}>
+        <Text style={styles.roundLineLabel}>{label}{date !== undefined && ' · '}{date}</Text>
+        <Feather name={open?.id === id ? 'chevron-up' : 'chevron-down'} size={18} color={palette.iconFaint} />
+      </Pressable>
+    );
+  };
+
   const resumeInRound = action.kind === 'resume' && !!group?.practices.some((round) => round.id === action.practiceId);
   const resumeButton =
     action.kind === 'resume' ? (
@@ -321,21 +216,21 @@ export default function PracticeGroupScreen() {
         size="md"
         label={t(continueActionLabel(action))}
         icon={<Feather name="message-circle" size={16} color={palette.onAccent} />}
-        onPress={() => resumeConversation(action.practiceId)}
+        onPress={() => router.push({ pathname: '/coach', params: { practiceId: action.practiceId } })}
       />
     ) : null;
 
-  if (error) {
+  if (error || !rootId) {
     return (
-      <SafeAreaView style={styles.safe} edges={['bottom']}>
+      <Screen header={null} edges={['bottom']}>
         <Stack.Screen options={{ title: t('history.title'), headerShadowVisible: false, headerRight: () => null }} />
-        <StatusScreen title={error} body={t('settings.retryLater')} primary={rootId ? { label: t('common.retry'), onPress: () => void load() } : undefined} />
-      </SafeAreaView>
+        <StatusScreen title={t('history.groupLoadFail')} body={t('settings.retryLater')} primary={rootId ? { label: t('common.retry'), onPress: () => void load() } : undefined} />
+      </Screen>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <Screen header={null} edges={['bottom']}>
       <Stack.Screen
         options={{
           title: group ? '' : t('history.title'),
@@ -346,7 +241,7 @@ export default function PracticeGroupScreen() {
             ) : null,
         }}
       />
-      {loading && <SkeletonRows count={4} avatar={false} />}
+      {firstLoad && !group && <SkeletonRows count={4} avatar={false} />}
       {group && (
         <ScrollView contentContainerStyle={styles.body}>
           <View style={styles.headRow}>
@@ -358,9 +253,9 @@ export default function PracticeGroupScreen() {
           {action.kind === 'resume' && !resumeInRound && resumeButton}
 
           {group.last_conversation_id && (
-            <Pressable style={styles.linkRow} onPress={() => void openConversation(group.last_conversation_id!, 'last')} accessibilityRole="button" accessibilityLabel={t('history.lastConversation')}>
+            <Pressable style={styles.linkRow} onPress={() => openConversation(group.last_conversation_id!, 'last')} accessibilityRole="button" accessibilityLabel={t('history.lastConversation')}>
               <Text style={styles.linkLabel}>{t('history.lastConversation')}</Text>
-              <Feather name={openId === group.last_conversation_id && openSlot === 'last' ? 'chevron-up' : 'chevron-down'} size={18} color={palette.iconFaint} />
+              <Feather name={open?.id === group.last_conversation_id && open.slot === 'last' ? 'chevron-up' : 'chevron-down'} size={18} color={palette.iconFaint} />
             </Pressable>
           )}
           {group.last_conversation_id && renderOpen(group.last_conversation_id, 'last')}
@@ -384,25 +279,18 @@ export default function PracticeGroupScreen() {
                 <Text style={styles.roundMeta}>{dayLabel(round.created_at)}</Text>
               </View>
               {round.note && (
-                <Pressable style={styles.roundLine} onPress={() => openNote(round.id)} accessibilityRole="button" accessibilityLabel={t('history.openNote')}>
+                <Pressable style={styles.roundLine}
+                  onPress={() => router.push({ pathname: '/report-detail', params: { practiceId: round.id } })}
+                  {...pressAhead(() => openAhead.report(round.id))}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('history.openNote')}>
                   <Text style={styles.roundLineLabel}>{t('history.openNote')}</Text>
                   <Feather name="chevron-right" size={18} color={palette.iconFaint} />
                 </Pressable>
               )}
-              {round.conversation_id && (
-                <Pressable style={styles.roundLine} onPress={() => void openConversation(round.conversation_id!)} accessibilityRole="button" accessibilityLabel={t('history.conversation')}>
-                  <Text style={styles.roundLineLabel}>{t('history.conversation')}</Text>
-                  {/* 같은 줄끼리 모양을 맞춘다 — 「노트 보기」는 다른 화면으로 가는 꺾쇠, 대화는 이 자리에 펼치는 꺾쇠(10/28 폰 확인). */}
-                  <Feather name={openId === round.conversation_id ? 'chevron-up' : 'chevron-down'} size={18} color={palette.iconFaint} />
-                </Pressable>
-              )}
+              {round.conversation_id && conversationRow(round.conversation_id)}
               {round.conversation_id && renderOpen(round.conversation_id)}
-              {round.previous_conversations.map((previous) => (
-                <Pressable key={previous.id} style={styles.roundLine} onPress={() => void openConversation(previous.id)} accessibilityRole="button" accessibilityLabel={`${t('history.previousConversation')} · ${dayLabel(previous.created_at)}`}>
-                  <Text style={styles.roundLineLabel}>{t('history.previousConversation')} · {dayLabel(previous.created_at)}</Text>
-                  <Feather name={openId === previous.id ? 'chevron-up' : 'chevron-down'} size={18} color={palette.iconFaint} />
-                </Pressable>
-              ))}
+              {round.previous_conversations.map((previous) => conversationRow(previous.id, dayLabel(previous.created_at)))}
               {round.previous_conversations.map((previous) => renderOpen(previous.id))}
               {resumeInRound && action.kind === 'resume' && action.practiceId === round.id && resumeButton}
             </View>
@@ -411,9 +299,9 @@ export default function PracticeGroupScreen() {
       )}
       {group && (action.kind === 'nextTake' || group.hidden_at) ? (
         <CtaBar safeBottom={false}>
-          {group.hidden_at ? <TextButton label={t('history.unhide')} onPress={() => void toggleHidden()} /> : null}
+          {group.hidden_at ? <TextButton label={t('history.unhide')} onPress={() => void unhideGroup()} /> : null}
           {action.kind === 'nextTake' && (
-            <View ref={continueTarget.ref} onLayout={continueTarget.onLayout} collapsable={false}>
+            <View ref={continueRef} onLayout={measureContinue} collapsable={false}>
               <PrimaryButton label={t(continueActionLabel(action))} onPress={startNextTake} />
             </View>
           )}
@@ -433,7 +321,7 @@ export default function PracticeGroupScreen() {
         onClose={() => setRenameOpen(false)}
       />
       <PracticeVideoModal uri={playing ? video?.url ?? null : null} onClose={() => setPlaying(false)} />
-      {dialog}
+      {dialogs.dialog}
       <SpotlightGuide
         visible={guideOpen}
         topic="group"
@@ -443,12 +331,11 @@ export default function PracticeGroupScreen() {
           void markSpotlightSeen('group');
         }}
       />
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[10], gap: space[3] },
   headRow: { gap: space[1], paddingBottom: space[2] },
   title: { ...type.title2, color: palette.text },

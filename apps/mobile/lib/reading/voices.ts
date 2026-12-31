@@ -5,14 +5,12 @@
  * 읽을 목소리는 서버가 정해 `characters[].voice`로 준다(성별을 알면 그 성별의 자리 1→5, 모르면 F1·M1·F2·M2·… 순환, 고정값과 겹치지 않게).
  * 기기는 그 회차의 내 배역만 빼고 그대로 읽는다. 같은 자리를 여러 배역에 줄 수 있고, 기기가 모르는 값은 자동으로 다룬다.
  */
-const VOICE_PRESETS = ['M1', 'M2', 'M3', 'M4', 'M5', 'F1', 'F2', 'F3', 'F4', 'F5'] as const;
-export type VoicePreset = (typeof VOICE_PRESETS)[number];
-
-/** 남녀가 번갈아 나오도록 섞어 둔다 — 배역 순서대로 집으면 대개 대화처럼 들린다. */
-const AUTO_ROTATION: VoicePreset[] = ['F1', 'M1', 'F2', 'M2', 'F3', 'M3', 'F4', 'M4', 'F5', 'M5'];
+/** 배역의 성별을 모르면 남녀가 번갈아 나오게 고른다. 성별을 알 때도 이 표의 자리 순서를 쓴다. */
+const AUTO_ROTATION = ['F1', 'M1', 'F2', 'M2', 'F3', 'M3', 'F4', 'M4', 'F5', 'M5'] as const;
+export type VoicePreset = (typeof AUTO_ROTATION)[number];
 
 export function isKnownPreset(value: unknown): value is VoicePreset {
-  return typeof value === 'string' && (VOICE_PRESETS as readonly string[]).includes(value);
+  return typeof value === 'string' && (AUTO_ROTATION as readonly string[]).includes(value);
 }
 
 type VoicedCharacter = {
@@ -24,12 +22,17 @@ type VoicedCharacter = {
 
 export type VoiceGender = 'm' | 'f';
 
-const SLOTS: Record<VoiceGender, VoicePreset[]> = {
-  m: ['M1', 'M2', 'M3', 'M4', 'M5'],
-  f: ['F1', 'F2', 'F3', 'F4', 'F5'],
+const SLOTS = {
+  m: AUTO_ROTATION.filter((v) => genderOfVoice(v) === 'm'),
+  f: AUTO_ROTATION.filter((v) => genderOfVoice(v) === 'f'),
 };
 
-function assign(characters: (Omit<VoicedCharacter, 'voice'>)[]): Record<string, VoicePreset> {
+function firstAvailableVoice(gender: VoiceGender, used: ReadonlySet<VoicePreset>): VoicePreset {
+  const slots = SLOTS[gender];
+  return slots.find((v) => !used.has(v)) ?? slots[0];
+}
+
+function assign(characters: Omit<VoicedCharacter, 'voice'>[]): Record<string, VoicePreset> {
   const used = new Set<VoicePreset>(characters.flatMap((c) => (isKnownPreset(c.voice_preset) ? [c.voice_preset] : [])));
   // 성별 모름 배역은 성별을 아는 배역이 적은 쪽 성별로 준다 — 서버와 같다(SOMA-912).
   const count = { m: 0, f: 0 };
@@ -48,17 +51,13 @@ function assign(characters: (Omit<VoicedCharacter, 'voice'>)[]): Record<string, 
       count[gender] += 1;
     }
     if (gender) {
-      pick = SLOTS[gender].find((v) => !used.has(v)) ?? SLOTS[gender][0];
+      pick = firstAvailableVoice(gender, used);
     } else {
+      // 자리가 남아 있으면 쓴 자리를 건너뛰고, 다 썼으면 그대로 한 칸씩 돈다.
       const n = AUTO_ROTATION.length;
-      const k = Array.from({ length: n }, (_, i) => i).find((i) => !used.has(AUTO_ROTATION[(ptr + i) % n]));
-      if (k === undefined) {
-        pick = AUTO_ROTATION[ptr % n];
-        ptr += 1;
-      } else {
-        pick = AUTO_ROTATION[(ptr + k) % n];
-        ptr += k + 1;
-      }
+      while (used.size < n && used.has(AUTO_ROTATION[ptr % n])) ptr += 1;
+      pick = AUTO_ROTATION[ptr % n];
+      ptr += 1;
     }
     used.add(pick);
     out[c.id] = pick;
@@ -125,7 +124,7 @@ export function recommendedVoice(
 ): VoicePreset {
   const shown = shownVoices(characters, chosen);
   const taken = new Set(characters.filter((c) => c.id !== characterId).map((c) => shown[c.id]));
-  return SLOTS[gender].find((v) => !taken.has(v)) ?? SLOTS[gender][0];
+  return firstAvailableVoice(gender, taken);
 }
 
 export function voiceChoice(

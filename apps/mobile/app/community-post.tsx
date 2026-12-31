@@ -1,9 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type ScrollViewInstance, type StyleProp, type TextInputInstance, type TextStyle } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog, type DialogAction } from '@/components/app-dialog';
 import { AnonymousToggle } from '@/components/community/anonymous-toggle';
@@ -13,26 +11,29 @@ import { FeedbackVideoCard } from '@/components/community/feedback-video-card';
 import { PostImages } from '@/components/community/post-images';
 import { KeyboardLift } from '@/components/keyboard-lift';
 import { pt } from '@/components/ui/anchored-menu';
-import { ChatComposer } from '@/components/ui/chat-composer';
+import { ChatComposer, composerBar } from '@/components/ui/chat-composer';
 import { DefaultAvatar } from '@/components/ui/default-avatar';
 import { InlineEmpty } from '@/components/ui/inline-empty';
 import { InlineErrorLine } from '@/components/ui/inline-error';
-import { NavBackButton, NavHeader, NavIconButton } from '@/components/ui/nav-header';
+import { MaterialIcon } from '@/components/ui/material-icon';
+import { NavIconButton } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
 import { SkeletonDetail } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
+import { pill, radius, space, type } from '@/constants/tokens';
+import { useFocusRefresh } from '@/hooks/use-focus-refresh';
+import { type Page, usePagedList } from '@/hooks/use-paged-list';
 import { useReadableInput } from '@/hooks/use-readable-input';
-import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
-import { errorStatus } from '@/lib/api-request';
+import { createOnceSender } from '@/lib/api-request';
 import { useAuth } from '@/lib/auth';
 import {
   COMMENT_MAX,
   EMPTY_COMPOSER,
   authorId,
   avatarSeed,
-  boardFailure,
   boardFailureMessage,
   categoryLabel,
   commentAnonymousPreview,
@@ -43,18 +44,23 @@ import {
   isPostAuthor,
   postWriteFailure,
   hasCommentText,
-  threadComments,
+  commentSections,
+  postFailure,
   withReplyTo,
-  relativeTime,
+  type CommentComposer,
+  type CommentRow,
   type CommunityComment,
   type CommunityPost,
-  type CommunityReportReason,
 } from '@/lib/community';
 import { communityPostSeed } from '@/lib/community-post-seed';
 import { translate as t } from '@/lib/i18n';
 import { messageTarget } from '@/lib/messages';
+import { runTask } from '@/lib/run-task';
+import { screenApi } from '@/lib/screen-api';
+import { postedAtLabel } from '@/lib/time-label';
 
-type Target = { type: 'post' | 'comment'; id: string; authorId: string | null };
+/** 메뉴와 신고가 다루는 것 — 이 글이나 댓글 하나. */
+type Target = { type: 'post' | 'comment'; item: CommunityPost | CommunityComment };
 
 /**
  * 게시판 글 상세(pen community-post.menu-open) — NavHeader 44 「게시판」 + 오른쪽 ⋯.
@@ -65,19 +71,54 @@ type Target = { type: 'post' | 'comment'; id: string; authorId: string | null };
 export default function CommunityPostScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { confirm, alert, sheet, dialog } = useAppDialog();
+  const { ask, confirm, alert, sheet, dialog } = useAppDialog();
   const { id, commentId } = useLocalSearchParams<{ id: string; commentId?: string }>();
   // 목록에서 들고 온 글을 먼저 그린다 — 서버 답(글·댓글)을 기다리지 않는다(lib/community-post-seed).
   const [post, setPost] = useState<CommunityPost | null>(() => communityPostSeed(id));
-  const [comments, setComments] = useState<CommunityComment[]>([]);
-  const [commentsLoaded, setCommentsLoaded] = useState(false);
-  const [commentCursor, setCommentCursor] = useState<string | null>(null);
-  const [failed, setFailed] = useState<'gone' | 'error' | 'member_only' | 'deactivated' | null>(null);
+  const patch = (change: (post: CommunityPost) => Partial<CommunityPost>) => setPost((p) => p && { ...p, ...change(p) });
+  /** 다시 받을 때 보던 만큼 받는다 — 다른 화면에 갔다 와도 펼쳐 둔 댓글이 접히지 않는다. */
+  const pages = useRef(1);
+  /** 글 열기 기록은 처음 받았을 때 한 번만 — 돌아와 다시 받을 때는 남기지 않는다. */
+  const opened = useRef(false);
+  const fetchComments = useCallback(
+    async (cursor?: string): Promise<Page<CommunityComment>> => {
+      if (cursor) {
+        const { comments: items, next_cursor: next } = await screenApi.communityComments(id, cursor);
+        return { items, next, onUsed: () => void (pages.current += 1) };
+      }
+      const [detail, first] = await Promise.all([screenApi.communityPost(id), screenApi.communityComments(id)]);
+      const items = [...first.comments];
+      let next = first.next_cursor;
+      for (let page = 1; next && page < pages.current; page += 1) {
+        const more = await screenApi.communityComments(id, next);
+        items.push(...more.comments);
+        next = more.next_cursor;
+      }
+      return {
+        items,
+        next,
+        onUsed: () => {
+          if (!opened.current) logEvent('community_post_open', { id: detail.id, category: detail.category_slug });
+          opened.current = true;
+          setPost(detail);
+        },
+      };
+    },
+    [id],
+  );
+  const { items: loaded, error, hasMore, refresh, loadMore, setItems: setComments } = usePagedList(id ? fetchComments : null, { idOf: (c) => c.id });
+  const comments = loaded ?? [];
+  const failed = postFailure(error, loaded !== null);
+  /** 내가 방금 쓴 댓글. 아직 안 받은 댓글이 있으면 「댓글 더 보기」 아래에 따로 둔다. */
+  const [written, setWritten] = useState<CommunityComment[]>([]);
   const [composer, setComposer] = useState(EMPTY_COMPOSER);
   /** `replyTo` 가 있으면 입력칸 위에 「○○님에게 답글」을 보인다. */
   const { draft, replyTo } = composer;
+  const [anonymous, setAnonymous] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [sendOnce] = useState(createOnceSender);
+  const [reportTarget, setReportTarget] = useState<Target | null>(null);
   const composerRef = useRef<TextInputInstance>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
   /** 댓글 줄의 자리(스크롤 내용 기준). 키보드가 올라올 때 답할 댓글을 보이는 자리로 옮기는 데 쓴다. */
@@ -85,24 +126,17 @@ export default function CommunityPostScreen() {
   const scrollY = useRef(0);
   /** 답글 달기를 누른 뒤 보이게 둘 댓글. 사용자가 직접 스크롤하면 놓는다. */
   const revealId = useRef<string | null>(null);
-  const [anonymous, setAnonymous] = useState(false);
-  /** 알림으로 들어왔을 때 찾아갈 댓글(SOMA-1304). 한 번만 찾아간다. */
-  const focusDone = useRef(false);
-  const [focusId, setFocusId] = useState<string | null>(null);
-  const [reportTarget, setReportTarget] = useState<Target | null>(null);
-  const [reporting, setReporting] = useState(false);
-  /** 글 열기 기록은 처음 받았을 때 한 번만 — 돌아와 다시 받을 때는 남기지 않는다. */
-  const opened = useRef(false);
-  const changeDraft = useCallback((v: string) => {
-    setComposer((c) => ({ ...c, draft: v }));
+
+  const edit = (change: (composer: CommentComposer) => CommentComposer) => {
+    setComposer(change);
     setSendError(null);
-  }, []);
+  };
   // 허용 범위 밖 글자는 입력 단계에서 뺀다(SOMA-922, 댓글은 strict).
-  const readable = useReadableInput(changeDraft);
+  const readable = useReadableInput((v) => edit((c) => ({ ...c, draft: v })));
+  const note = sendError ?? readable.hint;
 
   const changeReplyTo = (target: CommunityComment | null) => {
-    setComposer((c) => withReplyTo(c, target));
-    setSendError(null);
+    edit((c) => withReplyTo(c, target));
     revealId.current = target?.id ?? null;
   };
 
@@ -114,90 +148,44 @@ export default function CommunityPostScreen() {
     if (bottom > scrollY.current + visible) scrollRef.current?.scrollTo({ y: bottom - visible, animated: true });
   };
 
-  const load = useCallback(async () => {
-    if (!id) return;
-    setFailed(null);
-    try {
-      const [detail, list] = await Promise.all([api.communityPost(id), api.communityComments(id)]);
-      if (!opened.current) {
-        opened.current = true;
-        logEvent('community_post_open', { id: detail.id, category: detail.category_slug });
-      }
-      setPost(detail);
-      setComments(list.comments);
-      setCommentsLoaded(true);
-      setCommentCursor(list.next_cursor ?? null);
-    } catch (e) {
-      const status = errorStatus(e);
-      setFailed(status === 404 ? 'gone' : status === 403 ? (boardFailure(e) === 'deactivated' ? 'deactivated' : 'member_only') : 'error');
-    }
-  }, [id]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load]),
-  );
+  useFocusRefresh(refresh);
 
   const requireLogin = () => {
-    if (user) return true;
-    router.push('/login');
-    return false;
-  };
-
-  const loadMoreComments = async () => {
-    if (!id || !commentCursor) return;
-    try {
-      const list = await api.communityComments(id, commentCursor);
-      setComments((prev) => {
-        const have = new Set(prev.map((c) => c.id));
-        return [...prev, ...list.comments.filter((c) => !have.has(c.id))];
-      });
-      setCommentCursor(list.next_cursor ?? null);
-    } catch {
-      // 다시 누르면 다시 받는다.
-    }
+    if (!user) router.push('/login');
+    return !!user;
   };
 
   // 좋아요는 마지막으로 누른 상태만 서버에 맞춘다. 연타하면 요청(누름·취소·누름)이 순서 바뀌어 도착해 화면은 1, 서버는 0이 됐다
-  // (11/3 폰 QA). 보내는 중이면 더 보내지 않고, 끝나면 그사이 바뀐 마지막 상태만 한 번 더 보낸다.
+  // (11/3 폰 QA). 보내는 중이면(null 이 아니면) 더 보내지 않고, 끝나면 그사이 바뀐 마지막 상태만 한 번 더 보낸다.
   const likeWant = useRef<boolean | null>(null);
-  const likeBusy = useRef(false);
+  const syncLike = async (postId: string): Promise<void> => {
+    const want = likeWant.current!;
+    const { like_count, liked_by_me } = await api.likeCommunityPost(postId, want);
+    if (likeWant.current !== want) return syncLike(postId);
+    patch(() => ({ like_count, liked_by_me }));
+  };
   const toggleLike = async () => {
     if (!post || !requireLogin()) return;
+    const busy = likeWant.current !== null;
     const next = !(likeWant.current ?? post.liked_by_me);
     likeWant.current = next;
     // 하트는 바로 바뀌어야 눌린 느낌이 난다 — 먼저 바꾸고 서버 답으로 맞춘다.
-    setPost((p) => (p ? { ...p, liked_by_me: next, like_count: Math.max(0, p.like_count + (next === p.liked_by_me ? 0 : next ? 1 : -1)) } : p));
-    if (likeBusy.current) return;
-    likeBusy.current = true;
-    const id = post.id;
-    let sent: boolean | null = null;
-    let last: { like_count: number; liked_by_me: boolean } | null = null;
-    try {
-      while (likeWant.current !== null && likeWant.current !== sent) {
-        sent = likeWant.current;
-        last = await api.likeCommunityPost(id, sent);
-      }
-      if (last) {
-        const res = last;
-        setPost((p) => (p ? { ...p, like_count: res.like_count, liked_by_me: res.liked_by_me } : p));
-      }
-    } catch {
+    patch((p) => ({ liked_by_me: next, like_count: Math.max(0, p.like_count + Number(next) - Number(p.liked_by_me)) }));
+    if (busy) return;
+    await runTask(
+      () => syncLike(post.id),
       // 실패하면 서버 상태를 다시 받아 맞춘다 — 눌러 둔 화면 상태를 믿지 않는다.
-      void api.communityPost(id).then((detail) => setPost(detail), () => undefined);
-    } finally {
-      likeBusy.current = false;
-      likeWant.current = null;
-    }
+      () => void api.communityPost(post.id).then(setPost, () => undefined),
+    );
+    likeWant.current = null;
   };
 
-  // 알림에서 온 댓글이 아직 안 받은 쪽에 있으면 그 댓글이 나올 때까지 다음 쪽을 받고(최대 10쪽), 나오면 그 자리로 스크롤한다.
-  const loadedPages = useRef(0);
+  /** 알림에서 온 댓글(SOMA-1304). 찾으면 강조하고 그 자리로 스크롤한다 — 한 번만 찾아간다. */
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const searched = useRef(0);
   useEffect(() => {
-    if (!commentId || focusDone.current || !commentsLoaded) return;
-    if (comments.some((c) => c.id === commentId)) {
-      focusDone.current = true;
+    if (!commentId || focusId || !loaded) return;
+    if (loaded.some((c) => c.id === commentId)) {
       setFocusId(commentId);
       const timer = setTimeout(() => {
         const y = commentBoxes.current.get(commentId)?.y;
@@ -205,236 +193,218 @@ export default function CommunityPostScreen() {
       }, 50);
       return () => clearTimeout(timer);
     }
-    if (commentCursor && loadedPages.current < 10) {
-      loadedPages.current += 1;
-      void loadMoreComments();
+    // 아직 안 받은 쪽에 있으면 나올 때까지 다음 쪽을 받는다(최대 10쪽). 못 찾으면(지워졌거나 가려졌다) 글만 보여 준다 — 따로 알리지 않는다.
+    if (hasMore && searched.current < 10) {
+      searched.current += 1;
+      void loadMore();
     }
-    // 못 찾으면(지워졌거나 가려졌다) 글만 보여 준다 — 내용을 따로 알리지 않는다.
-  }, [commentId, commentsLoaded, comments, commentCursor]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [commentId, loaded, hasMore]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canSend = hasCommentText(composer) && !sending;
 
   const submitComment = async () => {
-    const body = draft.trim();
     if (!post || !canSend || !requireLogin()) return;
     setSending(true);
     setSendError(null);
-    try {
-      const created = await api.createCommunityComment(post.id, {
-        body,
-        ...(replyTo ? { parent_comment_id: replyTo.id } : {}),
-        ...(anonymous ? { anonymous: true } : {}),
-      });
-      setComments((prev) => [...prev, created]);
-      setComposer(EMPTY_COMPOSER);
-      revealId.current = null;
-      setPost((p) => (p ? { ...p, comment_count: p.comment_count + 1 } : p));
-      logEvent('community_comment_create', { post_id: post.id });
-    } catch (e) {
-      setSendError(postWriteFailure(e) === 'contact' ? t('communityNew.contactError') : t('communityPost.commentFail'));
-    } finally {
-      setSending(false);
-    }
+    await runTask(
+      async () => {
+        const comment = { body: draft.trim(), ...(replyTo && { parent_comment_id: replyTo.id }), ...(anonymous && { anonymous }) };
+        const created = await sendOnce(comment, (body) => api.createCommunityComment(post.id, body));
+        // 답만 못 받았던 댓글이면 그사이 목록을 다시 받아 이미 보이고 있을 수 있다.
+        if (!comments.some((c) => c.id === created.id)) {
+          setComments((prev) => [...prev, created]);
+          patch((p) => ({ comment_count: p.comment_count + 1 }));
+        }
+        setWritten((prev) => [...prev, created]);
+        setComposer(EMPTY_COMPOSER);
+        revealId.current = null;
+        logEvent('community_comment_create', { post_id: post.id });
+      },
+      (e) => setSendError(t(postWriteFailure(e) === 'contact' ? 'communityNew.contactError' : 'communityPost.commentFail')),
+    );
+    setSending(false);
   };
 
-  const doBlock = async (target: Target) => {
-    if (!target.authorId) return;
-    const ok = await confirm({
-      title: t('communityPost.blockTitle'),
-      message: t('communityPost.blockMsg'),
-      confirmLabel: t('communityPost.blockConfirm'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      await api.blockCommunityUser(target.authorId);
-      logEvent('community_block', { target: target.type });
-      // 글쓴이를 차단했으면 이 글을 더 볼 이유가 없다 — 목록으로 돌아간다.
-      if (target.type === 'post') router.back();
-      else await load();
-    } catch {
-      await alert({ title: t('communityPost.blockFail'), message: t('common.tryLater') });
-    }
-  };
+  const block = (type: Target['type'], userId: string) =>
+    ask(
+      { title: t('communityPost.blockTitle'), message: t('communityPost.blockMsg'), confirmLabel: t('communityPost.blockConfirm'), destructive: true },
+      async () => {
+        await api.blockCommunityUser(userId);
+        logEvent('community_block', { target: type });
+        // 글쓴이를 차단했으면 이 글을 더 볼 이유가 없다 — 목록으로 돌아간다.
+        if (type === 'post') router.back();
+        else await refresh();
+      },
+      t('communityPost.blockFail'),
+    );
 
-  const submitReport = async (reason: CommunityReportReason, detail: string) => {
-    if (!reportTarget || reporting) return;
-    setReporting(true);
-    try {
-      await api.reportCommunityContent({
-        target_type: reportTarget.type,
-        target_id: reportTarget.id,
-        reason,
-        ...(detail ? { detail } : {}),
-      });
-      logEvent('community_report', { target: reportTarget.type, reason });
-      setReportTarget(null);
-      await alert({ title: t('communityPost.reportedTitle'), message: t('communityPost.reportedBody') });
-    } catch (e) {
-      setReportTarget(null);
-      await alert({
-        title: t('communityPost.reportFailTitle'),
-        message: errorStatus(e) === 409 ? t('communityPost.reportDuplicate') : t('common.tryLater'),
-      });
-    } finally {
-      setReporting(false);
-    }
-  };
-
-  const confirmDelete = async (target: Target) => {
-    const isPost = target.type === 'post';
-    const ok = await confirm({
-      title: isPost ? t('communityPost.deletePostTitle') : t('communityPost.deleteCommentTitle'),
-      message: isPost ? t('communityPost.deletePostMsg') : undefined,
-      confirmLabel: t('common.delete'),
-      destructive: true,
-    });
-    if (!ok) return;
-    try {
-      if (isPost) {
-        await api.deleteCommunityPost(target.id);
-        router.back();
-      } else {
-        await api.deleteCommunityComment(target.id);
+  const remove = ({ type, item: { id: removed } }: Target) => {
+    const isPost = type === 'post';
+    const title = t(isPost ? 'communityPost.deletePostTitle' : 'communityPost.deleteCommentTitle');
+    return ask(
+      { title, message: isPost ? t('communityPost.deletePostMsg') : undefined, confirmLabel: t('common.delete'), destructive: true },
+      async () => {
+        if (isPost) {
+          await api.deleteCommunityPost(removed);
+          return router.back();
+        }
+        await api.deleteCommunityComment(removed);
         // 답글이 남은 상위 댓글은 빈자리로 두어 묶음을 잇고, 답글이 없으면 지운다(서버 목록과 같은 규칙).
+        const emptied = { placeholder: true, body: '', author: { id: null, nickname: null, alias: null }, author_name: null, is_mine: false, mine: false };
         setComments((prev) =>
-          prev.some((c) => c.parent_comment_id === target.id)
-            ? prev.map((c) => (c.id === target.id ? { ...c, placeholder: true, body: '', author: null, author_name: null, is_mine: false, mine: false } : c))
-            : prev.filter((c) => c.id !== target.id),
+          prev.some((c) => c.parent_comment_id === removed)
+            ? prev.map((c) => (c.id === removed ? { ...c, ...emptied } : c))
+            : prev.filter((c) => c.id !== removed),
         );
-        setComposer((c) => (c.replyTo?.id === target.id ? withReplyTo(c, null) : c));
-        setPost((p) => (p ? { ...p, comment_count: Math.max(0, p.comment_count - 1) } : p));
-      }
-    } catch {
-      await alert({ title: t('communityPost.deleteFail'), message: t('common.tryLater') });
-    }
+        setWritten((prev) => prev.filter((c) => c.id !== removed));
+        setComposer((c) => (c.replyTo?.id === removed ? withReplyTo(c, null) : c));
+        patch((p) => ({ comment_count: Math.max(0, p.comment_count - 1) }));
+      },
+      t('communityPost.deleteFail'),
+    );
   };
 
   /** 요청 글의 영상 공개를 철회한다(SOMA-1307). 글과 댓글은 남고, 성공하면 true — 영상 칸이 안내 문장으로 바뀐다. */
-  const withdrawFeedbackVideo = async (postId: string): Promise<boolean> => {
-    const ok = await confirm({
-      title: t('feedbackRequest.withdrawTitle'),
-      message: t('feedbackRequest.withdrawBody'),
-      confirmLabel: t('feedbackRequest.withdrawConfirm'),
-      destructive: true,
-    });
-    if (!ok) return false;
-    try {
-      await api.withdrawFeedbackVideo(postId);
-      setPost((p) => (p ? { ...p, feedback_request: { video_status: 'withdrawn' } } : p));
-      return true;
-    } catch {
-      await alert({ title: t('feedbackRequest.withdrawFail'), message: t('common.tryLater') });
-      return false;
-    }
-  };
+  const withdrawVideo = (postId: string) =>
+    ask(
+      { title: t('feedbackRequest.withdrawTitle'), message: t('feedbackRequest.withdrawBody'), confirmLabel: t('feedbackRequest.withdrawConfirm'), destructive: true },
+      async () => {
+        await api.withdrawFeedbackVideo(postId);
+        patch(() => ({ feedback_request: { video_status: 'withdrawn' } }));
+      },
+      t('feedbackRequest.withdrawFail'),
+    );
 
-  const openMenu = (target: Target, mine: boolean, e?: GestureResponderEvent) => {
-    if (!requireLogin()) return;
-    const actions: DialogAction[] = mine
-      ? [
-          ...(target.type === 'post'
-            ? [{ label: t('communityPost.edit'), onPress: () => router.push({ pathname: '/community-new', params: { id: target.id } }) }]
-            : []),
-          { label: t('common.delete'), destructive: true, onPress: () => void confirmDelete(target) },
-        ]
-      : [
-          // 에브리타임 쪽지처럼 글·댓글 메뉴에서 바로 메시지를 보낸다(12/2 사용자 「1대1 DM 왜 없지?」 — 이름 누르기만으로는 몰랐다).
-          ...(() => {
-            const item = target.type === 'post' ? post : comments.find((c) => c.id === target.id);
-            return item && messageTarget(item)
-              ? [{ label: t('communityPost.sendMessage'), onPress: () => openMessage(item, target.type === 'post' ? 'post' : 'comment') }]
-              : [];
-          })(),
-          { label: t('communityPost.report'), onPress: () => setReportTarget(target) },
-          ...(target.authorId ? [{ label: t('communityPost.blockAuthor'), onPress: () => void doBlock(target) }] : []),
-        ];
-    void sheet({ anchor: pt(e), actions });
+  // 모집 마감(SOMA-1309) — 글쓴이만. 되돌릴 수 없어 한 번 묻고, 마감하면 글의 모집 칸만 바꿔 그대로 그린다.
+  const [closing, setClosing] = useState<'busy' | 'failed' | null>(null);
+  const closeRecruitment = async (postId: string) => {
+    if (closing === 'busy') return;
+    if (!(await confirm({ title: t('communityPost.recruitCloseTitle'), confirmLabel: t('communityPost.recruitCloseConfirm') }))) return;
+    setClosing('busy');
+    const closed = await runTask(
+      async () => {
+        const recruitment = await api.closePartnerRecruitment(postId);
+        logEvent('community_recruit_close', { id: postId });
+        patch(() => ({ partner_recruitment: recruitment }));
+      },
+      () => undefined,
+    );
+    setClosing(closed ? null : 'failed');
   };
 
   /**
    * 작성자 이름을 누르면 1:1 메시지 대화로 간다(SOMA-1039). 내 이름·작성자를 모르는 것은 아무 일도 하지 않는다.
    * 대화를 여는 요청과 그 실패 안내는 대화 화면이 한다 — 여기서 팝업·시트를 띄우지 않는다.
    */
-  const openMessage = (item: CommunityPost | CommunityComment, from: 'post' | 'comment') => {
+  const openMessage = ({ type, item }: Target) => {
     const partner = messageTarget(item);
     if (!post || !partner || !requireLogin()) return;
-    router.push({ pathname: '/messages/[id]', params: { id: 'new', userId: partner, postId: post.id, from } });
+    router.push({ pathname: '/messages/[id]', params: { id: 'new', userId: partner, postId: post.id, from: type } });
   };
 
-  // 모집 마감(SOMA-1309) — 글쓴이만. 되돌릴 수 없어 한 번 묻고, 마감하면 글의 모집 칸만 바꿔 그대로 그린다.
-  const [closingRecruit, setClosingRecruit] = useState(false);
-  const [recruitError, setRecruitError] = useState(false);
-  const closeRecruitment = async () => {
-    if (!post || closingRecruit) return;
-    const ok = await confirm({ title: t('communityPost.recruitCloseTitle'), confirmLabel: t('communityPost.recruitCloseConfirm') });
-    if (!ok) return;
-    setClosingRecruit(true);
-    setRecruitError(false);
-    try {
-      const closed = await api.closePartnerRecruitment(post.id);
-      logEvent('community_recruit_close', { id: post.id });
-      setPost((prev) => (prev ? { ...prev, partner_recruitment: closed } : prev));
-    } catch {
-      setRecruitError(true);
-    } finally {
-      setClosingRecruit(false);
+  const openMenu = (target: Target, e: GestureResponderEvent) => {
+    if (!requireLogin()) return;
+    const { type, item } = target;
+    const author = authorId(item);
+    const actions: DialogAction[] = [];
+    if (isMine(item)) {
+      if (type === 'post') actions.push({ label: t('communityPost.edit'), onPress: () => router.push({ pathname: '/community-new', params: { id: item.id } }) });
+      actions.push({ label: t('common.delete'), destructive: true, onPress: () => void remove(target) });
+    } else {
+      // 에브리타임 쪽지처럼 글·댓글 메뉴에서 바로 메시지를 보낸다(12/2 사용자 「1대1 DM 왜 없지?」 — 이름 누르기만으로는 몰랐다).
+      if (messageTarget(item)) actions.push({ label: t('communityPost.sendMessage'), onPress: () => openMessage(target) });
+      actions.push({ label: t('communityPost.report'), onPress: () => setReportTarget(target) });
+      if (author) actions.push({ label: t('communityPost.blockAuthor'), onPress: () => void block(type, author) });
     }
+    void sheet({ anchor: pt(e), actions });
   };
 
   const back = () => router.back();
 
-  if (failed === 'member_only' || failed === 'deactivated') {
-    // 게스트·탈퇴 계정 — 다시 불러와도 같아 다시 시도 없이 알리고 목록으로 돌려보낸다(챌린지 회원 전용과 같은 처리).
+  if (failed) {
+    // 다시 받아 볼 만한 것은 연결 실패뿐이다. 지워진 글과 볼 수 없는 계정(게스트·탈퇴, 챌린지 회원 전용과 같은 처리)은 목록으로 돌려보낸다.
+    const retry = { label: t('common.retry'), onPress: () => void refresh() };
     return (
       <StatusScreen
         safeArea
-        kind="empty"
+        kind={failed === 'member_only' || failed === 'deactivated' ? 'empty' : 'error'}
         header={t('communityPost.headerTitle')}
         onBack={back}
         title={boardFailureMessage(failed)}
-        primary={{ label: t('communityPost.backToList'), onPress: back }}
-      />
-    );
-  }
-
-  if (failed) {
-    return (
-      <StatusScreen
-        safeArea
-        header={t('communityPost.headerTitle')}
-        onBack={back}
-        title={failed === 'gone' ? t('communityPost.goneTitle') : t('communityPost.loadFail')}
-        primary={failed === 'gone' ? { label: t('communityPost.backToList'), onPress: back } : { label: t('common.retry'), onPress: () => void load() }}
+        primary={failed === 'error' ? retry : { label: t('communityPost.backToList'), onPress: back }}
       />
     );
   }
 
   if (!post) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top']}>
-        <NavHeader title={t('communityPost.headerTitle')} left={<NavBackButton onPress={back} />} />
+      <Screen title={t('communityPost.headerTitle')} edges={['top']}>
         <SkeletonDetail lines={5} />
-      </SafeAreaView>
+      </Screen>
     );
   }
 
-  const postTarget: Target = { type: 'post', id: post.id, authorId: authorId(post) };
+  const { rows, late } = commentSections(comments, written, hasMore);
+  const renderComment = ({ comment, reply }: CommentRow) => {
+    if (comment.placeholder) {
+      return (
+        <View key={comment.id} style={styles.comment} testID="comment-placeholder">
+          <Text style={styles.placeholderText}>{t('communityPost.deletedComment')}</Text>
+        </View>
+      );
+    }
+    const target: Target = { type: 'comment', item: comment };
+    return (
+      <View
+        key={comment.id}
+        style={[styles.comment, reply && styles.reply, focusId === comment.id && styles.focused]}
+        testID={reply ? 'comment-reply' : undefined}
+        onLayout={(e) => commentBoxes.current.set(comment.id, e.nativeEvent.layout)}>
+        <DefaultAvatar size={28} radius={14} seed={avatarSeed(comment)} />
+        <View style={styles.commentMain}>
+          <View style={styles.commentHead}>
+            <AuthorName item={comment} style={styles.commentName} onPress={() => openMessage(target)} />
+            {isPostAuthor(post, comment) ? <Text style={styles.authorBadge}>{t('communityPost.authorBadge')}</Text> : null}
+            <Text style={styles.time}>{postedAtLabel(comment.created_at)}</Text>
+            <View style={styles.flex} />
+            <Pressable
+              hitSlop={10}
+              onPress={(e) => openMenu(target, e)}
+              accessibilityRole="button"
+              accessibilityLabel={t('communityPost.commentMenuA11y')}
+              ph-label="community_comment_menu">
+              <Feather name="more-horizontal" size={16} color={palette.iconFaint} />
+            </Pressable>
+          </View>
+          <Text style={styles.commentBody} selectable>
+            {comment.body}
+          </Text>
+          <Pressable
+            style={({ pressed }) => [styles.replyButton, pressed && styles.pressed]}
+            hitSlop={8}
+            onPress={() => {
+              if (!requireLogin()) return;
+              changeReplyTo(comment);
+              composerRef.current?.focus();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('communityPost.replyA11y', { name: displayName(comment) })}
+            ph-label="community_comment_reply">
+            <Text style={styles.replyButtonText}>{t('communityPost.reply')}</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  };
+
+  const target: Target = { type: 'post', item: post };
+  const mine = isMine(post);
+  const { challenge } = post;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <NavHeader
-        title={t('communityPost.headerTitle')}
-        left={<NavBackButton onPress={back} />}
-        right={
-          <NavIconButton
-            icon="more-horizontal"
-            label={t('communityPost.menuA11y')}
-            phLabel="community_post_menu"
-            onPress={(e) => openMenu(postTarget, isMine(post), e)}
-          />
-        }
-      />
+    <Screen
+      title={t('communityPost.headerTitle')}
+      right={<NavIconButton icon="more-horizontal" label={t('communityPost.menuA11y')} phLabel="community_post_menu" onPress={(e) => openMenu(target, e)} />}>
       <KeyboardLift aboveSafeBottom>
         <ScrollView
           ref={scrollRef}
@@ -449,7 +419,7 @@ export default function CommunityPostScreen() {
             revealId.current = null;
           }}
           onLayout={(e) => revealReplyTarget(e.nativeEvent.layout.height)}>
-          {isHiddenPost(post) && isMine(post) ? (
+          {isHiddenPost(post) && mine ? (
             <View style={styles.hidden}>
               <Feather name="eye-off" size={16} color={palette.textSub} />
               <Text style={styles.hiddenText}>{t('communityPost.hiddenNotice')}</Text>
@@ -457,20 +427,20 @@ export default function CommunityPostScreen() {
           ) : null}
           <Text style={styles.category}>{categoryLabel(post.category_slug, post.category_name)}</Text>
           {hasPostTitle(post) ? <Text style={styles.title}>{post.title}</Text> : null}
-          {post.challenge ? (
+          {challenge ? (
             <View style={styles.lineBox}>
               <Text style={styles.lineText} numberOfLines={3}>
-                {t('communityLine.linkedLabel')} · “{post.challenge.line}”
+                {t('communityLine.linkedLabel')} · “{challenge.line}”
               </Text>
               <View style={styles.lineLinks}>
                 <Pressable
-                  onPress={() => router.push({ pathname: '/challenge-detail', params: { id: post.challenge!.id } })}
+                  onPress={() => router.push({ pathname: '/challenge-detail', params: { id: challenge.id } })}
                   accessibilityRole="link"
                   ph-label="community_post_see_line">
                   <Text style={styles.lineLink}>{t('communityLine.seeLine')}</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => router.push({ pathname: '/community-line', params: { id: post.challenge!.id } })}
+                  onPress={() => router.push({ pathname: '/community-line', params: { id: challenge.id } })}
                   accessibilityRole="link"
                   ph-label="community_post_see_line_posts">
                   <Text style={styles.lineLink}>{t('communityLine.seeAllPosts')}</Text>
@@ -480,28 +450,25 @@ export default function CommunityPostScreen() {
           ) : null}
           <View style={styles.author}>
             <DefaultAvatar size={28} radius={14} seed={avatarSeed(post)} />
-            <AuthorName name={displayName(post)} style={styles.authorName} onPress={messageTarget(post) ? () => openMessage(post, 'post') : undefined} />
-
-            <Text style={styles.time}>· {relativeTime(post.created_at)}</Text>
+            <AuthorName item={post} style={styles.authorName} onPress={() => openMessage(target)} />
+            <Text style={styles.time}>· {postedAtLabel(post.created_at)}</Text>
           </View>
           <Text style={styles.content} selectable>
             {post.body}
           </Text>
           <PostImages images={post.images ?? []} />
-          {post.feedback_request ? (
-            <FeedbackVideoCard postId={post.id} mine={isMine(post)} onWithdraw={() => withdrawFeedbackVideo(post.id)} />
-          ) : null}
+          {post.feedback_request ? <FeedbackVideoCard postId={post.id} mine={mine} onWithdraw={() => withdrawVideo(post.id)} /> : null}
           {post.partner_recruitment ? (
             <PartnerRecruitCard
               recruitment={post.partner_recruitment}
-              mine={isMine(post)}
-              closing={closingRecruit}
-              onInquire={messageTarget(post) ? () => openMessage(post, 'post') : undefined}
-              onClose={() => void closeRecruitment()}
+              mine={mine}
+              closing={closing === 'busy'}
+              onInquire={messageTarget(post) ? () => openMessage(target) : undefined}
+              onClose={() => void closeRecruitment(post.id)}
             />
           ) : null}
-          {recruitError ? <InlineErrorLine message={t('communityPost.recruitCloseFail')} /> : null}
-          <View style={[styles.divider, (post.images?.length ?? 0) > 0 && styles.dividerAfterImages]} />
+          {closing === 'failed' ? <InlineErrorLine message={t('communityPost.recruitCloseFail')} /> : null}
+          <View style={[styles.divider, !!post.images?.length && styles.dividerAfterImages]} />
           <View style={styles.reactions}>
             <Pressable
               style={({ pressed }) => [styles.reaction, pressed && styles.pressed]}
@@ -512,7 +479,7 @@ export default function CommunityPostScreen() {
               accessibilityLabel={t('communityPost.likeA11y', { count: post.like_count })}
               ph-label="community_post_like">
               {post.liked_by_me ? (
-                <MaterialCommunityIcons name="heart" size={20} color={palette.danger} testID="liked-heart" />
+                <MaterialIcon name="heart" size={20} color={palette.danger} testID="liked-heart" />
               ) : (
                 <Feather name="heart" size={20} color={palette.textSub} />
               )}
@@ -525,71 +492,18 @@ export default function CommunityPostScreen() {
           </View>
           <View style={styles.divider} />
 
-          {commentsLoaded && comments.length === 0 ? <InlineEmpty title={t('communityPost.firstComment')} /> : null}
-          {threadComments(comments).map(({ comment, reply }) => {
-            if (comment.placeholder) {
-              return (
-                <View key={comment.id} style={styles.comment} testID="comment-placeholder">
-                  <Text style={styles.placeholderText}>{t('communityPost.deletedComment')}</Text>
-                </View>
-              );
-            }
-            const mine = isMine(comment);
-            return (
-              <View
-                key={comment.id}
-                style={[styles.comment, reply && styles.reply, focusId === comment.id && styles.focused]}
-                testID={reply ? 'comment-reply' : undefined}
-                onLayout={(e) => commentBoxes.current.set(comment.id, e.nativeEvent.layout)}>
-                <DefaultAvatar size={28} radius={14} seed={avatarSeed(comment)} />
-                <View style={styles.commentMain}>
-                  <View style={styles.commentHead}>
-                    <AuthorName
-                      name={displayName(comment)}
-                      style={styles.commentName}
-                      onPress={messageTarget(comment) ? () => openMessage(comment, 'comment') : undefined}
-                    />
-                    {isPostAuthor(post, comment) ? <Text style={styles.authorBadge}>{t('communityPost.authorBadge')}</Text> : null}
-                    <Text style={styles.time}>{relativeTime(comment.created_at)}</Text>
-                    <View style={styles.flex} />
-                    <Pressable
-                      hitSlop={10}
-                      onPress={(e) => openMenu({ type: 'comment', id: comment.id, authorId: authorId(comment) }, mine, e)}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('communityPost.commentMenuA11y')}
-                      ph-label="community_comment_menu">
-                      <Feather name="more-horizontal" size={16} color={palette.iconFaint} />
-                    </Pressable>
-                  </View>
-                  <Text style={styles.commentBody} selectable>
-                    {comment.body}
-                  </Text>
-                  <Pressable
-                    style={({ pressed }) => [styles.replyButton, pressed && styles.pressed]}
-                    hitSlop={8}
-                    onPress={() => {
-                      if (!requireLogin()) return;
-                      changeReplyTo(comment);
-                      composerRef.current?.focus();
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('communityPost.replyA11y', { name: displayName(comment) })}
-                    ph-label="community_comment_reply">
-                    <Text style={styles.replyButtonText}>{t('communityPost.reply')}</Text>
-                  </Pressable>
-                </View>
-              </View>
-            );
-          })}
-          {commentCursor ? (
-            <Pressable style={styles.more} onPress={() => void loadMoreComments()} accessibilityRole="button" ph-label="community_comment_more">
+          {loaded?.length === 0 ? <InlineEmpty title={t('communityPost.firstComment')} /> : null}
+          {rows.map(renderComment)}
+          {hasMore ? (
+            <Pressable style={styles.more} onPress={() => void loadMore()} accessibilityRole="button" ph-label="community_comment_more">
               <Text style={styles.moreText}>{t('communityPost.moreComments')}</Text>
             </Pressable>
           ) : null}
+          {late.map(renderComment)}
         </ScrollView>
 
         <View style={styles.bar}>
-          {sendError || readable.hint ? <InlineErrorLine message={sendError ?? readable.hint ?? ''} /> : null}
+          {note ? <InlineErrorLine message={note} /> : null}
           <AnonymousToggle
             checked={anonymous}
             onChange={setAnonymous}
@@ -615,7 +529,6 @@ export default function CommunityPostScreen() {
               if (!user) router.push('/login');
             }}
             placeholder={t('communityPost.commentPh')}
-            label={t('communityPost.commentPh')}
             maxLength={COMMENT_MAX}
             canSend={canSend}
             onSend={() => void submitComment()}
@@ -627,24 +540,29 @@ export default function CommunityPostScreen() {
       <CommunityReportPage
         visible={!!reportTarget}
         target={reportTarget?.type ?? 'post'}
-        busy={reporting}
+        alert={alert}
         onClose={() => setReportTarget(null)}
-        onSubmit={(reason, detail) => void submitReport(reason, detail)}
+        send={async (report) => {
+          if (!reportTarget) return;
+          const { type, item } = reportTarget;
+          await api.reportCommunityContent({ target_type: type, target_id: item.id, ...report });
+          logEvent('community_report', { target: type, reason: report.reason });
+        }}
       />
       {dialog}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 /** 작성자 이름. 대화를 열 수 있는 남의 이름만 눌린다 — 모양은 그대로 두고 누를 때만 흐려진다. */
-function AuthorName({ name, style, onPress }: { name: string; style: StyleProp<TextStyle>; onPress?: () => void }) {
-  if (!onPress) {
-    return (
-      <Text style={style} numberOfLines={1}>
-        {name}
-      </Text>
-    );
-  }
+function AuthorName({ item, style, onPress }: { item: Target['item']; style: StyleProp<TextStyle>; onPress: () => void }) {
+  const name = displayName(item);
+  const text = (
+    <Text style={style} numberOfLines={1}>
+      {name}
+    </Text>
+  );
+  if (!messageTarget(item)) return text;
   return (
     <Pressable
       onPress={onPress}
@@ -653,15 +571,12 @@ function AuthorName({ name, style, onPress }: { name: string; style: StyleProp<T
       accessibilityRole="button"
       accessibilityLabel={t('communityPost.nameA11y', { name })}
       ph-label="community_author_message">
-      <Text style={style} numberOfLines={1}>
-        {name}
-      </Text>
+      {text}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   nameButton: { flexShrink: 1 },
   flex: { flex: 1 },
   pressed: { opacity: 0.6 },
@@ -676,16 +591,7 @@ const styles = StyleSheet.create({
     marginBottom: space[2],
   },
   hiddenText: { ...type.caption, flex: 1, color: palette.textSub },
-  category: {
-    ...type.micro,
-    alignSelf: 'flex-start',
-    color: palette.textSub,
-    backgroundColor: palette.bgSoft,
-    borderRadius: radius.xs,
-    overflow: 'hidden',
-    paddingHorizontal: space[1.5],
-    paddingVertical: 2,
-  },
+  category: { ...pill, alignSelf: 'flex-start', color: palette.textSub, backgroundColor: palette.bgSoft },
   title: { ...type.title2, color: palette.text },
   lineBox: { backgroundColor: palette.bgSoft, borderRadius: radius.md, padding: space[3], gap: space[2] },
   lineText: { ...type.body2, color: palette.textSub },
@@ -704,15 +610,7 @@ const styles = StyleSheet.create({
   commentMain: { flex: 1, gap: 2 },
   commentHead: { flexDirection: 'row', alignItems: 'center', gap: space[1.5] },
   commentName: { ...type.body2Bold, color: palette.text, flexShrink: 1 },
-  authorBadge: {
-    ...type.micro,
-    color: palette.blueDeep,
-    backgroundColor: palette.blueSoft,
-    borderRadius: radius.xs,
-    overflow: 'hidden',
-    paddingHorizontal: space[1.5],
-    paddingVertical: 1,
-  },
+  authorBadge: { ...pill, paddingVertical: 1, color: palette.blueDeep, backgroundColor: palette.blueSoft },
   commentBody: { ...type.body2, color: palette.text },
   focused: { backgroundColor: palette.blueSoft, borderRadius: radius.sm },
   reply: { marginLeft: space[8], paddingVertical: space[2] },
@@ -723,13 +621,5 @@ const styles = StyleSheet.create({
   replyBannerText: { ...type.caption, color: palette.textSub, flex: 1 },
   more: { alignItems: 'center', paddingVertical: space[3] },
   moreText: { ...type.body2Bold, color: palette.blueDeep },
-  bar: {
-    borderTopWidth: 1,
-    borderTopColor: palette.border,
-    backgroundColor: palette.bg,
-    paddingTop: space[3],
-    paddingBottom: space[3],
-    paddingHorizontal: space.gutter,
-    gap: space[2],
-  },
+  bar: composerBar,
 });

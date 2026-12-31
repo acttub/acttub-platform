@@ -18,8 +18,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
-import com.acttub.actingapi.account.transfer.app.TransferCodeRepository;
-import com.acttub.actingapi.account.transfer.app.TransferCodeRepository.LiveCode;
+import com.acttub.actingapi.account.transfer.GuestTransferCodeJpaRepository.LiveCode;
 import com.acttub.actingapi.platform.security.TransferredGuests;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
@@ -52,7 +51,7 @@ class TransferCodeRepositoryIT {
     JdbcTemplate jdbc;
 
     @Autowired
-    TransferCodeRepository codes;
+    PostgresTransferCodeRepository codes;
 
     @Autowired
     TransferredGuests transferred;

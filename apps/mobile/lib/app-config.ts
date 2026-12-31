@@ -8,33 +8,10 @@
 
 import { isKorean } from './i18n.ts';
 
-export type AppConfig = {
-  rating: {
-    coachEvery: number;
-    readingEvery: number;
-    minGapDays: number;
-    maxAsks: number;
-  };
-  reading: {
-    vadThreshold: number;
-    silenceMs: number;
-    minSpeechMs: number;
-    maxListenMs: number;
-    speechEndGraceMs: number;
-    advanceCoverage: number;
-    /** 말 끝 없이도 글이 다 찬 채로 이만큼 새 글이 없으면 넘긴다. 0 이면 끈다. */
-    stableAdvanceMs: number;
-    monologuePass: number;
-    monologueMissedBelow: number;
-    monologueNextAt: number;
-    monologueTouchMin: number;
-  };
-  cocreate: { emotions: string[]; situations: string[] };
-  challenge: { entryMinSeconds: number; entryMaxSeconds: number; durationsDays: number[] };
-};
+export type AppConfig = typeof DEFAULT_APP_CONFIG;
 
 /** 오늘까지의 앱 값. */
-export const DEFAULT_APP_CONFIG: AppConfig = {
+export const DEFAULT_APP_CONFIG = {
   rating: { coachEvery: 2, readingEvery: 2, minGapDays: 7, maxAsks: 3 },
   reading: {
     vadThreshold: 0.015,
@@ -45,6 +22,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
     speechEndGraceMs: 1300,
     advanceCoverage: 0.9,
     // 서버 기본값과 같다(app-config/defaults.json). 서버가 이 칸을 안 주는 예전 서버에서도 이 값으로 돈다(11/27).
+    /** 말 끝 없이도 글이 다 찬 채로 이만큼 새 글이 없으면 넘긴다. 0 이면 끈다. */
     stableAdvanceMs: 1800,
     monologuePass: 0.72,
     monologueMissedBelow: 0.3,

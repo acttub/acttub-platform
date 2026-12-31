@@ -38,7 +38,7 @@ const settings = { analysis_done: true, challenge: false, evening_reminder: true
 
 function doc(
   id: string,
-  type: string,
+  type: ConsentEntryDocument['type'],
   title: string,
   required: boolean,
   current_decision: 'granted' | 'declined' | null,
@@ -62,7 +62,7 @@ const docs = [
   doc('d-terms', 'terms', '이용약관', true, 'granted'),
   doc('d-privacy', 'privacy', '개인정보 처리방침', true, 'granted'),
   doc('d-email', 'marketing_email', '광고성 이메일', false, 'declined', { decided_at: null }),
-  doc('d-ret', 'post_withdrawal_retention', 'AI 분석 보관', false, null, { published_at: null as never }),
+  doc('d-ret', 'retention', 'AI 분석 보관', false, null, { published_at: null as never }),
 ];
 
 beforeEach(() => {
@@ -359,7 +359,7 @@ describe('설정', () => {
 
     for (const label of ['프로필', '의견', '기타']) expect(screen.getByText(label)).toBeOnTheScreen();
     // 「코치가 기억하는 것」 줄은 뺐다(10/25) — 기억은 배우에게 보여 주지 않는다.
-    for (const gone of ['보관함', /Pro/, '코치가 기억하는 것']) expect(screen.queryByText(gone)).not.toBeOnTheScreen();
+    for (const gone of ['보관함', /Pro/]) expect(screen.queryByText(gone)).not.toBeOnTheScreen();
     for (const sub of [
       '이름·성별·생년월일·방향·경력·목표와 사진, 한 줄 소개를 고쳐요.',
       '분석 완료·챌린지·게시판·저녁 연습 알림을 켜고 꺼요.',
@@ -374,6 +374,7 @@ describe('설정', () => {
 
   test.each([
     ['프로필 수정', '/profile-edit'],
+    ['코치가 기억하는 것', '/memory'],
     ['웹 연습 가져오기', '/guest-transfer'],
     ['알림', '/notification-settings'],
     ['챌린지', '/challenge-entries'],

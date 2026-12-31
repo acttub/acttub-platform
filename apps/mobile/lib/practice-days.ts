@@ -5,12 +5,13 @@
  * 사라져 연속일이 줄어들었다. 리포트를 불러올 때마다 날짜를 기기에 누적해 두고, 그 뒤로는
  * 서버 날짜 ∪ 누적 날짜로 계산한다 — 지워도 "그 날 연습했다"는 사실은 남는다.
  *
- * 누적분은 기기 로컬(AsyncStorage)이다. 서버도 연습일 목록(GET /v2/practices/days, SOMA-1003)을 주므로 숨긴 기록·
+ * 누적분은 기기 로컬(AsyncStorage)이다. 연습한 날은 서버가 세어 주므로(GET /v2/practices/days, SOMA-1003) 숨긴 기록·
  * 오래된 리딩 날은 재설치·새 기기에서도 돌아온다. 묶음째 지운 기록의 날짜만 그 기기 누적분에 남는다.
  * (CI mobile 잡이 무설치 node --test 라 AsyncStorage 는 lazy require.)
  */
 
-import { dayKey } from './practice-activity.ts';
+import { createChangeListeners } from './home-changes.ts';
+import { dayKey, kstNoon, type PracticeTime } from './practice-activity.ts';
 import { deviceStorage as storage } from './device-storage.ts';
 
 /**
@@ -35,7 +36,7 @@ async function read(userId: string): Promise<Stored> {
 }
 
 /** 순수 병합 — 테스트용. 새 날짜만 더하고 있던 날짜는 그대로. */
-export function mergePracticeDays(stored: Stored, records: readonly { created_at: string }[]): Stored {
+export function mergePracticeDays(stored: Stored, records: readonly PracticeTime[]): Stored {
   const next = { ...stored };
   for (const r of records) {
     const at = new Date(r.created_at);
@@ -47,11 +48,10 @@ export function mergePracticeDays(stored: Stored, records: readonly { created_at
 }
 
 /**
- * 서버가 센 연습일(한국 날짜 YYYY-MM-DD, SOMA-1003)을 누적분과 같은 모양으로 바꾼다. 한국 시간 한낮으로 둔다 —
- * 어느 시간대 기기에서도 그 날로 센다. 모양이 틀린 값은 버린다.
+ * 서버가 센 연습일(한국 날짜 YYYY-MM-DD, SOMA-1003)을 누적분과 같은 모양으로 바꾼다. 모양이 틀린 값은 버린다.
  */
-export function serverPracticeDayRecords(days: readonly string[]): { created_at: string }[] {
-  return days.filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)).map((day) => ({ created_at: `${day}T12:00:00+09:00` }));
+export function serverPracticeDayRecords(days: readonly string[]): PracticeTime[] {
+  return days.filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)).map((day) => ({ created_at: kstNoon(day) }));
 }
 
 /**
@@ -59,14 +59,13 @@ export function serverPracticeDayRecords(days: readonly string[]): { created_at:
  * 홈은 이 결과로 연속일·주간 원을 그린다.
  */
 export async function rememberPracticeDays(
-  records: readonly { created_at: string }[],
+  records: readonly PracticeTime[],
   userId: string | null | undefined,
-): Promise<{ created_at: string }[]> {
+): Promise<PracticeTime[]> {
   // 계정을 아직 모르면 기기 기록을 섞지 않고 서버 기록만 쓴다.
-  if (!userId) return Object.values(mergePracticeDays({}, records)).map((created_at) => ({ created_at }));
-  const stored = await read(userId);
+  const stored = userId ? await read(userId) : {};
   const merged = mergePracticeDays(stored, records);
-  if (Object.keys(merged).length !== Object.keys(stored).length) {
+  if (userId && Object.keys(merged).length !== Object.keys(stored).length) {
     await storage().setItem(keyFor(userId), JSON.stringify(merged)).catch(() => undefined);
   }
   return Object.values(merged).map((created_at) => ({ created_at }));
@@ -77,28 +76,23 @@ export async function rememberPracticeDays(
  * 홈은 서버 기록을 다시 받기 전에도 이 날로 연속일·주간 원·불꽃을 그린다. 기기 누적분(rememberPracticeDays)에는 섞지 않는다 —
  * 서버가 끝내 세지 않아도 앱을 다시 켜면 사라진다.
  */
-const NO_SESSION_DAYS: readonly { created_at: string }[] = [];
-const sessionDays = new Map<string, readonly { created_at: string }[]>();
-const sessionListeners = new Set<() => void>();
+const NO_SESSION_DAYS: readonly PracticeTime[] = [];
+const sessionDays = new Map<string, readonly PracticeTime[]>();
+const changes = createChangeListeners();
 
 export function rememberSessionPracticeDay(startedAt: string | null | undefined, userId: string | null | undefined): void {
   if (!userId || !startedAt || Number.isNaN(Date.parse(startedAt))) return;
   const list = sessionDays.get(userId) ?? NO_SESSION_DAYS;
   if (list.some((d) => d.created_at === startedAt)) return;
   sessionDays.set(userId, [...list, { created_at: startedAt }]);
-  sessionListeners.forEach((listener) => listener());
+  changes.notify();
 }
 
 /** 같은 값이면 같은 배열을 돌려준다(useSyncExternalStore 스냅샷). */
-export function sessionPracticeDays(userId: string | null | undefined): readonly { created_at: string }[] {
+export function sessionPracticeDays(userId: string | null | undefined): readonly PracticeTime[] {
   return (userId && sessionDays.get(userId)) || NO_SESSION_DAYS;
 }
 
-export function subscribeSessionPracticeDays(listener: () => void): () => void {
-  sessionListeners.add(listener);
-  return () => {
-    sessionListeners.delete(listener);
-  };
-}
+export const subscribeSessionPracticeDays = changes.subscribe;
 
 // 탈퇴 시 삭제는 local-account-data 가 'acttub.' 접두사 키를 통째로 지우며 함께 처리한다.

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ReadingAfterCard } from '@/components/reading-after-card';
 import { logEvent } from '@/lib/analytics';
@@ -108,4 +108,25 @@ test('시작이 실패하면 카드 안에 이유를 알린다', async () => {
   await render(<ReadingAfterCard sessionId="s1" ready part="coach" />);
   await fireEvent.press(await screen.findByRole('button', { name: '코칭 받기' }));
   expect(await screen.findByText('소리가 든 내 대사 녹음이 3개 이상 있어야 해요.')).toBeOnTheScreen();
+});
+
+test('리딩 코칭을 연달아 눌러도 한 번만 보내고 실패 뒤에는 같은 요청 번호로 다시 연다', async () => {
+  voice.mockResolvedValue({ available: true, practice_id: null });
+  let fail: (reason: Error) => void = () => undefined;
+  create.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+  create.mockResolvedValueOnce({ id: 'p2', root_id: 'p2', ordinal: 1 });
+  await render(<ReadingAfterCard sessionId="s2" ready part="coach" />);
+
+  const button = await screen.findByRole('button', { name: '코칭 받기' });
+  await fireEvent.press(button);
+  await fireEvent.press(button);
+  expect(create).toHaveBeenCalledTimes(1);
+  await act(async () => fail(new Error('offline')));
+  expect(mockRouter.push).not.toHaveBeenCalled();
+
+  await fireEvent.press(await screen.findByRole('button', { name: '코칭 받기' }));
+  await waitFor(() => expect(mockRouter.push).toHaveBeenCalledTimes(1));
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[0][0]).toEqual({ request_id: expect.any(String), reading_session_id: 's2' });
+  expect(create.mock.calls[1][0]).toEqual(create.mock.calls[0][0]);
 });

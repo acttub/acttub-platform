@@ -37,8 +37,11 @@ function harness({ settings = ALL_ON } = {}) {
     flushPendingDeletions: async () => {
       calls.push('flush');
     },
-    clearLocalReminders: async () => {
+    clearLegacyReminders: async () => {
       calls.push('clear');
+    },
+    cancelAllReminders: async () => {
+      calls.push('cancelAll');
     },
     now: () => state.clock,
   });
@@ -54,7 +57,7 @@ test('account.logout: 알림 설정 조회가 늦어지는 사이 로그아웃�
   state.pendingSettings.resolve(ALL_ON);
   await syncing;
 
-  assert.deepEqual(calls, ['settings', 'clear']);
+  assert.deepEqual(calls, ['settings', 'cancelAll']);
 });
 
 test('account.logout: 설정 조회가 세션이 끊겨 실패해도 기기에 적어 둔 값으로 동기화를 이어가지 않는다', async () => {
@@ -66,7 +69,7 @@ test('account.logout: 설정 조회가 세션이 끊겨 실패해도 기기에 �
   state.pendingSettings.reject(new Error('401'));
   await syncing;
 
-  assert.deepEqual(calls, ['settings', 'clear']);
+  assert.deepEqual(calls, ['settings', 'cancelAll']);
 });
 
 test('account.logout: 로그아웃이 시작된 뒤에는 옛 동기화가 이 폰의 푸시 토큰을 다시 등록하지 않는다', async () => {
@@ -95,6 +98,18 @@ test('account.logout: 로그아웃 뒤에는 옛 계정의 알림 설정을 기�
   assert.equal(isCurrent(), false);
 });
 
+test('account.logout: 홈이 그려지기를 기다리는 사이 로그아웃하면 알림을 맞추지 않는다', async () => {
+  const { sync, calls } = harness();
+  const home = deferred();
+
+  const syncing = sync.afterGate(home.promise);
+  await sync.leave();
+  home.resolve();
+  await syncing;
+
+  assert.deepEqual(calls, ['cancelAll']);
+});
+
 test('account.notification: 게이트를 통과할 때마다 옛 판이 남긴 로컬 리마인드를 취소한다', async () => {
   const { sync, calls } = harness();
 
@@ -102,7 +117,7 @@ test('account.notification: 게이트를 통과할 때마다 옛 판이 남긴 �
   await sync.leave();
   await sync.afterGate();
 
-  assert.deepEqual(calls, ['settings', 'register:ask', 'clear', 'clear', 'settings', 'register:ask', 'clear']);
+  assert.deepEqual(calls, ['settings', 'register:ask', 'clear', 'cancelAll', 'settings', 'register:ask', 'clear']);
 });
 
 test('account.notification: 앱이 배경에서 돌아오면 토큰을 다시 등록하고 로컬 리마인드는 비워 둔다', async () => {

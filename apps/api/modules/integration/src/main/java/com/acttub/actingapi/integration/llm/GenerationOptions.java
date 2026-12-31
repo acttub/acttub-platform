@@ -7,8 +7,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * Per-call settings; a null model preserves the configured generation model.
  *
- * @param timeout 이 호출만의 응답 대기 상한. {@code null} 이면 옵션 호출의 기본(20초)이다 — 대본 나누기처럼 한 번에 150줄을
- *        받는 호출이 따로 둔다
+ * @param timeout 이 호출만의 응답 대기 상한. {@code null} 이면 옵션 호출의 기본(20초)이다 — 배역 성별 묻기처럼 뒤에서
+ *        기다리는 호출이 따로 둔다
  */
 public record GenerationOptions(String model, String reasoningEffort, int maxOutputTokens,
         String schemaName, JsonNode schema, Duration timeout) {

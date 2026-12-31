@@ -1,0 +1,1 @@
+content/ads/AdRepository.java 1 남김: 첫 연습 판정(practiced)은 다른 기능의 표(practice 의 practices, coach 의 coach_conversations·coach_notes, reading 의 reading_sessions, challenge 의 challenge_entries)를 한 문장으로 읽는다. 그 기능들에 이 조회를 내주는 Port 가 없다(§5-1)

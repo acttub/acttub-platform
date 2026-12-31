@@ -1,21 +1,24 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useIsFocused } from 'expo-router/react-navigation';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { useAppDialog } from '@/components/app-dialog';
 import { useCommunityPrompt } from '@/hooks/use-community-prompt';
+import { readLibraryVideo, useLibraryVideo } from '@/hooks/use-library-video';
+import { usePreviewPlayer } from '@/hooks/use-preview-player';
 import { useEntryShare } from '@/components/entry-share-sheet';
 import { KeyboardAwareScroll } from '@/components/keyboard-aware-scroll';
 import { setPickedVideo } from '@/lib/practice/picked-video';
-import { ChallengeDone } from '@/components/challenge-done';
+import { ChallengeDone, type ChallengeDoneRow } from '@/components/challenge-done';
 import { PrimaryButton, SecondaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
-import { InlineErrorLine } from '@/components/ui/inline-error';
+import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
 import { BlueSwitch } from '@/components/ui/list-rows';
+import { Screen } from '@/components/ui/screen';
 import { SelectCard } from '@/components/ui/select-card';
 import { TextField } from '@/components/ui/text-field';
 import { KeyboardLift } from '@/components/keyboard-lift';
@@ -23,7 +26,7 @@ import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
-import { dDayLabel, isEnded } from '@/lib/challenge/browse';
+import { browseFailure, browseFailureMessage, canRetryBrowse, dDayLabel, isEnded, type BrowseFailure } from '@/lib/challenge/browse';
 import {
   buildEntryBody,
   canSubmitEntry,
@@ -33,6 +36,7 @@ import {
   entryFingerprint,
   videoTooLong,
   videoTooShort,
+  type EntryFailure,
 } from '@/lib/challenge/entry';
 import {
   CHALLENGE_FUNNEL_EVENTS,
@@ -43,26 +47,30 @@ import {
   visibilityParams,
 } from '@/lib/challenge/funnel';
 import { hasFinishedFirstChallenge, markFirstChallengeFinished } from '@/lib/challenge/intro-state';
+import { codePoints } from '@/lib/challenge/text';
 import { CAPTION_MAX, type ChallengeDetail, type EntryVisibility } from '@/lib/challenge/types';
 import { useAuth } from '@/lib/auth';
-import { resultDay } from '@/lib/challenge/week-result';
+import { kstDate } from '@/lib/challenge/week-result';
 import { translate as t, translateList } from '@/lib/i18n';
-import { confirmedVideoFor, flushLibraryUploads, localCopyFor, onLibraryChange, saveRecordingToLibrary } from '@/lib/library/library-runner';
-import { videoRejectDialog } from '@/lib/library/video-checks';
+import { flushLibraryUploads, localCopyFor, saveRecordingToLibrary } from '@/lib/library/library-runner';
+import { canRetryUpload } from '@/lib/library/upload-queue';
+import { videoErrorMessage, videoRejectDialog } from '@/lib/library/video-checks';
 import { takeRecordedVideo } from '@/lib/recorded-video';
-import { attemptFor, newRequestId, type RequestAttempt } from '@/lib/request-id';
-import { limitVideoBuffer, sourceWhileFocused } from '@/lib/video-memory';
+import { useChallengeSubmit } from '@/lib/challenge/use-submit';
+
+function logSubmitFailure(failure: EntryFailure) {
+  logEvent(CHALLENGE_FUNNEL_EVENTS.submitFailed, submitFailedParams(failure));
+}
 
 /**
  * A18.1·A18.2 올리기 → A18.3 완료(challenge.entry).
  *
  * 영상은 보관함의 확정된 영상(video_id)이거나 방금 찍은 것이다 — 찍은 것은 보관함 큐가 확정한
- * 뒤에 올린다(영상은 연습과 같은 videos 를 쓴다). 공개 범위는 여기서 **명시적으로** 고르고,
- * 공개를 고르면 다른 참여자의 AI 리포트 비교에 쓰일 수 있다는 것을 한 줄 알린다. 같은 시도의
- * 재전송은 같은 요청 id 라 참여작은 하나다. 완료 문구는 공개와 비공개가 다르다.
+ * 뒤에 올린다(영상은 연습과 같은 videos 를 쓴다).
+ * 같은 시도의 재전송은 같은 요청 id 라 참여작은 하나다. 완료 문구는 공개와 비공개가 다르다.
  *
- * SOMA-748(h9wxCz·bu9BAX·oiXiqF): 큰 썸네일 줄, 「나만 보기」·「공개」 선택지(체크 동그라미), 완료는 pen 10-11 「비공개로 저장했어요」 모양(가운데 액티+체크, 안내 알약).
- * 디자인은 「나만 보기」를 기본으로 골라 두지만 정본(challenge/entry)이 "미리 선택 없음"이라 고르기 전까지 비워 둔다.
+ * SOMA-748(h9wxCz·bu9BAX·oiXiqF)의 큰 썸네일과 완료 안내를 쓴다. 공개 범위는 pen C9.16·C9.17처럼
+ * 「공개」가 먼저 골라져 있고 배우가 「나만 보기」로 바꿀 수 있다.
  */
 export default function ChallengeUploadScreen() {
   const router = useRouter();
@@ -72,26 +80,29 @@ export default function ChallengeUploadScreen() {
 
   const [challenge, setChallenge] = useState<ChallengeDetail | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const [videoId, setVideoId] = useState<string | null>(params.videoId ?? null);
+  const [challengeFailure, setChallengeFailure] = useState<BrowseFailure | null>(null);
+  // 방금 찍은 영상은 보관함 큐가 확정해 줄 때까지 기다린다. 실패하면 까닭이 온다.
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const library = useLibraryVideo(pendingId, user?.id);
+  const videoId = params.videoId ?? library.videoId;
+  const canUpload = canRetryUpload(library.error);
   const [localUri, setLocalUri] = useState<string | null>(null);
   // 방금 카메라로 찍어 온 영상이면 「다시 찍기」를 보인다(11/2 QA — 찍은 뒤 다시 찍을 길이 없었다).
   const [fromCamera, setFromCamera] = useState(false);
-    const [caption, setCaption] = useState('');
+  const [caption, setCaption] = useState('');
   // pen C9.16·C9.17 — 「공개」가 위에 있고 먼저 골라져 있다.
   const [visibility, setVisibility] = useState<EntryVisibility | null>('public');
   /** 얼굴 모자이크(SOMA-809) — 공개를 고르면 보이는 켜기 버튼. 기본 꺼짐이고 공개일 때만 요청에 실린다. */
   const [faceMosaic, setFaceMosaic] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { submitting, locked, send, error, setError } = useChallengeSubmit(
+    entryFingerprint, entryFailure, entryFailureMessage, logSubmitFailure,
+  );
   /** 방금 만든 참여작 — 있으면 완료 화면이다. */
   const [created, setCreated] = useState<{ id: string; visibility: EntryVisibility; faceMosaic: boolean; first: boolean } | null>(null);
   const { alert, dialog } = useAppDialog();
-  const entryShare = useEntryShare(params.line ?? '', () => void alert({ title: t('entryShare.title'), message: t('entryShare.none') }));
+  const entryShare = useEntryShare(params.line ?? '', alert);
   // 완료 화면에서 게시판으로 이어 주기(SOMA-1054) — 작품 대신 그 주 대사 한 줄을 넣는다. 회원이 아니면 줄이 없다.
   const communityPrompt = useCommunityPrompt('challenge_done', !!created, { line: challenge?.line ?? params.line ?? '' });
-  const attemptRef = useRef<RequestAttempt | null>(null);
-  const lockRef = useRef(false);
   /**
    * 올리는 중에 [올리기]를 눌러 두면 영상이 확정되는 대로 그대로 올린다(11/27 — 올리는 중에 떠난 사람이 많았다).
    * ref 는 다시 누름을 바로 막고, 화면이 정리되면 내려 떠난 뒤에는 올리지 않는다.
@@ -104,99 +115,71 @@ export default function ChallengeUploadScreen() {
   };
 
   // 제출 없이 떠나면 어디까지 왔는지 남긴다(SOMA-698). 마지막 상태를 ref 에 두고 화면이 정리될 때 보낸다.
-  const exitRef = useRef({
-    openedAt: Date.now(),
-    hasVideo: false,
-    uploading: false,
-    visibility: null as EntryVisibility | null,
-    created: false,
-    queued: false,
+  const [openedAt] = useState(Date.now);
+  const exitRef = useLatestRef({
+    openedAt,
+    hasVideo: Boolean(videoId || pendingId),
+    uploading: Boolean(pendingId && !videoId),
+    visibility,
+    created: Boolean(created),
+    queued,
   });
-  useEffect(() => {
-    exitRef.current = {
-      ...exitRef.current,
-      hasVideo: Boolean(videoId || pendingId),
-      uploading: Boolean(pendingId && !videoId),
-      visibility,
-      created: Boolean(created),
-      queued,
-    };
-  });
-  useEffect(
-    () => () => {
-      queuedRef.current = false;
-      const last = exitRef.current;
-      if (last.created) return;
-      logEvent(CHALLENGE_FUNNEL_EVENTS.uploadExit, uploadExitParams({ ...last, now: Date.now() }));
-    },
-    [],
-  );
+  useEffect(() => () => {
+    queuedRef.current = false;
+    const last = exitRef.current;
+    if (!last.created) logEvent(CHALLENGE_FUNNEL_EVENTS.uploadExit, uploadExitParams({ ...last, now: Date.now() }));
+  }, [exitRef]);
 
-  const focused = useIsFocused();
-  const player = useVideoPlayer(sourceWhileFocused(localUri, focused), (p) => {
-    p.loop = true;
-    limitVideoBuffer(p);
-    p.muted = true;
-    p.play();
-  });
+  const player = usePreviewPlayer(localUri);
 
   // 방금 찍은 영상은 보관함에 저장해 확정되기를 기다린다(영상은 보관함에 남는다).
   useEffect(() => {
     const recorded = takeRecordedVideo();
     if (!recorded || !user?.id || params.videoId) return;
-    setLocalUri(recorded.uri);
     setFromCamera(true);
+    const fail = (message: string) => {
+      setLocalUri(recorded.uri);
+      setError(message);
+    };
     if (videoTooLong(recorded.durationMs)) {
       logEvent(CHALLENGE_FUNNEL_EVENTS.uploadFailed, uploadFailedParams('video_too_long'));
-      setError(t('challengeUpload.errTooLong'));
+      fail(t('challengeUpload.errTooLong'));
       return;
     }
     if (videoTooShort(recorded.durationMs)) {
-      setError(t('challengeUpload.errTooShort'));
+      fail(t('challengeUpload.errTooShort'));
       return;
     }
     logEvent(CHALLENGE_FUNNEL_EVENTS.uploadStarted, uploadParams('new'));
     void saveRecordingToLibrary({ uri: recorded.uri, durationMs: recorded.durationMs, owner: user.id }).then((outcome) => {
       if (outcome.kind === 'queued') {
+        // 보관함으로 옮겼으니 미리보기도 옮긴 파일로 튼다.
+        setLocalUri(outcome.entry.uri);
         setPendingId(outcome.entry.id);
         return;
       }
       logEvent(CHALLENGE_FUNNEL_EVENTS.uploadFailed, uploadFailedParams(outcome.code));
-      setError(outcome.code === 'video_empty' ? videoRejectDialog('video_empty').title : t('challengeUpload.errTooLong'));
+      fail(videoRejectDialog(outcome.code).title);
     });
-  }, [params.videoId, user?.id]);
+  }, [params.videoId, user?.id, setError]);
 
-  // 대기 중이던 촬영본이 확정되면 그 영상 id 로 올린다.
   useEffect(() => {
-    if (!pendingId || videoId) return;
-    const check = () => {
-      const confirmed = confirmedVideoFor(pendingId);
-      if (!confirmed) return;
-      logEvent(CHALLENGE_FUNNEL_EVENTS.uploadSucceeded, uploadParams('new'));
-      setVideoId(confirmed);
-    };
-    check();
-    return onLibraryChange(check);
-  }, [pendingId, videoId]);
+    if (library.videoId) logEvent(CHALLENGE_FUNNEL_EVENTS.uploadSucceeded, uploadParams('new'));
+  }, [library.videoId]);
 
-  // 보관함에서 고른 영상은 이미 올라가 있다 — 업로드 단계를 통과한 것으로 센다(SOMA-616).
-  useEffect(() => {
-    if (params.videoId) logEvent(CHALLENGE_FUNNEL_EVENTS.uploadSucceeded, uploadParams('library'));
-  }, [params.videoId]);
-
-  // 보관함에서 고른 영상은 기기 복사본이 있으면 미리보기로 쓴다.
+  // 보관함에서 고른 영상은 이미 올라간 것으로 세고 기기 복사본이 있으면 미리보기로 쓴다(SOMA-616).
   useEffect(() => {
     if (!params.videoId) return;
+    logEvent(CHALLENGE_FUNNEL_EVENTS.uploadSucceeded, uploadParams('library'));
     void localCopyFor(params.videoId).then((uri) => uri && setLocalUri(uri));
   }, [params.videoId]);
 
-  useEffect(() => {
+  const loadChallenge = useCallback(() => {
     if (!challengeId) return;
-    void api
-      .getChallenge(challengeId)
-      .then(setChallenge)
-      .catch(() => setError(t('challenges.notFound')));
+    setChallengeFailure(null);
+    api.getChallenge(challengeId).then(setChallenge, (e) => setChallengeFailure(browseFailure(e)));
   }, [challengeId]);
+  useEffect(loadChallenge, [loadChallenge]);
 
   const chooseVisibility = (next: EntryVisibility) => {
     if (next !== visibility) logEvent(CHALLENGE_FUNNEL_EVENTS.visibilitySelected, visibilityParams(next));
@@ -226,9 +209,9 @@ export default function ChallengeUploadScreen() {
     });
   };
 
+  const userId = user?.id;
   const submit = useCallback(async () => {
-    if (!challengeId || lockRef.current || submitting) return;
-    if (!visibility) return;
+    if (!challengeId || locked() || !visibility) return;
     if (!videoId) {
       // 아직 올리는 중이면 기다림으로 바꾸고 한 번 밀어 본다. 확정되면 아래 효과가 이 경로를 다시 부른다.
       // 밀기가 끝났는데도 확정이 없으면 이번 업로드는 실패한 것이라 안내하고 기다림을 푼다.
@@ -236,43 +219,31 @@ export default function ChallengeUploadScreen() {
       queuedRef.current = true;
       setQueued(true);
       setError(null);
-      if (pendingId && user?.id) await flushLibraryUploads(user.id);
-      if (!queuedRef.current) return; // 떠났거나 이미 확정돼 올리기로 넘어갔다
-      const confirmed = pendingId ? confirmedVideoFor(pendingId) : null;
-      if (!confirmed) {
-        releaseQueue();
-        logEvent(CHALLENGE_FUNNEL_EVENTS.uploadFailed, uploadFailedParams('still_uploading'));
-        setError(t('challengeUpload.waitingVideo'));
-        return;
-      }
-      setVideoId(confirmed);
+      if (!pendingId || !userId) return releaseQueue();
+      await flushLibraryUploads(userId);
+      const video = await readLibraryVideo(userId, pendingId).catch(() => null);
+      if (!queuedRef.current || video?.state === 'ready') return; // 떠났거나 확정돼 올리기로 넘어간다
+      releaseQueue();
+      logEvent(CHALLENGE_FUNNEL_EVENTS.uploadFailed, uploadFailedParams('still_uploading'));
+      // 실패한 까닭은 화면이 따로 보인다(library.error).
+      if (video?.state !== 'failed') setError(t('challengeUpload.waitingVideo'));
       return;
     }
-    lockRef.current = true;
-    setSubmitting(true);
-    setError(null);
-    try {
-      const body = buildEntryBody({ requestId: 'pending', videoId, caption, visibility, faceMosaic });
-      const attempt = attemptFor(attemptRef.current, entryFingerprint(body), newRequestId);
-      attemptRef.current = attempt;
-      const entry = await api.createEntry(challengeId, { ...body, request_id: attempt.requestId });
-      logEvent('challenge_entry_created', { visibility });
-      const first = !(await hasFinishedFirstChallenge());
-      void markFirstChallengeFinished();
-      setCreated({ id: entry.id, visibility, faceMosaic: body.face_mosaic === true, first });
-    } catch (e) {
-      const failure = entryFailure(e);
-      logEvent(CHALLENGE_FUNNEL_EVENTS.submitFailed, submitFailedParams(failure));
-      if (failure.kind === 'fingerprint_mismatch') attemptRef.current = null;
-      setError(entryFailureMessage(failure));
-    } finally {
-      lockRef.current = false;
-      setSubmitting(false);
-    }
-  }, [caption, challengeId, faceMosaic, pendingId, submitting, user?.id, videoId, visibility]);
+    await send(
+      () => buildEntryBody({ requestId: 'pending', videoId, caption, visibility, faceMosaic }),
+      async (body) => {
+        const entry = await api.createEntry(challengeId, body);
+        logEvent('challenge_entry_created', { visibility });
+        const first = !(await hasFinishedFirstChallenge());
+        void markFirstChallengeFinished();
+        setCreated({ id: entry.id, visibility, faceMosaic: body.face_mosaic === true, first });
+      },
+    );
+  }, [caption, challengeId, faceMosaic, pendingId, locked, send, setError, userId, videoId, visibility]);
 
   // 기다리던 영상이 확정되면 곧바로 같은 올리기 경로로 한 번 보낸다. 그사이 캡션이 길어졌거나 챌린지가 끝났으면 올리지 않고 푼다.
-  const ended = challenge ? isEnded(challenge) : false;
+  const ended = useRenderSnapshot(() => !!challenge && isEnded(challenge));
+  const deadline = useRenderSnapshot(() => challenge && dDayLabel(challenge));
   useEffect(() => {
     if (!queued || !videoId || !queuedRef.current) return;
     releaseQueue();
@@ -292,7 +263,7 @@ export default function ChallengeUploadScreen() {
   }, [created, challengeId, router]);
 
   if (created) {
-    const day = challenge ? resultDay(challenge.ends_at) : null;
+    const day = challenge ? kstDate(challenge.ends_at) : null;
     const date = day
       ? t('challengeDone.date', { month: day.month, day: day.day, weekday: translateList('challengeDone.weekdays')[day.weekday] ?? '' })
       : null;
@@ -313,6 +284,19 @@ export default function ChallengeUploadScreen() {
       if (videoId) setPickedVideo({ videoId, pendingId: null, uri: localUri, playbackUrl: null, durationMs: null });
       router.push('/upload');
     };
+    const rows: ChallengeDoneRow[] = [];
+    const addRow = (key: ChallengeDoneRow['key'], onPress: () => void) => rows.push({ key, onPress });
+    if (isPublic) addRow('share', share);
+    addRow('coach', coachWithThis);
+    if (challengeId) {
+      addRow('others', () => router.replace({ pathname: '/challenge-play', params: { id: challengeId } }));
+    }
+    if (communityPrompt.visible) {
+      // 챌린지가 있으면 「이 대사 이야기」에서 물어보므로 질문 줄을 또 두지 않는다.
+      if (challengeId) addRow('line', () => router.replace({ pathname: '/community-line', params: { id: challengeId } }));
+      addRow('partner', () => communityPrompt.open('partner'));
+      if (!challengeId) addRow('question', () => communityPrompt.open('question'));
+    }
     return (
       <>
         {/* iOS 밀어서 뒤로도 촬영 화면으로 가지 않게 막는다 — 완료 화면의 버튼으로 나간다. */}
@@ -320,55 +304,7 @@ export default function ChallengeUploadScreen() {
         <ChallengeDone
           title={created.first ? t('challengeDone.titleFirst') : t(isPublic ? 'challengeDone.titlePublic' : 'challengeDone.titlePrivate')}
           sub={parts.join(' · ')}
-          rows={[
-            ...(isPublic ? [{ key: 'share', icon: 'share-2' as const, title: t('challengeDone.share'), sub: t('challengeDone.shareSub'), onPress: share }] : []),
-            { key: 'coach', icon: 'video' as const, title: t('challengeDone.coach'), sub: t('challengeDone.coachSub'), onPress: coachWithThis },
-            ...(challengeId
-              ? [
-                  {
-                    key: 'others',
-                    icon: 'play' as const,
-                    title: t('challengeDone.others'),
-                    sub: t('challengeDone.othersSub'),
-                    onPress: () => router.replace({ pathname: '/challenge-play', params: { id: challengeId } }),
-                  },
-                ]
-              : []),
-            ...(communityPrompt.visible
-              ? [
-                  // 챌린지가 있으면 물어보기는 「이 대사 이야기」에서 한다(SOMA-1308) — 둘 다 두면 여섯 줄이 돼 마지막 줄이 아래 버튼에 가린다.
-                  ...(challengeId
-                    ? [
-                        {
-                          key: 'line',
-                          icon: 'message-circle' as const,
-                          title: t('communityLine.entry'),
-                          sub: t('communityLine.entrySub'),
-                          onPress: () => router.replace({ pathname: '/community-line', params: { id: challengeId } }),
-                        },
-                      ]
-                    : []),
-                  {
-                    key: 'partner',
-                    icon: 'users' as const,
-                    title: t('communityPrompt.partner'),
-                    sub: t('communityPrompt.partnerSub'),
-                    onPress: () => communityPrompt.open('partner'),
-                  },
-                  ...(challengeId
-                    ? []
-                    : [
-                        {
-                          key: 'question',
-                          icon: 'help-circle' as const,
-                          title: t('communityPrompt.question'),
-                          sub: t('communityPrompt.questionSub'),
-                          onPress: () => communityPrompt.open('question'),
-                        },
-                      ]),
-                ]
-              : []),
-          ]}
+          rows={rows}
           onHome={() => router.dismissTo('/')}
         />
         {entryShare.sheet}
@@ -377,12 +313,12 @@ export default function ChallengeUploadScreen() {
     );
   }
 
-  const uploading = Boolean(pendingId && !videoId);
+  const uploading = Boolean(pendingId && !videoId && !library.error);
   // 올리는 중이어도 공개 범위가 골라져 있으면 누를 수 있다 — 눌러 두면 확정되는 대로 올린다.
-  const ready = canSubmitEntry({ videoId: videoId ?? pendingId, visibility, caption });
+  const ready = canSubmitEntry({ videoId: videoId ?? (canUpload ? pendingId : null), visibility, caption });
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <Screen header={null} edges={['bottom']}>
       <Stack.Screen options={{ headerShown: true, title: t('challengeUpload.title') }} />
       {/* 키보드가 뜨면 키보드 높이만큼 아래를 비워 캡션 칸과 「올리기」가 키보드 위에 남게 한다(iOS·안드로이드 같은 방식).
           예전엔 iOS를 스크롤 자동 인셋에 맡겨 「올리기」가 키보드 뒤에 숨었다. 캡션을 누르면 맨 아래까지 내려 칸이 보이게 한다. */}
@@ -404,7 +340,7 @@ export default function ChallengeUploadScreen() {
                 “{challenge.line}”
               </Text>
             )}
-            {!!challenge && <Text style={[styles.videoSub, ended && styles.videoSubEnded]}>{dDayLabel(challenge)}</Text>}
+            {!!challenge && <Text style={[styles.videoSub, ended && styles.videoSubEnded]}>{deadline}</Text>}
             {fromCamera && !!challengeId && !submitting && (
               <Pressable
                 onPress={retake}
@@ -463,9 +399,18 @@ export default function ChallengeUploadScreen() {
           maxLength={CAPTION_MAX}
           multiline
         />
-        <Text style={styles.counter}>{t('challengeUpload.captionCounter', { count: [...caption].length, max: CAPTION_MAX })}</Text>
+        <Text style={styles.counter}>{t('challengeUpload.captionCounter', { count: codePoints(caption), max: CAPTION_MAX })}</Text>
 
         {uploading && <Text style={styles.hint}>{t(queued ? 'challengeUpload.queuedHint' : 'challengeUpload.uploadingHint')}</Text>}
+        {!!library.error && !queued && (
+          <InlineError
+            message={videoErrorMessage(library.error)}
+            onRetry={canUpload && user?.id ? () => void flushLibraryUploads(user.id) : undefined}
+          />
+        )}
+        {!!challengeFailure && (
+          <InlineError message={browseFailureMessage(challengeFailure)} onRetry={canRetryBrowse(challengeFailure) ? loadChallenge : undefined} />
+        )}
         {captionTooLong(caption) && <InlineErrorLine message={t('challengeUpload.errInvalid')} />}
         {ended && <InlineErrorLine message={t('challengeUpload.errClosed')} />}
         {!!error && <InlineErrorLine message={error} />}
@@ -482,12 +427,11 @@ export default function ChallengeUploadScreen() {
         />
       </CtaBar>
       </KeyboardLift>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { flex: 1 },
   flex: { flex: 1, gap: space[1] },
   content: { paddingHorizontal: space.gutter, paddingTop: space[2], gap: space[3], paddingBottom: space[4] },

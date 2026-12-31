@@ -1,0 +1,24 @@
+name: ffmpeg · ffprobe 준비
+description: 정적 빌드한 ffmpeg·ffprobe 를 캐시에서 꺼내거나 이미지에서 받아 PATH 에 넣습니다. api 시험과 pron 시험이 씁니다.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/ffmpeg
+        key: mwader/static-ffmpeg:6.1.1@sha256:a44cd22b260c527f54e99517186a209b805d0a2319e0886d356e840f62a72132
+
+    - shell: bash
+      env:
+        IMAGE: mwader/static-ffmpeg:6.1.1@sha256:a44cd22b260c527f54e99517186a209b805d0a2319e0886d356e840f62a72132
+      run: |
+        if [ ! -x ~/ffmpeg/ffprobe ]; then
+          id=$(docker create "$IMAGE")
+          mkdir -p ~/ffmpeg
+          docker cp "$id:/ffmpeg" ~/ffmpeg/ffmpeg
+          docker cp "$id:/ffprobe" ~/ffmpeg/ffprobe
+          docker rm "$id"
+        fi
+        echo "$HOME/ffmpeg" >> "$GITHUB_PATH"
+        ~/ffmpeg/ffmpeg -version
+        ~/ffmpeg/ffprobe -version

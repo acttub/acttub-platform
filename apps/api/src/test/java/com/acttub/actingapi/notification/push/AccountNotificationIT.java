@@ -13,9 +13,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.notification.push.app.PushTarget;
-import com.acttub.actingapi.notification.push.app.PushTokenRepository;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.RateLimitWindow;
@@ -135,6 +133,16 @@ class AccountNotificationIT {
                 .containsExactly("ExponentPushToken[phone]");
 
         patchSettings("{\"analysis_done\":false}", 200);
+        assertThat(tokens.analysisDoneTargets(round)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("account.notification: 회차를 만들자마자 끝난 분석은 알리지 않는다. 앱이 이미 대화로 들어가 알림이 그 위에 뜬다")
+    void accountNotification_analysisDoneAtOnceIsNotAnnounced() throws Exception {
+        register(bearer, "ExponentPushToken[phone]");
+        UUID round = practiceRound(member);
+        jdbc.update("UPDATE practices SET created_at=now() WHERE id=?", round);
+
         assertThat(tokens.analysisDoneTargets(round)).isEmpty();
     }
 
@@ -303,6 +311,22 @@ class AccountNotificationIT {
     }
 
     @Test
+    @DisplayName("account.notification: Expo 푸시 토큰의 꼴이 아닌 글자는 받지 않는다. 지우기는 옛 행을 치울 수 있게 꼴을 보지 않는다")
+    void onlyExpoPushTokensAreRegistered() throws Exception {
+        for (String token : List.of("phone", "ExponentPushToken", "ExponentPushToken[]", "ExponentPushToken[a b]",
+                "ExponentPushToken[a]]", "FcmToken[abc]", "x ExponentPushToken[abc]")) {
+            var response = postToken(bearer, token);
+            assertThat(response.getStatus()).as(token).isEqualTo(422);
+            assertThat(mapper.readTree(response.getContentAsString()).at("/detail/0/loc/1").asString()).isEqualTo("token");
+            assertThat(deleteToken(bearer, token).getStatus()).as(token).isEqualTo(204);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM push_tokens", Integer.class)).isZero();
+
+        register(bearer, "ExponentPushToken[aB3_-x]");
+        register(bearer, "ExpoPushToken[tablet]");
+    }
+
+    @Test
     @DisplayName("account.notification: 푸시 토큰 검증 오류의 msg 도 다른 value_error 처럼 \"Value error, \" 로 시작한다")
     void accountNotification_pushTokenValueErrorsUseThePydanticMessage() throws Exception {
         var webPlatform = postToken(bearer, "ExponentPushToken[web]", "web");
@@ -334,8 +358,8 @@ class AccountNotificationIT {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,experience_version,
-                                      blockage_kind,sub_branch,situation)
-                VALUES (?,?,?,?,1,'analyzing','legacy','표현','감정','문 앞에서 돌아선다')
+                                      blockage_kind,sub_branch,situation,created_at)
+                VALUES (?,?,?,?,1,'analyzing','legacy','표현','감정','문 앞에서 돌아선다',now() - interval '10 seconds')
                 """, id, owner, video, id);
         return id;
     }

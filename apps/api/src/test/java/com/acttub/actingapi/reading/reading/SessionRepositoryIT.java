@@ -12,21 +12,15 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.SessionRepository;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.Progress;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.ProgressChange;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.ProgressOutcome;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.Start;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.StartOutcome;
-import com.acttub.actingapi.reading.reading.app.SessionViews.ProgressView;
-import com.acttub.actingapi.reading.reading.app.SessionViews.SessionCardView;
-import com.acttub.actingapi.reading.reading.app.SessionViews.SessionDetailView;
-import com.acttub.actingapi.reading.reading.domain.DifferentLine;
-import com.acttub.actingapi.reading.reading.domain.LineReport;
-import com.acttub.actingapi.reading.reading.domain.LineResult;
-import com.acttub.actingapi.reading.reading.domain.ReadingLayout.RangeName;
-import com.acttub.actingapi.reading.reading.domain.SessionPlan;
-import com.acttub.actingapi.reading.reading.domain.WordDiff.Word;
+import com.acttub.actingapi.reading.reading.ReadingSessions.Progress;
+import com.acttub.actingapi.reading.reading.ReadingSessions.ProgressOutcome;
+import com.acttub.actingapi.reading.reading.ReadingSessions.Start;
+import com.acttub.actingapi.reading.reading.ReadingSessions.StartOutcome;
+import com.acttub.actingapi.reading.reading.SessionViews.ProgressView;
+import com.acttub.actingapi.reading.reading.SessionViews.SessionCardView;
+import com.acttub.actingapi.reading.reading.SessionViews.SessionDetailView;
+import com.acttub.actingapi.reading.reading.ReadingLayout.RangeName;
+import com.acttub.actingapi.reading.reading.WordDiff.Word;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,7 +38,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 class SessionRepositoryIT extends ReadingRepositoryFixture {
 
     @Autowired
-    SessionRepository sessions;
+    ReadingSessions sessions;
 
     private UUID owner;
     private UUID script;
@@ -226,9 +220,37 @@ class SessionRepositoryIT extends ReadingRepositoryFixture {
         assertThat(cards).extracting(SessionCardView::id).containsExactly(tie.get(0), tie.get(1), a);
         assertThat(cards).extracting(SessionCardView::ordinal).containsExactly(3, 2, 1);
         assertThat(cards.getLast()).isEqualTo(sessions.find(owner, a).card());
+        recording(owner, b, first, 1, "reading/b.m4a");
+        UUID part = sessions.start(owner, script, UUID.randomUUID(), plan(List.of(nina), second, together), now.plusSeconds(1)).sessionId();
+        List<SessionCardView> counted = sessions.list(owner, script);
+        assertThat(counted).as("녹음·구간·묶음 배역이 달라도 상세와 같게 센다")
+                .allSatisfy(card -> assertThat(card).isEqualTo(sessions.find(owner, card.id()).card()));
+        assertThat(counted.getFirst()).extracting(SessionCardView::id, SessionCardView::myDialogueCount,
+                SessionCardView::recordedLineCount).containsExactly(part, 1, 0);
+        assertThat(counted).filteredOn(card -> card.id().equals(b)).extracting(SessionCardView::recordedLineCount).containsExactly(1);
         assertThat(sessions.list(owner, script(owner))).isEmpty();
         assertThat(sessions.list(member(), script)).isNull();
         assertThat(sessions.list(owner, UUID.randomUUID())).isNull();
+    }
+
+    @Test
+    @DisplayName("start: 한 대본의 회차가 상한이면 OVER_LIMIT 이고 행이 늘지 않는다. 먼저 시작한 요청의 재전송은 그 회차를 낸다")
+    void startStopsAtTheSessionLimit() {
+        UUID request = UUID.randomUUID();
+        UUID session = sessions.start(owner, script, request, plan(List.of(nina), first, last), now).sessionId();
+        jdbc.update("""
+                INSERT INTO reading_sessions(id,script_id,user_id,my_character_ids,mode,start_line_id,end_line_id,advance,record,status,
+                                             current_line_id,elapsed_seconds,progress_seq,line_results,started_at,updated_at)
+                SELECT gen_random_uuid(),script_id,user_id,my_character_ids,mode,start_line_id,end_line_id,advance,record,status,
+                       current_line_id,elapsed_seconds,progress_seq,line_results,started_at,updated_at
+                FROM reading_sessions, generate_series(2, ?) WHERE id=?
+                """, SessionPlan.SESSIONS_MAX, session);
+
+        assertThat(sessions.start(owner, script, UUID.randomUUID(), plan(List.of(nina), first, last), now).outcome())
+                .isEqualTo(StartOutcome.OVER_LIMIT);
+        assertThat(count("reading_sessions")).isEqualTo(SessionPlan.SESSIONS_MAX);
+        assertThat(sessions.start(owner, script, request, plan(List.of(nina), first, last), now).sessionId()).isEqualTo(session);
+        assertThat(sessions.list(owner, script)).hasSize(SessionPlan.SESSIONS_MAX);
     }
 
     @Test
@@ -266,6 +288,20 @@ class SessionRepositoryIT extends ReadingRepositoryFixture {
         assertThat(kept.view()).as("위치를 보내지 않으면 그대로, 걸린 시간은 줄어들지 않는다")
                 .extracting(ProgressView::currentLineId, ProgressView::elapsedSeconds, ProgressView::progressSeq)
                 .containsExactly(last, 40, 4L);
+    }
+
+    @Test
+    @DisplayName("saveProgress: 같은 줄이 여럿 실리면 마지막 것만 견줘 남긴다. 구간 밖 줄이 하나라도 있으면 아무것도 쓰지 않는다")
+    void saveProgressKeepsTheLastReportOfALine() {
+        UUID session = sessions.start(owner, script, UUID.randomUUID(), plan(List.of(nina), first, last), now).sessionId();
+        assertThat(sessions.saveProgress(owner, session, new ProgressChange(1, null, 1,
+                List.of(new LineReport.Said(first, "안녕하세요"), new LineReport.Said(UUID.randomUUID(), "안녕하세요")), false), now).outcome())
+                .isEqualTo(ProgressOutcome.INVALID_LINE);
+        assertThat(sessions.find(owner, session).lineResults()).isEmpty();
+
+        sessions.saveProgress(owner, session, new ProgressChange(1, null, 1,
+                List.of(new LineReport.Said(first, "전혀 다른 말이야 이건"), new LineReport.Said(first, "안녕하세요")), false), now);
+        assertThat(sessions.find(owner, session).lineResults()).containsExactly(new LineResult(first, "passed", 0, "안녕하세요"));
     }
 
     @Test
@@ -408,7 +444,7 @@ class SessionRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("같은 요청 id 의 시작 둘이 겹치면 뒤의 것이 대본 행에서 앞의 커밋을 기다렸다가 REPLAYED 로 같은 회차를 낸다. 회차는 하나다")
+    @DisplayName("같은 요청 id 의 시작 둘이 겹치면 뒤의 것이 계정 행에서 앞의 커밋을 기다렸다가 REPLAYED 로 같은 회차를 낸다. 회차는 하나다")
     void twoStartsOfTheSameRequest() throws Exception {
         UUID request = UUID.randomUUID();
         CountDownLatch started = new CountDownLatch(1);
@@ -424,7 +460,7 @@ class SessionRepositoryIT extends ReadingRepositoryFixture {
             await(started);
             Future<Start> secondStart = pool.submit(() ->
                     sessions.start(owner, script, request, plan(List.of(nina), first, last), now.plusSeconds(1)));
-            assertThat(awaitWaiting("from scripts")).contains("for update");
+            assertThat(awaitWaiting("from users")).contains("for update");
             release.countDown();
 
             Start created = firstStart.get(20, TimeUnit.SECONDS);
@@ -477,8 +513,9 @@ class SessionRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
-    @DisplayName("요청 하나가 보내는 문장: 시작은 대본 잠금·재전송 확인·배역·줄·INSERT 다섯, 진행 저장은 회차 잠금·줄·확정을 기다리지 않는 설정·UPDATE 넷이고 완료 저장은 그 설정 없이 셋이다. 상세는 셋, 목록은 셋이다")
+    @DisplayName("요청 하나가 보내는 문장: 시작은 계정 잠금·대본 잠금·재전송 확인·배역·줄·회차 수·INSERT 일곱, 진행 저장은 회차 잠금·줄·확정을 기다리지 않는 설정·UPDATE 넷이고 완료 저장은 그 설정 없이 셋이다. 말한 것이 실리면 잠그기 전에 견줄 원문을 한 번 읽는다. 상세는 넷, 목록은 회차가 몇이든 다섯이다")
     void eachRequestSendsTheseStatements() {
+        String ownerLock = "select users for update";
         String scriptLock = "select scripts for update";
         String sessionLock = "select reading_sessions for update";
         String sessionRead = "select reading_sessions";
@@ -487,11 +524,12 @@ class SessionRepositoryIT extends ReadingRepositoryFixture {
         UUID request = UUID.randomUUID();
 
         assertThat(statementsOf(() -> sessions.start(owner, script, request, plan(List.of(nina), first, last), now)))
-                .as("시작").containsExactly(scriptLock, sessionRead, "select script_characters", lines, "insert reading_sessions");
+                .as("시작").containsExactly(ownerLock, scriptLock, sessionRead, "select script_characters", lines, "count reading_sessions",
+                        "insert reading_sessions");
         assertThat(statementsOf(() -> sessions.start(owner, script, request, plan(List.of(nina), first, last), now)))
-                .as("재전송").containsExactly(scriptLock, sessionRead);
+                .as("재전송").containsExactly(ownerLock, scriptLock, sessionRead);
         assertThat(statementsOf(() -> sessions.start(member(), script, UUID.randomUUID(), plan(List.of(nina), first, last), now)))
-                .as("남의 대본").containsExactly(scriptLock);
+                .as("남의 대본").containsExactly(ownerLock, scriptLock);
         UUID session = jdbc.queryForObject("SELECT id FROM reading_sessions", UUID.class);
         recording(owner, session, first, 1, "reading/first.m4a");
 
@@ -499,21 +537,25 @@ class SessionRepositoryIT extends ReadingRepositoryFixture {
                 .as("진행 저장").containsExactly(sessionLock, lines, asyncCommit, "update reading_sessions");
         assertThat(statementsOf(() -> sessions.saveProgress(owner, session, new ProgressChange(1, last, 1, List.of(), false), now)))
                 .as("앞선 순번").containsExactly(sessionLock, lines);
+        assertThat(statementsOf(() -> sessions.saveProgress(owner, session, new ProgressChange(2, last, 1,
+                List.of(new LineReport.Said(first, "안녕하세요")), false), now)))
+                .as("말한 것이 실린 진행 저장").containsExactly(sessionRead, sessionLock, lines, asyncCommit, "update reading_sessions");
         assertThat(statementsOf(() -> sessions.find(owner, session))).as("상세")
-                .containsExactly(sessionRead, lines, "select reading_recordings");
-        assertThat(statementsOf(() -> sessions.list(owner, script))).as("목록").containsExactly("select scripts", lines, sessionRead);
+                .containsExactly(sessionRead, "select reading_recordings", lines, "select script_characters");
+        assertThat(statementsOf(() -> sessions.list(owner, script))).as("목록").containsExactly("select scripts", sessionRead,
+                lines, "select script_characters", "select reading_recordings");
         assertThat(statementsOf(() -> sessions.list(member(), script))).containsExactly("select scripts");
-        assertThat(statementsOf(() -> sessions.saveProgress(owner, session, new ProgressChange(2, last, 1, List.of(), true), now)))
+        assertThat(statementsOf(() -> sessions.saveProgress(owner, session, new ProgressChange(3, last, 1, List.of(), true), now)))
                 .as("완료 저장은 확정을 기다린다").containsExactly(sessionLock, lines, "update reading_sessions");
-        assertThat(statementsOf(() -> sessions.saveProgress(owner, session, new ProgressChange(3, last, 1, List.of(), false), now)))
+        assertThat(statementsOf(() -> sessions.saveProgress(owner, session, new ProgressChange(4, last, 1, List.of(), false), now)))
                 .as("닫힌 회차").containsExactly(sessionLock);
         assertThat(statementsOf(() -> sessions.delete(owner, session, now))).as("녹음이 있는 회차 지우기").containsExactly(
-                sessionLock, "select reading_recordings for update", "delete reading_recordings", "delete reading_session_ratings",
+                ownerLock, sessionLock, "select reading_recordings for update", "delete reading_recordings", "delete reading_session_ratings",
                 "delete reading_sessions", "insert account_cleanup_operations");
-        assertThat(statementsOf(() -> sessions.delete(owner, session, now))).containsExactly(sessionLock);
+        assertThat(statementsOf(() -> sessions.delete(owner, session, now))).containsExactly(ownerLock, sessionLock);
         UUID bare = sessions.start(owner, script, UUID.randomUUID(), plan(List.of(nina), first, last), now).sessionId();
         assertThat(statementsOf(() -> sessions.delete(owner, bare, now))).as("녹음이 없는 회차 지우기").containsExactly(
-                sessionLock, "select reading_recordings for update", "delete reading_session_ratings", "delete reading_sessions");
+                ownerLock, sessionLock, "select reading_recordings for update", "delete reading_session_ratings", "delete reading_sessions");
     }
 
     /** 읽기 방식, 손으로 넘김, 녹음 켬. */

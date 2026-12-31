@@ -20,12 +20,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.practice.domain.PracticeRules;
-import com.acttub.actingapi.account.profile.app.DeletedPracticePurge;
-import com.acttub.actingapi.integration.storage.ObjectStorage;
-import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.account.profile.DeletedPracticePurge;
 import com.acttub.actingapi.support.AccountFixtures;
+import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -35,10 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -55,7 +50,7 @@ import com.acttub.actingapi.platform.json.LenientJson;
  */
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
 @AutoConfigureMockMvc
-@Import({MutableClock.Fixture.class, PracticeLifecycleIT.Fixture.class})
+@Import({MutableClock.Fixture.class, FakeObjectStorage.Fixture.class})
 class PracticeLifecycleIT {
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
@@ -77,7 +72,13 @@ class PracticeLifecycleIT {
     MutableClock clock;
 
     @Autowired
+    FakeObjectStorage storage;
+
+    @Autowired
     DeletedPracticePurge deletedPractices;
+
+    @Autowired
+    PracticeVideoPurge videoPurge;
 
     private final Map<String, UUID> documents = new LinkedHashMap<>();
     private UUID member;
@@ -104,11 +105,10 @@ class PracticeLifecycleIT {
     }
 
     @Test
-    @DisplayName("practice.start: 플래그 켬·헤더 three_layers_v1·영상만 고르고 시작 — practices 1행(root_id 자기, ordinal 1, stage analyzing, "
+    @DisplayName("practice.start: 영상만 고르고 시작 — practices 1행(root_id 자기, ordinal 1, stage analyzing, "
             + "막힘 그 외/그 외, 상황·인물·목표 빈 문자열, experience_version three_layers_v1)과 ai_jobs 1행(analyze, pending)")
-    void practiceStart_videoOnlyWithTheContractHeaderIsThreeLayers() throws Exception {
-        JsonNode created = json(post("/v2/practices").header("X-Acttub-Contract", "three_layers_v1")
-                .content(startBody(UUID.randomUUID(), video, null, null)), 201);
+    void practiceStart_withOnlyAVideo() throws Exception {
+        JsonNode created = json(post("/v2/practices").content(startBody(UUID.randomUUID(), video, null, null)), 201);
 
         assertThat(created.path("root_id").stringValue(null)).isEqualTo(created.path("id").stringValue(null));
         assertThat(LenientJson.intValue(created.path("ordinal"))).isEqualTo(1);
@@ -134,9 +134,9 @@ class PracticeLifecycleIT {
 
     @Test
     @DisplayName("practice.start: 상황과 막힘(표현 › 감정)을 적고 시작 — 저장값이 그대로이고 experience_version 은 three_layers_v1 이다"
-            + "(새 코치가 적은 것을 받는다). 헤더가 없으면 legacy. 시작 뒤 상황을 바꾸는 API 는 없다")
+            + "(코치가 적은 것을 받는다). 스토어에 나간 앱이 싣는 계약 헤더는 무엇이든 결과가 같다. 시작 뒤 상황을 바꾸는 API 는 없다")
     void practiceStart_writtenInputStillGetsTheNewCoach() throws Exception {
-        JsonNode typed = json(post("/v2/practices").header("X-Acttub-Contract", "three_layers_v1")
+        JsonNode typed = json(post("/v2/practices")
                 .content(startBody(UUID.randomUUID(), video,
                         scene("문 앞에서 돌아선다", "니나", "설득한다"), blockage("표현", "감정", "감정이 안 올라와요"))), 201);
 
@@ -149,8 +149,9 @@ class PracticeLifecycleIT {
         assertThat(typed.path("blockage_note").stringValue(null)).isEqualTo("감정이 안 올라와요");
 
         UUID second = video(member);
-        JsonNode noHeader = json(post("/v2/practices").content(startBody(UUID.randomUUID(), second, null, null)), 201);
-        assertThat(noHeader.path("experience_version").stringValue(null)).as("헤더가 없으면 legacy").isEqualTo("legacy");
+        JsonNode withHeader = json(post("/v2/practices").header("X-Acttub-Contract", "three_layers_v1")
+                .content(startBody(UUID.randomUUID(), second, null, null)), 201);
+        assertThat(withHeader.path("experience_version").stringValue(null)).isEqualTo("three_layers_v1");
 
         // 저장된 값은 상세 조회에서도 같다 — 회차 속성은 시작 뒤 불변이다.
         JsonNode detail = json(get("/v2/practices/{id}", typed.path("id").stringValue(null)), 200);
@@ -241,12 +242,40 @@ class PracticeLifecycleIT {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_jobs WHERE user_id=?", Integer.class, guest.id()))
                 .isEqualTo(PracticeRules.GUEST_DAILY_ANALYSES);
 
+        assertThat(json(post("/v2/practices").content(talkBody()), guest.bearer(), 429))
+                .as("영상 없이 시작하는 대화도 같은 한도다")
+                .isEqualTo(mapper.readTree("{\"detail\":\"guest_daily_analysis_limit\"}"));
+
         clock.set(LocalDate.now(SEOUL).plusDays(1).atTime(0, 30).atZone(SEOUL).toInstant());
 
         assertThat(LenientJson.intValue(json(post("/v2/practices").content(startBody(UUID.randomUUID(), fourth, null, null)), guest.bearer(), 201)
                 .path("ordinal"))).as("자정을 넘기면 다시 된다").isEqualTo(1);
         assertThat(json(post("/v2/practices").content(startBody(UUID.randomUUID(), video, null, null)), 201)
                 .path("stage").stringValue(null)).as("회원에게는 한도가 없다").isEqualTo("analyzing");
+    }
+
+    @Test
+    @DisplayName("account.guest·practice.start: 게스트가 영상 없이 시작한 대화도 하루 한도를 쓴다 — 한도만큼 시작하면 대화도 분석도 "
+            + "429 guest_daily_analysis_limit 이다. 회원은 그대로 된다")
+    void practiceStart_guestTalksCountTowardTheDailyLimit() throws Exception {
+        Guest guest = consentedGuest();
+        for (int attempt = 1; attempt <= PracticeRules.GUEST_DAILY_ANALYSES; attempt++) {
+            json(post("/v2/practices").content(talkBody()), guest.bearer(), 201);
+        }
+
+        for (String body : List.of(talkBody(), startBody(UUID.randomUUID(), video(guest.id()), null, null))) {
+            assertThat(json(post("/v2/practices").content(body), guest.bearer(), 429))
+                    .isEqualTo(mapper.readTree("{\"detail\":\"guest_daily_analysis_limit\"}"));
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM practices WHERE user_id=?", Integer.class, guest.id()))
+                .isEqualTo(PracticeRules.GUEST_DAILY_ANALYSES);
+        for (int attempt = 0; attempt <= PracticeRules.GUEST_DAILY_ANALYSES; attempt++) {
+            json(post("/v2/practices").content(talkBody()), 201);
+        }
+    }
+
+    private static String talkBody() {
+        return "{\"request_id\":\"" + UUID.randomUUID() + "\",\"session_purpose\":\"concern\"}";
     }
 
     @Test
@@ -493,10 +522,22 @@ class PracticeLifecycleIT {
         assertThat(json(get("/v2/practices"), 200).path("groups"))
                 .extracting(g -> g.path("root_id").stringValue(null)).as("숨긴 묶음은 목록에서 빠진다")
                 .containsExactly(otherRoot.toString());
+        assertThat(json(get("/v2/practices?filter=favorite"), 200).path("groups")).isEmpty();
+        assertThat(json(get("/v2/practices?filter=recent30"), 200).path("groups"))
+                .extracting(g -> g.path("root_id").stringValue(null)).containsExactly(otherRoot.toString());
+        String hidden = "/v2/practices?filter=hidden";
+        assertThat(json(get(hidden), 200).path("groups")).containsExactly(json(get("/v2/practices/{id}/group", rootId), 200));
+        assertThat(json(get(hidden), "Bearer " + jwt.issueAccessToken(member()).value(), 200).path("groups")).isEmpty();
+        json(patch("/v2/practices/{id}/group", otherRoot).content("{\"hidden\":true}"), 200);
+        assertThat(json(get(hidden), 200).path("groups")).extracting(g -> g.path("root_id").stringValue(null))
+                .containsExactly(otherRoot.toString(), rootId.toString());
+        json(patch("/v2/practices/{id}/group", otherRoot).content("{\"hidden\":false}"), 200);
         assertThat(count("practices")).as("행은 그대로다").isEqualTo(2);
         assertThat(json(patch("/v2/practices/{id}/group", rootId).content("{\"hidden\":false}"), 200)
                 .path("hidden_at").isNull()).isTrue();
 
+        assertThat(json(get(hidden), 200).path("groups")).isEmpty();
+        assertThat(json(get("/v2/practices?filter=all"), 200).path("groups")).hasSize(2);
         jdbc.update("UPDATE practices SET created_at=now() - interval '40 days' WHERE id=?", rootId);
         assertThat(json(get("/v2/practices?filter=recent30"), 200).path("groups"))
                 .extracting(g -> g.path("root_id").stringValue(null)).containsExactly(otherRoot.toString());
@@ -568,6 +609,27 @@ class PracticeLifecycleIT {
         assertThat(json(get("/v2/practices"), 200).path("groups"))
                 .filteredOn(g -> g.path("root_id").stringValue(null).equals(rootId.toString()))
                 .extracting(g -> g.path("title").stringValue(null)).containsExactly("갈매기 1장");
+    }
+
+    @Test
+    @DisplayName("대표 영상은 마지막 회차 기준이다. 앞 영상의 파기와 구분하고 목록·상세·수정에 같은 파기 시각을 준다")
+    void practiceLibrary_groupShowsLastVideosPurgeTime() throws Exception {
+        UUID root = start(startBody(UUID.randomUUID(), video, null, null));
+        close(root);
+        UUID last = video(member);
+        json(post("/v2/practices/{id}/continue", root).content(continueBody(UUID.randomUUID(), last, null, null)), 201);
+        json(post("/v2/videos/{id}/purge-file", video), 200);
+        JsonNode before = json(get("/v2/practices"), 200).at("/groups/0");
+        assertThat(before.path("video_purged_at").isNull()).isTrue();
+        assertThat(before.path("next_take").isNull()).isTrue();
+        clock.advance(java.time.Duration.ofSeconds(1));
+        JsonNode purged = json(post("/v2/videos/{id}/purge-file", last), 200).path("purged_at");
+        assertThat(purged.isString()).isTrue();
+        assertThat(json(get("/v2/practices"), 200).at("/groups/0/video_purged_at")).isEqualTo(purged);
+        assertThat(json(get("/v2/practices/{id}/group", root), 200).path("video_purged_at")).isEqualTo(purged);
+        assertThat(json(patch("/v2/practices/{id}/group", root).content("{\"hidden\":true}"), 200)
+                .path("video_purged_at")).isEqualTo(purged);
+        assertThat(json(get("/v2/practices?filter=hidden"), 200).at("/groups/0/video_purged_at")).isEqualTo(purged);
     }
 
     @Test
@@ -710,6 +772,185 @@ class PracticeLifecycleIT {
                 .isEqualTo(mapper.readTree("{\"detail\":\"video_not_ready\"}"));
     }
 
+    // ---- 묶음 하나 ----
+
+    @Test
+    @DisplayName("practice.library: 묶음 하나 — 목록의 한 묶음과 같은 모양이고 숨긴 묶음도 열린다. 옛 앱에서 숨긴 회차는 목록과 같이 빠진다. "
+            + "없는 것·남의 것·첫 회차가 아닌 id 는 404 practice_not_found")
+    void practiceLibrary_oneGroupOpensEvenWhenHidden() throws Exception {
+        UUID rootId = start(startBody(UUID.randomUUID(), video, scene("문 앞", null, null), null, "갈매기 1장"));
+        close(rootId);
+        UUID second = UUID.fromString(json(post("/v2/practices/{id}/continue", rootId)
+                .content(continueBody(UUID.randomUUID(), null, null, null)), 201).path("id").stringValue(null));
+
+        assertThat(json(get("/v2/practices/{id}/group", rootId), 200))
+                .isEqualTo(json(get("/v2/practices"), 200).path("groups").get(0));
+
+        json(patch("/v2/practices/{id}/group", rootId).content("{\"hidden\":true}"), 200);
+        assertThat(json(get("/v2/practices"), 200).path("groups")).isEmpty();
+        JsonNode hidden = json(get("/v2/practices/{id}/group", rootId), 200);
+        assertThat(hidden.path("title").stringValue(null)).isEqualTo("갈매기 1장");
+        assertThat(hidden.path("hidden_at").isNull()).isFalse();
+        assertThat(hidden.path("in_progress_practice_id").stringValue(null)).isEqualTo(second.toString());
+        assertThat(hidden.path("practices")).extracting(p -> p.path("id").stringValue(null))
+                .containsExactly(rootId.toString(), second.toString());
+
+        jdbc.update("UPDATE practices SET legacy_hidden_at=now() WHERE id=?", second);
+        assertThat(json(get("/v2/practices/{id}/group", rootId), 200).path("practices")).hasSize(1);
+        assertThat(json(get("/v2/practices?filter=hidden"), 200).path("groups").get(0).path("practices"))
+                .extracting(p -> p.path("id").stringValue(null)).containsExactly(rootId.toString());
+        json(patch("/v2/practices/{id}/group", rootId).content("{\"hidden\":false}"), 200);
+        assertThat(json(get("/v2/practices?filter=hidden"), 200).path("groups")).isEmpty();
+
+        JsonNode notFound = mapper.readTree("{\"detail\":\"practice_not_found\"}");
+        assertThat(json(get("/v2/practices/{id}/group", UUID.randomUUID()), 404)).isEqualTo(notFound);
+        assertThat(json(get("/v2/practices/{id}/group", second), 404)).as("첫 회차가 아닌 id").isEqualTo(notFound);
+        assertThat(json(get("/v2/practices/{id}/group", rootId),
+                "Bearer " + jwt.issueAccessToken(member()).value(), 404)).as("남의 묶음").isEqualTo(notFound);
+    }
+
+    // ---- 코칭이 끝나면 영상 지우기 ----
+
+    @Test
+    @DisplayName("practice.start 영상 지우기: 대화가 닫히면 파일을 파기하고 회차는 남는다. 열린 동안에는 그대로다. 고르지 않은 회차의 영상은 "
+            + "남고, 고른 것은 요청 지문에 든다. 이어하기는 이어받지 않는다")
+    void purgeVideo_afterTheConversationCloses() throws Exception {
+        UUID requestId = UUID.randomUUID();
+        UUID chosen = start(purging(startBody(requestId, video, null, null)));
+        UUID keptVideo = video(member);
+        UUID kept = start(startBody(UUID.randomUUID(), keptVideo, null, null));
+        assertThat(json(post("/v2/practices").content(startBody(requestId, video, null, null)), 422))
+                .as("영상 지우기를 빼면 다른 본문이다")
+                .isEqualTo(mapper.readTree("{\"detail\":\"request_fingerprint_mismatch\"}"));
+
+        videoPurge.run();
+        assertThat(purged(video)).as("분석·대화 중").isFalse();
+
+        close(chosen);
+        close(kept);
+        videoPurge.run();
+        assertThat(purged(video)).isTrue();
+        assertThat(purged(keptVideo)).isFalse();
+        assertThat(json(get("/v2/practices/{id}", chosen), 200).path("stage").stringValue(null)).isEqualTo("closed");
+        assertThat(purgeAfter(chosen)).as("지운 회차는 다시 고르지 않는다").isNull();
+
+        UUID next = UUID.fromString(json(post("/v2/practices/{id}/continue", chosen)
+                .content(purging(continueBody(UUID.randomUUID(), video(member), null, null))), 201).path("id").stringValue(null));
+        assertThat(purgeAfter(next)).isNotNull();
+        close(next);
+        UUID last = UUID.fromString(json(post("/v2/practices/{id}/continue", next)
+                .content(continueBody(UUID.randomUUID(), video(member), null, null)), 201).path("id").stringValue(null));
+        assertThat(purgeAfter(last)).as("이어하기에서 빼면 지우지 않는다").isNull();
+    }
+
+    @Test
+    @DisplayName("practice.start 영상 지우기: 대화가 닫히지 않으면 시작한 지 하루 뒤에 파기한다. 분석이 실패한 회차를 다시 시도하면 하루를 "
+            + "다시 세고, 파기된 뒤의 재시도는 422 video_not_ready 다")
+    void purgeVideo_oneDayLaterWhenTheConversationNeverCloses() throws Exception {
+        UUID practiceId = start(purging(startBody(UUID.randomUUID(), video, null, null)));
+        fail(practiceId);
+        clock.advance(PracticeRules.VIDEO_PURGE_GRACE.minusMinutes(1));
+        videoPurge.run();
+        assertThat(purged(video)).as("하루가 안 됐으면 다시 시도할 수 있다").isFalse();
+
+        json(post("/v2/practices/{id}/analyze", practiceId).content("{\"request_id\":\"" + UUID.randomUUID() + "\"}"), 201);
+        clock.advance(PracticeRules.VIDEO_PURGE_GRACE.minusMinutes(1));
+        videoPurge.run();
+        assertThat(purged(video)).as("다시 시도한 때부터 하루").isFalse();
+
+        clock.advance(java.time.Duration.ofMinutes(1));
+        videoPurge.run();
+        assertThat(purged(video)).isTrue();
+
+        fail(practiceId);
+        assertThat(json(post("/v2/practices/{id}/analyze", practiceId)
+                .content("{\"request_id\":\"" + UUID.randomUUID() + "\"}"), 422))
+                .isEqualTo(mapper.readTree("{\"detail\":\"video_not_ready\"}"));
+    }
+
+    @Test
+    @DisplayName("practice.start 영상 지우기: 같은 영상으로 진행 중인 회차가 있으면 그 회차가 닫힐 때까지, 공개 참여작이 쓰면 비공개로 바뀔 "
+            + "때까지 기다린다")
+    void purgeVideo_waitsForOtherUsesOfTheVideo() throws Exception {
+        UUID chosen = start(purging(startBody(UUID.randomUUID(), video, null, null)));
+        UUID other = start(startBody(UUID.randomUUID(), video, null, null));
+        close(chosen);
+        videoPurge.run();
+        assertThat(purged(video)).as("다른 회차가 이 영상을 분석하고 있다").isFalse();
+        clock.advance(PracticeRules.VIDEO_PURGE_GRACE.plusMinutes(1));
+        videoPurge.run();
+        assertThat(purged(video)).as("하루가 지나도 그 회차가 닫힐 때까지 기다린다").isFalse();
+
+        UUID entry = publicEntry(video);
+        close(other);
+        videoPurge.run();
+        assertThat(purged(video)).as("공개 참여작").isFalse();
+
+        jdbc.update("UPDATE challenge_entries SET visibility='private' WHERE id=?", entry);
+        videoPurge.run();
+        assertThat(purged(video)).isTrue();
+    }
+
+    @Test
+    @DisplayName("practice.start 영상 지우기: 그 전에 연습을 지우고 보관에 동의했어도 지우기로 한 영상은 파기한다")
+    void purgeVideo_isKeptAfterThePracticeIsDeleted() throws Exception {
+        UUID rootId = start(purging(startBody(UUID.randomUUID(), video, null, null)));
+        assertThat(perform(delete("/v2/practices/{id}/group", rootId), bearer).getStatus()).isEqualTo(204);
+        assertThat(purged(video)).as("보관 동의로 남은 영상").isFalse();
+
+        clock.advance(PracticeRules.VIDEO_PURGE_GRACE);
+        videoPurge.run();
+
+        assertThat(purged(video)).isTrue();
+    }
+
+    @Test
+    @DisplayName("practice.start 영상 지우기: 같은 영상으로 둘 다 지우기를 켜고 두고 나가도 하루 뒤에는 서로 기다리지 않고 파기한다")
+    void purgeVideo_doesNotWaitForAnotherPracticeThatIsAlsoDue() throws Exception {
+        start(purging(startBody(UUID.randomUUID(), video, null, null)));
+        start(purging(startBody(UUID.randomUUID(), video, null, null)));
+
+        clock.advance(PracticeRules.VIDEO_PURGE_GRACE);
+        videoPurge.run();
+
+        assertThat(purged(video)).isTrue();
+    }
+
+    private static String purging(String body) {
+        return body.substring(0, body.length() - 1) + ",\"purge_video_after_coaching\":true}";
+    }
+
+    private UUID start(String body) throws Exception {
+        return UUID.fromString(json(post("/v2/practices").content(body), 201).path("id").stringValue(null));
+    }
+
+    private void fail(UUID practiceId) {
+        jdbc.update("UPDATE ai_jobs SET status='failed',failure_reason='timeout' WHERE target_id=?", practiceId);
+        jdbc.update("UPDATE practices SET stage='closed',close_reason='analysis_failed' WHERE id=?", practiceId);
+    }
+
+    private boolean purged(UUID videoId) {
+        return jdbc.queryForObject("SELECT purged_at IS NOT NULL FROM videos WHERE id=?", Boolean.class, videoId);
+    }
+
+    private OffsetDateTime purgeAfter(UUID practiceId) {
+        return jdbc.queryForObject("SELECT video_purge_after FROM practices WHERE id=?", OffsetDateTime.class, practiceId);
+    }
+
+    private UUID publicEntry(UUID videoId) {
+        UUID challenge = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO challenges(id,line,work,duration_days,origin,request_id,request_fingerprint,starts_at,ends_at)
+                VALUES (?,?,'창작',7,'team',?,?,now() - interval '1 day',now() + interval '6 days')
+                """, challenge, "대사 " + challenge, UUID.randomUUID(), "0".repeat(64));
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO challenge_entries(id,challenge_id,user_id,video_id,visibility,published_at,request_id,request_fingerprint)
+                VALUES (?,?,?,?,'public',now(),?,?)
+                """, id, challenge, member, videoId, UUID.randomUUID(), "0".repeat(64));
+        return id;
+    }
+
     // ---- helpers ----
 
     private static final UUID DELETED_OWNER = UUID.fromString("00000000-0000-4000-8000-00000000de1e");
@@ -804,6 +1045,27 @@ class PracticeLifecycleIT {
                 guest.bearer(), 201).path("id").stringValue(null));
         assertThat(json(delete("/v2/practices/{id}/group", guestRoot), guest.bearer(), 403))
                 .isEqualTo(mapper.readTree("{\"detail\":\"member_only\"}"));
+    }
+
+    @Test
+    @DisplayName("practice.library 연습 삭제: 같은 영상을 쓴 묶음을 모두 지우면 영상도 파기되고 보관함에서 빠진다")
+    void practiceDelete_purgesTheVideoOnceEveryGroupThatUsedItIsGone() throws Exception {
+        declineRetention(member);
+        String file = jdbc.queryForObject("SELECT object_key FROM videos WHERE id=?", String.class, video);
+        storage.put(file, 1000);
+        UUID first = UUID.fromString(json(post("/v2/practices").content(startBody(UUID.randomUUID(), video, null, null)), 201)
+                .path("id").stringValue(null));
+        UUID second = UUID.fromString(json(post("/v2/practices").content(startBody(UUID.randomUUID(), video, null, null)), 201)
+                .path("id").stringValue(null));
+
+        assertThat(perform(delete("/v2/practices/{id}/group", first), bearer).getStatus()).isEqualTo(204);
+        assertThat(storage.objects).as("다른 묶음이 아직 쓴다").containsKey(file);
+        assertThat(perform(delete("/v2/practices/{id}/group", second), bearer).getStatus()).isEqualTo(204);
+
+        assertThat(jdbc.queryForObject("SELECT purged_at FROM videos WHERE id=?", OffsetDateTime.class, video)).isNotNull();
+        assertThat(jdbc.queryForObject("SELECT user_id FROM videos WHERE id=?", UUID.class, video)).isNotEqualTo(member);
+        assertThat(storage.objects).as("파일도 지운다").doesNotContainKey(file);
+        assertThat(count("account_cleanup_operations")).as("커밋 뒤 바로 지워 장부에 남지 않는다").isZero();
     }
 
     private void declineRetention(UUID userId) {
@@ -927,42 +1189,4 @@ class PracticeLifecycleIT {
         return jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class);
     }
 
-    /** 서명 주소를 흉내 내는 스토리지. 포스터 주소의 모양만 본다. */
-    @TestConfiguration
-    static class Fixture {
-        @Bean
-        @Primary
-        ObjectStorage fakeStorage() {
-            return new ObjectStorage() {
-                @Override
-                public String presignUpload(String objectKey, String mimeType, long sizeBytes, int expiresInSeconds) {
-                    return "https://storage.test/put/" + objectKey;
-                }
-
-                @Override
-                public String presignPlayback(String objectKey, int expiresInSeconds) {
-                    return "https://storage.test/get/" + objectKey;
-                }
-
-                @Override
-                public StoredObjectMetadata head(String objectKey) {
-                    return null;
-                }
-
-                @Override
-                public StoredObjectMetadata downloadToPath(String objectKey, java.nio.file.Path destination) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public void upload(String objectKey, String mimeType, java.nio.file.Path source) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public void delete(String objectKey) {
-                }
-            };
-        }
-    }
 }

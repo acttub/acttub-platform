@@ -58,7 +58,7 @@ check() {
   fi
 }
 
-ALL="api monitoring restore web mobile smoke ops pron"
+ALL="api api_docs monitoring restore web mobile smoke ops pron"
 
 # dev 로 가는 PR 만 거른다.
 check "$ALL" schedule "" docs/a.md
@@ -71,15 +71,15 @@ check "$ALL" pull_request dev .github/scripts/ci-changes.sh
 check "$ALL" pull_request dev .github/actions/setup-java-gradle/action.yml
 
 # 앱 하나만 바꾸면 그 앱의 잡과(이미지를 굽는 앱이면) smoke 만 돈다.
-check "api smoke" pull_request dev apps/api/src/main/java/A.java
-check "api smoke" pull_request dev apps/api/modules/account/src/main/java/A.java
+check "api api_docs smoke" pull_request dev apps/api/src/main/java/A.java
+check "api api_docs smoke" pull_request dev apps/api/modules/account/src/main/java/A.java
 check "smoke web" pull_request dev apps/web/src/a.ts
 check "mobile" pull_request dev apps/mobile/lib/a.ts
 check "ops" pull_request dev apps/ops/src/lib/a.ts
 check "ops smoke" pull_request dev apps/ops/Dockerfile
 check "ops smoke" pull_request dev apps/ops/package.json
 check "ops smoke" pull_request dev apps/ops/astro.config.mjs
-check "api smoke web" pull_request dev apps/web/src/a.ts apps/api/build.gradle.kts
+check "api api_docs smoke web" pull_request dev apps/web/src/a.ts apps/api/build.gradle.kts
 check "pron smoke" pull_request dev apps/pron/app.py
 
 # 어느 잡도 읽지 않는 문서·루트 에이전트 지침만 바꾸면 아무것도 돌지 않는다.
@@ -93,38 +93,41 @@ check "ops" pull_request dev apps/ops/CLAUDE.md
 check "" pull_request dev
 
 check "monitoring" pull_request dev deploy/monitoring/alloy/config.alloy
-check "api monitoring restore smoke" pull_request dev deploy/home/compose.yml
-check "api restore smoke" pull_request dev deploy/home/.env.example
+check "api_docs monitoring restore smoke" pull_request dev deploy/home/compose.yml
+check "api_docs restore smoke" pull_request dev deploy/home/.env.example
 check "monitoring restore smoke" pull_request dev deploy/home/deploy.sh
+check "monitoring restore smoke" pull_request dev deploy/home/lib.sh
 check "restore smoke" pull_request dev deploy/home/backup/run.sh
 check "smoke" pull_request dev deploy/guard.sh
-check "api restore smoke" pull_request dev apps/api/src/main/resources/db/migration/V99__x.sql
-check "api restore smoke" pull_request dev apps/api/src/test/resources/schema-fingerprint.sql
+check "api api_docs restore smoke" pull_request dev apps/api/src/main/resources/db/migration/V99__x.sql
+check "api api_docs restore smoke" pull_request dev apps/api/src/test/resources/schema-fingerprint.sql
 
 check "mobile ops smoke web" pull_request dev pnpm-lock.yaml
 check "mobile ops smoke web" pull_request dev package.json
-check "mobile ops smoke web" pull_request dev packages/x/package.json
+check "mobile ops smoke web" pull_request dev packages/shared/src/kst.ts
 check "mobile ops smoke web" pull_request dev infra/x
 check "mobile ops smoke web" pull_request dev .github/workflows/deploy.yml
 
 # api 테스트가 읽는 다른 앱의 파일(ReadingExampleEnglishDraftTest).
-check "api mobile" pull_request dev apps/mobile/lib/reading/sample.ts
-check "api" pull_request dev docs/specs/account/consent.md
+check "api_docs mobile" pull_request dev apps/mobile/lib/reading/sample.ts
+check "api_docs" pull_request dev docs/specs/account/consent.md
 # TableOwnerTest 가 구조 문서의 「테이블 주인」 표를 읽는다.
-check "api" pull_request dev docs/ARCHITECTURE.md
+check "api_docs" pull_request dev docs/ARCHITECTURE.md
 # ScheduledSwitchDocTest 가 배포 문서의 복구 스위치 표를 읽는다.
-check "api" pull_request dev docs/deploy/DEPLOY-HOME.md
+check "api_docs" pull_request dev docs/deploy/DEPLOY-HOME.md
 # web·mobile 테스트·빌드가 읽는 다른 앱의 파일.
-check "api mobile smoke web" pull_request dev apps/api/spec/openapi.json
-check "api smoke web" pull_request dev apps/api/src/main/resources/admissions/notices.json
+check "api api_docs mobile smoke web" pull_request dev apps/api/spec/openapi.json
+check "api api_docs smoke web" pull_request dev apps/api/src/main/resources/admissions/notices.json
+check "api api_docs smoke web" pull_request dev apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRules.java
+check "api api_docs smoke web" pull_request dev apps/api/src/main/resources/consent-docs/privacy_policy.md
 check "mobile web" pull_request dev apps/mobile/app.json
 check "mobile web" pull_request dev apps/mobile/eas.json
 check "mobile" pull_request dev apps/mobile/app/other.tsx
 # 옮긴 파일은 옛 경로도 센다. 앱 밖으로 옮겨도 그 앱에서 파일이 빠진 것이다.
-check "api smoke" pull_request dev "apps/api/src/main/java/A.java=>docs/A.java"
+check "api api_docs smoke" pull_request dev "apps/api/src/main/java/A.java=>docs/A.java"
 check "smoke web" pull_request dev "apps/web/src/a.ts=>docs/a.ts"
 # 한글 경로도 따옴표·8진 이스케이프 없이 그대로 맞춘다.
-check "api smoke" pull_request dev "apps/api/src/main/resources/한글.txt"
+check "api api_docs smoke" pull_request dev "apps/api/src/main/resources/한글.txt"
 
 # base 커밋이 없으면(체크아웃 fetch-depth 가 1) 건너뛰지 않고 실패한다.
 shallow="$(mktemp -d "$WORK/shallow.XXXXXX")"

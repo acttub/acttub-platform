@@ -2,6 +2,7 @@ package com.acttub.actingapi.platform.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import java.time.Instant;
 import java.util.List;
@@ -13,6 +14,7 @@ import com.acttub.actingapi.platform.schema.UserStatus;
 import com.acttub.actingapi.platform.web.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
 
 class AccessGateTest {
     private static final PendingConsentGate.Document RETENTION = new PendingConsentGate.Document(
@@ -49,7 +51,8 @@ class AccessGateTest {
                             .toList();
                 }
             },
-            ignored -> profileComplete.get());
+            ignored -> profileComplete.get(),
+            mock(PlatformTransactionManager.class));
 
     @Test
     void accountLogin_memberGateAsksConsentFirstThenProfile() {
@@ -81,13 +84,13 @@ class AccessGateTest {
 
     @Test
     void handlersAreProtectedUnlessMarkedOutsideTheGate() {
-        // 게이트 밖: 로그인·갱신·로그아웃, 동의 조회와 제출, 내 계정 조회, 탈퇴, 공개·운영 경로.
+        // 게이트 밖: 로그인·갱신·로그아웃, 동의 조회와 제출, 내 계정 조회, 탈퇴, 공개 경로.
         for (String[] open : new String[][] {
                 {"POST", "/v2/auth/login"}, {"POST", "/v2/auth/signup"}, {"POST", "/v2/auth/refresh"},
                 {"POST", "/v2/auth/logout"}, {"GET", "/v2/consents/documents"}, {"GET", "/v2/consents/pending"},
                 {"GET", "/v2/consents/entry"}, {"POST", "/v2/consents"}, {"GET", "/v2/me"},
                 {"DELETE", "/v2/me"}, {"DELETE", "/v2/push-tokens"}, {"POST", "/v2/push-opens"}, {"GET", "/v2/admissions"},
-                {"GET", "/v2/admissions/snu"}, {"GET", "/v2/auditions"}, {"GET", "/v2/admin/sessions"},
+                {"GET", "/v2/admissions/snu"}, {"GET", "/v2/auditions"},
                 {"POST", "/v2/support/inquiries"}, {"GET", "/health"}}) {
             assertThat(HandlerRoutes.level(open[0], open[1]))
                     .as("%s %s", open[0], open[1]).isEqualTo(AccessLevel.OUTSIDE_GATE);
@@ -96,8 +99,7 @@ class AccessGateTest {
         // 프로필 입력은 동의까지만 — 개인정보를 받기 전에 수집 동의가 끝나 있어야 한다.
         assertThat(HandlerRoutes.level("PUT", "/v2/me/profile")).isEqualTo(AccessLevel.CONSENT_ONLY);
 
-        // 웹 전용 PUT에만 개인정보 동의 관문을 적용한다. 앱 경로는 완화하지 않는다.
-        assertThat(HandlerRoutes.level("PUT", "/v2/me/web-attribution")).isEqualTo(AccessLevel.PRIVACY_ONLY);
+        // 유입 기록은 동의·프로필을 끝낸 회원만 쓴다.
         assertThat(HandlerRoutes.level("PUT", "/v2/me/signup-attribution")).isEqualTo(AccessLevel.PROTECTED);
         assertThat(HandlerRoutes.level("PUT", "/v2/me/airbridge-device")).isEqualTo(AccessLevel.PROTECTED);
         // 가입 직후 유입 경로 자기 응답(SOMA-649)도 동의·프로필을 끝낸 회원만 쓴다.

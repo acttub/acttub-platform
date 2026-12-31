@@ -1,3 +1,5 @@
+import type { Schema } from '@/lib/api/schema';
+import type { DeviceStorage } from './device-storage.ts';
 import type { CloudVoiceConsent } from './reading/cloud-voice.ts';
 
 /**
@@ -5,33 +7,7 @@ import type { CloudVoiceConsent } from './reading/cloud-voice.ts';
  * 빈도·다시 보지 않기·대상(audience)은 기기 상태로 여기서 판정한다.
  */
 
-export type PosterFrequency = 'daily' | 'once' | 'every';
-export type PosterAudience = 'all' | 'cloud_voice_off';
-export type PosterCtaAction = 'none' | 'cloud_voice_enable' | 'route' | 'url';
-
-/** API 응답의 포스터 한 장 그대로. */
-export type Poster = {
-  slug: string;
-  revision: number;
-  frequency: PosterFrequency;
-  audience: PosterAudience;
-  dismissible: boolean;
-  badge: string | null;
-  title: string;
-  body: string | null;
-  image_url: string | null;
-  image_asset: string | null;
-  audio_asset: string | null;
-  cta_label: string | null;
-  cta_action: PosterCtaAction;
-  cta_target: string | null;
-  /** 작은 각주(선택). */
-  footnote?: string | null;
-  /** 그림 칸 배경색 #RRGGBB(선택). */
-  image_bg?: string | null;
-};
-
-export type PostersResponse = { posters: Poster[] };
+export type Poster = Schema<'AppPoster'>;
 
 /** slug 하나의 기기 기록. revision 이 포스터와 다르면 없던 것으로 본다. */
 export type PosterRecord = { revision: number; lastShownDay: string | null; shownOnce: boolean; dismissedForever: boolean; hiddenDay?: string | null };
@@ -144,37 +120,31 @@ export function migrateLegacyPromo(state: PosterState, legacyRaw: string | null)
   };
 }
 
-export type PosterStorage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-  removeItem(key: string): Promise<void>;
-};
-
 /** 기기 상태를 읽는다. 옛 홍보 키가 남아 있으면 옮겨 저장하고 지운다. */
-export async function loadPosterState(storage: PosterStorage): Promise<PosterState> {
+export async function loadPosterState(storage: DeviceStorage): Promise<PosterState> {
   const [raw, legacyRaw] = await Promise.all([storage.getItem(POSTERS_KEY), storage.getItem(LEGACY_PROMO_KEY)]);
   const state = parsePosterState(raw);
   if (legacyRaw === null) return state;
   const migrated = migrateLegacyPromo(state, legacyRaw);
-  await storage.setItem(POSTERS_KEY, JSON.stringify(migrated));
+  await savePosterState(storage, migrated);
   await storage.removeItem(LEGACY_PROMO_KEY);
   return migrated;
 }
 
-export async function savePosterState(storage: PosterStorage, state: PosterState): Promise<void> {
+export async function savePosterState(storage: DeviceStorage, state: PosterState): Promise<void> {
   await storage.setItem(POSTERS_KEY, JSON.stringify(state));
 }
 
-export function imageAssetOf(poster: Poster): PosterImageAsset | null {
-  return (IMAGE_ASSETS as readonly string[]).includes(poster.image_asset ?? '') ? (poster.image_asset as PosterImageAsset) : null;
+export function imageAssetOf(poster: Pick<Poster, 'image_asset'>): PosterImageAsset | null {
+  return IMAGE_ASSETS.find((asset) => asset === poster.image_asset) ?? null;
 }
 
 export function audioAssetOf(poster: Poster): PosterAudioAsset | null {
-  return (AUDIO_ASSETS as readonly string[]).includes(poster.audio_asset ?? '') ? (poster.audio_asset as PosterAudioAsset) : null;
+  return AUDIO_ASSETS.find((asset) => asset === poster.audio_asset) ?? null;
 }
 
 /** 누를 수 있는 버튼. 문구가 없거나 대상이 안전하지 않으면 null — 버튼을 숨긴다. */
-export function ctaOf(poster: Poster): PosterCta | null {
+export function ctaOf(poster: Pick<Poster, 'cta_action' | 'cta_label' | 'cta_target'>): PosterCta | null {
   const label = poster.cta_label;
   if (!label) return null;
   const target = poster.cta_target ?? '';

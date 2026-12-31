@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 
 import { ActyMotion } from '@/components/ui/acty-motion';
@@ -11,6 +11,7 @@ import { TextField } from '@/components/ui/text-field';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { useFocusLoad } from '@/hooks/use-focus-load';
+import { useLoad } from '@/hooks/use-load';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -96,31 +97,33 @@ function loadIsPro(): Promise<boolean> {
     .catch(() => false);
 }
 
-/**
- * Pro 에 막히는 자리의 초대 줄이 쓸 코드. 초대를 못 받는 사람(게스트 403)·초대가 닫힌 서버(404)·이미 Pro 면 null 이라 줄을 그리지
- * 않는다. 줄이 처음 보일 때 `invite_card_view` 를 한 번 남긴다.
- */
-function useInviteOffer(spot: InviteSpot, { checkPro = true }: { checkPro?: boolean } = {}): string | null {
-  const [code, setCode] = useState<string | null>(null);
+function useInviteView(spot: InviteSpot) {
   const viewed = useRef(false);
-
-  useEffect(() => {
-    let alive = true;
-    Promise.all([loadInviteMe(), checkPro ? loadIsPro() : false])
-      .then(([me, pro]) => alive && !pro && setCode(me.code))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [checkPro]);
-
-  useEffect(() => {
-    if (!code || viewed.current) return;
+  return useCallback(() => {
+    if (viewed.current) return;
     viewed.current = true;
     logEvent('invite_card_view', { from: spot });
-  }, [code, spot]);
+  }, [spot]);
+}
 
+/** 초대가 닫혔거나 게스트·Pro이면 줄을 숨긴다. 처음 보일 때만 기록한다. */
+function useInviteOffer(spot: InviteSpot, checkPro = true) {
+  const viewed = useInviteView(spot);
+  const { data: code } = useLoad(checkPro, async (check) => {
+    const [me, pro] = await Promise.all([loadInviteMe(), check ? loadIsPro() : false]);
+    return pro ? null : me.code;
+  });
+  useEffect(() => {
+    if (code) viewed();
+  }, [code, viewed]);
   return code;
+}
+
+/** 초대와 코칭 보상이 지급될 때 한 번 울린다. 미지원 기기의 동기 오류도 넘긴다. */
+export function rewardHaptic() {
+  void Promise.resolve()
+    .then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success))
+    .catch(() => {});
 }
 
 /**
@@ -141,16 +144,12 @@ export function InviteCard() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<RedeemFailReason | null>(null);
-  const viewed = useRef(false);
+  const viewed = useInviteView('profile_top');
   // 보상을 이 기기·계정에서 처음 본 순간에만 액티가 폴짝 뛴다(SOMA-1257). 탭은 내려가지 않으므로 포커스마다 새로 정한다.
   const [celebrate, setCelebrate] = useState(false);
 
   useEffect(() => {
-    if (!celebrate) return;
-    // 미지원 기기·햅틱 모듈 없음은 조용히 넘어간다. then 안에서 불러 동기 오류도 같은 catch 가 받는다.
-    void Promise.resolve()
-      .then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success))
-      .catch(() => {});
+    if (celebrate) rewardHaptic();
   }, [celebrate]);
 
   useFocusLoad((alive) => {
@@ -160,10 +159,7 @@ export function InviteCard() {
       .then(async (next) => {
         if (!alive()) return;
         setMe(next);
-        if (!viewed.current) {
-          viewed.current = true;
-          logEvent('invite_card_view', { from: 'profile_top' });
-        }
+        viewed();
         void takeNewRewards(user?.id, next).then((count) => {
           if (alive()) setCelebrate(count > 0);
         });
@@ -174,12 +170,13 @@ export function InviteCard() {
         }
       })
       .catch(() => alive() && setMe(null));
-  }, [user?.id]);
+  }, [user?.id, viewed]);
 
   if (!me) return null;
 
+  const valid = isInviteCode(code);
   const submit = async () => {
-    if (!isInviteCode(code) || busy) return;
+    if (!valid || busy) return;
     setBusy(true);
     setFailure(null);
     try {
@@ -190,9 +187,8 @@ export function InviteCard() {
       const reason = redeemFailReason(e);
       setFailure(reason);
       logEvent('invite_redeem_fail', { reason });
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   // 초대받은 쪽 보상을 기다리는 중이면 그 문구를 먼저 보이고, 초대한 쪽 보상(reward_count)을 받았으면 받은 문구를 같이 보인다.
@@ -263,7 +259,7 @@ export function InviteCard() {
               label={t('invite.redeemSubmit')}
               loading={busy}
               loadingLabel={t('invite.redeemChecking')}
-              disabled={!isInviteCode(code)}
+              disabled={!valid}
               phLabel="invite_redeem_submit"
               onPress={() => void submit()}
             />
@@ -276,18 +272,7 @@ export function InviteCard() {
 
 /** 리딩 끝 화면의 「친구 초대」 줄 — 보상 조건 한 줄과 [친구 초대하기]. */
 export function InviteShareRow() {
-  const [me, setMe] = useState<InviteMe | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    loadInviteMe()
-      .then((next) => alive && setMe(next))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
-
+  const { data: me } = useLoad('invite', loadInviteMe);
   if (!me) return null;
   return (
     <View style={styles.row}>
@@ -308,7 +293,7 @@ export function InviteShareRow() {
  * Pro 화면이 이미 받은 구독 상태로 「아직 Pro 가 아님」을 확인한 뒤에만 그리므로(`proChecked`) 구독 상태를 다시 묻지 않는다.
  */
 export function InviteProStrip({ proChecked = false }: { proChecked?: boolean }) {
-  const code = useInviteOffer('pro', { checkPro: !proChecked });
+  const code = useInviteOffer('pro', !proChecked);
   if (!code) return null;
   return (
     <View style={styles.strip}>
@@ -340,7 +325,7 @@ const LINE_COPY: Record<'reading_voice' | 'coaching_limit' | 'script_limit', str
 export function InviteLine({
   spot,
   disabled,
-  onShare = (share) => share(),
+  onShare,
 }: {
   spot: keyof typeof LINE_COPY;
   disabled?: boolean;
@@ -348,13 +333,14 @@ export function InviteLine({
 }) {
   const code = useInviteOffer(spot);
   if (!code) return null;
+  const share = () => void shareInvite(code, spot);
   return (
     <TextButton
       tone="accent"
       label={t(LINE_COPY[spot])}
       phLabel={`invite_share_${spot}`}
       disabled={disabled}
-      onPress={() => onShare(() => void shareInvite(code, spot))}
+      onPress={onShare ? () => onShare(share) : share}
     />
   );
 }

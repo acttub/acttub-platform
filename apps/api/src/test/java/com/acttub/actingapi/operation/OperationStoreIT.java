@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,8 +26,8 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.account.auth.app.AccountErasureStep;
-import com.acttub.actingapi.account.auth.app.ClosingAccount;
+import com.acttub.actingapi.account.auth.AccountErasureStep;
+import com.acttub.actingapi.account.auth.ClosingAccount;
 import com.acttub.actingapi.platform.ledger.AiJobLedger;
 import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
 import com.acttub.actingapi.platform.observability.DatabaseHealthIndicator;
@@ -73,6 +74,9 @@ class OperationStoreIT {
 
     @Autowired
     ExternalOperationOwnership ownership;
+
+    @Autowired
+    PostgresAiJobLedger yearOldJobs;
 
     @Autowired
     PostgresOperationAccountErasure erasure;
@@ -125,6 +129,46 @@ class OperationStoreIT {
     }
 
     @Test
+    @DisplayName("claimNext 는 한 사람이 여럿 맡겼으면 하나씩 다른 사람의 것과 번갈아 집는다. 한 시간 넘게 기다린 것은 먼저 온 순서다. 다른 종류는 세지 않는다")
+    void claimNextTakesTurnsBetweenPeople() {
+        job(id(1), user, "analyze", "pending", 0, now.minusSeconds(90), null);
+        job(id(2), user, "analyze", "pending", 0, now.minusSeconds(80), null);
+        job(id(3), user, "analyze", "pending", 0, now.minusSeconds(70), null);
+        job(id(4), other, "memory_update", "succeeded", 1, now.minusSeconds(100), null);
+        job(id(5), other, "analyze", "pending", 0, now.minusSeconds(60), null);
+        job(id(6), other, "analyze", "pending", 0, now.minusSeconds(50), null);
+        assertThat(claimAll()).containsExactly(id(1), id(5), id(2), id(6), id(3));
+
+        jdbc.update("DELETE FROM ai_jobs");
+        job(id(1), user, "analyze", "pending", 0, now.minusSeconds(7_300), null);
+        job(id(2), user, "analyze", "pending", 0, now.minusSeconds(7_200), null);
+        job(id(5), other, "analyze", "pending", 0, now.minusSeconds(60), null);
+        assertThat(claimAll()).containsExactly(id(1), id(2), id(5));
+    }
+
+    @Test
+    @DisplayName("claimNext 는 실패해 되돌아온 작업을 되돌아온 때 줄을 선 것으로 본다 — 그 전부터 기다리던 다른 사람의 것이 먼저다")
+    void aReleasedJobGoesBehindThoseAlreadyWaiting() {
+        job(id(1), user, "analyze", "pending", 0, now.minusSeconds(90), null);
+        job(id(2), other, "analyze", "pending", 0, now.minusSeconds(60), null);
+        UUID token = UUID.randomUUID();
+        assertThat(jobs.claimNext("analyze", token, LEASE, now, false).id()).isEqualTo(id(1));
+        jobs.release(id(1), token, "storage", now);
+        job(id(3), user(), "analyze", "pending", 0, now.plusSeconds(1), null);
+
+        assertThat(claimAll()).containsExactly(id(2), id(1), id(3));
+    }
+
+    private List<UUID> claimAll() {
+        List<UUID> claimed = new java.util.ArrayList<>();
+        for (var next = jobs.claimNext("analyze", UUID.randomUUID(), LEASE, now, false); next != null;
+                next = jobs.claimNext("analyze", UUID.randomUUID(), LEASE, now, false)) {
+            claimed.add(next.id());
+        }
+        return claimed;
+    }
+
+    @Test
     @DisplayName("claimNext 는 reclaimExpired 일 때만 lease 가 now 보다 먼저 지난 실행 중 작업을 다시 집는다. now 와 같은 시한과 시도를 다 쓴 것은 집지 않는다")
     void claimNextReclaimsExpiredRunningJobsOnlyWhenAsked() {
         job(id(1), user, "analyze", "running", 1, now.minusSeconds(60), now.minusNanos(1_000));
@@ -170,7 +214,7 @@ class OperationStoreIT {
                 .containsExactly("running:1", "running:1");
     }
 
-    // ---- 닫기(succeed·fail·release·sweepMaxAttempts·failExpired) ----
+    // ---- 닫기(succeed·fail·release·failExhausted) ----
 
     @Test
     @DisplayName("succeed 는 실행 중일 때만 닫고 사유를 비우고 lease 를 뗀다. 이미 끝난 작업과 없는 작업은 거짓이다")
@@ -207,38 +251,74 @@ class OperationStoreIT {
     }
 
     @Test
-    @DisplayName("sweepMaxAttempts 는 시도를 다 쓴 대기 작업만 닫고 남은 사유를 지키며 없으면 max_attempts 를 적는다")
-    void sweepMaxAttemptsKeepsTheLastReason() {
-        job(id(1), user, "analyze", "pending", 3, now.minusSeconds(60), null);
-        job(id(2), user, "memory_update", "pending", 4, now.minusSeconds(60), null);
+    @DisplayName("failExhausted 는 그 종류에서 시도를 다 쓴 작업만 닫고 그 id 를 낸다 — 대기 중이거나, 실행 중이고 lease 가 now 보다 먼저 지난 것. 남은 사유를 지키고 없으면 max_attempts 를 적는다")
+    void failExhaustedClosesJobsThatWillNotBeClaimedAgain() {
+        job(id(1), user, "analyze", "running", 3, now.minusSeconds(600), now.minusNanos(1_000));
+        job(id(2), user, "analyze", "pending", 3, now.minusSeconds(600), null);
         jdbc.update("UPDATE ai_jobs SET failure_reason='storage' WHERE id=?", id(2));
-        job(id(3), user, "analyze", "pending", 2, now.minusSeconds(60), null);
-        job(id(4), user, "analyze", "running", 3, now.minusSeconds(60), now.minusSeconds(1));
+        job(id(3), user, "analyze", "running", 3, now.minusSeconds(600), now);
+        job(id(4), user, "analyze", "running", 2, now.minusSeconds(600), now.minusSeconds(60));
+        job(id(5), user, "analyze", "pending", 2, now.minusSeconds(600), null);
+        job(id(6), user, "memory_update", "running", 3, now.minusSeconds(600), now.minusSeconds(60));
+        job(id(7), user, "memory_update", "pending", 4, now.minusSeconds(600), null);
 
-        assertThat(jobs.sweepMaxAttempts(now)).isEqualTo(2);
-        assertThat(List.of(row(id(1)), row(id(2)), row(id(3)), row(id(4)).substring(0, 9))).containsExactly(
-                "failed:3:-:-:03:00:00.000000:max_attempts", "failed:4:-:-:03:00:00.000000:storage",
-                "pending:2:-:-:02:59:00.000000:-", "running:3");
+        assertThat(jobs.failExhausted("analyze", now)).containsExactlyInAnyOrder(id(1), id(2));
+        assertThat(jobs.failExhausted("analyze", now)).isEmpty();
+        assertThat(row(id(1))).isEqualTo("failed:3:-:-:03:00:00.000000:max_attempts");
+        assertThat(row(id(2))).isEqualTo("failed:3:-:-:03:00:00.000000:storage");
+        assertThat(jdbc.queryForList("SELECT status FROM ai_jobs WHERE id IN (?,?,?,?,?) ORDER BY id", String.class,
+                id(3), id(4), id(5), id(6), id(7))).containsExactly("running", "running", "pending", "running", "pending");
     }
 
     @Test
-    @DisplayName("failExpired 는 그 종류의 실행 중 작업 가운데 시도를 다 쓰고 lease 가 now 보다 먼저 지난 것만 닫고 그 id 를 낸다")
-    void failExpiredClosesExhaustedExpiredRunningJobs() {
-        job(id(1), user, "analyze", "running", 3, now.minusSeconds(600), now.minusNanos(1_000));
-        job(id(2), user, "analyze", "running", 3, now.minusSeconds(600), now.minusSeconds(60));
-        job(id(3), user, "analyze", "running", 3, now.minusSeconds(600), now);
-        job(id(4), user, "analyze", "running", 2, now.minusSeconds(600), now.minusSeconds(60));
-        job(id(5), user, "memory_update", "running", 3, now.minusSeconds(600), now.minusSeconds(60));
-        job(id(6), user, "analyze", "pending", 3, now.minusSeconds(600), null);
+    @DisplayName("1년 정리는 끝난 기억 갱신 작업만 지운다. 다른 종류, 아직 안 끝난 것, 1년이 안 된 것은 그대로다")
+    void yearOldCleanupDeletesOnlyFinishedMemoryJobs() {
+        UUID owner = user();
+        Instant yearAgo = now.minus(Duration.ofDays(365));
+        Instant older = yearAgo.minusSeconds(1);
+        job(id(1), owner, "memory_update", "succeeded", 1, older, null);
+        job(id(2), owner, "memory_update", "failed", 3, older, null);
+        job(id(3), owner, "memory_update", "succeeded", 1, yearAgo, null);
+        job(id(4), owner, "memory_update", "pending", 0, older, null);
+        job(id(5), owner, "analyze", "succeeded", 1, older, null);
+        job(id(6), owner, "challenge_report", "succeeded", 1, older, null);
+        job(id(7), owner, "script_split", "failed", 3, older, null);
 
-        assertThat(jobs.failExpired("analyze", now)).containsExactlyInAnyOrder(id(1), id(2));
-        assertThat(jobs.failExpired("analyze", now)).isEmpty();
-        assertThat(row(id(1))).isEqualTo("failed:3:-:-:03:00:00.000000:max_attempts");
-        assertThat(jdbc.queryForList("SELECT status FROM ai_jobs WHERE id IN (?,?,?,?) ORDER BY id", String.class,
-                id(3), id(4), id(5), id(6))).containsExactly("running", "running", "running", "pending");
+        assertThat(yearOldJobs.deleteBefore(yearAgo)).isEqualTo(2);
+
+        assertThat(jdbc.queryForList("SELECT id FROM ai_jobs ORDER BY id", UUID.class))
+                .containsExactly(id(3), id(4), id(5), id(6), id(7));
     }
 
-    // ---- 다른 기능이 묻는 읽기(countEnqueuedSince·findRequest·attemptCount·lockStatus·exhaustedPending) ----
+    @Test
+    @DisplayName("succeed·fail·release 가 문장을 보내기 직전에 다른 워커가 그 작업을 다시 집으면 닫지 않고 거절한다")
+    void closingNeverTouchesAJobThatWasReclaimedJustBefore() {
+        UUID mine = UUID.randomUUID();
+        UUID theirs = UUID.randomUUID();
+        List<Runnable> closings = List.of(
+                () -> jobs.succeed(id(1), mine, now),
+                () -> jobs.fail(id(1), mine, "timeout", now),
+                () -> jobs.release(id(1), mine, "storage", now));
+        job(id(1), user, "analyze", "running", 1, now.minusSeconds(600), now.minusSeconds(1));
+        for (Runnable closing : closings) {
+            jdbc.update("UPDATE ai_jobs SET lease_token=? WHERE id=?", mine, id(1));
+            SqlRecorder.BEFORE.set(sql -> {
+                if (label(sql).equals("update ai_jobs")) {
+                    CompletableFuture.runAsync(() ->
+                            jdbc.update("UPDATE ai_jobs SET lease_token=? WHERE id=?", theirs, id(1))).join();
+                }
+            });
+            try {
+                assertThatThrownBy(closing::run).isInstanceOf(LeaseOwnershipException.class);
+            } finally {
+                SqlRecorder.BEFORE.remove();
+            }
+            assertThat(jdbc.queryForMap("SELECT status,lease_token FROM ai_jobs WHERE id=?", id(1)))
+                    .containsEntry("status", "running").containsEntry("lease_token", theirs);
+        }
+    }
+
+    // ---- 다른 기능이 묻는 읽기(countEnqueuedSince·findRequest·attemptCount·lockStatus) ----
 
     @Test
     @DisplayName("countEnqueuedSince 는 그 사람·종류의 작업을 이 장부에서만 since 부터(같은 시각 포함) 센다. findRequest 는 그 사람의 그 요청 id 만 찾는다")
@@ -260,7 +340,7 @@ class OperationStoreIT {
     }
 
     @Test
-    @DisplayName("attemptCount 는 시도 수를, exhaustedPending 은 시도를 다 쓴 그 종류의 대기 작업만 낸다. lockStatus 는 상태를 내고 트랜잭션이 끝날 때까지 그 행을 쥔다")
+    @DisplayName("attemptCount 는 시도 수를 낸다. lockStatus 는 상태를 내고 트랜잭션이 끝날 때까지 그 행을 쥔다")
     void readsAttemptsAndLocksTheJobRow() throws Exception {
         job(id(1), user, "analyze", "pending", 3, now, null);
         job(id(2), user, "analyze", "pending", 2, now, null);
@@ -268,8 +348,6 @@ class OperationStoreIT {
         job(id(4), other, "script_split", "pending", 3, now, null);
 
         assertThat(jobs.attemptCount(id(2))).isEqualTo(2);
-        assertThat(jobs.exhaustedPending("analyze")).containsExactly(id(1));
-        assertThat(jobs.exhaustedPending("memory_update")).isEmpty();
 
         try (Connection probe = probe()) {
             new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
@@ -382,20 +460,18 @@ class OperationStoreIT {
                 .containsExactly("select ai_jobs skip locked", "update ai_jobs");
         assertThat(statementsOf(() -> jobs.claimNext("analyze", UUID.randomUUID(), LEASE, now, false)))
                 .as("집을 것이 없으면 한 문장이다").containsExactly("select ai_jobs skip locked");
-        assertThat(statementsOf(() -> jobs.succeed(id(1), token, now)))
-                .containsExactly("select ai_jobs", "update ai_jobs");
+        assertThat(statementsOf(() -> jobs.succeed(id(1), token, now))).containsExactly("update ai_jobs");
         assertThat(statementsOf(() -> jobs.fail(id(1), token, "timeout", now)))
-                .containsExactly("select ai_jobs", "update ai_jobs");
+                .as("닫지 못했을 때만 까닭을 읽는다").containsExactly("update ai_jobs", "select ai_jobs");
         assertThat(statementsOf(() -> {
             jobs.release(id(1), token, "storage", now);
             return null;
-        })).containsExactly("select ai_jobs", "update ai_jobs");
-        assertThat(statementsOf(() -> jobs.sweepMaxAttempts(now))).containsExactly("update ai_jobs");
-        assertThat(statementsOf(() -> jobs.failExpired("analyze", now)))
+        })).containsExactly("update ai_jobs", "select ai_jobs");
+        assertThat(statementsOf(() -> jobs.failExhausted("analyze", now)))
                 .as("닫을 것이 없으면 잠가 읽기 한 문장이다(native 는 UPDATE … RETURNING 한 문장이었다)")
                 .containsExactly("select ai_jobs for update");
         job(id(2), user, "analyze", "running", 3, now.minusSeconds(600), now.minusSeconds(60));
-        assertThat(statementsOf(() -> jobs.failExpired("analyze", now)))
+        assertThat(statementsOf(() -> jobs.failExhausted("analyze", now)))
                 .as("닫을 것이 있으면 잠가 읽고 그 id 로 닫는다").containsExactly("select ai_jobs for update", "update ai_jobs");
         assertThat(statementsOf(() -> new TransactionTemplate(transactionManager).execute(tx ->
                 jobs.enqueue(user, "analyze", UUID.randomUUID(), UUID.randomUUID(), "f".repeat(64), now))))
@@ -412,7 +488,6 @@ class OperationStoreIT {
         assertThat(statementsOf(() -> jobs.countEnqueuedSince(user, "analyze", now))).containsExactly("select ai_jobs");
         assertThat(statementsOf(() -> jobs.findRequest(user, UUID.randomUUID()))).containsExactly("select ai_jobs");
         assertThat(statementsOf(() -> jobs.attemptCount(id(1)))).containsExactly("select ai_jobs");
-        assertThat(statementsOf(() -> jobs.exhaustedPending("analyze"))).containsExactly("select ai_jobs");
         assertThat(statementsOf(() -> inTransaction(() -> jobs.lockStatus(id(1))))).containsExactly("select ai_jobs for update");
         assertThat(statementsOf(() -> inTransaction(() -> cleanups.schedule(user, List.of("users/a/photo.jpg"), now, now))))
                 .containsExactly("insert account_cleanup_operations");

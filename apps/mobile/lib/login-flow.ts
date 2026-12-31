@@ -1,3 +1,4 @@
+import type { Schema } from '@/lib/api/schema';
 import type { ConsentDocument, TokenPair } from './api.ts';
 import { ApiError, conflictProviders } from './api-request.ts';
 import { translate } from './i18n.ts';
@@ -115,16 +116,7 @@ export function loginRequestBody(credential: ProviderCredential): LoginRequestBo
   return { provider: credential.provider, id_token: credential.idToken };
 }
 
-export type SignedInResponse = TokenPair & { result: 'signed_in' };
-
-export type SignupRequiredResponse = {
-  result: 'signup_required';
-  signup_token: string;
-  expires_in: number;
-  documents: ConsentDocument[];
-};
-
-export type LoginResponse = SignedInResponse | SignupRequiredResponse;
+export type LoginResponse = Schema<'LoginResponse'>;
 
 /** 처음 온 신원이 동의 화면에서 들고 있는 것. 계정은 아직 없고, 화면에서 나가면 버린다. */
 export type PendingSignup = {
@@ -144,7 +136,7 @@ export function resolveLoginOutcome(
   response: unknown,
   context: { provider: LoginProvider; displayName: string | null; now: number },
 ): LoginOutcome {
-  const body = (response ?? {}) as Partial<SignedInResponse> & Partial<SignupRequiredResponse>;
+  const body = (response ?? {}) as Partial<LoginResponse>;
   if (
     body.result === 'signed_in' &&
     typeof body.access_token === 'string' &&

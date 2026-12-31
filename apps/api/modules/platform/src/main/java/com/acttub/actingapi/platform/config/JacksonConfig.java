@@ -21,7 +21,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * 직렬화 계약을 못 박는다 (apps/api/CONTRACT.md §4, §6).
+ * 직렬화 계약을 못 박는다 (apps/api/CONTRACT.md §4·§6-1·§6-3).
  *
  * <ul>
  *   <li>datetime 은 전 엔드포인트 {@code ...Z} + 마이크로초 <b>6자리 고정</b>.

@@ -39,9 +39,9 @@ class AdMobRewardVerifierTest {
     }, clock);
 
     @Test
-    @DisplayName("signature 앞까지의 쿼리에 대한 ECDSA 서명(web-safe base64, 패딩 없음)이 맞으면 true")
+    @DisplayName("signature 앞까지의 쿼리에 대한 ECDSA 서명(web-safe base64, 패딩 없음)이 맞으면 받아들인다")
     void acceptsAValidSignature() {
-        assertThat(verifier.verify(CONTENT + "&signature=" + sign(CONTENT, pair) + "&key_id=" + KEY_ID)).isTrue();
+        assertThat(verifier.verify(CONTENT + "&signature=" + sign(CONTENT, pair) + "&key_id=" + KEY_ID)).isPresent();
     }
 
     @Test
@@ -51,8 +51,8 @@ class AdMobRewardVerifierTest {
         String query = "ad_network=5450213213286189855&ad_unit=1234567890&reward_amount=1&reward_item=%EC%BD%94%EC%B9%AD"
                 + "&timestamp=1796812767341&transaction_id=123456789"
                 + "&signature=MEUCIQCZeUjyc287FLu62pAQnVy9uM16kxqs2w6olCouLeP1WgIgSt7NTgZeBUCjOdCPtLTtqh4GJZlBVC1FcsSPGNWrdl0&key_id=3335741209";
-        assertThat(verifier.verify(query)).isTrue();
-        assertThat(verifier.verify(query.replace("reward_amount=1", "reward_amount=2"))).isFalse();
+        assertThat(verifier.verify(query)).isPresent();
+        assertThat(verifier.verify(query.replace("reward_amount=1", "reward_amount=2"))).isEmpty();
     }
 
     @Test
@@ -60,42 +60,42 @@ class AdMobRewardVerifierTest {
     void signatureCoversPercentDecodedContentAndKeepsPlus() {
         String encoded = "reward_item=%EC%BD%94%EC%B9%AD&custom_data=a+b%2Bc";
         String decoded = "reward_item=코칭&custom_data=a+b+c";
-        assertThat(verifier.verify(encoded + "&signature=" + sign(decoded, pair) + "&key_id=" + KEY_ID)).isTrue();
-        assertThat(verifier.verify(encoded + "&signature=" + sign(encoded, pair) + "&key_id=" + KEY_ID)).isFalse();
+        assertThat(verifier.verify(encoded + "&signature=" + sign(decoded, pair) + "&key_id=" + KEY_ID)).isPresent();
+        assertThat(verifier.verify(encoded + "&signature=" + sign(encoded, pair) + "&key_id=" + KEY_ID)).isEmpty();
         assertThat(verifier.verify(encoded + "&signature=" + sign("reward_item=코칭&custom_data=a b+c", pair) + "&key_id=" + KEY_ID))
-                .isFalse();
-        assertThat(verifier.verify("reward_item=%E&signature=" + sign("reward_item=%E", pair) + "&key_id=" + KEY_ID)).isFalse();
+                .isEmpty();
+        assertThat(verifier.verify("reward_item=%E&signature=" + sign("reward_item=%E", pair) + "&key_id=" + KEY_ID)).isEmpty();
     }
 
     @Test
-    @DisplayName("값을 하나라도 바꾸거나, 다른 키로 서명했거나, 서명·키 id 가 없으면 false")
+    @DisplayName("값을 하나라도 바꾸거나, 다른 키로 서명했거나, 서명·키 id 가 없으면 받지 않는다")
     void rejectsTamperingAndMissingParts() {
         String signature = sign(CONTENT, pair);
         assertThat(verifier.verify(CONTENT.replace("transaction_id=123456789", "transaction_id=123456780")
-                + "&signature=" + signature + "&key_id=" + KEY_ID)).isFalse();
-        assertThat(verifier.verify(CONTENT + "&signature=" + sign(CONTENT, newPair()) + "&key_id=" + KEY_ID)).isFalse();
-        assertThat(verifier.verify(CONTENT + "&key_id=" + KEY_ID)).isFalse();
-        assertThat(verifier.verify(CONTENT + "&signature=" + signature)).isFalse();
-        assertThat(verifier.verify(CONTENT + "&signature=%%%&key_id=" + KEY_ID)).isFalse();
-        assertThat(verifier.verify(null)).isFalse();
-        assertThat(verifier.verify("signature=" + signature + "&key_id=" + KEY_ID)).isFalse();
+                + "&signature=" + signature + "&key_id=" + KEY_ID)).isEmpty();
+        assertThat(verifier.verify(CONTENT + "&signature=" + sign(CONTENT, newPair()) + "&key_id=" + KEY_ID)).isEmpty();
+        assertThat(verifier.verify(CONTENT + "&key_id=" + KEY_ID)).isEmpty();
+        assertThat(verifier.verify(CONTENT + "&signature=" + signature)).isEmpty();
+        assertThat(verifier.verify(CONTENT + "&signature=%%%&key_id=" + KEY_ID)).isEmpty();
+        assertThat(verifier.verify(null)).isEmpty();
+        assertThat(verifier.verify("signature=" + signature + "&key_id=" + KEY_ID)).isEmpty();
     }
 
     @Test
     @DisplayName("키는 기억하고, 모르는 key_id 가 오면 1분에 한 번까지만 다시 받는다(키 교체)")
     void cachesKeysAndRefetchesForUnknownIdsAtMostOncePerMinute() {
         String valid = CONTENT + "&signature=" + sign(CONTENT, pair) + "&key_id=" + KEY_ID;
-        assertThat(verifier.verify(valid)).isTrue();
-        assertThat(verifier.verify(valid)).isTrue();
+        assertThat(verifier.verify(valid)).isPresent();
+        assertThat(verifier.verify(valid)).isPresent();
         assertThat(fetches.get()).isEqualTo(1);
 
         KeyPair rotated = newPair();
         keysBody.set(keys(42L, rotated));
         String withNewKey = CONTENT + "&signature=" + sign(CONTENT, rotated) + "&key_id=42";
-        assertThat(verifier.verify(withNewKey)).as("1분 안에는 다시 받지 않는다").isFalse();
+        assertThat(verifier.verify(withNewKey)).as("1분 안에는 다시 받지 않는다").isEmpty();
         assertThat(fetches.get()).isEqualTo(1);
         clock.set(clock.instant().plusSeconds(61));
-        assertThat(verifier.verify(withNewKey)).isTrue();
+        assertThat(verifier.verify(withNewKey)).isPresent();
         assertThat(fetches.get()).isEqualTo(2);
     }
 
@@ -108,17 +108,25 @@ class AdMobRewardVerifierTest {
 
         keysBody.set(keys(KEY_ID, pair));
         clock.set(clock.instant().plusSeconds(61));
-        assertThat(verifier.verify(valid)).isTrue();
+        assertThat(verifier.verify(valid)).isPresent();
         keysBody.set(null);
         clock.set(clock.instant().plus(AdMobRewardVerifier.KEY_TTL).plusSeconds(1));
-        assertThat(verifier.verify(valid)).as("다시 받기가 실패해도 갖고 있던 키로").isTrue();
+        assertThat(verifier.verify(valid)).as("다시 받기가 실패해도 갖고 있던 키로").isPresent();
     }
 
     @Test
-    @DisplayName("쿼리 값은 URL 디코딩해 읽는다")
-    void paramsAreDecoded() {
-        assertThat(AdMobRewardVerifier.params("a=1&user_id=x%2By&custom_data=&b"))
-                .containsEntry("a", "1").containsEntry("user_id", "x+y").containsEntry("custom_data", "").containsEntry("b", "");
+    @DisplayName("돌려주는 값은 서명이 덮는 글자에서만 읽고, 같은 이름의 칸이 둘이면 받지 않는다")
+    void returnsOnlyTheSignedValues() {
+        String signed = "&signature=" + sign(CONTENT, pair) + "&key_id=" + KEY_ID;
+        assertThat(verifier.verify(CONTENT + signed + "&user_id=other&extra=1")).hasValueSatisfying(values -> assertThat(values)
+                .containsEntry("ad_unit", "1234567890")
+                .containsEntry("user_id", "33333333-3333-4333-8333-333333333333")
+                .doesNotContainKeys("extra", "signature", "key_id"));
+        String joined = CONTENT.replace("&", "%26").replace("=", "%3D");
+        assertThat(verifier.verify(joined + signed)).as("구분자를 어떻게 적어 보내도 같은 값이다").isEqualTo(verifier.verify(CONTENT + signed));
+
+        String repeated = CONTENT + "&user_id=other";
+        assertThat(verifier.verify(repeated + "&signature=" + sign(repeated, pair) + "&key_id=" + KEY_ID)).isEmpty();
     }
 
     static KeyPair newPair() {

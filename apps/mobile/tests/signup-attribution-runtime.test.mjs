@@ -23,6 +23,7 @@ const state = {
 };
 globalThis.__attribution = state;
 globalThis.require = name => {
+  if (name === '@react-native-async-storage/async-storage') return { default: state.storage };
   assert.equal(name, 'airbridge-react-native-sdk');
   if (!state.sdk) throw new Error('native module missing');
   return {
@@ -43,7 +44,6 @@ globalThis.require = name => {
 };
 
 stubModules({
-  '@react-native-async-storage/async-storage': 'export default globalThis.__attribution.storage;',
   'react-native': `const s = globalThis.__attribution;
     export const Platform = { OS: 'ios' };
     export const AppState = { addEventListener: (name, fn) => { s.appState.push(fn); return { remove() {} }; } };`,
@@ -113,6 +113,23 @@ test('보내다 실패하면 15초 뒤 같은 실행 안에서 다시 보낸다'
 
   assert.deepEqual(state.sent, [{ source: 'airbridge', platform: 'ios', channel: 'youtube' }]);
   assert.equal(stored(ATTRIBUTION_KEY).sent, true);
+});
+
+test('기기 ID 를 보내다 실패해도 같은 실행 안에서 다시 보낸다. 둘이 함께 실패해도 한 번으로 센다', async () => {
+  reset();
+  state.sendError = new TypeError('offline');
+  state.deviceError = new TypeError('offline');
+  state.attributionCallback({ attributedChannel: 'youtube' });
+  runtime.recordSignupCompleted('member-device');
+  await settle();
+  assert.equal(stored(DEVICE_KEY).done, false);
+
+  state.sendError = null;
+  state.deviceError = null;
+  mock.timers.tick(60_000);
+  await settle();
+  assert.deepEqual(state.devices, [{ platform: 'ios', device_uuid: UUID }]);
+  assert.equal(state.sent.length, 1);
 });
 
 test('값 규칙 위반(422)은 다시 보내지 않고 거절로 센다', async () => {

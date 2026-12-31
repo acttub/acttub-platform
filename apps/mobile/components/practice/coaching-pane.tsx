@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { HomeUploadCard } from '@/components/home-upload-card';
@@ -45,8 +45,9 @@ export default function CoachingSection({ groups, failed, onRetry }: { groups: P
   const router = useRouter();
   const waitingUpload = useWaitingUpload();
   const entry = useMemo(() => (groups ? coachingEntry(groups) : null), [groups]);
-  const takes = useNextTakes([entry?.kind === 'next' ? entry.notePracticeId : null]);
-  const nextTake = entry?.kind === 'next' ? (takes[entry.notePracticeId] ?? null) : null;
+  const noteId = entry?.kind === 'next' ? entry.notePracticeId : null;
+  const takes = useNextTakes([noteId]);
+  const nextTake = noteId ? takes[noteId] : null;
   const visible = useMemo(() => recentGroups(groups ?? [], groups?.length ?? 0), [groups]);
 
   // 받기 전 모양은 이 기기에서 지난번에 실제로 그린 모양(lib/skeleton-hint)을 따른다 — 코칭 구역이 있었으면 같은 틀의 뼈대.
@@ -60,22 +61,19 @@ export default function CoachingSection({ groups, failed, onRetry }: { groups: P
 
   // 「하던 코칭 · 이어서 하기」는 열린 대화로, 「저번 코치 메모 · 한 번 더 연습」은 열린 대화가 있으면 그 대화, 없으면 다음 테이크(새 영상)로 간다.
   const again = () => {
-    if (entry?.kind === 'resume') {
-      const open = entry.group.in_progress_practice_id;
-      if (open) router.push({ pathname: '/coach', params: { practiceId: open } });
-      return;
-    }
-    if (entry?.kind !== 'next') return;
+    if (!entry || entry.kind === 'first') return;
     const action = continueActionFor(entry.group);
     if (action.kind === 'resume') {
       router.push({ pathname: '/coach', params: { practiceId: action.practiceId } });
       return;
     }
-    const last = entry.group.practices[entry.group.practices.length - 1];
+    if (entry.kind !== 'next') return;
+    const last = entry.group.practices.at(-1);
     setContinueOrigin({ kind: 'group', rootId: entry.group.root_id, practiceId: last?.id ?? entry.group.root_id });
     router.push('/upload');
   };
   const resuming = entry?.kind === 'resume';
+  const label = t(resuming ? 'coachingTab.resume' : 'coachingTab.again');
   const noteAt =
     entry?.kind === 'next'
       ? (entry.group.practices.find((p) => p.id === entry.notePracticeId)?.created_at ?? entry.group.last_practiced_at)
@@ -96,20 +94,15 @@ export default function CoachingSection({ groups, failed, onRetry }: { groups: P
           <Pressable
             onPress={again}
             accessibilityRole="button"
-            accessibilityLabel={t(resuming ? 'coachingTab.resume' : 'coachingTab.again')}
+            accessibilityLabel={label}
             ph-label={resuming ? 'coaching_resume' : 'coaching_again'}
             style={({ pressed }) => [styles.memo, pressed && styles.pressed]}>
-            <View style={styles.memoHead}>
-              <View style={styles.memoAvatar}>
-                <Image source={MASCOT.coach} style={styles.memoMascot} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
-              </View>
-              <View style={styles.flex}>
-                <Text style={styles.memoKind}>{t(resuming ? 'coachingTab.resumeKind' : 'coachingTab.memoKind')}</Text>
-                <Text style={styles.memoMeta} numberOfLines={1}>
-                  {[shortDate(resuming ? entry.group.last_practiced_at : noteAt), sceneTitle(entry.group)].filter(Boolean).join(' · ')}
-                </Text>
-              </View>
-            </View>
+            <MemoHead>
+              <Text style={styles.memoKind}>{t(resuming ? 'coachingTab.resumeKind' : 'coachingTab.memoKind')}</Text>
+              <Text style={styles.memoMeta} numberOfLines={1}>
+                {[shortDate(resuming ? entry.group.last_practiced_at : noteAt), sceneTitle(entry.group)].filter(Boolean).join(' · ')}
+              </Text>
+            </MemoHead>
             {progress && <PracticeProgressDots progress={progress} />}
             {resuming || nextTake ? (
               <View style={styles.quote}>
@@ -120,12 +113,11 @@ export default function CoachingSection({ groups, failed, onRetry }: { groups: P
             ) : null}
             <View style={styles.memoFooter}>
               <View style={styles.againBtn}>
-                <Text style={styles.againText}>{t(resuming ? 'coachingTab.resume' : 'coachingTab.again')}</Text>
+                <Text style={styles.againText}>{label}</Text>
                 <Feather name="arrow-right" size={15} color={palette.blueDeep} />
               </View>
             </View>
           </Pressable>
-
 
           <View style={styles.sectionHead}>
             <Text style={styles.sectionTitle}>{t('coachingTab.recentTitle')}</Text>
@@ -146,9 +138,9 @@ export default function CoachingSection({ groups, failed, onRetry }: { groups: P
               const tags = groupTagLabels(g);
               const duration = groupVideoDuration(g);
               return (
-                <Pressable key={g.root_id} onPress={() => router.push(groupRowTarget(g))} accessibilityRole="button" style={({ pressed }) => [styles.recentRow, pressed && styles.pressed]}>
+                <Pressable ph-label="coaching_recent" key={g.root_id} onPress={() => router.push(groupRowTarget(g))} accessibilityRole="button" style={({ pressed }) => [styles.recentRow, pressed && styles.pressed]}>
                   <View style={styles.thumb}>
-                    {poster ? <Image source={{ uri: poster.uri, cacheKey: poster.cacheKey }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} /> : null}
+                    {poster ? <Image source={poster} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} /> : null}
                     <View style={styles.play}>
                       <Feather name="play" size={11} color={palette.onAccent} />
                     </View>
@@ -177,20 +169,26 @@ export default function CoachingSection({ groups, failed, onRetry }: { groups: P
   );
 }
 
+function MemoHead({ children }: { children: ReactNode }) {
+  return (
+    <View style={styles.memoHead}>
+      <View style={styles.memoAvatar}>
+        <Image source={MASCOT.coach} style={styles.memoMascot} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
+      </View>
+      <View style={styles.flex}>{children}</View>
+    </View>
+  );
+}
+
 /** 코칭 구역 뼈대 — 메모 카드·최근 코칭 순서와 높이를 실제와 같게 둔다. */
 function CoachingSkeleton({ rows }: { rows: number }) {
   return (
     <SkeletonGroup>
       <View style={styles.memo}>
-        <View style={styles.memoHead}>
-          <View style={styles.memoAvatar}>
-            <Image source={MASCOT.coach} style={styles.memoMascot} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
-          </View>
-          <View style={styles.flex}>
-            <SkeletonLine size={type.body2Bold} width="34%" />
-            <SkeletonLine size={type.caption} width="46%" />
-          </View>
-        </View>
+        <MemoHead>
+          <SkeletonLine size={type.body2Bold} width="34%" />
+          <SkeletonLine size={type.caption} width="46%" />
+        </MemoHead>
         <View style={styles.memoFooter}>
           <SkeletonLine size={type.body2Bold} width={88} />
         </View>

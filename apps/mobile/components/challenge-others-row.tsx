@@ -8,9 +8,11 @@ import { SkeletonBlock } from '@/components/ui/skeleton';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { api } from '@/lib/api';
-import { cachedEntryThumb, loadEntryThumb } from '@/lib/challenge/entry-thumbs';
+import { cachedEntryThumb, loadEntryThumb, videoKey } from '@/lib/challenge/entry-thumbs';
 import type { ChallengeCard, EntryCard } from '@/lib/challenge/types';
 import { translate as t } from '@/lib/i18n';
+import { useLoad } from '@/hooks/use-load';
+import { useSeenOnce } from '@/hooks/use-seen-once';
 
 /** 한 줄에 싣는 참여작 수. 더 보려면 「전체 보기」로 상세에 간다. */
 export const OTHERS_ROW_MAX = 6;
@@ -36,23 +38,14 @@ export function ChallengeOthersRow({
   onOpenAll: () => void;
   onOpenEntry: (entry: EntryCard) => void;
 }) {
-  const [entries, setEntries] = useState<EntryCard[] | null>(null);
+  const seen = useSeenOnce();
   const hasEntries = challenge.entry_count > 0;
-
-  useEffect(() => {
-    setEntries(null);
-    if (!hasEntries) return;
-    let alive = true;
-    api
-      .listChallengeEntries(challenge.id, { sort: 'likes' })
-      .then((r) => alive && setEntries(pickOthers(r.entries)))
-      .catch(() => alive && setEntries([]));
-    return () => {
-      alive = false;
-    };
-  }, [challenge.id, challenge.entry_count, hasEntries]);
-
-  if (!hasEntries || (entries !== null && entries.length === 0)) return null;
+  const key = seen && hasEntries ? `${challenge.id}:${challenge.entry_count}` : null;
+  const { data: entries, error } = useLoad(key, async () => {
+    const page = await api.listChallengeEntries(challenge.id, { sort: 'likes' });
+    return pickOthers(page.entries);
+  });
+  if (!hasEntries || error != null || entries?.length === 0) return null;
 
   return (
     <View style={styles.wrap}>
@@ -65,22 +58,22 @@ export function ChallengeOthersRow({
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} style={styles.scroller}>
         {entries === null
           ? [0, 1, 2, 3].map((i) => <SkeletonBlock key={i} width={TILE_W} height={TILE_H} radius={radius.md} />)
-          : entries.map((entry) => <Tile key={entry.id} entry={entry} onPress={() => onOpenEntry(entry)} />)}
+          : entries.map((entry) => <Tile key={`${entry.id}:${videoKey(entry.playback_url ?? '')}`} entry={entry} onPress={() => onOpenEntry(entry)} />)}
       </ScrollView>
     </View>
   );
 }
 
 function Tile({ entry, onPress }: { entry: EntryCard; onPress: () => void }) {
-  const [thumb, setThumb] = useState<VideoThumbnail | null>(() => cachedEntryThumb(entry.id));
+  const [thumb, setThumb] = useState<VideoThumbnail | null>(() => cachedEntryThumb(entry.playback_url));
   useEffect(() => {
     if (thumb || !entry.playback_url) return;
     let alive = true;
-    void loadEntryThumb(entry.id, entry.playback_url).then((made) => alive && made && setThumb(made));
+    void loadEntryThumb(entry.playback_url).then((made) => alive && made && setThumb(made));
     return () => {
       alive = false;
     };
-  }, [entry.id, entry.playback_url, thumb]);
+  }, [entry.playback_url, thumb]);
 
   return (
     <Pressable

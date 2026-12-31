@@ -15,7 +15,7 @@
 ## 입력·출력
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
-| `POST /v2/community/partner-recruitments` | `PartnerRecruitmentWriteRequest`: `title`·`body`·`roles`(1~100자)·`time_slots`(1~100자)·`practice_mode`(`online`·`in_person`·`either`) | `PostPayload` 201, `partner_recruitment` 칸이 찬다 | 연락처 422 `community_contact_info`, 모집 칸이 비었거나 연습 방식이 셋이 아니면 400 `invalid_recruitment`, 제목·본문이 비면 422 배열, 모르는 칸(익명 등) 422 배열, 쓰는 사이 탈퇴가 먼저 끝났으면 403 `account_deactivated` |
+| `POST /v2/community/partner-recruitments` | `PartnerRecruitmentWriteRequest`: `title`·`body`·`roles`(1~100자)·`time_slots`(1~100자)·`practice_mode`(`online`·`in_person`·`either`)·`request_id`(선택, [재전송](README.md#규칙제약)) | `PostPayload` 201, 재전송 200, `partner_recruitment` 칸이 찬다 | 연락처 422 `community_contact_info`, 읽을 수 없는 글자 400 `unreadable_text`, 모집 칸이 비었거나 연습 방식이 셋이 아니면 400 `invalid_recruitment`, 제목·본문이 비면 422 배열, 모르는 칸(익명 등) 422 배열, 쓰는 사이 탈퇴가 먼저 끝났으면 403 `account_deactivated`, 다른 본문의 재전송 422 `request_fingerprint_mismatch` |
 | `GET /v2/community/posts?recruiting=true` | 글 목록과 같은 `category`·`cursor`·`limit` | `PostListResponse`, 모집 중인 모집 글만 | 글 목록과 같다 |
 | `GET /v2/community/posts`, `GET /v2/community/posts/{post_id}` | | `PostPayload.partner_recruitment`: 모집 글이면 `{roles, time_slots, practice_mode, status, closed_at}`, 일반 글이면 `null` | |
 | `POST /v2/community/posts/{post_id}/recruitment/close` | | `PartnerRecruitmentPayload` 200, `status: closed`, `closed_at` | 남의 글 403 `not_author`, 모집 글이 아니거나 없거나 지운 글, 차단·숨김으로 보이지 않는 남의 글 404 `post_not_found` |
@@ -38,7 +38,7 @@
 - 모집 글은 제목이 꼭 있어야 한다. 일반 글과 달리 제목 없이 올릴 수 없고, 앱은 모집을 켜면 제목을 채워야 「올리기」를 켠다. 올린 뒤
   고칠 때는 일반 글처럼 제목을 비울 수 있고, 그러면 목록에 본문 첫 부분이 보인다.
 - 모집 글은 실명만 쓴다. 익명 글로는 만들 수 없고 요청에 익명 칸이 없다. 공개 연락처는 제목·본문·역할·시간대 어디에도 쓸 수 없다
-  (게시판 규칙 그대로 422 `community_contact_info`). 글과 모집 정보는 한 트랜잭션이라 한쪽만 남지 않는다.
+  (게시판 규칙 그대로 422 `community_contact_info`). 네 칸 모두 읽을 수 없는 글자는 400 `unreadable_text`다. 글과 모집 정보는 한 트랜잭션이라 한쪽만 남지 않는다.
 - 모집 칸(역할·시간대·연습 방식)은 게시한 뒤 고치지 않는다. 바꾸려면 마감하고 새로 쓴다. 제목·본문은 일반 글처럼 고칠 수 있다.
 - 모집 중 목록(`recruiting=true`)은 글 목록과 같은 보이기 규칙을 쓴다 — 지운 글·가려진 남의 글·어느 쪽이든 차단한 사람의 글은 빠진다.
   차단하면 모집 글도 서로 보이지 않고, 마감과 무관하게 글째 가려진다.

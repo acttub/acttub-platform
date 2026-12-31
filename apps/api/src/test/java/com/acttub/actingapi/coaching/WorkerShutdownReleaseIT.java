@@ -12,13 +12,13 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import com.acttub.actingapi.ActingApiApplication;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisContext;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisProcessor;
-import com.acttub.actingapi.coaching.analysis.app.AnalysisResult;
+import com.acttub.actingapi.coaching.analysis.AnalysisContext;
+import com.acttub.actingapi.coaching.analysis.AnalysisProcessor;
+import com.acttub.actingapi.coaching.analysis.AnalysisResult;
 import com.acttub.actingapi.integration.llm.GeneratedText;
 import com.acttub.actingapi.integration.llm.TextGenerator;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
-import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
+import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,6 +36,8 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * 기억 5분)를 기다리지 않고 바로 다시 집는지 본다. 모델 호출은 가짜가 막고 있다가 인터럽트되면 실제 클라이언트처럼 예외를 낸다.
  */
 class WorkerShutdownReleaseIT {
+    private static final UUID VIDEO = UUID.randomUUID();
+    private static final String VIDEO_KEY = "videos/" + VIDEO + ".mp4";
 
     @Test
     @DisplayName("배포로 꺼지는 서버가 집고 있던 분석·기억 작업은 시도 수 그대로 pending 으로 돌아가고, 다음 서버가 lease 를 기다리지 않고 바로 집는다")
@@ -87,17 +89,23 @@ class WorkerShutdownReleaseIT {
         return jobs;
     }
 
+    private static FakeObjectStorage storage() {
+        FakeObjectStorage storage = new FakeObjectStorage();
+        storage.put(VIDEO_KEY);
+        return storage;
+    }
+
     /** 회원 하나의 신형 회차에 분석 작업과 기억 갱신 작업을 하나씩 넣는다. 영상은 가짜 저장소에 있다. */
     private static void seed(JdbcTemplate jdbc) {
         UUID user = UUID.randomUUID();
-        UUID video = UUID.randomUUID();
+        UUID video = VIDEO;
         UUID practice = UUID.randomUUID();
         var now = Instant.now().atOffset(ZoneOffset.UTC);
         jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", user);
         jdbc.update("""
                 INSERT INTO videos(id,user_id,object_key,content_type,byte_size,duration_ms)
                 VALUES (?,?,?,'video/mp4',1000,0)
-                """, video, user, "videos/" + video + ".mp4");
+                """, video, user, VIDEO_KEY);
         jdbc.update("""
                 INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,experience_version,blockage_kind,sub_branch)
                 VALUES (?,?,?,?,1,'analyzing','three_layers_v1','그 외','그 외')
@@ -120,9 +128,11 @@ class WorkerShutdownReleaseIT {
         return new SpringApplicationBuilder(ActingApiApplication.class)
                 .initializers(context -> {
                     GenericApplicationContext registry = (GenericApplicationContext) context;
+                    registry.registerBean(com.acttub.actingapi.coaching.analysis.DurationResolver.class,
+                            () -> path -> 1_000, bean -> bean.setPrimary(true));
                     registry.registerBean(AnalysisProcessor.class, () -> stubs::analyze, bean -> bean.setPrimary(true));
                     registry.registerBean(TextGenerator.class, () -> stubs::generate, bean -> bean.setPrimary(true));
-                    registry.registerBean(ObjectStorage.class, FakeStorage::new, bean -> bean.setPrimary(true));
+                    registry.registerBean(ObjectStorage.class, WorkerShutdownReleaseIT::storage, bean -> bean.setPrimary(true));
                 })
                 .run("--DATABASE_URL=" + PostgresContainerSupport.deployStyleUrl(database),
                         "--JWT_SECRET=test-secret",
@@ -158,34 +168,4 @@ class WorkerShutdownReleaseIT {
         }
     }
 
-    /** 무엇이든 내려받았다고 답하는 저장소. 검증값이 없는 영상이라 워커가 견주지 않는다. */
-    static final class FakeStorage implements ObjectStorage {
-        @Override
-        public String presignUpload(String objectKey, String mimeType, long sizeBytes, int expiresInSeconds) {
-            return "https://storage.test/put/" + objectKey;
-        }
-
-        @Override
-        public String presignPlayback(String objectKey, int expiresInSeconds) {
-            return "https://storage.test/get/" + objectKey;
-        }
-
-        @Override
-        public StoredObjectMetadata head(String objectKey) {
-            return new StoredObjectMetadata(1000L, "video/mp4", "etag");
-        }
-
-        @Override
-        public StoredObjectMetadata downloadToPath(String objectKey, Path destination) {
-            return new StoredObjectMetadata(1000L, "video/mp4", "etag");
-        }
-
-        @Override
-        public void upload(String objectKey, String mimeType, Path source) {
-        }
-
-        @Override
-        public void delete(String objectKey) {
-        }
-    }
 }

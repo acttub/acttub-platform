@@ -7,11 +7,7 @@
 import { Platform } from 'react-native';
 import Purchases from 'react-native-purchases';
 
-import { revenueCatKey, type StorePlatform } from '@/lib/store-billing';
-
-export function storePlatform(): StorePlatform | null {
-  return Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : null;
-}
+import { revenueCatKey } from '@/lib/store-billing';
 
 /** 이 빌드에 이 플랫폼의 RevenueCat 키가 있는가. */
 export function revenueCatAvailable(): boolean {
@@ -20,7 +16,8 @@ export function revenueCatAvailable(): boolean {
 
 function currentKey(): string | null {
   // Expo 는 process.env.EXPO_PUBLIC_* 를 빌드 때 그대로 박는다 — 정적인 이름으로 읽어야 한다.
-  return revenueCatKey(storePlatform(), {
+  const platform = Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : null;
+  return revenueCatKey(platform, {
     ios: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY,
     android: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY,
   });

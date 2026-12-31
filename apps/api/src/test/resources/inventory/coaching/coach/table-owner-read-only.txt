@@ -1,0 +1,12 @@
+상한 11
+coaching/coach/CoachConversationJpaRepository.java analyses
+coaching/coach/CoachConversationJpaRepository.java practices
+coaching/coach/CoachConversationJpaRepository.java videos
+coaching/coach/CoachNoteJpaRepository.java practices
+coaching/coach/CoachVideoSource.java practices
+coaching/coach/CoachVideoSource.java upload_intents
+coaching/coach/CoachVideoSource.java videos
+coaching/coach/JournalRepository.java practices
+coaching/coach/JournalRepository.java user_profiles
+coaching/coach/JournalRepository.java users
+coaching/coach/NoteRatingJpaRepository.java practices

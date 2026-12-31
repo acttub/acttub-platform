@@ -1,0 +1,25 @@
+---
+/** 세션 화면 둘이 함께 쓰는 거르기 양식. 화면마다 더 거를 칸과 단추는 안에 넣는다. */
+import Select from './Select.astro'
+import type { People } from '../lib/people'
+import { GROUPS, type SessionFilters } from '../lib/session-filters'
+
+interface Props { id: string; filters: SessionFilters; choices: { actor: string; label: string }[]; people: People }
+const { id, filters, choices, people } = Astro.props
+---
+<form method="get" class="session-row-filters">
+  <label>
+    <span>사용자 검색</span>
+    <input type="search" name="q" value={filters.query} list={id} placeholder="이름 · 가명 일부 · 자문 · 팀" autocomplete="off" />
+    <datalist {id}>
+      {choices.map((choice) => <option value={choice.actor.replace('배우 ', '')}>{choice.label}</option>)}
+      {[...new Set(people.advisorActors.values())].map((name) => <option value={name}>자문위원</option>)}
+    </datalist>
+  </label>
+  <Select label="구분" name="group" value={filters.group} options={GROUPS} />
+  <label><span>시작일</span><input type="date" name="from" value={filters.from} /></label>
+  <label><span>종료일</span><input type="date" name="to" value={filters.to} /></label>
+  <label><span>최소 턴</span><input type="number" name="min_turns" min="0" inputmode="numeric" value={filters.minTurns ?? ''} /></label>
+  <label><span>최대 턴</span><input type="number" name="max_turns" min="0" inputmode="numeric" value={filters.maxTurns ?? ''} /></label>
+  <slot />
+</form>

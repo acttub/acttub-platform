@@ -1,0 +1,9 @@
+---
+/** 그로스 화면의 큰 숫자 한 줄. bad 면 숫자를 붉게 적는다. */
+interface Props { items: [label: string, value: string, sub: string, bad?: boolean][] }
+---
+<div class="gm-kpis">
+  {Astro.props.items.map(([label, value, sub, bad]) => (
+    <div class:list={['gm-kpi', { 'is-bad': bad }]}><span class="gm-kpi-label">{label}</span><span class="gm-kpi-value">{value}</span><span class="gm-kpi-sub">{sub}</span></div>
+  ))}
+</div>

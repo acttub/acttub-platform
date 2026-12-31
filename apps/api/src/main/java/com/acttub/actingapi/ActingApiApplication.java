@@ -14,39 +14,55 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
  * {@code com.acttub.actingapi} 전체를 본다. 여기 적힌 패키지 밖에 엔티티를 두면 조용히 검증에서
  * 빠지므로, {@code ClasspathScanIT}가 클래스 파일의 {@code @Entity}와 JPA 가 관리하는 엔티티를 견주어 그 침묵을 빨간불로 바꾼다.
  *
- * <p>도메인별 재편(SOMA-397)으로 각 도메인이 자기 {@code <도메인>/schema} 를 갖는다. 어느
- * 도메인의 것도 아닌 것 — 여러 도메인이 함께 쓰는 어휘, {@code PgEnum} 배관 — 은 {@code platform/schema} 에 남는다.
- * 도메인을 가로지르는 원장(작업 장부, 옛 원장, 정리 장부)은 주인인 {@code operation/schema} 에 있다.
- * <b>여기에 한 줄을 더하는 것을 잊으면 그 테이블만 검증에서 빠진다</b> — 개수 검사가 그것을 잡는다.
+ * <p>도메인 기능의 엔티티는 해당 기능 패키지로 등록한다. 여러 도메인이 쓰는 어휘와 {@code PgEnum}은
+ * {@code platform/schema}에, 작업 장부·옛 원장·정리 장부는 {@code operation/schema}에 둔다.
+ * 등록 순서는 유지하고 모듈이 바뀌는 곳을 띄워 둔다. 빠진 엔티티는 클래스 이름으로 대조한다.
  */
 @SpringBootApplication
 @EntityScan({
     "com.acttub.actingapi.platform.schema",
-    "com.acttub.actingapi.coaching.analysis.schema",
-    "com.acttub.actingapi.coaching.practice.schema",
-    "com.acttub.actingapi.community.community.schema",
-    "com.acttub.actingapi.coaching.report.schema",
-    "com.acttub.actingapi.coaching.coach.schema",
-    "com.acttub.actingapi.library.video.schema",
-    "com.acttub.actingapi.account.auth.schema",
-    "com.acttub.actingapi.account.consent.schema",
-    "com.acttub.actingapi.coaching.memory.schema",
-    "com.acttub.actingapi.notification.push.schema",
-    "com.acttub.actingapi.account.profile.schema",
-    "com.acttub.actingapi.account.portfolio.schema",
-    "com.acttub.actingapi.account.transfer.schema",
-    "com.acttub.actingapi.content.support.schema",
-    "com.acttub.actingapi.content.audition.schema",
-    "com.acttub.actingapi.content.appversion.schema",
-    "com.acttub.actingapi.content.blog.schema",
-    "com.acttub.actingapi.billing.billing.schema",
-    "com.acttub.actingapi.content.poster.schema",
-    "com.acttub.actingapi.reading.reading.schema",
-    "com.acttub.actingapi.community.challenge.schema",
-    "com.acttub.actingapi.content.ads.schema",
-    "com.acttub.actingapi.coaching.feedback.schema",
-    "com.acttub.actingapi.billing.invite.schema",
-    "com.acttub.actingapi.community.message.schema",
+
+    "com.acttub.actingapi.coaching.analysis",
+    "com.acttub.actingapi.coaching.practice",
+
+    "com.acttub.actingapi.community.community",
+
+    "com.acttub.actingapi.coaching.coach",
+
+    "com.acttub.actingapi.library.video",
+
+    "com.acttub.actingapi.account.auth",
+    "com.acttub.actingapi.account.consent",
+
+    "com.acttub.actingapi.coaching.memory",
+
+    "com.acttub.actingapi.notification.push",
+
+    "com.acttub.actingapi.account.profile",
+    "com.acttub.actingapi.account.portfolio",
+    "com.acttub.actingapi.account.transfer",
+
+    "com.acttub.actingapi.content.support",
+    "com.acttub.actingapi.content.audition",
+    "com.acttub.actingapi.content.appversion",
+    "com.acttub.actingapi.content.blog",
+
+    "com.acttub.actingapi.billing.billing",
+
+    "com.acttub.actingapi.content.poster",
+
+    "com.acttub.actingapi.reading.reading",
+
+    "com.acttub.actingapi.community.challenge",
+
+    "com.acttub.actingapi.content.ads",
+
+    "com.acttub.actingapi.coaching.feedback",
+
+    "com.acttub.actingapi.billing.invite",
+
+    "com.acttub.actingapi.community.message",
+
     "com.acttub.actingapi.operation.schema"
 })
 public class ActingApiApplication {

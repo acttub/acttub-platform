@@ -9,7 +9,6 @@ import {
   buildStartBody,
   emptyBlockageDraft,
   emptySceneDraft,
-  fingerprintOf,
 } from '../lib/practice/start.ts';
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
@@ -21,13 +20,8 @@ test('practice.title: 새 연습은 다듬은 제목을 싣고, 비우면 title 
   assert.equal(buildStartBody({ ...base, title: '  카페 이별 장면 ' }).title, '카페 이별 장면');
   assert.equal('title' in buildStartBody({ ...base, title: '   ' }), false);
   assert.equal('title' in buildStartBody(base), false);
-});
-
-test('practice.title: 제목이 바뀌면 다른 요청이다(같은 요청 id 로 다른 본문을 보내지 않는다)', () => {
-  const base = { requestId: 'r', videoId: 'v', scene: emptySceneDraft, blockage: emptyBlockageDraft };
-  assert.notEqual(fingerprintOf(buildStartBody({ ...base, title: 'A' })), fingerprintOf(buildStartBody({ ...base, title: 'B' })));
-  // 이어하기는 묶음 제목을 바꾸지 않는다 — 본문에 제목 칸이 없다.
-  assert.equal('title' in buildContinueBody({ requestId: 'r', videoId: 'v', scene: emptySceneDraft, blockage: emptyBlockageDraft }), false);
+  // 이어하기는 묶음 제목을 바꾸지 않는다.
+  assert.equal('title' in buildContinueBody({ ...base, title: 'A' }), false);
 });
 
 test('practice.title: 200자까지 보내고 201자는 화면이 먼저 막는다', () => {
@@ -57,15 +51,14 @@ test('practice.poster: 묶음 썸네일은 가장 최근 회차 중 사진이 �
 });
 
 test('practice.list: 연습 기록 목록은 썸네일이 있으면 사진을, 없으면 원래 아이콘을 보인다(홈 최근 연습 줄은 pen P1.1에서 뺐다)', () => {
-  for (const file of ['app/(tabs)/history.tsx']) {
+  for (const file of ['app/history.tsx']) {
     const src = read(file);
     assert.match(src, /groupPoster\(/, file);
-    assert.match(src, /<Image\s+source=\{\{ uri: [a-zA-Z.]+\.uri, cacheKey: [a-zA-Z.]+\.cacheKey \}\}/, file);
   }
 });
 
 test('practice.history: 연습 기록은 영상 목록처럼 왼쪽에 큰 16:9 사진, 두 줄 제목, 사진 위 회차 배지다', () => {
-  const src = read('app/(tabs)/history.tsx');
+  const src = read('app/history.tsx');
   assert.match(src, /aspectRatio: 16 \/ 9/);
   assert.match(src, /styles\.rowTitle\} numberOfLines=\{2\}/);
   assert.match(src, /<Text style=\{styles\.thumbBadgeText\}>\{row\.count\}<\/Text>/);

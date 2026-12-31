@@ -31,9 +31,9 @@ class JarResourceBoundaryTest {
     /** jar 를 직접 가리켜도 되는 파일과 까닭. */
     private static final Map<String, String> ALLOWED = Map.of(
             "platform/resource/AppResources.java", "켜질 때 폴더를 통째로 읽는 곳",
-            "account/consent/adapter/ConsentDocumentPublisher.java", "켜질 때 동의 문서를 발행하며 읽는다",
-            "account/consent/adapter/DeployedReconsentSchedule.java", "처음 묻는 요청이 manifest 를 한 번 읽는다. 켜질 때로 옮기는 것은 SOMA-1312(#1829). 만료 2027-01-31",
-            "content/admissions/app/AdmissionsCatalog.java", "빈을 만들지 정하는 조건(@ConditionalOnResource)이다");
+            "account/consent/ConsentDocumentPublisher.java", "켜질 때 동의 문서를 발행하며 읽는다",
+            "account/consent/DeployedReconsentSchedule.java", "처음 묻는 요청이 manifest 를 한 번 읽는다. 켜질 때로 옮기는 것은 SOMA-1312(#1829). 만료 2027-01-31",
+            "content/admissions/AdmissionsService.java", "빈을 만들지 정하는 조건(@ConditionalOnResource)이다");
 
     @Test
     void onlyTheListedFilesTouchTheJar() throws Exception {

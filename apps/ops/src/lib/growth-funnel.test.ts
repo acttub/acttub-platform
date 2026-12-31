@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { SOURCE_UNATTRIBUTED, SOURCE_UNKNOWN, deriveGrowthFunnel, growthPlatform, parseGrowthPeriod } from './growth-funnel'
+import { deriveGrowthFunnel, parseGrowthPeriod } from './growth-funnel'
+import { SOURCE_UNATTRIBUTED, SOURCE_UNKNOWN, platformOf } from './signups'
 
 // 아래 fixture는 운영 데이터가 아닌 테스트 전용 synthetic 데이터다.
 const AS_OF = new Date('2026-10-10T12:00:00+09:00').getTime()
@@ -45,11 +46,6 @@ describe('deriveGrowthFunnel', () => {
   it('유입 소스는 Airbridge 채널 · 광고 아님 · 기록 없음으로 나눈다', () => {
     const view = deriveGrowthFunnel(core, { asOfMs: AS_OF, period: 30 })
     if (view.status !== 'ready') throw new Error('ready 여야 한다')
-    expect(view.bySource.map((row) => [row.key, row.counts.signup, row.counts.completed])).toEqual([
-      ['facebook.business', 1, 1],
-      [SOURCE_UNATTRIBUTED, 1, 1],
-      [SOURCE_UNKNOWN, 2, 0],
-    ])
     expect(view.bySourcePlatform.map((row) => [row.source, row.platform, row.counts.signup])).toEqual([
       ['facebook.business', 'iOS', 1],
       [SOURCE_UNATTRIBUTED, 'Android', 1],
@@ -81,9 +77,9 @@ describe('deriveGrowthFunnel', () => {
     expect(parseGrowthPeriod('all')).toBe('all')
     expect(parseGrowthPeriod('99')).toBe(30)
     expect(parseGrowthPeriod(null)).toBe(30)
-    expect(growthPlatform('iOS 앱', '앱')).toBe('iOS')
-    expect(growthPlatform('안드로이드 앱', '앱')).toBe('Android')
-    expect(growthPlatform('아이폰', '웹')).toBe('웹')
+    expect(platformOf({ device: 'iOS 앱', platform: '앱' })).toBe('iOS')
+    expect(platformOf({ device: '안드로이드 앱', platform: '앱' })).toBe('Android')
+    expect(platformOf({ device: '아이폰', platform: '웹' })).toBe('웹')
   })
 })
 

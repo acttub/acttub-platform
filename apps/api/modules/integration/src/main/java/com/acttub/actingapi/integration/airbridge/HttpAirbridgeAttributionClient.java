@@ -1,6 +1,5 @@
 package com.acttub.actingapi.integration.airbridge;
 
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
@@ -10,7 +9,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -36,22 +34,13 @@ public class HttpAirbridgeAttributionClient implements AirbridgeAttributionClien
     @Autowired
     public HttpAirbridgeAttributionClient(
             @Value("${AIRBRIDGE_API_TOKEN:}") String token, @Value("${AIRBRIDGE_APP_NAME:acttub}") String appName) {
-        this(token, appName, builder());
+        this(token, appName, RestClients.builder(TIMEOUT, TIMEOUT));
     }
 
     public HttpAirbridgeAttributionClient(String token, String appName, RestClient.Builder http) {
         this.token = token == null ? "" : token.strip();
         this.appName = appName == null || appName.isBlank() ? "acttub" : appName.strip();
         this.http = http.build();
-    }
-
-    private static RestClient.Builder builder() {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(TIMEOUT)
-                .build());
-        factory.setReadTimeout(TIMEOUT);
-        return RestClients.builder().requestFactory(factory);
     }
 
     @Override

@@ -118,6 +118,18 @@ describe('연습 탭 ② 촬영하기(purpose=scene) — 찍을 대본 고르기
   });
 });
 
+test('목록을 못 받은 뒤 다시 시도하면 첫 대본이 선택된 채로 열린다', async () => {
+  mockListScripts.mockRejectedValueOnce(new Error('일시 오류')).mockResolvedValueOnce({
+    scripts: [card('s1', '첫 대본', ['지훈']), card('s2', '다른 대본', ['수아'])],
+  });
+  await render(<CoachScriptsScreen />);
+  expect(await screen.findByText('대본 목록을 불러오지 못했어요')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: '다시 시도' }));
+  expect(await screen.findByRole('radio', { name: '첫 대본', selected: true })).toBeOnTheScreen();
+  expect(screen.getByRole('radio', { name: '다른 대본', selected: false })).toBeOnTheScreen();
+  expect(mockListScripts).toHaveBeenCalledTimes(2);
+});
+
 test('저장한 대본을 고르고 「다음」을 누르면 장면 칸을 채우고, 촬영 화면에 띄울 대본을 넘기고 카메라로 간다', async () => {
   mockListScripts.mockResolvedValue({ scripts: [card('s1', '네가 좋아하는 케이크', ['지훈']), card('s2', '작은 상자 안의 열쇠', [])], total_count: 2, in_progress_count: 0 });
   mockGetScriptDetail.mockResolvedValue({

@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import ReadingDetail from '@/app/reading/detail';
 import { ApiError } from '@/lib/api-request';
+import { createFreshGate } from '@/lib/last-reads';
 import { getCurrent, resetReadingState } from '@/lib/reading/store';
 
 import { openFixtureScript, scriptDetail, sessionCard, TWO_ROLE_LINES } from './fixtures';
@@ -11,12 +12,14 @@ jest.mock('@react-native-async-storage/async-storage', () => {
   return { __esModule: true, default: storage };
 });
 const mockRouter = { dismissTo: jest.fn(), replace: jest.fn(), push: jest.fn() };
+let mockParams: { id?: string } = {};
 jest.mock('expo-router', () => {
   const { useEffect } = require('react');
   return {
     Stack: { Screen: ({ options }: { options: { headerRight?: () => unknown } }) => options.headerRight?.() ?? null },
     useFocusEffect: (effect: () => void | (() => void)) => useEffect(effect, [effect]),
     useRouter: () => mockRouter,
+    useLocalSearchParams: () => mockParams,
   };
 });
 jest.mock('react-native-gesture-handler', () => ({ GestureHandlerRootView: require('react-native').View }));
@@ -36,6 +39,7 @@ jest.mock('react-native-gesture-handler/ReanimatedSwipeable', () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockParams = {};
 });
 
 async function show(sessions = [sessionCard({ started_at: new Date().toISOString() })]) {
@@ -59,6 +63,50 @@ test('서버에서 대본이 사라졌으면 내 대본으로 돌아가는 길�
   await render(<ReadingDetail />);
 
   expect(await screen.findByText('대본이 없어요')).toBeOnTheScreen();
+});
+
+describe('목록에서 누르면 대본을 받기 전에 화면부터 연다', () => {
+  async function openFromList() {
+    const { server } = await openFixtureScript();
+    resetReadingState();
+    mockParams = { id: 's1' };
+    return server;
+  }
+
+  test('받는 동안에는 없는 대본이라고 말하지 않고, 받으면 그 대본을 그린다', async () => {
+    const server = await openFromList();
+    let answer: (detail: ReturnType<typeof scriptDetail>) => void = () => undefined;
+    server.get.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await render(<ReadingDetail />);
+    expect(screen.queryByText('대본이 없어요')).not.toBeOnTheScreen();
+
+    await act(async () => answer(scriptDetail(TWO_ROLE_LINES)));
+    expect(await screen.findByText('봄날의 대화')).toBeOnTheScreen();
+    expect(server.get).toHaveBeenCalledWith('s1');
+  });
+
+  test('서버에 없는 대본이면 그렇게 말하고, 돌아간 목록이 새로 받게 한다', async () => {
+    const server = await openFromList();
+    server.get.mockRejectedValue(new ApiError(404, 'gone', 'script_not_found'));
+    const list = createFreshGate();
+    list.begin()();
+    expect(list.isFresh()).toBe(true);
+    await render(<ReadingDetail />);
+
+    expect(await screen.findByText('대본이 없어요')).toBeOnTheScreen();
+    expect(list.isFresh()).toBe(false);
+  });
+
+  test('연결이 끊겨 못 받았으면 없는 대본이라고 말하지 않고, 다시 시도하면 연다', async () => {
+    const server = await openFromList();
+    server.get.mockRejectedValueOnce(new ApiError(0, 'offline', 'network_error'));
+    await render(<ReadingDetail />);
+    expect(await screen.findByText('대본을 열지 못했어요')).toBeOnTheScreen();
+    expect(screen.queryByText('대본이 없어요')).not.toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('다시 시도'));
+    expect(await screen.findByText('봄날의 대화')).toBeOnTheScreen();
+  });
 });
 
 test('대본 제목·대사 수와 연습 기록을 보이고, 회차를 누르면 회차 상세로 간다', async () => {

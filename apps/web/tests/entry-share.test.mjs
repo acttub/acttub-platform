@@ -8,11 +8,11 @@ import "./ts-module-loader.mjs";
 delete process.env.NEXT_PUBLIC_SITE_URL;
 
 const { getPublicEntry } = await import("../src/lib/api/v2/public-entry.ts");
-const { ENTRY_FAILED_COPY, ENTRY_NOT_FOUND_COPY, entryShareMetadata } = await import(
+const { ENTRY_COPY, entryShareMetadata } = await import(
   "../src/features/entry-share/entry-share.ts"
 );
-const { appEntryUrl, openInAppTarget } = await import(
-  "../src/features/entry-share/open-in-app.ts"
+const { appShareUrl, openInAppTarget } = await import(
+  "../src/features/site/open-in-app.ts"
 );
 const { storeHref } = await import("../src/lib/app-download/store-links.ts");
 const { default: sitemap } = await import("../src/app/sitemap.ts");
@@ -135,20 +135,17 @@ test("challenge.share: 긴 대사는 설명에서 줄인다", () => {
 });
 
 test("challenge.share: 찾을 수 없거나 불러오지 못하면 참여작 정보 없이 공통 미리보기다", () => {
-  for (const [lookup, copy] of [
-    [{ kind: "not_found" }, ENTRY_NOT_FOUND_COPY],
-    [{ kind: "failed" }, ENTRY_FAILED_COPY],
-  ]) {
-    const metadata = entryShareMetadata(ENTRY_ID, lookup);
-    assert.equal(metadata.title, copy.title);
+  for (const kind of ["not_found", "failed"]) {
+    const metadata = entryShareMetadata(ENTRY_ID, { kind });
+    assert.equal(metadata.title, ENTRY_COPY[kind].title);
     assert.deepEqual(metadata.robots, { index: false, follow: false });
     assert.deepEqual(metadata.openGraph.images, ["/opengraph-image"]);
   }
 });
 
 test("challenge.share: 앱 주소는 actingapp://entry/<id> 다", () => {
-  assert.equal(appEntryUrl(ENTRY_ID), `actingapp://entry/${ENTRY_ID}`);
-  assert.equal(appEntryUrl("a/b"), "actingapp://entry/a%2Fb");
+  assert.equal(appShareUrl(ENTRY_ID, "entry_share"), `actingapp://entry/${ENTRY_ID}`);
+  assert.equal(appShareUrl("a/b", "entry_share"), "actingapp://entry/a%2Fb");
 });
 
 test("challenge.share: 앱에서 보기 — iOS 는 앱 주소를 열고 안 열리면 /go 를 거쳐 스토어로 간다", () => {

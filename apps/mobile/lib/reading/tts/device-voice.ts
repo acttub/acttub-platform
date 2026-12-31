@@ -33,12 +33,8 @@ export function speakWithDevice(text: string, preset: string, options: { rate?: 
   if (!clean) return Promise.resolve();
   const start = () =>
     new Promise<void>((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        resolve();
-      };
+      // 멈춤과 끝이 모두 와도 Promise 는 한 번만 끝난다.
+      const done = () => resolve();
       try {
         Speech.speak(clean, {
           language: options.locale ?? speechLocale(),

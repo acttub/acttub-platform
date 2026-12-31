@@ -101,6 +101,30 @@ test('부분 실패는 성공한 문서를 보존하고 실패한 문서만 다�
   ]);
 });
 
+test('완료한 문서는 다시 보내지 않고, 성공한 문서 뒤에 사라진 문서를 붙인다', async () => {
+  const expired = { ...optionalDocument, id: 'old' };
+  const failed = { ...optionalDocument, id: 'retry' };
+  const calls = [];
+  const result = await submitConsentDecisions({
+    documents: [requiredDocument, expired, failed, optionalDocument],
+    choices: new Map([[optionalDocument.id, 'granted']]),
+    completedDocumentIds: new Set([requiredDocument.id]),
+    recordDecision: async (id, action) => {
+      calls.push([id, action]);
+      if (id === expired.id) throw { status: 409, code: 'consent_document_outdated' };
+      // 같은 사유라도 상태가 다르면 사라진 문서로 보지 않는다.
+      if (id === failed.id) throw { status: 500, code: 'consent_document_outdated' };
+    },
+    refreshEntry: async () => assert.fail('일부만 저장되면 다시 조회하지 않는다'),
+  });
+  assert.deepEqual(calls, [['old', 'declined'], ['retry', 'declined'], [optionalDocument.id, 'granted']]);
+  assert.deepEqual(result, {
+    kind: 'partial',
+    completedDocumentIds: [requiredDocument.id, optionalDocument.id, expired.id],
+    failedDocuments: [failed],
+  });
+});
+
 test('최종 재확인 실패는 저장 성공을 보존하고 조회만 다시 시도하게 구분한다', async () => {
   let recordCalls = 0;
   const result = await submitConsentDecisions({

@@ -1,5 +1,20 @@
-import { describe, expect, it, vi } from 'vitest'
-import { BlogError, blogCall, buildPostBody, describe as describeError, isSlug, parsePost, parsePostList, renderMarkdown } from './blog-admin'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fakeApi } from '../test/fake-api'
+import { AdminApiError } from './admin-api'
+import { isSlug } from './blog'
+import { buildPostBody as build, readBlogPosts } from './blog-admin'
+import { checked } from '../test/checked'
+
+const buildPostBody = checked(build)
+
+const read = (reply: unknown, options?: Parameters<typeof fakeApi>[1]) => {
+  fakeApi(reply, options)
+  return readBlogPosts()
+}
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
 
 const good = { title: '독백 연습 혼자 하는 법', slug: 'monologue-practice', summary: '요약', category: 'practice', app_cta: 'coaching', body_markdown: '## 소제목\n본문' }
 
@@ -41,53 +56,40 @@ describe('블로그 글 검사', () => {
 
 describe('운영 API 응답 읽기', () => {
   const row = { id: '7', slug: 'a', title: 'T', status: 'published', category: 'news', app_cta: 'reading', summary: 's', body_markdown: 'b', cover_image_url: null, published_at: '2026-10-27T00:00:00Z', created_at: '2026-10-26T00:00:00Z', updated_at: '2026-10-28T00:00:00Z' }
-  it('글을 읽고 모르는 모양은 버린다', () => {
-    expect(parsePost(row)).toMatchObject({ id: '7', status: 'published', category: 'news', app_cta: 'reading' })
-    expect(parsePost({ ...row, status: 'x' })).toBeNull()
-    expect(parsePost(null)).toBeNull()
-    expect(parsePostList({})).toBeNull()
+  it('글을 읽고 모르는 모양은 버린다', async () => {
+    const [post, ...rest] = await read({ items: [row, { ...row, status: 'x' }, null] })
+    expect(post).toMatchObject({ id: '7', status: 'published', category: 'news', app_cta: 'reading' })
+    expect(rest).toEqual([])
+    await expect(read({})).rejects.toThrow('운영 API 응답 형식이 달라졌습니다.')
   })
-  it('목록은 최근 수정 순', () => {
-    const list = parsePostList({ items: [row, { ...row, id: '8', updated_at: '2026-10-30T00:00:00Z' }] })
-    expect(list?.map((post) => post.id)).toEqual(['8', '7'])
+  it('빈 칸과 모르는 분류·앱 버튼은 기본값으로 읽는다', async () => {
+    expect(await read({ items: [{ id: '7', slug: 'a', status: 'draft', category: 'x', app_cta: 'x' }] })).toEqual([{
+      id: '7', slug: 'a', status: 'draft', title: '', summary: '', body_markdown: '', category: 'practice', app_cta: 'none',
+      cover_image_url: null, published_at: null, created_at: null, updated_at: null,
+    }])
   })
-  it('오류 문구', () => {
-    expect(describeError(404, { detail: 'not found' })).toBe('운영 API에 블로그 경로가 아직 없습니다(서버 배포 전)')
-    expect(describeError(409, { detail: 'slug_taken' })).toContain('이미 쓰고 있는 주소')
+  it('목록은 최근 수정 순', async () => {
+    const list = await read({ items: [row, { ...row, id: '8', updated_at: '2026-10-30T00:00:00Z' }] })
+    expect(list.map((post) => post.id)).toEqual(['8', '7'])
   })
 })
 
 describe('운영 API 호출', () => {
   it('토큰을 서버에서 붙이고 404는 서버 배포 전 안내로 바꾼다', async () => {
-    const request = vi.fn(async () => Response.json({ detail: 'Not Found' }, { status: 404 }))
-    const error = await blogCall('/blog/posts', {}, request as never, 'secret').catch((e) => e)
-    expect(error).toBeInstanceOf(BlogError)
+    const { call } = fakeApi({ detail: 'Not Found' }, { status: 404, token: 'secret' })
+    const error = await readBlogPosts().catch((e: unknown) => e) as AdminApiError
+    expect(error).toBeInstanceOf(AdminApiError)
     expect(error.message).toBe('운영 API에 블로그 경로가 아직 없습니다(서버 배포 전)')
-    expect(error.upstream).toBe(404)
-    const [url, init] = request.mock.calls[0] as unknown as [URL, RequestInit]
-    expect(String(url)).toBe('https://acttub.com/v2/admin/blog/posts')
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer secret')
+    expect(error.status).toBe(404)
+    expect(String(call().url)).toBe('https://acttub.com/v2/admin/blog/posts')
+    expect(call().headers.get('Authorization')).toBe('Bearer secret')
+  })
+  it('주소가 겹치면 바꾸라고 알린다', async () => {
+    await expect(read({ detail: 'slug_taken' }, { status: 409 })).rejects.toThrow('이미 쓰고 있는 주소')
   })
   it('토큰이 없으면 부르지 않는다', async () => {
-    const request = vi.fn()
-    await expect(blogCall('/blog/posts', {}, request as never, '')).rejects.toThrow('서버 인증 설정')
-    expect(request).not.toHaveBeenCalled()
-  })
-})
-
-describe('미리보기 markdown', () => {
-  it('HTML 은 글자 그대로 보이고 위험한 주소는 막는다', () => {
-    const html = renderMarkdown('<script>alert(1)</script>\n[x](javascript:alert(1)) ![](javascript:x) **굵게**')
-    expect(html).not.toContain('<script')
-    expect(html).not.toContain('href="javascript')
-    expect(html).not.toContain('src="javascript')
-    expect(html).toContain('&lt;script&gt;')
-    expect(html).toContain('<strong>굵게</strong>')
-  })
-  it('소제목·목록·이미지를 만든다', () => {
-    const html = renderMarkdown('## 제목\n- a\n- b\n\n![](https://acttub.com/x.png)')
-    expect(html).toContain('<h3>제목</h3>')
-    expect(html).toContain('<ul><li>a</li><li>b</li></ul>')
-    expect(html).toContain('<img src="https://acttub.com/x.png" alt="">')
+    const { api } = fakeApi({}, { token: '' })
+    await expect(readBlogPosts()).rejects.toThrow('서버 인증 설정')
+    expect(api).not.toHaveBeenCalled()
   })
 })

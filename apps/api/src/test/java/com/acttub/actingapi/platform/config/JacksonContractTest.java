@@ -90,7 +90,7 @@ class JacksonContractTest {
     }
 
     @Test
-    @DisplayName("null 필드는 키째 실려 나간다 — @JsonInclude(NON_NULL) 전역 사용 금지 (apps/api/CONTRACT.md §6 #3)")
+    @DisplayName("null 필드는 키째 실려 나간다 — @JsonInclude(NON_NULL) 전역 사용 금지 (apps/api/CONTRACT.md §6-1)")
     void nullFieldsAreEmitted() throws Exception {
         String json = objectMapper.writeValueAsString(new Nullable(null, "x"));
 

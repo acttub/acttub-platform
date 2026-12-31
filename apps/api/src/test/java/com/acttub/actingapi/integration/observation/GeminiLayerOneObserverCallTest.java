@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import com.acttub.actingapi.library.video.VideoRules;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import com.acttub.actingapi.support.RecordingLlmTelemetry;
 import tools.jackson.databind.ObjectMapper;
@@ -21,7 +23,8 @@ class GeminiLayerOneObserverCallTest {
             {"candidates":[{"content":{"role":"model","parts":[{"text":"{\\"chunks\\":[{\\"i\\":0,\\"heard\\":\\"\\",\\"seen\\":\\"정면을 본다\\",\\"reading\\":\\"\\"}],\\"overall\\":\\"담담하다\\"}"}]}}],
              "usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":20}}""";
     private static final String BROKEN = """
-            {"candidates":[{"content":{"role":"model","parts":[{"text":"{\\"chunks\\":[{"}]}}]}""";
+            {"candidates":[{"content":{"role":"model","parts":[{"text":"{\\"chunks\\":[{"}]}}],
+             "usageMetadata":{"promptTokenCount":70,"candidatesTokenCount":5}}""";
 
     private static final class Gateway implements GeminiGateway {
         final List<GenerateContentResponse> responses = new ArrayList<>();
@@ -42,7 +45,11 @@ class GeminiLayerOneObserverCallTest {
     }
 
     private static SpeechAnalyzer words(SpeechAnalysis.Word... words) {
-        return (video, practice, user) -> new SpeechAnalysis("", 0, List.of(), List.of(), List.of(words));
+        return (video, longest, practice, user) -> {
+            assertThat(longest).as("분석이 받는 영상의 길이와 여유 5초")
+                    .isEqualTo(Duration.ofMillis(VideoRules.DURATION_MAX_MS).plusSeconds(5));
+            return new SpeechAnalysis("", 0, List.of(), List.of(), List.of(words));
+        };
     }
 
     @Test
@@ -68,7 +75,22 @@ class GeminiLayerOneObserverCallTest {
                 new ObjectMapper(), new RecordingFailureReporter(), telemetry);
         assertThat(observer.observe(Path.of("v.mp4"), "video/mp4", null, UUID.randomUUID(), null)).isEmpty();
         assertThat(gateway.calls).isEqualTo(2);
-        assertThat(telemetry.calls()).singleElement().satisfies(call -> assertThat(call.errorMessage()).isEqualTo("unparsed_observation"));
+        assertThat(telemetry.calls()).hasSize(2).allSatisfy(call -> assertThat(call.errorMessage()).isEqualTo("unparsed_observation"));
+    }
+
+    /** 다시 부른 값도 비용이다 — 깨진 첫 답의 토큰이 기록에서 사라지지 않는다. */
+    @Test
+    void everyAttemptIsRecordedWithItsOwnTokens() {
+        var gateway = new Gateway();
+        gateway.responses.add(GenerateContentResponse.fromJson(BROKEN));
+        gateway.responses.add(GenerateContentResponse.fromJson(OK));
+        var telemetry = new RecordingLlmTelemetry();
+        var observer = new GeminiLayerOneObserver(words(new SpeechAnalysis.Word("됐어", 1, 2)), gateway, null,
+                new ObjectMapper(), new RecordingFailureReporter(), telemetry);
+
+        assertThat(observer.observe(Path.of("v.mp4"), "video/mp4", "", UUID.randomUUID(), null)).contains("정면을 본다");
+        assertThat(telemetry.calls()).extracting(call -> call.tokens().input()).containsExactly(70, 100);
+        assertThat(telemetry.calls()).extracting(call -> call.errorMessage()).containsExactly("unparsed_observation", null);
     }
 
     @Test

@@ -8,6 +8,7 @@ SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/repo-rules.py"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/repo-rules-test.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset GITHUB_ACTIONS
 failures=0
 
 # check <기대: 통과|찍힐 줄의 앞부분> <설명> <만들 파일...>
@@ -53,6 +54,44 @@ check "CLAUDE.md: 201줄이다" "루트 CLAUDE.md 가 200줄을 넘는다" CLAUD
 check "apps/web/CLAUDE.md: \`next dev\` 가 붙인" "앱 지침에 next dev 덩어리" "apps/web/CLAUDE.md=<!-- BEGIN:nextjs-agent-rules -->"
 check "AGENTS.md: \`next dev\` 가 붙인" "피드백 덩어리도 막는다" "AGENTS.md=<!-- BEGIN:nextjs-agent-feedback -->"
 check 통과 "지침 문서가 아닌 파일은 보지 않는다" "apps/web/README.md=<!-- BEGIN:nextjs-agent-rules -->"
+
+check ".github/workflows/a.yml:1: 바깥 액션을 커밋으로 고정하지 않았다" "태그로 부르는 바깥 액션을 막는다" ".github/workflows/a.yml=      - uses: actions/checkout@v7"
+check ".github/actions/a/action.yml:1: 바깥 액션을" "합성 액션도 본다" ".github/actions/a/action.yml=    - uses: a/b/c@main"
+check ".github/workflows/a.yml:1: 바깥 액션을" "버전 주석이 없으면 막는다" ".github/workflows/a.yml=  uses: a/b@3d3c42e5aac5ba805825da76410c181273ba90b1"
+check 통과 "커밋으로 고정한 액션은 둔다" ".github/workflows/a.yml=- uses: a/b@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
+check 통과 "저장소 안의 액션은 보지 않는다" ".github/workflows/a.yml=- uses: ./.github/actions/a"
+
+# check_migration <기대> <설명> <명령> — V1·V2 를 합친 dev 에서 갈라진 브랜치에서 명령을 돌리고 커밋한 뒤 로컬과 CI 의 기준으로 본다.
+check_migration() {
+  local want="$1" name="$2" repo out code mode
+  repo="$(mktemp -d "$WORK/repo.XXXXXX")"
+  (
+    cd "$repo"
+    git init -q
+    git config user.name t && git config user.email t@example.test
+    mkdir -p apps/api/src/main/resources/db/migration
+    cd apps/api/src/main/resources/db/migration
+    echo one > V1__a.sql; echo two > V2__b.sql
+    git add . && git commit -qm base && git update-ref refs/remotes/origin/dev HEAD
+    eval "$3"
+    git add -A . && git commit -qm change --allow-empty
+  )
+  for mode in 로컬 CI; do
+    code=0
+    if [ "$mode" = CI ]; then out="$(cd "$repo" && GITHUB_ACTIONS=true python3 "$SCRIPT" 2>/dev/null)" || code=$?
+    else out="$(cd "$repo" && python3 "$SCRIPT" 2>/dev/null)" || code=$?; fi
+    if { [ "$want" = 통과 ] && [ "$code" = 0 ]; } || { [ "$want" != 통과 ] && [ "$code" = 1 ] && grep -qF -- "$want" <<< "$out"; }; then
+      printf 'ok    %s (%s)\n' "$name" "$mode"
+    else
+      printf 'FAIL  %s (%s)\n      기대 [%s] 실제 끝 코드 %s, 출력 [%s]\n' "$name" "$mode" "$want" "$code" "$out"
+      failures=$((failures + 1))
+    fi
+  done
+}
+check_migration 통과 "새 번호의 마이그레이션을 더한다" 'echo three > V3__c.sql'
+check_migration "V1__a.sql: 이미 합친 마이그레이션을 지웠다" "되돌리기가 마이그레이션 파일을 지운다" 'rm V1__a.sql'
+check_migration "V2__b.sql: 이미 합친 마이그레이션을 고쳤다" "합친 마이그레이션의 내용을 고친다" 'echo changed > V2__b.sql'
+check_migration "V2__b.sql: 이미 합친 마이그레이션을 지웠다" "합친 마이그레이션의 이름을 바꾼다" 'mv V2__b.sql V3__b.sql'
 
 if [ "$failures" -ne 0 ]; then
   printf '\n✗ %s 경우가 기대와 다르다\n' "$failures" >&2

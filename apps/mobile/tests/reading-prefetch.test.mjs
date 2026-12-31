@@ -14,20 +14,21 @@ import { isSpeechFileName, speechScriptFileName }
 /** 합성을 흉내낸다. 부를 때마다 해소 함수를 남겨 두어 순서를 직접 붙잡는다. */
 function fakeSynth() {
   const calls = [];
-  const synthesize = (text) =>
+  const synthesize = ({ text }) =>
     new Promise((resolve, reject) => {
       calls.push({ text, resolve, reject });
     });
   return { calls, synthesize };
 }
 
-const options = { scriptId: 'script-1', locale: 'ko', preset: 'M1', variant: 'fp32', steps: 8, speed: 1 };
+const options = { variant: 'fp32', steps: 8, speed: 1 };
+const say = (text, more) => ({ text, preset: 'M1', lang: 'ko', lineId: 'l1', part: 0, ...more });
 
 test('한 번에 한 줄씩, 준 순서대로 만든다', async () => {
   const { calls, synthesize } = fakeSynth();
   const queue = createSpeechQueue({ synthesize, ...options });
 
-  queue.prime(['첫 줄', '둘째 줄', '셋째 줄']);
+  queue.prime([say('첫 줄'), say('둘째 줄'), say('셋째 줄')]);
   await Promise.resolve();
 
   // 동시에 여러 줄을 만들면 CPU 를 나눠 전부 느려진다.
@@ -44,14 +45,14 @@ test('이미 만든 줄은 다시 만들지 않는다 — 처음부터·재연�
   const { calls, synthesize } = fakeSynth();
   const queue = createSpeechQueue({ synthesize, ...options });
 
-  queue.prime(['같은 줄']);
+  queue.prime([say('같은 줄')]);
   await Promise.resolve();
   calls[0].resolve('file:///a.wav');
   await queue.settled();
 
-  assert.equal(await queue.take('같은 줄'), 'file:///a.wav');
+  assert.equal(await queue.take(say('같은 줄')), 'file:///a.wav');
 
-  queue.prime(['같은 줄']);
+  queue.prime([say('같은 줄')]);
   await queue.settled();
   assert.equal(calls.length, 1, '두 번째 요청은 합성을 부르지 않는다');
 });
@@ -60,10 +61,10 @@ test('아직 만드는 중인 줄을 달라고 하면 그 줄이 끝날 때까�
   const { calls, synthesize } = fakeSynth();
   const queue = createSpeechQueue({ synthesize, ...options });
 
-  queue.prime(['느린 줄']);
+  queue.prime([say('느린 줄')]);
   await Promise.resolve();
 
-  const waiting = queue.take('느린 줄');
+  const waiting = queue.take(say('느린 줄'));
   calls[0].resolve('file:///slow.wav');
   assert.equal(await waiting, 'file:///slow.wav');
 });
@@ -72,14 +73,14 @@ test('건너뛰거나 처음부터 누르면 남은 순서를 다시 잡는다',
   const { calls, synthesize } = fakeSynth();
   const queue = createSpeechQueue({ synthesize, ...options });
 
-  queue.prime(['A', 'B', 'C']);
+  queue.prime([say('A'), say('B'), say('C')]);
   await Promise.resolve();
   calls[0].resolve('file:///A.wav');
   await queue.settled();
   assert.equal(calls[1].text, 'B');
 
   // 사용자가 C 로 건너뛰었다 — 다음에 만들 것은 C 다.
-  queue.prime(['C', 'D']);
+  queue.prime([say('C'), say('D')]);
   calls[1].resolve('file:///B.wav');
   await queue.settled();
 
@@ -90,7 +91,7 @@ test('화면을 나가면 만들기를 멈추고 더 부르지 않는다', async
   const { calls, synthesize } = fakeSynth();
   const queue = createSpeechQueue({ synthesize, ...options });
 
-  queue.prime(['A', 'B']);
+  queue.prime([say('A'), say('B')]);
   await Promise.resolve();
   queue.cancel();
   calls[0].resolve('file:///A.wav');
@@ -103,7 +104,7 @@ test('합성이 실패해도 큐가 멈추지 않고 다음 줄로 간다', asyn
   const { calls, synthesize } = fakeSynth();
   const queue = createSpeechQueue({ synthesize, ...options });
 
-  queue.prime(['터지는 줄', '멀쩡한 줄']);
+  queue.prime([say('터지는 줄'), say('멀쩡한 줄')]);
   await Promise.resolve();
   calls[0].reject(new Error('합성 실패'));
   await queue.settled();
@@ -116,33 +117,43 @@ test('빈 줄은 만들지 않는다', async () => {
   const { calls, synthesize } = fakeSynth();
   const queue = createSpeechQueue({ synthesize, ...options });
 
-  queue.prime(['', '   ', '진짜 줄']);
+  queue.prime([say(''), say('   '), say('진짜 줄')]);
   await Promise.resolve();
 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].text, '진짜 줄');
 });
 
-test('설정이 다르면 다른 음성이다 — 같은 글이어도 다시 만든다', async () => {
+test('말이 다르면 다른 음성이다 — 같은 글이어도 다시 만든다', async () => {
   const { calls, synthesize } = fakeSynth();
-  const korean = createSpeechQueue({ synthesize, ...options });
-  korean.prime(['Hello']);
+  const queue = createSpeechQueue({ synthesize, ...options });
+  queue.prime([say('Hello')]);
   await Promise.resolve();
   calls[0].resolve('file:///ko.wav');
-  await korean.settled();
+  await queue.settled();
 
-  const english = createSpeechQueue({ synthesize, ...options, locale: 'en' });
-  assert.equal(await english.take('Hello'), null, '다른 말로 만든 것은 쓰지 않는다');
+  assert.equal(await queue.take(say('Hello', { lang: 'en' })), null, '다른 말로 만든 것은 쓰지 않는다');
+});
+
+test('다른 줄이어도 글과 목소리와 말이 같으면 한 번만 만든다', async () => {
+  const { calls, synthesize } = fakeSynth();
+  const queue = createSpeechQueue({ synthesize, ...options });
+  queue.prime([say('네.', { lineId: 'l1' }), say('네.', { lineId: 'l7' })]);
+  await Promise.resolve();
+  calls[0].resolve('file:///yes.wav');
+  await queue.settled();
+  assert.equal(await queue.take(say('네.', { lineId: 'l7' })), 'file:///yes.wav');
+  assert.equal(calls.length, 1);
 });
 
 test('같은 대사도 배역 목소리별로 만들고 순서대로 재생할 파일을 돌려준다', async () => {
   const calls = [];
-  const queue = createSpeechQueue({ ...options, synthesize: async (text, key, preset) => {
+  const queue = createSpeechQueue({ ...options, synthesize: async ({ text, preset }, key) => {
     calls.push({ text, key, preset });
     return `file:///${preset}.wav`;
   } });
-  const man = { text: '가지 마', preset: 'M1' };
-  const woman = { text: '가지 마', preset: 'F2' };
+  const man = say('가지 마');
+  const woman = say('가지 마', { preset: 'F2' });
   queue.prime([man, woman]);
   await queue.settled();
   await queue.settled();
@@ -176,14 +187,14 @@ test('대본이 다르면 파일 이름도 다르다 — 대본을 지울 때 �
 test('make 는 큐가 아직 손대지 않았거나 실패한 줄을 지금 만들고, 만들어 둔 줄은 다시 만들지 않는다(SOMA-912)', async () => {
   const { calls, synthesize } = fakeSynth();
   const queue = createSpeechQueue({ synthesize, ...options });
-  assert.equal(await queue.take('건너뛴 줄'), null);
-  const made = queue.make('건너뛴 줄');
+  assert.equal(await queue.take(say('건너뛴 줄')), null);
+  const made = queue.make(say('건너뛴 줄'));
   assert.equal(calls.length, 1);
   calls[0].resolve('file:///skip.wav');
   assert.equal(await made, 'file:///skip.wav');
-  assert.equal(await queue.make('건너뛴 줄'), 'file:///skip.wav');
+  assert.equal(await queue.make(say('건너뛴 줄')), 'file:///skip.wav');
   assert.equal(calls.length, 1);
-  const failed = queue.make('실패할 줄');
+  const failed = queue.make(say('실패할 줄'));
   calls[1].reject(new Error('x'));
   assert.equal(await failed, null);
 });
@@ -192,16 +203,16 @@ test('틀지 못해 지운 저장본은 잊는다 — 같은 대사가 다시 �
   const { calls, synthesize } = fakeSynth();
   const queue = createSpeechQueue({ synthesize, ...options });
 
-  queue.prime(['네.']);
+  queue.prime([say('네.')]);
   await Promise.resolve();
   calls[0].resolve('file:///broken.wav');
   await queue.settled();
-  assert.equal(await queue.take('네.'), 'file:///broken.wav');
+  assert.equal(await queue.take(say('네.')), 'file:///broken.wav');
 
   queue.forget('file:///broken.wav');
-  assert.equal(await queue.take('네.'), null, '지운 파일은 다시 주지 않는다');
+  assert.equal(await queue.take(say('네.')), null, '지운 파일은 다시 주지 않는다');
 
-  const remade = queue.make('네.');
+  const remade = queue.make(say('네.'));
   await Promise.resolve();
   assert.equal(calls.length, 2, '다시 만든다');
   calls[1].resolve('file:///fresh.wav');

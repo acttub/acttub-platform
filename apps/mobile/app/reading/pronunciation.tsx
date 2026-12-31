@@ -1,16 +1,17 @@
 import Feather from '@expo/vector-icons/Feather';
-import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 
 import { MASCOT, MASCOT_SIZE } from '@/components/ui/mascot';
+import { useAppDialog } from '@/components/app-dialog';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { refreshRecordings, useRecordingPlayer } from '@/hooks/use-recording-player';
 import { api } from '@/lib/api';
-import { disposeAudioPlayer } from '@/lib/audio-dispose';
+import { errorCode } from '@/lib/api-request';
 import { translate as t } from '@/lib/i18n';
 import {
   detailedMarks,
@@ -25,16 +26,17 @@ import {
   type PronunciationState,
 } from '@/lib/reading/pronunciation-report';
 import { latestRecordings } from '@/lib/reading/recording-plan';
-import { isPlaybackExpired } from '@/lib/reading/session-cards';
-import { fetchSession, getCurrent } from '@/lib/reading/store';
+import { getCurrent } from '@/lib/reading/store';
 import type { SessionRecording } from '@/lib/reading/types';
 
 /**
  * 채점이 끝날 때까지 다시 묻는 간격과 기다리는 시간. 긴 리딩은 채점이 9분 가까이 걸린다(11/25 운영) — 서버는 만드는 중이면 답을
- * 최대 10초 붙잡고(SOMA-1169) 오래 걸린 보고서가 다 되면 알림을 보낸다. 15분을 넘기면 묻기를 멈추고 「다시 확인」을 보인다.
+ * 최대 10초 붙잡고(SOMA-1169) 오래 걸린 보고서가 다 되면 알림을 보낸다. 화면이 보이는 시간으로 15분을 넘기면 묻기를 멈추고
+ * 「다시 확인」을 보인다. 잠깐 끊긴 것은 다시 묻고, 이어서 세 번 실패해야 실패로 본다.
  */
 const POLL_MS = 4_000;
 const POLL_BUDGET_MS = 15 * 60_000;
+const POLL_FAILURES_MAX = 3;
 /** 어절만 들을 때 앞뒤로 더 트는 여유(10/22 시안 — 150ms). */
 const PAD_MS = 150;
 
@@ -46,14 +48,11 @@ const PAD_MS = 150;
 export default function PronunciationReportScreen() {
   const { sessionId } = useLocalSearchParams<{ sessionId?: string }>();
   const [state, setState] = useState<PronunciationState | null>(null);
-  const [failed, setFailed] = useState(false);
-  /** 기다리는 시간을 다 써서 묻기를 멈췄다 — 실패가 아니라 아직 만드는 중. */
-  const [stalled, setStalled] = useState(false);
-  /** 서버가 이 사람에게 아직 보고서를 열지 않았다(404 pronunciation_not_available) — 실패가 아니라 준비 중. */
-  const [notReady, setNotReady] = useState(false);
+  // stalled 는 화면을 보며 15분을 다 쓴 경우, notReady 는 서버가 아직 이 사람에게 보고서를 열지 않은 경우다.
+  const [paused, setPaused] = useState<'failed' | 'stalled' | 'notReady' | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [recordings, setRecordings] = useState<SessionRecording[]>([]);
-  const [playing, setPlaying] = useState<string | null>(null);
+  const { alert, dialog } = useAppDialog();
   /** 「상세 보고서」를 펼친 줄. 팝업 없이 줄 밑에 펼친다(10/24 팝업 규칙). */
   const [openLines, setOpenLines] = useState<ReadonlySet<number>>(new Set());
   const toggleLine = (lineNo: number) =>
@@ -63,101 +62,90 @@ export default function PronunciationReportScreen() {
       else next.add(lineNo);
       return next;
     });
-  const playerRef = useRef<AudioPlayer | null>(null);
-  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mounted = useRef(true);
+  /** 이번 묻기에서 화면이 보인 시간과 이어서 실패한 수. [다시 확인]·[다시 시도]가 처음부터 센다. */
+  const polled = useRef({ ms: 0, failures: 0 });
   const script = getCurrent();
   const latest = useMemo(() => latestRecordings(recordings), [recordings]);
 
-  const loadRecordings = useCallback(async (): Promise<SessionRecording[]> => {
-    if (!sessionId) return [];
-    const detail = await fetchSession(sessionId).catch(() => null);
-    if (detail && mounted.current) setRecordings(detail.recordings);
-    return detail?.recordings ?? [];
-  }, [sessionId]);
+  const loadRecordings = useCallback(
+    () => refreshRecordings(sessionId, (detail) => setRecordings(detail.recordings)),
+    [sessionId],
+  );
 
   useEffect(() => {
-    mounted.current = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const started = Date.now();
-    const poll = async () => {
-      if (!sessionId) return;
-      try {
-        const next = await api.getPronunciationReport(sessionId);
-        if (!mounted.current) return;
-        setState(next);
-        if (pronunciationSettled(next.status)) return;
-        if (Date.now() - started < POLL_BUDGET_MS) timer = setTimeout(() => void poll(), POLL_MS);
-        else setStalled(true);
-      } catch (e) {
-        if (!mounted.current) return;
-        if ((e as { code?: unknown } | null)?.code === 'pronunciation_not_available') setNotReady(true);
-        else setFailed(true);
-      }
-    };
-    void poll();
     void loadRecordings();
-    return () => {
-      mounted.current = false;
-      if (timer) clearTimeout(timer);
-      if (stopTimer.current) clearTimeout(stopTimer.current);
-      disposeAudioPlayer(playerRef.current);
-      playerRef.current = null;
-    };
-  }, [sessionId, loadRecordings, attempt]);
+  }, [loadRecordings, attempt]);
 
-  /** 보고서 줄 번호(대본 순서, 1부터)로 그 줄 id 를 찾는다. 글이 다르면 같은 글의 줄을 찾는다. */
+  // 화면이 보이는 동안만 묻는다 — 다른 화면에 가렸거나 앱이 배경이면 멈추고, 돌아오면 바로 한 번 묻는다.
+  const settled = !!state && pronunciationSettled(state.status);
+  useFocusEffect(
+    useCallback(() => {
+      if (!sessionId || settled || paused) return;
+      let hide: (() => void) | null = null;
+      const begin = () => {
+        let shown = true;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const from = Date.now();
+        const spent = polled.current.ms;
+        const poll = async () => {
+          try {
+            const next = await api.getPronunciationReport(sessionId);
+            if (!shown) return;
+            polled.current.failures = 0;
+            setState(next);
+            if (pronunciationSettled(next.status)) return;
+          } catch (e) {
+            if (!shown) return;
+            if (errorCode(e) === 'pronunciation_not_available') return setPaused('notReady');
+            polled.current.failures += 1;
+            if (polled.current.failures >= POLL_FAILURES_MAX) return setPaused('failed');
+          }
+          if (spent + Date.now() - from < POLL_BUDGET_MS) timer = setTimeout(() => void poll(), POLL_MS);
+          else setPaused('stalled');
+        };
+        void poll();
+        hide = () => {
+          shown = false;
+          hide = null;
+          polled.current.ms = spent + Date.now() - from;
+          if (timer) clearTimeout(timer);
+        };
+      };
+      if (AppState.currentState !== 'background') begin();
+      const sub = AppState.addEventListener('change', (next) => {
+        if (next === 'background') hide?.();
+        else if (next === 'active' && !hide) begin();
+      });
+      return () => {
+        sub.remove();
+        hide?.();
+      };
+    }, [sessionId, settled, paused]),
+  );
+
+  /** 보고서 줄의 대본 줄 id. 2026-12-25 이전 보고서에는 없어 열려 있는 대본에서 줄 번호와 글로 찾는다. */
   const lineIdOf = (line: PronunciationLine): string | null => {
+    if (line.line_id) return line.line_id;
     if (!script) return null;
     const at = line.lineNo - 1;
-    if (script.lines[at]?.text === line.text) return script.lineIds[at] ?? null;
-    const found = script.lines.findIndex((l) => l.text === line.text);
+    const found = script.lines[at]?.text === line.text ? at : script.lines.findIndex((l) => l.text === line.text);
     return found >= 0 ? script.lineIds[found] ?? null : null;
   };
 
-  const stop = () => {
-    if (stopTimer.current) clearTimeout(stopTimer.current);
-    stopTimer.current = null;
-    disposeAudioPlayer(playerRef.current);
-    playerRef.current = null;
-    setPlaying(null);
-  };
-
-  const play = async (key: string, lineId: string, mark?: PronunciationMark) => {
-    if (playing === key) {
-      stop();
-      return;
-    }
-    let rec = latest.get(lineId) ?? null;
-    if (rec && isPlaybackExpired(rec)) rec = latestRecordings(await loadRecordings()).get(lineId) ?? null;
-    if (!rec?.playback_url || !mounted.current) return;
-    stop();
-    const player = createAudioPlayer({ uri: rec.playback_url });
-    playerRef.current = player;
-    player.addListener('playbackStatusUpdate', (status) => {
-      if (status.didJustFinish && playerRef.current === player && mounted.current) setPlaying(null);
-    });
-    if (mark?.startMs != null && mark.endMs != null) {
-      const from = Math.max(0, mark.startMs - PAD_MS);
-      await player.seekTo(from / 1000);
-      stopTimer.current = setTimeout(() => {
-        if (playerRef.current === player) stop();
-      }, mark.endMs + PAD_MS - from);
-    }
-    player.play();
-    setPlaying(key);
-  };
-
-  if (notReady) {
+  const { playingKey, toggle } = useRecordingPlayer({
+    refresh: loadRecordings,
+    onFailed: () => void alert({ title: t('pronReport.playLine'), message: t('reading.playbackFailed') }),
+  });
+  if (paused === 'notReady') {
     return <StatusScreen kind="empty" mascot={MASCOT.reading} title={t('pronReport.notReady')} />;
   }
   const retry = () => {
-    setFailed(false);
-    setStalled(false);
+    setPaused(null);
     setState(null);
+    polled.current = { ms: 0, failures: 0 };
     setAttempt((n) => n + 1);
   };
-  if (failed || !sessionId || (state && pronunciationSettled(state.status) && state.status !== 'skipped' && !(state.status === 'done' && state.report))) {
+  if (paused === 'failed' || !sessionId || state?.status === 'failed' || (state?.status === 'done' && !state.report)) {
     return (
       <StatusScreen
         title={t('pronReport.failedTitle')}
@@ -166,7 +154,7 @@ export default function PronunciationReportScreen() {
       />
     );
   }
-  if (stalled && (!state || !pronunciationSettled(state.status))) {
+  if (paused === 'stalled' && !settled) {
     return (
       <StatusScreen
         kind="empty"
@@ -177,7 +165,7 @@ export default function PronunciationReportScreen() {
       />
     );
   }
-  if (!state || !pronunciationSettled(state.status)) {
+  if (!settled) {
     return (
       <View style={styles.waiting}>
         <Image source={MASCOT.reading} style={MASCOT_SIZE.xl} contentFit="contain" cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
@@ -190,124 +178,122 @@ export default function PronunciationReportScreen() {
     return <StatusScreen kind="empty" mascot={MASCOT.reading} title={t('pronReport.skippedTitle')} body={t('pronReport.skipped')} />;
   }
 
+  const detailItem = (title: string, value: ReactNode) => (
+    <View style={styles.detailItem}>
+      <Text style={styles.detailKey}>{title}</Text>
+      <Text style={styles.detailValue}>{value}</Text>
+    </View>
+  );
+
   const report = state.report;
   const lines = report.lines ?? [];
   const markedCount = markedLineCount(report);
   const misheard = misheardRows(report);
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>{markedCount > 0 ? t('pronReport.titleSome', { count: markedCount }) : t('pronReport.titleNone')}</Text>
-      <Text style={styles.sub}>{t('pronReport.sub')}</Text>
-      {report.habit && (
-        <View style={styles.habit}>
-          <Text style={styles.habitKind}>{t('pronReport.habitKind')}</Text>
-          <Text style={styles.habitText}>{report.habit.label}</Text>
-        </View>
-      )}
-
-      {lines.map((line) => {
-        const lineId = lineIdOf(line);
-        const hasAudio = !!lineId && !!latest.get(lineId)?.playback_url;
-        const lineKey = `line-${line.lineNo}`;
-        const details = detailedMarks(line);
-        const score = lineScore(line);
-        const open = openLines.has(line.lineNo);
-        return (
-          <View key={line.lineNo} style={styles.line}>
-            <Text style={styles.lineText}>
-              {markSegments(line.text, line.marks).map((seg, i) => (
-                <Text key={i} style={seg.marked ? styles.marked : undefined}>
-                  {seg.text}
-                </Text>
-              ))}
-            </Text>
-            {score && <Text style={styles.lineScore}>{t('pronReport.lineScore', score)}</Text>}
-            {(hasAudio || details.length > 0) && (
-              <View style={styles.actions}>
-                {/* 상세 분석이 있는 어절은 단어 듣기를 펼친 칸 안에 둔다(11/1 사용자). 분석이 없는 어절만 여기 남긴다. */}
-                {hasAudio && line.marks.filter((mark) => !mark.detail).map((mark) => {
-                  const key = `${lineKey}-${mark.index}`;
-                  return (
-                    <Pressable key={key} onPress={() => void play(key, lineId!, mark)} hitSlop={8} accessibilityRole="button" style={styles.chip}>
-                      <Feather name={playing === key ? 'square' : 'play'} size={14} color={palette.amber} />
-                      <Text style={styles.chipMarked}>{t('pronReport.playWord', { word: mark.word })}</Text>
-                    </Pressable>
-                  );
-                })}
-                {hasAudio && (
-                  <Pressable onPress={() => void play(lineKey, lineId!)} hitSlop={6} accessibilityRole="button" style={styles.chip}>
-                    <Feather name={playing === lineKey ? 'square' : 'play'} size={14} color={palette.blueDeep} />
-                    <Text style={styles.chipText}>{t('pronReport.playLine')}</Text>
-                  </Pressable>
-                )}
-                {details.length > 0 && (
-                  <Pressable
-                    onPress={() => toggleLine(line.lineNo)}
-                    hitSlop={6}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: open }}
-                    style={[styles.chip, styles.chipDetail]}
-                  >
-                    <Text style={styles.chipMarked}>{t('pronReport.detail')}</Text>
-                    <Feather name={open ? 'chevron-up' : 'chevron-down'} size={14} color={palette.amber} />
-                  </Pressable>
-                )}
-              </View>
-            )}
-            {open &&
-              details.map((mark) => (
-                <View key={`detail-${mark.index}`} style={styles.detail}>
-                  <View style={styles.detailTop}>
-                    <Text style={[styles.detailHeard, styles.detailHeardText]}>
-                      <Text style={styles.detailWord}>{mark.word} → </Text>
-                      {mark.detail.heard}
-                    </Text>
-                    {hasAudio && (
-                      <Pressable
-                        onPress={() => void play(`${lineKey}-${mark.index}`, lineId!, mark)}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        style={[styles.chip, styles.chipInCard]}
-                      >
-                        <Feather name={playing === `${lineKey}-${mark.index}` ? 'square' : 'play'} size={14} color={palette.amber} />
-                        <Text style={styles.chipMarked}>{t('pronReport.playWord', { word: mark.word })}</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                  <View style={styles.detailItem}>
-                    <Text style={styles.detailKey}>{t('pronReport.detailScore')}</Text>
-                    <Text style={styles.detailValue}>{t('pronReport.detailScoreValue', { score: markScore(mark.lpr) })}</Text>
-                  </View>
-                  <View style={styles.detailItem}>
-                    <Text style={styles.detailKey}>{t('pronReport.detailWhere')}</Text>
-                    <Text style={styles.detailValue}>
-                      {mark.detail.where} · {mark.detail.kind}
-                    </Text>
-                  </View>
-                  <View style={styles.detailItem}>
-                    <Text style={styles.detailKey}>{t('pronReport.detailDiff')}</Text>
-                    <Text style={styles.detailValue}>{mark.detail.diff}</Text>
-                  </View>
-                  <View style={styles.detailItem}>
-                    <Text style={styles.detailKey}>{t('pronReport.detailPractice')}</Text>
-                    <Text style={styles.detailValue}>{mark.detail.practice}</Text>
-                  </View>
-                </View>
-              ))}
+    <>
+      <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+        <Text style={styles.title}>{markedCount > 0 ? t('pronReport.titleSome', { count: markedCount }) : t('pronReport.titleNone')}</Text>
+        <Text style={styles.sub}>{t('pronReport.sub')}</Text>
+        {report.habit && (
+          <View style={styles.habit}>
+            <Text style={styles.habitKind}>{t('pronReport.habitKind')}</Text>
+            <Text style={styles.habitText}>{report.habit.label}</Text>
           </View>
-        );
-      })}
+        )}
 
-      {misheard.length > 0 && (
-        <View style={styles.misheard}>
-          <Text style={styles.sectionTitle}>{t('pronReport.misheardTitle')}</Text>
-          {misheard.map((m, i) => (
-            <Text key={i} style={styles.misheardRow}>{t('pronReport.misheardRow', { word: m.word, heard: m.heard })}</Text>
-          ))}
-        </View>
-      )}
-      <Text style={styles.note}>{t('pronReport.note')}</Text>
-    </ScrollView>
+        {lines.map((line) => {
+          const lineId = lineIdOf(line);
+          const rec = lineId ? latest.get(lineId) : undefined;
+          const hasAudio = !!rec?.playback_url;
+          const details = detailedMarks(line);
+          const score = lineScore(line);
+          const open = openLines.has(line.lineNo);
+          const listenChip = (mark?: PronunciationMark) => {
+            if (!rec) return null;
+            const key = `line-${line.lineNo}${mark ? '-' + mark.index : ''}`;
+            const listen = () => {
+              // 어절은 앞뒤로 여유를 두고, 시각이 없으면 줄 전체를 튼다.
+              const range = mark?.startMs != null && mark.endMs != null
+                ? { fromMs: Math.max(0, mark.startMs - PAD_MS), toMs: mark.endMs + PAD_MS }
+                : undefined;
+              toggle(key, rec, { range });
+            };
+            return (
+              <Pressable
+                key={key}
+                onPress={listen}
+                hitSlop={mark ? 8 : 6}
+                accessibilityRole="button"
+                style={mark?.detail ? [styles.chip, styles.chipInCard] : styles.chip}
+              >
+                <Feather name={playingKey === key ? 'square' : 'play'} size={14} color={mark ? palette.amber : palette.blueDeep} />
+                <Text style={mark ? styles.chipMarked : styles.chipText}>
+                  {mark ? t('pronReport.playWord', { word: mark.word }) : t('pronReport.playLine')}
+                </Text>
+              </Pressable>
+            );
+          };
+          return (
+            <View key={line.lineNo} style={styles.line}>
+              <Text style={styles.lineText}>
+                {markSegments(line.text, line.marks).map((seg, i) => (
+                  <Text key={i} style={seg.marked ? styles.marked : undefined}>
+                    {seg.text}
+                  </Text>
+                ))}
+              </Text>
+              {score && <Text style={styles.lineScore}>{t('pronReport.lineScore', score)}</Text>}
+              {(hasAudio || details.length > 0) && (
+                <View style={styles.actions}>
+                  {/* 상세 분석이 있는 어절은 단어 듣기를 펼친 칸 안에 둔다(11/1 사용자). 분석이 없는 어절만 여기 남긴다. */}
+                  {hasAudio && line.marks.filter((mark) => !mark.detail).map(listenChip)}
+                  {hasAudio && listenChip()}
+                  {details.length > 0 && (
+                    <Pressable
+                      onPress={() => toggleLine(line.lineNo)}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: open }}
+                      style={[styles.chip, styles.chipDetail]}
+                    >
+                      <Text style={styles.chipMarked}>{t('pronReport.detail')}</Text>
+                      <Feather name={open ? 'chevron-up' : 'chevron-down'} size={14} color={palette.amber} />
+                    </Pressable>
+                  )}
+                </View>
+              )}
+              {open &&
+                details.map((mark) => (
+                  <View key={`detail-${mark.index}`} style={styles.detail}>
+                    <View style={styles.detailTop}>
+                      <Text style={[styles.detailHeard, styles.detailHeardText]}>
+                        <Text style={styles.detailWord}>{mark.word} → </Text>
+                        {mark.detail.heard}
+                      </Text>
+                      {hasAudio && listenChip(mark)}
+                    </View>
+                    {detailItem(t('pronReport.detailScore'), t('pronReport.detailScoreValue', { score: markScore(mark.lpr) }))}
+                    {detailItem(t('pronReport.detailWhere'), <>{mark.detail.where} · {mark.detail.kind}</>)}
+                    {detailItem(t('pronReport.detailDiff'), mark.detail.diff)}
+                    {detailItem(t('pronReport.detailPractice'), mark.detail.practice)}
+                  </View>
+                ))}
+            </View>
+          );
+        })}
+
+        {misheard.length > 0 && (
+          <View style={styles.misheard}>
+            <Text style={styles.sectionTitle}>{t('pronReport.misheardTitle')}</Text>
+            {misheard.map((m, i) => (
+              <Text key={i} style={styles.misheardRow}>{t('pronReport.misheardRow', { word: m.word, heard: m.heard })}</Text>
+            ))}
+          </View>
+        )}
+        <Text style={styles.note}>{t('pronReport.note')}</Text>
+      </ScrollView>
+      {dialog}
+    </>
   );
 }
 

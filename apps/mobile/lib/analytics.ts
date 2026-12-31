@@ -14,38 +14,35 @@
  * 네이티브 모듈이 없거나 초기화 실패한 환경(Expo Go·웹)은 아래 try 가드로 조용히 no-op이 된다.
  */
 import { isProductionApiUrl } from './api-env.ts';
+import { optionalSdk } from './optional-sdk.ts';
 import { postHog } from './posthog.ts';
 
-let resolved = false;
-let instance: unknown = null;
-let mod: any = null;
-
-function getAnalytics(): unknown {
-  if (resolved) return instance;
-  resolved = true;
-  // 운영 API를 보는 빌드에서만 이벤트를 보낸다(lib/api-env.ts).
-  if (!isProductionApiUrl(process.env.EXPO_PUBLIC_API_URL)) return instance;
-  try {
-    mod = require('@react-native-firebase/analytics');
-    const factory = mod.getAnalytics ?? mod.default;
-    instance = factory();
-  } catch {
-    // 네이티브 모듈 없음 또는 Firebase 미초기화 — 이후 호출은 전부 no-op
-    instance = null;
-    mod = null;
-  }
-  return instance;
-}
-
+type Firebase = typeof import('@react-native-firebase/analytics');
+type Analytics = { sdk: Firebase; instance: ReturnType<Firebase['getAnalytics']> };
 type EventParams = Record<string, string | number | boolean>;
+
+// undefined는 첫 호출 전, null은 운영 빌드가 아니거나 이미 초기화가 실패한 경우다.
+let analytics: Analytics | null | undefined;
+function getAnalytics() {
+  if (analytics !== undefined) return analytics;
+  analytics = null;
+  if (!isProductionApiUrl(process.env.EXPO_PUBLIC_API_URL)) return null;
+  analytics = optionalSdk(() => {
+    // 예전 모듈은 getAnalytics 대신 default로 팩토리를 내보냈다.
+    const sdk = require('@react-native-firebase/analytics') as Firebase & { default?: Firebase['getAnalytics'] };
+    const factory = sdk.getAnalytics ?? sdk.default;
+    const instance = factory();
+    return instance ? { sdk, instance } : null;
+  });
+  return analytics;
+}
 
 async function logFirebaseEvent(name: string, params?: EventParams): Promise<void> {
   try {
-    const a = getAnalytics();
-    if (!a || !mod) return;
-    await mod.logEvent(a, name, params);
+    const client = getAnalytics();
+    if (client) await client.sdk.logEvent(client.instance, name, params);
   } catch {
-    // 무시
+    // 계측 실패는 앱 흐름을 막지 않는다.
   }
 }
 
@@ -75,10 +72,10 @@ export function logScreenView(screenName: string): void {
  */
 export async function setAnalyticsUserId(userId: string | null): Promise<void> {
   postHog.setUser(userId);
-  const a = getAnalytics();
-  if (!a || !mod) return;
+  const client = getAnalytics();
+  if (!client) return;
   try {
-    await mod.setUserId(a, userId);
+    await client.sdk.setUserId(client.instance, userId);
   } catch {
     // 무시
   }

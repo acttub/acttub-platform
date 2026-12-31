@@ -65,13 +65,13 @@ function detail(overrides: Partial<ChallengeDetail> = {}): ChallengeDetail {
 
 const top = entryCard({
   id: 'e1',
-  author: { name: '윤서', user_id: 'u1' },
+  author: { name: '윤서', user_id: 'u1', photo_url: null },
   caption: '첫 테이크',
   like_count: 5,
   rank: 1,
   published_at: '2020-01-02T00:00:00Z',
 });
-const second = entryCard({ id: 'e2', author: { name: '민재', user_id: 'u2' }, like_count: 0, rank: 2, is_new: true, published_at: null });
+const second = entryCard({ id: 'e2', author: { name: '민재', user_id: 'u2', photo_url: null }, like_count: 0, rank: 2, is_new: true, published_at: null });
 
 function entries(list: EntryCard[], next_cursor: string | null = null) {
   return { entries: list, next_cursor, ranking_state: null };
@@ -224,7 +224,7 @@ test('id 없이 열면 아무것도 읽지 않는다', async () => {
 });
 
 describe('참여작 더 보기', () => {
-  const third = entryCard({ id: 'e3', author: { name: '하린', user_id: 'u3' }, rank: 3 });
+  const third = entryCard({ id: 'e3', author: { name: '하린', user_id: 'u3', photo_url: null }, rank: 3 });
 
   test('다음 묶음을 이어 붙이고 더 없으면 버튼을 거둔다', async () => {
     listEntries.mockResolvedValueOnce(entries([top], 'cur-2')).mockResolvedValueOnce(entries([third]));

@@ -69,9 +69,9 @@ test('운영 설정은 환경변수로 받은 토큰을 정리해서 주입한�
   assert.equal(airbridgePlugin(result)[1].appToken, 'test-only-airbridge-token');
 });
 
-test('기존 Meta·Firebase·ATT 플러그인과 앱 식별자는 유지한다', () => {
+test('운영 빌드는 기존 Meta·Firebase·ATT 플러그인과 앱 식별자를 유지한다', () => {
   const base = baseConfig();
-  const result = evaluate({}, base);
+  const result = evaluate({ EXPO_PUBLIC_API_URL: 'https://acttub.com', AIRBRIDGE_ENVIRONMENT: 'production', AIRBRIDGE_APP_TOKEN: 'test' }, base);
   assert.deepEqual(result.plugins.slice(0, base.plugins.length), base.plugins);
   assert.equal(result.ios.bundleIdentifier, base.ios.bundleIdentifier);
   assert.equal(result.android.package, base.android.package);

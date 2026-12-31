@@ -4,7 +4,7 @@
  * 화면은 그 어절 표시대로 원문을 노랗게 칠하고 아래에 말한 것을 보인다(components/diff-text).
  */
 import { errorCode } from '../api-request.ts';
-import { isPermanentSaveError } from './progress-queue.ts';
+import { isPermanentFailure } from '../stored-queue.ts';
 import type { DifferentLine, ProgressBody, ProgressResponse, ScriptLine, SessionDetail } from './types.ts';
 
 /**
@@ -26,13 +26,15 @@ export function reportCompletion(
     if (!body.complete) return send(body);
     try {
       const saved = await send(body);
+      // 서버가 더 큰 순번을 알아 이 저장을 무시했다 — 큐가 번호를 올려 다시 보내므로 그 답을 기다린다.
+      if (saved.progress_seq > body.progress_seq) return saved;
       deps.onView({ kind: 'ready', lines: saved.different_lines });
       return saved;
     } catch (error) {
       if (errorCode(error) === 'session_closed') {
         void deps.fetchDetail().then((detail) => deps.onView(detail ? { kind: 'ready', lines: detail.different_lines } : { kind: 'later' }));
       } else {
-        deps.onView({ kind: isPermanentSaveError(error) ? 'hidden' : 'later' });
+        deps.onView({ kind: isPermanentFailure(error) ? 'hidden' : 'later' });
       }
       throw error;
     }
@@ -61,19 +63,12 @@ export function flowRows(input: {
   return rows;
 }
 
-/** 읽은 대사 — 구간 안 대사 줄 수(모든 배역). 부분 구간을 대본 전체 완료로 말하지 않는다. */
-export function readDialogueCount(lines: ScriptLine[], startIndex: number, endIndex: number): number {
-  let n = 0;
-  for (let i = Math.max(0, startIndex); i <= endIndex && i < lines.length; i++) if (lines[i].type === 'dialogue') n += 1;
-  return n;
-}
-
-/** 읽은 내 대사 — 구간 안 내 배역 대사 줄 수. 「그만하기」로 끝낸 회차를 연습으로 칠지 이것으로 본다(10/29). */
-export function readMyDialogueCount(lines: ScriptLine[], startIndex: number, endIndex: number, myRoles: readonly string[]): number {
+/** 구간 안에서 읽은 대사 줄 수. 그만한 회차는 내 배역을 읽었을 때만 세고, 전체 듣기는 모든 배역을 센다. */
+export function readDialogueCount(lines: ScriptLine[], startIndex: number, endIndex: number, myRoles?: readonly string[]): number {
   let n = 0;
   for (let i = Math.max(0, startIndex); i <= endIndex && i < lines.length; i++) {
     const line = lines[i];
-    if (line.type === 'dialogue' && myRoles.includes(line.role)) n += 1;
+    if (line.type === 'dialogue' && (!myRoles || myRoles.includes(line.role))) n += 1;
   }
   return n;
 }

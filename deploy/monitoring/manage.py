@@ -175,7 +175,11 @@ def render(args, release: Path) -> None:
                         ("node", "node:9100"), ("smartctl", "smartctl:9633"), ("prometheus", "localhost:9090")]:
         labels = {"environment": "shared"} if job in ("node", "smartctl", "prometheus") else {}
         jobs.append({"job_name": job, "static_configs": [{"targets": [target], "labels": labels}]})
-    write_json(release / "prometheus/prometheus.json", {"global": {"scrape_interval": "30s", "scrape_timeout": "10s"}, "scrape_configs": jobs})
+    # A target that returns more than this is recorded as down instead of filling the shared Prometheus. The API's worst case is
+    # about 50,000 samples (every route x status x latency bucket); the limits are twice that.
+    write_json(release / "prometheus/prometheus.json", {
+        "global": {"scrape_interval": "30s", "scrape_timeout": "10s", "body_size_limit": "32MB", "sample_limit": 100000},
+        "scrape_configs": jobs})
     write_json(release / "db/config.json", db_config)
     write_json(release / "backup/config.json", backup_config)
     print("Rendered monitoring release " + release.name + " (credentials withheld)")
@@ -334,6 +338,13 @@ def apply(args, release: Path) -> None:
     # Orphan removal stops alloy when "logs" is removed or an older release is rolled back.
     run(compose(release, "up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "120", *services),
         "monitoring apply", timeout=180)
+    # up --wait sometimes returns 0 while a service is still starting (SOMA-1397); same check as deploy/home/lib.sh up_wait.
+    states = {}
+    for line in run(compose(release, "ps", "-a", "--format", "{{.Service}} {{.State}} {{.Health}}"), "monitoring health").splitlines():
+        name, *state = line.split()
+        states[name] = state
+    waiting = sorted(name for name in services or model["services"] if states.get(name) not in (["running"], ["running", "healthy"]))
+    require(not waiting, "not healthy after apply: " + ", ".join(waiting))
     if current.exists() and current.read_text().strip() != release.name:
         pointer(args.state_dir, "previous", current.read_text().strip())
     pointer(args.state_dir, "current", release.name)

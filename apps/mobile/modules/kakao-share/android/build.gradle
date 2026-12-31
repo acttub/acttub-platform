@@ -8,7 +8,7 @@ version = '1.0.0'
 
 // 카카오 로그인(@react-native-seoul/kakao-login)과 같은 카카오 SDK 판을 쓴다. 판이 갈리면 v2-common 이 한쪽으로 올라가
 // 다른 쪽이 깨질 수 있다. 저장소(devrepo.kakao.com)는 app.json 의 expo-build-properties extraMavenRepos 가 넣는다.
-def kakaoSdkVersion = rootProject.ext.has('kakaoSdkVersion') ? rootProject.ext.get('kakaoSdkVersion') : '2.24.0'
+def kakaoSdkVersion = rootProject.ext.has('kakaoSdkVersion') ? rootProject.ext.get('kakaoSdkVersion') : '2.25.1'
 
 android {
   namespace "com.acttub.kakaoshare"
