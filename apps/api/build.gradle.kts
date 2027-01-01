@@ -127,6 +127,9 @@ tasks.withType<Test>().configureEach {
     // 비공개 저장소의 CI 러너는 2코어·8GB 라 3g fork 둘과 DB 둘이 들어가지 않는다. 그래서 ci.yml 은 -PtestForks=1 로 부른다.
     maxParallelForks = providers.gradleProperty("testForks").map(String::toInt).getOrElse(2)
     systemProperty("file.encoding", "UTF-8")
+    // 공용 스레드 풀의 일꾼은 코어 수보다 하나 적다. 2코어 러너에서는 하나뿐이라, 작업 하나를 세워 두고 다른 작업을 보는
+    // 시험(CompletableFuture.supplyAsync)이 늘 떨어진다. 코어 수와 상관없이 4코어 때와 같은 3 으로 둔다.
+    systemProperty("java.util.concurrent.ForkJoinPool.common.parallelism", "3")
     // ValueCheckCatalogIT 가 기능 스펙의 「상태」 표를 읽는다. 스펙만 고쳐도 테스트가 다시 돌게 입력으로 둔다.
     inputs.files(fileTree("../../docs/specs")).withPropertyName("featureSpecs").withPathSensitivity(PathSensitivity.RELATIVE)
     // TableOwnerTest 가 구조 문서의 「테이블 주인」 표와 main 소스 파일을 읽는다. 둘만 고쳐도 다시 돌게 입력으로 둔다.
