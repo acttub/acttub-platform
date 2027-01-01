@@ -23,7 +23,7 @@ export function make<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, classNam
 export async function ask(path: string, failed: string, init?: RequestInit) {
   const response = await fetch(path, init)
   const payload = await response.json().catch(() => null)
-  if (!response.ok || !payload) throw new Error(payload?.error || `${failed} (${response.status})`)
+  if (!response.ok || !payload) throw Object.assign(new Error(payload?.error || `${failed} (${response.status})`), { status: response.status })
   return payload
 }
 export const post = (path: string, failed: string, body: unknown) =>

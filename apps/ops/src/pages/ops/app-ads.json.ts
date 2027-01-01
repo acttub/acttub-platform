@@ -1,1 +1,1 @@
-export { GET, POST } from '../../lib/app-ads-route'
+export { POST } from '../../lib/app-ads-route'

@@ -24,15 +24,24 @@ async function send(path: string, body: unknown, box: HTMLElement | null): Promi
   const done: Done = await post(path, FAILED, body)
   // 칸을 새로 그리면 그 안의 창도 함께 닫힌다.
   if (box) await redraw(document.getElementById(box.id) ?? box, done.go)
-  else if (done.go) {
-    toastLater(done.done)
-    return location.assign(done.go)
+  else {
+    toastLater({ text: done.done, path, undo: done.undo })
+    return location.assign(done.go ?? location.href)
   }
   document.dispatchEvent(new Event('ops:acted'))
   toast(done.done, done.undo && {
     label: '되돌리기',
     run: () => send(path, done.undo, box).catch((error: Error) => toast(error.message)),
   })
+}
+
+/** 다른 화면에서 한 일을 이 화면에서 되돌린다. */
+export async function goBack(path: string, undo: Record<string, unknown>): Promise<void> {
+  try {
+    const { done }: Done = await post(path, FAILED, undo)
+    toastLater({ text: done })
+    location.reload()
+  } catch (error) { toast((error as Error).message) }
 }
 
 export function complain(form: HTMLElement, message: string): void {

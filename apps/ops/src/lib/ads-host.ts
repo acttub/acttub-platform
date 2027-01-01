@@ -7,8 +7,8 @@ import { OPS_HOSTS, type OpsHosts } from './ops-hosts'
 
 export const ADS_HOME = '/ops/app-ads'
 
-/** 광고 관리 주소에서 그대로 열어 주는 경로. 나머지는 광고 관리로 돌려보낸다. */
-const ADS_PATHS = new Set(['/ops/app-ads', '/ops/app-ads.json', '/ops/app-ads-image.json'])
+/** 광고 관리 주소에서 그대로 열어 주는 화면과 요청. 광고 하나의 주소는 그 모양까지 맞아야 연다. 나머지는 광고 관리로 돌려보낸다. */
+const ADS_PATHS = /^\/ops\/(app-ads(\.json|-image\.json|\/new|\/[0-9a-f-]{36}(\/edit)?)?)$/
 
 export function isAdsHost(url: URL, hosts: OpsHosts = OPS_HOSTS): boolean {
   return hosts.ads.includes(url.hostname.toLowerCase())
@@ -18,5 +18,5 @@ export function isAdsHost(url: URL, hosts: OpsHosts = OPS_HOSTS): boolean {
 export function opensHere(url: URL): boolean {
   if (!isAdsHost(url)) return true
   const path = url.pathname.replace(/\/$/, '')
-  return ADS_PATHS.has(path) || path.startsWith('/_astro/') || (/\.[a-z0-9]+$/i.test(path) && !path.startsWith('/ops/'))
+  return ADS_PATHS.test(path) || path.startsWith('/_astro/') || (/\.[a-z0-9]+$/i.test(path) && !path.startsWith('/ops/'))
 }

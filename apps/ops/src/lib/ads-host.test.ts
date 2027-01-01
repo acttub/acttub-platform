@@ -17,8 +17,10 @@ describe('ads.acttub.com 경로 나누기', () => {
 
   it('광고 관리 화면과 API, 정적 파일만 연다', () => {
     const opens = (path: string, host = 'ad.acttub.com') => opensHere(new URL(path, `https://${host}`))
-    for (const path of ['/ops/app-ads', '/ops/app-ads/', '/ops/app-ads.json', '/ops/app-ads-image.json', '/favicon.svg', '/_astro/x.js']) expect(opens(path), path).toBe(true)
-    for (const path of ['/', '/ops', '/ops/', '/ops/sessions', '/ops/latest.json']) {
+    const one = '00112233-4455-6677-8899-aabbccddeeff'
+    for (const path of ['/ops/app-ads', '/ops/app-ads/', '/ops/app-ads/new', `/ops/app-ads/${one}`, `/ops/app-ads/${one}/edit`, '/ops/app-ads.json', '/ops/app-ads-image.json', '/favicon.svg', '/_astro/x.js']) expect(opens(path), path).toBe(true)
+    // 광고 주소의 모양이 아니면 그 아래라도 열지 않는다.
+    for (const path of ['/', '/ops', '/ops/', '/ops/sessions', '/ops/latest.json', '/ops/blog', '/ops/posters.json', '/ops/app-ads/all', `/ops/app-ads/${one}/stats`, '/ops/app-ads/../sessions', '/ops/app-ads-image.json/x']) {
       expect(opens(path), path).toBe(false)
       expect(opens(path, 'ops.acttub.com'), path).toBe(true)
     }

@@ -1,0 +1,80 @@
+---
+/** 광고 하나: 지금까지의 수와 날마다 누른 횟수. 멈추고 끝내고 고친다. */
+import Empty from '../../../../components/ui/Empty.astro'
+import Failed from '../../../../components/ui/Failed.astro'
+import Icon from '../../../../components/ui/Icon.astro'
+import LineChart from '../../../../components/ui/LineChart.astro'
+import Numbers from '../../../../components/ui/Numbers.astro'
+import Page from '../../../../layouts/Page.astro'
+import { readAppAds, readStats } from '../../../../lib/app-ads'
+import { AD_SIZES, adName, AUDIENCE_LABEL, clickWord, isWaiting, KIND_LABEL, opensWord, slotLabel, spanOf, stateOf, STATUS_LABEL, thumbOf } from '../../../../lib/app-ads-view'
+import { addDays, kstDate } from '../../../../lib/days'
+import { dayTicks } from '../../../../lib/period'
+import { id, load } from '../../../../lib/schema'
+import { dayWord, josa, times } from '../../../../lib/words'
+
+const today = kstDate(Date.now())!, from = addDays(today, -14)
+const key = id.safeParse(Astro.params.id).data
+const [{ data, error }, { data: stats, error: statsError }] = await Promise.all([
+  load(readAppAds, '광고를 불러오지 못했어요.'),
+  key ? load(() => readStats(key, { from, to: addDays(today, -1) }), '숫자를 불러오지 못했어요.') : { data: null, error: null },
+])
+const ad = data?.ads.find((row) => row.id === key)
+if (data && !ad) Astro.response.status = 404
+const state = ad && stateOf(ad)
+const days = Array.from({ length: 14 }, (_, index) => stats?.days.find((row) => row.day === addDays(from, index)) ?? { impressions: 0, clicks: 0 })
+const [before, last] = days.slice(-2)
+const when = !ad ? '' : state === 'ended' ? '끝났어요' : isWaiting(ad) ? `${dayWord(ad.start_date!, today)}부터 나가요` : ad.end_date ? `${dayWord(ad.end_date, today)}에 끝나요` : '끝나는 날이 없어요'
+const numbers: [string, string, string][] = ad ? [
+  ['모두 본 횟수', times(ad.impressions), '한 사람을 하루에 한 번만 세요'],
+  ['모두 누른 횟수', times(ad.clicks), clickWord(ad.impressions, ad.clicks)],
+  ['어제 본 횟수', stats ? times(last.impressions) : '—', stats ? `그저께 ${times(before.impressions)}` : '숫자를 받지 못했어요'],
+  ['어제 누른 횟수', stats ? times(last.clicks) : '—', stats ? `그저께 ${times(before.clicks)}` : '숫자를 받지 못했어요'],
+] : []
+const thumb = ad && thumbOf(ad)
+const facts: [string, string][] = ad ? [
+  ['들어가는 화면', ad.slots.map(slotLabel).join(', ') || '정하지 않았어요'],
+  [ad.kind === 'direct' ? '누르면 열리는 주소' : '누르면 열리는 앱 화면', opensWord(ad)],
+  ...(ad.kind === 'house' ? [['누구에게', AUDIENCE_LABEL[ad.audience]] as [string, string]] : []),
+  ['기간', spanOf(ad)],
+  ['이 광고가 나올 비율', ad.share_percent === 100 ? '100%' : `${ad.share_percent}%, 나머지는 구글 광고`],
+] : []
+---
+<Page title={ad ? adName(ad) : '광고'} back={{ href: '/ops/app-ads', label: '광고' }} gap={24}>
+  {ad && <Fragment slot="title">{adName(ad)}{ad.advertiser_name && ad.headline && ` · ${ad.headline}`}<span class:list={['badge', state === 'active' && 'blue']}>{STATUS_LABEL[state!]}</span></Fragment>}
+  {ad && <p slot="sub">{KIND_LABEL[ad.kind]} · {when}</p>}
+  {ad && (
+    <form slot="actions" class="row does" method="post" data-act="/ops/app-ads.json">
+      <input type="hidden" name="id" value={ad.id} /><input type="hidden" name="was" value={ad.status} />
+      {state !== 'ended' && <button class="btn text" name="status" value="ended">광고 끝내기</button>}
+      {state !== 'ended' ? <button class="btn" name="status" value={ad.status === 'active' ? 'paused' : 'active'}>{ad.status === 'active' ? '멈추기' : '다시 켜기'}</button>
+        : ad.status === 'ended' && (!ad.end_date || ad.end_date >= today) && <button class="btn" name="status" value="active">다시 켜기</button>}
+      <a class="btn" href={`/ops/app-ads/${ad.id}/edit`}><Icon name="edit" size={16} />고치기</a>
+    </form>
+  )}
+  {!data ? <Failed title="광고를 불러오지 못했어요" error={error!} /> : !ad ? <Empty icon="image" title="이 광고를 찾지 못했어요"><a class="btn" href="/ops/app-ads">광고 목록 보기</a></Empty> : (
+    <>
+      <Numbers items={numbers} />
+      <div class="split side">
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>날마다 누른 횟수</h2><p>회색은 바로 앞 주예요</p></div></div>
+          {stats && !days.some((row) => row.clicks) ? <p class="none">지난 2주 동안 누른 사람이 없어요</p> : stats ? <LineChart label={`${josa(adName(ad), '을', '를')} 날마다 누른 횟수`} days={[...dayTicks({ from: addDays(today, -7), days: 6 }, today), '어제']} now={{ name: '지난 7일', values: days.slice(7).map((row) => row.clicks) }} before={{ name: '앞 주', values: days.slice(0, 7).map((row) => row.clicks) }} unit="번" /> : <p class="none">{statsError}</p>}
+        </section>
+        <div>
+          {thumb ? <img class="art" src={thumb.url} alt={`${adName(ad)} 광고 그림`} style={`aspect-ratio:${AD_SIZES[thumb.size].width}/${AD_SIZES[thumb.size].height}`} /> : <div class="art words"><b>{ad.headline}</b>{ad.body && <span>{ad.body}</span>}</div>}
+          <dl class="lines">{facts.map(([name, value]) => <div><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+        </div>
+      </div>
+    </>
+  )}
+</Page>
+
+<style>
+  .does { gap: 12px; }
+  @media (min-width: 1024px) { .side { grid-template-columns: minmax(0, 1fr) 320px; } }
+  .art { display: block; width: 100%; border-radius: 8px; background: var(--blue-soft); object-fit: contain; }
+  .art.words { display: grid; place-content: center; gap: 4px; min-height: 100px; padding: 16px; text-align: center; }
+  .lines > div { display: grid; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .lines dt { font: var(--caption); color: var(--text-meta); }
+  .lines dd { font: var(--body2-bold); overflow-wrap: anywhere; }
+</style>

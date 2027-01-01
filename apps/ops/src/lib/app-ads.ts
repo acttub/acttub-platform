@@ -11,10 +11,10 @@ import { View } from 'image-size/types/view'
 import { WEBP } from 'image-size/types/webp'
 import { api, parseForm } from './admin-route'
 import {
-  AD_SIZES, AUDIENCE_LABEL, endOfKstDay, endsAtToDate, FREQUENCY, KIND_LABEL, PHASE_LABEL, SIZES, slotLabel, startOfKstDay, STATUS_LABEL,
+  AD_SIZES, AUDIENCE_LABEL, endOfKstDay, endsAtToDate, FREQUENCY, KIND_LABEL, SIZES, slotLabel, startOfKstDay, STATUS_LABEL,
   type AdSize,
 } from './app-ads-view'
-import { kstDate } from './days'
+import { addDays, kstDate } from './days'
 import { sum, text } from './rows'
 import { count, fields, id, keyOf } from './schema'
 
@@ -37,6 +37,7 @@ export const ad = z.object({
   ...fields(IMAGE_FIELDS, words),
   ...fields(IMAGE_FIELDS.map((field) => `${field}_url` as const), words),
   created_at: z.string().catch(''),
+  updated_at: words,
   ...tally,
 }).transform((row) => ({ ...row, start_date: kstDate(row.starts_at), end_date: endsAtToDate(row.ends_at) }))
 export type AppAd = z.infer<typeof ad>
@@ -46,7 +47,6 @@ const appAds = z.object({
   slots: z.array(z.object({
     key: z.string(),
     size: keyOf(AD_SIZES),
-    phase: keyOf(PHASE_LABEL).transform((phase) => PHASE_LABEL[phase]),
     /** AdMob 전면 광고만 나가는 칸. 광고를 붙이지 않는다. */
     full_screen: z.boolean().catch(false),
     /** 칸에 지금 나가는 것과 그 몫(%). DIRECT·HOUSE 면 어느 광고인지 함께 온다. */
@@ -64,28 +64,32 @@ const appAds = z.object({
 export type SlotShare = z.infer<typeof appAds>['slots'][number]['showing'][number]
 
 const date = z.iso.date()
-export const period = z.object({ from: date, to: date }).refine(({ from, to }) => from <= to)
 const stats = z.object({ from: date, to: date, days: z.array(z.object({ day: date, ...tally })), ...tally })
 const frequency = z.object(fields(FREQUENCY.map(({ name }) => name), z.int()))
 export type Frequency = z.infer<typeof frequency>
 
 // ─── 운영 API ─────────────────────────────────────────────────────────
 
-export const adApi = api('광고', { ad_not_found: '광고를 찾을 수 없습니다.' })
+export const adApi = api('광고', { ad_not_found: '이 광고가 없어요. 목록을 다시 불러와 주세요.' })
 export const readAppAds = () => adApi('/ads', appAds)
-export const readStats = (id: string, query: z.infer<typeof period>) => adApi(`/ads/${id}/stats`, stats, { query })
+export const readStats = (id: string, query: { from: string; to: string }) => adApi(`/ads/${id}/stats`, stats, { query })
 
-/** 광고들의 하루치 합. 하나라도 못 읽으면 합계를 믿을 수 없어 던진다. */
-export async function readDay(ads: AppAd[], day: string) {
-  const each = await Promise.all(ads.map(({ id }) => readStats(id, { from: day, to: day })))
-  return { impressions: sum(each.map((row) => row.impressions)), clicks: sum(each.map((row) => row.clicks)) }
+type Tally = { impressions: number; clicks: number }
+export type Lately = { day: Tally; before: Tally }
+const add = (rows: Tally[]): Tally => ({ impressions: sum(rows.map((row) => row.impressions)), clicks: sum(rows.map((row) => row.clicks)) })
+/** 그날과 그 전날의 수를 광고마다. 못 읽은 광고는 null 이고, 하나라도 못 읽으면 합계도 믿을 수 없어 null 이다. */
+export async function readLately(ads: AppAd[], day: string): Promise<{ each: Map<string, Lately | null>; all: Lately | null }> {
+  const rows = await Promise.all(ads.map(async ({ id }): Promise<[string, Lately | null]> => {
+    const read = await readStats(id, { from: addDays(day, -1), to: day }).catch(() => null)
+    const on = (date: string) => add(read!.days.filter((row) => row.day === date))
+    return [id, read && { day: on(day), before: on(addDays(day, -1)) }]
+  }))
+  const known = rows.flatMap(([, lately]) => lately ?? [])
+  return { each: new Map(rows), all: known.length < rows.length ? null : { day: add(known.map((row) => row.day)), before: add(known.map((row) => row.before)) } }
 }
 
-/** 빈도 상한을 읽는다. `change` 를 주면 바꾼다. */
-export const adFrequency = (change?: Frequency) => adApi('/ad-settings', frequency, {
-  ...(change && { method: 'PUT', body: change }),
-  messages: { 404: '서버 반영 전이에요. 빈도 상한이 든 서버가 운영에 올라가면 여기서 바꿀 수 있어요.' },
-})
+/** 한 사람에게 얼마나 자주 보일지 읽는다. `change` 를 주면 바꾼다. */
+export const adFrequency = (change?: Frequency) => adApi('/ad-settings', frequency, { ...(change && { method: 'PUT', body: change }) })
 
 // ─── 화면이 보낸 값 ───────────────────────────────────────────────────
 
@@ -94,13 +98,13 @@ const IMAGE_REF = /^(?:ads\/(?:large_banner|banner|medium_rectangle)\/[0-9a-f-]{
 
 const integer = (min: number, max: number, message: string) => z.int(message).min(min, message).max(max, message)
 const optionalText = z.preprocess(text, z.string().nullable())
-const day = z.preprocess(text, z.iso.date('날짜는 YYYY-MM-DD 형식입니다.').nullable())
-const percent = integer(0, 100, '노출 비율은 0~100 사이 정수입니다.')
+const day = z.preprocess(text, z.iso.date('날짜를 다시 골라 주세요.').nullable())
+const percent = integer(0, 100, '비율은 0%부터 100%까지 정할 수 있어요.')
 
 // 칸의 순서가 첫 오류 순서다. 날짜 대조 뒤에 그림, 마지막에 종류별 필수값을 본다.
 const adInput = z.object({
-  kind: keyOf(KIND_LABEL, '종류는 직접 또는 우리 앱이어야 합니다.'),
-  priority: z.preprocess((value) => Number(value ?? 0), integer(0, 1000, '우선순위는 0~1000 사이 정수입니다.')),
+  kind: keyOf(KIND_LABEL, '누구 광고인지 골라 주세요.'),
+  priority: z.preprocess((value) => Number(value ?? 0), integer(0, 1000, '순서는 0부터 1,000까지 정할 수 있어요.')),
   share_percent: z.preprocess((value) => value == null || value === '' ? null : Number(value), percent.nullable()),
   start_date: day,
   end_date: day,
@@ -110,20 +114,22 @@ const adInput = z.object({
     .transform((slots) => [...new Set(slots.filter((slot) => slot !== null))]),
   audience: keyOf(AUDIENCE_LABEL).catch('all'),
   status: status.optional().catch(undefined),
-}, '광고 값이 없습니다.')
-  .refine(({ start_date, end_date }) => !start_date || !end_date || start_date <= end_date, '종료일이 시작일보다 앞입니다.')
-  .refine((ad) => IMAGE_FIELDS.every((key) => !ad[key] || IMAGE_REF.test(ad[key])), '이미지는 올린 파일이어야 합니다.')
+}, '광고 내용을 읽지 못했어요.')
+  .refine(({ start_date, end_date }) => !start_date || !end_date || start_date <= end_date, '끝나는 날이 시작하는 날보다 앞이에요.')
+  .refine((ad) => IMAGE_FIELDS.every((key) => !ad[key] || IMAGE_REF.test(ad[key])), '그림을 다시 올려 주세요.')
   .refine((ad) => ad.kind !== 'direct' || ad.advertiser_name, '광고주 이름을 적어 주세요.')
-  .refine((ad) => ad.kind !== 'direct' || isHttpLink(ad.link_url), '링크는 http:// 또는 https:// 로 시작해야 합니다.')
-  .refine((ad) => ad.kind !== 'house' || ad.app_path?.startsWith('/'), '앱 안 경로는 / 로 시작해야 합니다. 예: /pro')
-  .refine((ad) => ad.kind !== 'house' || ad.headline || IMAGE_FIELDS.some((key) => ad[key]), '이미지나 문구(제목) 중 하나는 필요합니다.')
+  .refine((ad) => ad.kind !== 'direct' || isHttpLink(ad.link_url), '누르면 열리는 주소는 https:// 로 시작해요.')
+  .refine((ad) => ad.kind !== 'house' || ad.app_path?.startsWith('/'), '앱 화면 주소는 / 로 시작해요. 예: /pro')
+  .refine((ad) => ad.kind !== 'house' || ad.headline || IMAGE_FIELDS.some((key) => ad[key]), '그림을 올리거나 보일 글을 적어 주세요.')
+  .refine((ad) => ad.status !== 'active' || ad.slots.length, '들어갈 화면을 하나는 골라 주세요.')
 
 export function buildAdBody(input: unknown) {
   const { kind, slots, audience, priority, share_percent, advertiser_name, headline, body, link_url, app_path,
     start_date, end_date, status, ...images } = parseForm(adInput, input)
   const direct = kind === 'direct'
   return {
-    kind, slots, audience, priority,
+    kind, slots, priority,
+    audience: direct ? 'all' : audience,
     share_percent: share_percent ?? (direct ? 100 : 50),
     advertiser_name, headline, body,
     link_url: direct ? link_url : null,
@@ -135,9 +141,11 @@ export function buildAdBody(input: unknown) {
   }
 }
 
+/** 「10분」, 「3개」처럼 단위를 붙여 적어도 받는다. */
+const amount = (value: unknown) => (typeof value === 'string' && /^\s*\d+\s*(분|개)?\s*$/.test(value) ? parseInt(value) : value)
 const limits = Object.fromEntries(FREQUENCY.map(({ name, range, min, max }) =>
-  [name, integer(min, max, `${range} 사이 정수여야 해요.`)])) as Record<keyof Frequency, ReturnType<typeof integer>>
-const frequencyInput = z.object(limits, `${FREQUENCY[0].range} 사이 정수여야 해요.`)
+  [name, z.preprocess(amount, integer(min, max, `${range} 정할 수 있어요.`))])) as unknown as Record<keyof Frequency, z.ZodType<number>>
+const frequencyInput = z.object(limits, `${FREQUENCY[0].range} 정할 수 있어요.`)
 export const buildFrequencyBody = (input: unknown) => parseForm(frequencyInput, input)
 
 // ─── 그림 ─────────────────────────────────────────────────────────────

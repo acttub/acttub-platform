@@ -1,0 +1,95 @@
+---
+/** 광고를 추가하거나 고치는 양식과 앱 미리보기. */
+import type { AppAd, readAppAds } from '../../lib/app-ads'
+import { AD_SIZES, APP_PATHS, AUDIENCE_LABEL, bannerUrl, KIND_LABEL, SIZES, sizeText } from '../../lib/app-ads-view'
+import { IMAGE_TYPES } from '../../lib/images'
+import Icon from './Icon.astro'
+interface Props { ad?: AppAd; slots: Awaited<ReturnType<typeof readAppAds>>['slots'] }
+const { ad, slots } = Astro.props
+const kind = ad?.kind ?? 'direct'
+const share = ad?.share_percent ?? 70
+const shares = [...new Set([50, 70, 100, share])].sort((a, b) => a - b)
+const path = ad?.app_path ?? '/pro'
+// 이미 정한 대로 두는 것만 보인다. Pro에게는 광고가 나가지 않아 새로 고를 수는 없다.
+const audiences = Object.entries(AUDIENCE_LABEL).filter(([key]) => key !== 'pro' || ad?.audience === 'pro')
+---
+<div class="compose">
+  <form class="fields" id="ad" method="post" data-act="/ops/app-ads.json">
+    {ad && <><input type="hidden" name="id" value={ad.id} /><input type="hidden" name="kind" value={kind} /></>}
+    {!ad && <fieldset class="field choose"><legend>누구 광고인가요</legend><div class="chips">{Object.entries(KIND_LABEL).map(([key, name]) => <label class="chip"><input type="radio" name="kind" value={key} checked={key === kind} />{name}</label>)}</div></fieldset>}
+    <div class="pair" data-when="kind=direct">
+      <label class="field"><span>광고주</span><input class="input" name="advertiser_name" required maxlength="80" value={ad?.advertiser_name} /></label>
+      <label class="field"><span>누르면 열리는 주소</span><input class="input" name="link_url" type="url" required maxlength="2000" placeholder="https://" value={ad?.link_url} /></label>
+    </div>
+    <label class="field" data-when="kind=direct"><span>무엇을 알리는 광고인가요 (없어도 돼요)</span><input class="input" name="headline" maxlength="80" value={ad?.headline} /><small class="help">여기서 알아보려고 적어요. 앱에는 그림만 보여요</small></label>
+    <label class="field" data-when="kind=house"><span>광고 이름</span><input class="input" name="advertiser_name" maxlength="80" value={ad?.advertiser_name} /><small class="help">여기서 알아보려고 적어요. 배우에게는 보이지 않아요</small></label>
+    <fieldset class="field choose" data-when="kind=house"><legend>누르면 열리는 앱 화면</legend>
+      <div class="chips">{Object.entries(APP_PATHS).map(([key, name]) => <label class="chip"><input type="radio" name="where" value={key} checked={key === path} />{name}</label>)}<label class="chip"><input type="radio" name="where" value="other" checked={!(path in APP_PATHS)} />다른 화면</label></div>
+      <label class="field" data-when="where=other"><span class="sr">앱 화면 주소</span><input class="input" name="app_path" required maxlength="200" placeholder="/reading" value={path in APP_PATHS ? '' : path} /><small class="help">앱 화면의 주소를 적어요. / 로 시작해요</small></label>
+    </fieldset>
+    <fieldset class="field choose" data-when="kind=house"><legend>누구에게</legend><div class="chips">{audiences.map(([key, name]) => <label class="chip"><input type="radio" name="audience" value={key} checked={key === (ad?.audience ?? 'all')} />{name}</label>)}</div></fieldset>
+    <fieldset class="field choose"><legend>그림</legend>
+      <div class="arts">{SIZES.map((size) => {
+        const { field, label } = AD_SIZES[size], url = ad && bannerUrl(ad, size)
+        return (
+          <div class="field" data-size={size}>
+            <label class="art"><img src={url} alt="" hidden={!url} /><span><Icon name="upload" /><em>그림 올리기</em></span><input class="sr" type="file" accept={IMAGE_TYPES.join()} aria-label={`${label} ${sizeText(size)} 그림 올리기`} /></label>
+            <p class="size"><span>{label} {sizeText(size)}</span><button type="button" data-clear hidden={!ad?.[field]}>빼기</button></p>
+            <p class="wrong" role="alert" hidden><Icon name="alert" size={16} /><span></span></p>
+            <input type="hidden" name={field} value={ad?.[field]} />
+          </div>
+        )
+      })}</div>
+      <p class="help" id="art-help">올린 크기에 맞는 화면만 아래에서 고를 수 있어요</p>
+    </fieldset>
+    <div class="pair" data-when="kind=house">
+      <label class="field"><span>그림이 없을 때 보일 글</span><input class="input" name="headline" maxlength="80" value={ad?.headline} /></label>
+      <label class="field"><span>그 아래 작은 글 (없어도 돼요)</span><input class="input" name="body" maxlength="200" value={ad?.body} /></label>
+    </div>
+    <fieldset class="field choose"><legend>들어갈 화면</legend>
+      <div class="chips">{slots.filter((slot) => !slot.fullScreen).map((slot) => <label class="chip"><input type="checkbox" name="slots[]" value={slot.key} data-size={slot.size} data-name={slot.label} checked={ad?.slots.includes(slot.key)} />{slot.label}</label>)}</div>
+    </fieldset>
+    <div class="pair">
+      <div class="field"><label class="label" for="from">언제부터</label><input class="input" type="date" id="from" name="start_date" value={ad?.start_date} aria-describedby="from-help" /><p class="help" id="from-help">비워 두면 켜자마자 나가요</p></div>
+      <div class="field"><label class="label" for="to">언제까지</label><input class="input" type="date" id="to" name="end_date" value={ad?.end_date} aria-describedby="to-help" /><p class="help" id="to-help">그날 밤까지 나가요. 비워 두면 끝낼 때까지 나가요</p></div>
+    </div>
+    <fieldset class="field choose"><legend>이 광고가 나올 비율 (나머지는 구글 광고)</legend><div class="chips">{shares.map((value) => <label class="chip"><input type="radio" name="share_percent" value={value} checked={value === share} />{value}%</label>)}</div></fieldset>
+    <details class="more"><summary>같은 화면에 광고가 둘이면</summary><label class="field"><span>먼저 나올 순서 (0부터 1,000까지)</span><input class="input" type="number" name="priority" min="0" max="1000" step="1" value={ad?.priority ?? 0} /><small class="help">큰 숫자가 먼저 나와요</small></label></details>
+    <div class="finish" data-error-before><div class="row">{ad ? <button class="btn big main" data-main>저장하기</button> : <><button class="btn big" name="status" value="paused">꺼 둔 채 저장</button><button class="btn big main" data-main name="status" value="active">광고 켜기</button></>}</div></div>
+  </form>
+  <aside class="preview">
+    <h2>앱에서는 이렇게 보여요<span data-see="where"></span></h2>
+    <div class="phone" aria-hidden="true">
+      {[1, 2].map(() => <div class="bones"><div><i class="bone"></i><div><i class="bone" style="width:180px;height:16px"></i><i class="bone" style="width:120px;height:12px"></i></div></div></div>)}
+      <div class="spot"><small>광고</small><div data-see="box"><img data-see="art" alt="" hidden /><b data-see="title"></b><span data-see="body"></span></div></div>
+    </div>
+  </aside>
+</div>
+<script src="../../scripts/ad.ts"></script>
+
+<style>
+  .arts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .art { position: relative; display: grid; place-items: center; height: 88px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-subtle); color: var(--text-sub); overflow: hidden; cursor: pointer; }
+  .art:hover { background: var(--bg-soft); }
+  .art:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .art > span { display: flex; align-items: center; gap: 8px; }
+  .art em { font-style: normal; }
+  .art img { width: 100%; height: 100%; object-fit: contain; background: var(--blue-soft); }
+  .art img:not([hidden]) + span { display: none; }
+  .refused .art { border-color: var(--danger); }
+  .refused .art img:not([hidden]) + span { display: flex; }
+  .refused .art img { display: none; }
+  .size { display: flex; justify-content: space-between; gap: 8px; font: var(--caption); color: var(--text-sub); }
+  .size button { border: 0; padding: 12px; margin: -12px; background: none; font: var(--caption-bold); color: var(--text-sub); }
+  .wrong:not([hidden]) { align-items: center; }
+  .more summary { width: fit-content; padding: 12px 0; margin: -12px 0; font: var(--body2-bold); color: var(--text-sub); cursor: pointer; }
+  .more .field { margin-top: 24px; }
+  .phone { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+  .spot { display: grid; gap: 4px; }
+  .spot small { font: var(--micro); color: var(--text-sub); }
+  .spot > div { display: grid; place-content: center; gap: 4px; border-radius: 8px; background: var(--blue-soft); overflow: hidden; text-align: center; color: var(--text); }
+  .spot img { width: 100%; }
+  .spot b { font: var(--body1-bold); padding: 0 12px; }
+  .spot span { padding: 0 12px; color: var(--text-sub); }
+  @media (max-width: 720px) { .arts { grid-template-columns: 1fr; } }
+</style>

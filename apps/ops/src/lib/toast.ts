@@ -28,13 +28,14 @@ export function hideToast(): void {
   if (box) box.hidden = true
 }
 
-/** 다른 화면으로 옮긴 뒤에 보일 알림. */
+/** 다른 화면으로 옮긴 뒤에 보일 알림. 되돌릴 수 있으면 어디에 무엇을 보낼지도 함께 둔다. */
 const LATER = 'ops-toast'
-export const toastLater = (text: string): void => { try { sessionStorage.setItem(LATER, text) } catch {} }
-export function showLater(): void {
+type Later = { text: string; path?: string; undo?: Record<string, unknown> }
+export const toastLater = (later: Later): void => { try { sessionStorage.setItem(LATER, JSON.stringify(later)) } catch {} }
+export function showLater(back: (path: string, undo: Record<string, unknown>) => unknown): void {
   try {
-    const text = sessionStorage.getItem(LATER)
+    const { text, path, undo }: Later = JSON.parse(sessionStorage.getItem(LATER) ?? '{}')
     sessionStorage.removeItem(LATER)
-    if (text) toast(text)
+    if (text) toast(text, path && undo ? { label: '되돌리기', run: () => back(path, undo) } : undefined)
   } catch {}
 }

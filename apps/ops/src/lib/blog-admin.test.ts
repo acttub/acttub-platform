@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '../test/fake-api'
 import { AdminApiError } from './admin-api'
-import { isSlug } from './blog'
+import { isSlug, readingMinutes } from './blog'
 import { buildPostBody as build, readBlogPosts } from './blog-admin'
 import { checked } from '../test/checked'
 
@@ -23,34 +23,24 @@ describe('블로그 글 검사', () => {
     for (const ok of ['a', 'monologue-practice', 'a1-b2']) expect(isSlug(ok)).toBe(true)
     for (const bad of ['', 'Upper', 'a--b', '-a', 'a-', '한글', 'a b', 'a_b', 'a'.repeat(81)]) expect(isSlug(bad)).toBe(false)
   })
-
-  it('임시저장은 제목·주소·분류만 있으면 된다', () => {
-    const result = buildPostBody({ ...good, summary: '', body_markdown: '' }, 'draft')
-    expect(result.ok).toBe(true)
-    if (result.ok) expect(result.body).toMatchObject({ slug: 'monologue-practice', status: 'draft', cover_image_url: null, app_cta: 'coaching' })
+  it('읽는 시간은 빈칸을 빼고 500자에 1분, 적어도 1분이다', () => {
+    expect([readingMinutes(''), readingMinutes('가 '.repeat(500)), readingMinutes('가'.repeat(501)), readingMinutes('😀'.repeat(500))]).toEqual([1, 1, 2, 1])
   })
-
-  it('게시는 검색 요약과 본문이 있어야 한다', () => {
-    expect(buildPostBody({ ...good, summary: '' }, 'published')).toEqual({ ok: false, error: '게시하려면 검색 요약을 적어 주세요.' })
-    expect(buildPostBody({ ...good, body_markdown: '  ' }, 'published')).toEqual({ ok: false, error: '게시하려면 본문을 적어 주세요.' })
-    expect(buildPostBody(good, 'published').ok).toBe(true)
+  it('서버는 쓰는 중인 글도 네 칸을 모두 받아야 하므로 빈 칸을 먼저 알린다', () => {
+    for (const [name, error] of [['title', '제목을 적어 주세요.'], ['body_markdown', '본문을 적어 주세요.'], ['summary', '검색에 보일 한 줄을 적어 주세요.'], ['slug', '주소를 적어 주세요.']]) expect(buildPostBody({ ...good, [name]: '  ' })).toEqual({ ok: false, error })
+    expect(buildPostBody(good)).toEqual({ ok: true, body: { ...good, cover_image_url: null } })
   })
-
-  it('제목·주소·분류·요약 길이를 거절한다', () => {
-    expect(buildPostBody({ ...good, title: ' ' }, 'draft').ok).toBe(false)
-    expect(buildPostBody({ ...good, title: 'a'.repeat(121) }, 'draft').ok).toBe(false)
-    expect(buildPostBody({ ...good, slug: 'Bad Slug' }, 'draft').ok).toBe(false)
-    expect(buildPostBody({ ...good, category: 'x' }, 'draft').ok).toBe(false)
-    expect(buildPostBody({ ...good, app_cta: 'x' }, 'draft').ok).toBe(false)
-    expect(buildPostBody({ ...good, summary: 'a'.repeat(161) }, 'draft').ok).toBe(false)
-    expect(buildPostBody({ ...good, summary: 'a'.repeat(160) }, 'draft').ok).toBe(true)
-    expect(buildPostBody({ ...good, cover_image_url: 'javascript:alert(1)' }, 'draft').ok).toBe(false)
-    expect(buildPostBody(null, 'draft').ok).toBe(false)
+  it('길이를 넘거나 모르는 값이면 받지 않는다', () => {
+    for (const bad of [{ title: 'a'.repeat(121) }, { slug: 'Bad Slug' }, { category: 'x' }, { app_cta: 'x' }, { summary: 'a'.repeat(161) }, { body_markdown: 'a'.repeat(100_001) }]) expect(buildPostBody({ ...good, ...bad }).ok, JSON.stringify(bad).slice(0, 40)).toBe(false)
+    expect(buildPostBody({ ...good, summary: 'a'.repeat(160) }).ok).toBe(true)
+    expect(buildPostBody(null).ok).toBe(false)
   })
-
-  it('앱 버튼을 비우면 없음으로 본다', () => {
-    const result = buildPostBody({ ...good, app_cta: undefined }, 'draft')
-    expect(result.ok && result.body.app_cta).toBe('none')
+  it('대표 그림은 올린 그림의 경로와 https 주소만 받는다', () => {
+    for (const ok of ['/v2/blog/images/a.png', 'https://acttub.com/a.png']) expect(buildPostBody({ ...good, cover_image_url: ok })).toMatchObject({ ok: true, body: { cover_image_url: ok } })
+    for (const bad of ['javascript:alert(1)', '//evil.example/a.png', 'http://a.example/a.png', '/a b.png']) expect(buildPostBody({ ...good, cover_image_url: bad }).ok, bad).toBe(false)
+  })
+  it('글 끝의 버튼을 비우면 없음으로 본다', () => {
+    expect(buildPostBody({ ...good, app_cta: undefined })).toMatchObject({ ok: true, body: { app_cta: 'none' } })
   })
 })
 
@@ -75,17 +65,17 @@ describe('운영 API 응답 읽기', () => {
 })
 
 describe('운영 API 호출', () => {
-  it('토큰을 서버에서 붙이고 404는 서버 배포 전 안내로 바꾼다', async () => {
+  it('토큰을 서버에서 붙이고 404는 따로 알린다', async () => {
     const { call } = fakeApi({ detail: 'Not Found' }, { status: 404, token: 'secret' })
     const error = await readBlogPosts().catch((e: unknown) => e) as AdminApiError
     expect(error).toBeInstanceOf(AdminApiError)
-    expect(error.message).toBe('운영 API에 블로그 경로가 아직 없습니다(서버 배포 전)')
+    expect(error.message).toBe('운영 서버에 블로그가 아직 없어요.')
     expect(error.status).toBe(404)
     expect(String(call().url)).toBe('https://acttub.com/v2/admin/blog/posts')
     expect(call().headers.get('Authorization')).toBe('Bearer secret')
   })
   it('주소가 겹치면 바꾸라고 알린다', async () => {
-    await expect(read({ detail: 'slug_taken' }, { status: 409 })).rejects.toThrow('이미 쓰고 있는 주소')
+    await expect(read({ detail: 'slug_taken' }, { status: 409 })).rejects.toThrow('다른 글이 쓰고 있는 주소예요.')
   })
   it('토큰이 없으면 부르지 않는다', async () => {
     const { api } = fakeApi({}, { token: '' })

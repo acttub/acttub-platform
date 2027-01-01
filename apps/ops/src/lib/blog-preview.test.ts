@@ -38,7 +38,7 @@ describe('블로그 미리보기', () => {
     expect(box.querySelector('pre code')?.textContent).toBe('<code>')
     expect(box.querySelector('hr')).not.toBeNull()
     const image = box.querySelector('img')!
-    expect(image.getAttribute('src')).toBe('/v2/blog/images/x.png')
+    expect(image.getAttribute('src')).toBe('https://acttub.com/v2/blog/images/x.png')
     expect(image.alt).toBe('')
     expect(image.getAttribute('loading')).toBe('lazy')
   })

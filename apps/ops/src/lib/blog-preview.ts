@@ -13,6 +13,7 @@ function render(node: BlogNode): HTMLElement | string {
     element.rel = 'noopener noreferrer nofollow'
     if (node.attrs.href?.startsWith('/')) element.href = publicUrl(node.attrs.href)
   }
+  if (element instanceof HTMLImageElement) element.src = publicUrl(node.attrs.src ?? '')
   element.append(...node.children.map(render))
   return element
 }

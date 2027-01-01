@@ -1,0 +1,18 @@
+---
+/** 글 하나 이어 쓰기와 고치기. */
+import Empty from '../../../components/ui/Empty.astro'
+import Failed from '../../../components/ui/Failed.astro'
+import PostForm from '../../../components/ui/PostForm.astro'
+import Page from '../../../layouts/Page.astro'
+import { readBlogPosts } from '../../../lib/blog-admin'
+import { load } from '../../../lib/schema'
+
+const { data, error } = await load(readBlogPosts, '글을 불러오지 못했어요.')
+const post = data?.find((row) => row.id === Astro.params.id)
+if (data && !post) Astro.response.status = 404
+---
+{post ? <PostForm {post} /> : (
+  <Page title="블로그" back={{ href: '/ops/blog', label: '블로그' }}>
+    {error ? <Failed title="글을 불러오지 못했어요" {error} /> : <Empty icon="write" title="이 글을 찾지 못했어요"><a class="btn" href="/ops/blog">글 목록 보기</a></Empty>}
+  </Page>
+)}
