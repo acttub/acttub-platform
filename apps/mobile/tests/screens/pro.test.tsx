@@ -10,6 +10,11 @@ import { useStorePurchase } from '@/hooks/use-store-purchase';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 
+import { fixToday } from '../helpers/fix-today';
+
+// 결제일이 올해 날짜로 읽히는 날에 고정한다. 해가 바뀌면 문구에 연도가 붙는다.
+fixToday('2026-11-01T03:00:00Z');
+
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({

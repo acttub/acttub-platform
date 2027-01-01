@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 
 import {
   billingClosed,
@@ -12,6 +12,9 @@ import {
   settingsTarget,
   won,
 } from '../lib/billing.ts';
+
+// 결제일이 올해 날짜로 읽히는 날에 고정한다. 해가 바뀌면 문구에 연도가 붙는다.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-01T03:00:00Z') });
 
 const me = (over = {}) => ({
   status: 'active',
