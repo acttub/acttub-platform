@@ -21,7 +21,9 @@ const [waiting, reviewed, caller] = await Promise.all([
 ])
 const cases = toCases(waiting.data?.reports ?? [])
 const count = waiting.data && `${cases.length}${waiting.data.more ? '+' : ''}`
-const finished = (reviewed?.data?.reports ?? []).toSorted((a, b) => Date.parse(b.reviewed_at ?? '') - Date.parse(a.reviewed_at ?? ''))
+const SHOWN_DONE = 100
+const reviewedAll = reviewed?.data?.reports ?? []
+const finished = reviewedAll.toSorted((a, b) => Date.parse(b.reviewed_at ?? '') - Date.parse(a.reviewed_at ?? '')).slice(0, SHOWN_DONE)
 const find = await findTargets(done ? finished : cases.map((row) => row.first))
 const picked = cases.find((row) => row.key === wanted) ?? cases[0]
 
@@ -57,7 +59,7 @@ const HINTS: Record<string, [words: string, href?: string]> = {
               </tr>
             ))}</tbody>
           </table>
-          <p class="caption meta">마친 신고는 90일이 지나면 지워져요</p>
+          <p class="caption meta">{reviewedAll.length > SHOWN_DONE && `모두 ${reviewedAll.length}건 가운데 최근에 정한 ${SHOWN_DONE}건이에요. `}마친 신고는 90일이 지나면 지워져요</p>
         </div>
       )
     ) : waiting.error ? <Failed title="신고를 불러오지 못했어요" error={waiting.error} />

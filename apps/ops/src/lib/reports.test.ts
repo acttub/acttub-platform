@@ -38,7 +38,11 @@ beforeEach(() => {
   vi.stubEnv('ACTTUB_ADMIN_TOKEN', 'token')
   vi.stubGlobal('fetch', vi.fn(async (input: URL, init: RequestInit = {}) => {
     const path = input.pathname.replace('/v2/admin', '')
-    if (path === '/reports') return Response.json({ reports: rows.filter((row) => row.status === input.searchParams.get('status')), next_cursor: null })
+    if (path === '/reports') {
+      // 서버처럼 받은 차례대로 50개씩 준다.
+      const from = Number(input.searchParams.get('cursor') ?? 0), all = rows.filter((row) => row.status === input.searchParams.get('status'))
+      return Response.json({ reports: all.slice(from, from + 50), next_cursor: all.length > from + 50 ? String(from + 50) : null })
+    }
     if (init.method !== 'PATCH') return new Response('{}', { status: 500 })
     const body = JSON.parse(String(init.body)), key = path.split('/').at(-1)!
     sent.push({ path, body })
@@ -125,6 +129,16 @@ describe('신고를 정하는 단추는 지금 모습대로다', () => {
 })
 
 const values = { target_type: 'comment', target_state: 'hidden', note: '' }
+it('마친 것이 많아도 방금 정한 것이 맨 위에 나온다', async () => {
+  rows = Array.from({ length: 289 }, (_, n) => report(id(n + 1), { status: 'reviewed', resolution: 'dismissed', reviewed_at: '2026-12-16T00:00:00Z' }))
+  Object.assign(rows.at(-1)!, { reviewed_at: '2027-01-02T00:00:00Z', resolution_note: '방금 정함' })
+  await open('/ops/reports?tab=done')
+  const lines = [...document.querySelectorAll('tbody tr')]
+  expect(lines).toHaveLength(100)
+  expect(words(lines[0])).toContain('방금 정함')
+  expect(words(document.querySelector('.caption.meta'))).toContain('모두 289건 가운데 최근에 정한 100건이에요.')
+})
+
 it('다시 보이게 하려면 그 대상에 남은 신고를 모두 풀어야 한다', async () => {
   rows[1].status = 'reviewed' // 그사이 다른 사람이 정했다
   expect(await press(POST, { ...values, ids: [1, 2, 3].map(id).join(','), resolution: 'dismissed', note: ' 문제없음 ' })).toEqual([200, { done: '댓글을 다시 보이게 했어요', go: '/ops/reports' }])

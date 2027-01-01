@@ -82,12 +82,12 @@ export function choicesOf(seen: Seen): Choice[] {
 }
 
 const call = api('신고', { report_not_found: '이 신고가 없어요. 목록을 다시 불러와 주세요.', report_already_reviewed: '이미 정한 신고예요. 목록을 다시 불러와 주세요.' })
-/** 한 번에 50개씩 온다. 팀이 다룰 만큼만 이어 읽는다. */
-const PAGES = 4
+/** 오래된 것부터 한 번에 50개씩 온다. 마친 것은 방금 정한 것이 맨 뒤에 있어 끝까지 읽는다. 90일 치만 남아 있다. */
+const PAGES = { received: 4, reviewed: 40 }
 export async function readReports(status: 'received' | 'reviewed'): Promise<{ reports: Report[]; more: boolean }> {
   const reports: Report[] = []
   let cursor: string | undefined
-  for (let turn = 0; turn < PAGES; turn++) {
+  for (let turn = 0; turn < PAGES[status]; turn++) {
     const next = await call('/reports', page, { query: { status, cursor }, timeoutMs: 5_000 })
     reports.push(...next.reports)
     if (!next.next_cursor) return { reports, more: false }
