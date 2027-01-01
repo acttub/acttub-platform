@@ -49,12 +49,12 @@ describe('feedback', () => {
   })
   it('인증 설정이 없으면 요청하지 않는다', async () => {
     const { api } = fakeApi(payload, { token: '' })
-    await expect(readFeedback(false)).rejects.toThrow('인증 설정')
+    await expect(readFeedback(false)).rejects.toThrow('서버 열쇠')
     expect(api).not.toHaveBeenCalled()
   })
   it('네트워크 예외의 민감한 내용은 노출하지 않는다', async () => {
     fakeApi(() => { throw new Error('Authorization: secret-value') })
-    await expect(readFeedback(false)).rejects.toThrow('리뷰 서버에 연결하지 못했습니다')
+    await expect(readFeedback(false)).rejects.toThrow('리뷰 서버에 연결하지 못했어요')
   })
   it('리딩 평가 종류와 대본·방식·녹음 여부를 받는다', async () => {
     const quiet = { ...reading, id: 'id-3', body: null, rating: 'good', reading_mode: 'read', reading_record: false }

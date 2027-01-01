@@ -1,4 +1,5 @@
 /** 아래에 잠깐 뜨는 알림. 되돌릴 수 있는 일은 「되돌리기」를 함께 보인다. */
+import sprite from '../styles/icons.svg?url'
 import { make } from './client'
 
 const SHOWN_MS = 6_000
@@ -7,7 +8,9 @@ let timer: ReturnType<typeof setTimeout> | undefined
 export function toast(text: string, action?: { label: string; run: () => unknown }): void {
   const box = document.querySelector<HTMLElement>('[data-toast]') ?? document.body.appendChild(Object.assign(make('div', 'toast'), { role: 'status' }))
   box.dataset.toast = ''
-  box.replaceChildren(make('span', '', text))
+  const mark = make('span', 'mark')
+  mark.innerHTML = `<svg width="20" height="20" fill="currentColor" aria-hidden="true"><use href="${sprite}#check-circle"></use></svg>`
+  box.replaceChildren(mark, make('span', 'words', text))
   if (action) {
     const button = make('button', '', action.label)
     button.type = 'button'

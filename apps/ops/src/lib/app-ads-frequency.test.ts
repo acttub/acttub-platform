@@ -23,7 +23,7 @@ describe('광고 빈도 설정', () => {
     expect(await adFrequency()).toEqual(ok)
     for (const bad of [{ ...ok, window_cap: '5' }, { ...ok, first_day_cap: 1.5 }, null]) {
       fakeApi(bad)
-      await expect(adFrequency()).rejects.toThrow('운영 API 응답 형식이 달라졌습니다.')
+      await expect(adFrequency()).rejects.toThrow('서버가 준 값의 모양이 달라져 읽지 못했어요.')
     }
   })
 

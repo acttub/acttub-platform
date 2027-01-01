@@ -14,7 +14,7 @@ export const adminErrorMessage = (error: unknown, fallback: string): string =>
   error instanceof AdminApiError ? error.message : fallback
 
 export type AdminOptions = {
-  /** 오류 문구의 주어. 예: 「댓글」 → 「댓글 조회가 15초를 넘겼습니다.」 */
+  /** 오류 문구의 주어. 예: 「댓글」 → 「댓글 요청이 15초 안에 끝나지 않았어요.」 */
   subject: string
   /** 배열은 쉼표로 잇고, 빈 배열과 undefined 는 보내지 않는다. */
   query?: Record<string, string | number | boolean | string[] | undefined>
@@ -30,18 +30,18 @@ function failureText(status: number, detail: any, { subject, messages = {} }: Ad
   const known = messages[detail] ?? messages[status]
   if (known) return known
   // 새 경로가 운영에 올라가기 전에는 404, 같은 경로에 다른 메서드만 있으면 405 다.
-  if (status === 404 || status === 405) return `${subject} API가 아직 운영에 배포되지 않았습니다.`
+  if (status === 404 || status === 405) return `${subject} 기능이 아직 운영 서버에 없어요.`
   if (status === 422 && Array.isArray(detail)) {
     const field = detail[0]?.loc?.at(-1)
     return `입력을 확인해 주세요${field ? ` (${field})` : ''}: ${String(detail[0]?.msg ?? '').replace(/^Value error, /, '')}`
   }
-  return `${subject} 요청에 실패했습니다. (HTTP ${status})`
+  return `${subject} 요청을 서버가 처리하지 못했어요. (HTTP ${status})`
 }
 
 export async function adminFetch(path: string, options: AdminOptions): Promise<unknown> {
   const { subject, query = {}, method = 'GET', body, timeoutMs = 15_000 } = options
   const token = env('ACTTUB_ADMIN_TOKEN')
-  if (!token) throw new AdminApiError(`${subject} 조회용 서버 인증 설정이 없습니다.`)
+  if (!token) throw new AdminApiError(`${subject} 요청에 쓸 서버 열쇠가 설정되지 않았어요.`)
   const url = new URL(acttubApiUrl(`/v2/admin${path}`))
   for (const [key, value = ''] of Object.entries(query)) if (String(value)) url.searchParams.set(key, String(value))
   const json = body !== undefined && !(body instanceof FormData)
@@ -59,9 +59,9 @@ export async function adminFetch(path: string, options: AdminOptions): Promise<u
       const payload = await response.json().catch(() => null)
       throw new AdminApiError(failureText(response.status, payload?.detail, options), response.status)
     }
-    return await response.json().catch((error) => { throw signal.aborted ? error : new AdminApiError(`${subject} 응답을 읽지 못했습니다.`) })
+    return await response.json().catch((error) => { throw signal.aborted ? error : new AdminApiError(`${subject} 응답을 읽지 못했어요.`) })
   } catch (error) {
     if (error instanceof AdminApiError) throw error
-    throw new AdminApiError(signal.aborted ? `${subject} 조회가 ${timeoutMs / 1000}초를 넘겼습니다.` : `${subject} 서버에 연결하지 못했습니다.`)
+    throw new AdminApiError(signal.aborted ? `${subject} 요청이 ${timeoutMs / 1000}초 안에 끝나지 않았어요.` : `${subject} 서버에 연결하지 못했어요.`)
   }
 }

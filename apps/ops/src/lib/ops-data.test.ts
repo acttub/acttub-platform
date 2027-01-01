@@ -139,7 +139,7 @@ describe('readSnapshot', () => {
 
   it('바로 세지 못하면 백업 값에 까닭만 붙이고, 숨긴 코어는 숨긴 채로 둔다', async () => {
     const api = () => new Response('x', { status: 503 })
-    expect(await coreOf({ api })).toEqual({ ok: true, error: null, data: { ...backup, live_error: '운영 숫자 요청에 실패했습니다. (HTTP 503)' } })
+    expect(await coreOf({ api })).toEqual({ ok: true, error: null, data: { ...backup, live_error: '운영 숫자 요청을 서버가 처리하지 못했어요. (HTTP 503)' } })
     expect(await coreOf({ api: () => Response.json({}) })).toMatchObject({ data: { source: 'backup', live_error: '운영 숫자 응답에 지표가 없습니다.' } })
     const long = await coreOf({ api: () => Response.json({ detail: [{ msg: '가'.repeat(500) }] }, { status: 422 }) })
     expect(long.data!.live_error).toHaveLength(160)

@@ -60,7 +60,7 @@ describe('운영 API 응답 읽기', () => {
     const [post, ...rest] = await read({ items: [row, { ...row, status: 'x' }, null] })
     expect(post).toMatchObject({ id: '7', status: 'published', category: 'news', app_cta: 'reading' })
     expect(rest).toEqual([])
-    await expect(read({})).rejects.toThrow('운영 API 응답 형식이 달라졌습니다.')
+    await expect(read({})).rejects.toThrow('서버가 준 값의 모양이 달라져 읽지 못했어요.')
   })
   it('빈 칸과 모르는 분류·앱 버튼은 기본값으로 읽는다', async () => {
     expect(await read({ items: [{ id: '7', slug: 'a', status: 'draft', category: 'x', app_cta: 'x' }] })).toEqual([{
@@ -89,7 +89,7 @@ describe('운영 API 호출', () => {
   })
   it('토큰이 없으면 부르지 않는다', async () => {
     const { api } = fakeApi({}, { token: '' })
-    await expect(readBlogPosts()).rejects.toThrow('서버 인증 설정')
+    await expect(readBlogPosts()).rejects.toThrow('서버 열쇠')
     expect(api).not.toHaveBeenCalled()
   })
 })

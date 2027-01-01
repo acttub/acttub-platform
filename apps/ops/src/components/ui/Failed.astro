@@ -1,0 +1,7 @@
+---
+/** 목록을 통째로 못 불러왔을 때. 빈 목록처럼 보이지 않게 한다. */
+import Empty from './Empty.astro'
+interface Props { title: string; error: string }
+const { title, error } = Astro.props
+---
+<Empty icon="offline" {title} text={error}><a class="btn" href={Astro.url.pathname + Astro.url.search}>다시 불러오기</a></Empty>

@@ -1,0 +1,7 @@
+---
+/** 보일 것이 없을 때. 아래에 단추를 넣을 수 있다. */
+import Icon from './Icon.astro'
+interface Props { icon: string; title: string; text?: string }
+const { icon, title, text } = Astro.props
+---
+<div class="empty"><Icon name={icon} size={32} /><div><h2>{title}</h2>{text && <p>{text}</p>}</div><slot /></div>

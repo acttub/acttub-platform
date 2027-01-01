@@ -42,6 +42,13 @@ export const readActorNames = sharedRead(async () => actorNames(await adminRead(
   subject: '이름 표', timeoutMs: 10_000, invalid: '운영 API actor-names 응답에 actors 가 없다',
 })), 60_000)
 
+/** 배우를 부르는 말: 프로필 이름, 없으면 번호, 팀 계정이면 「팀」을 붙인다. 이름 표를 못 받아도 번호로 부른다. */
+export async function readCaller(): Promise<(actor: string) => string> {
+  const names = (await load(readActorNames, '')).data
+  const team = new Set(teamActors())
+  return (actor) => `${team.has(actor.slice(-8)) ? '팀 · ' : ''}${names?.get(`배우 ${actor.slice(-8)}`) ?? actorNumber(actor)}`
+}
+
 /** 이름표 둘은 따로 실패할 수 있다. 실패한 쪽은 비워 두고 까닭을 함께 준다. */
 export async function loadPeople({ advisors = true } = {}) {
   const [names, advisorActors] = await Promise.all([

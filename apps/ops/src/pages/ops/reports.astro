@@ -1,4 +1,129 @@
 ---
+/** 신고: 기다리는 것을 골라 보고 정한다. 마친 것은 표로 본다. */
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Film from '../../components/ui/Film.astro'
+import Tabs from '../../components/ui/Tabs.astro'
 import Page from '../../layouts/Page.astro'
+import { shortLine } from '../../lib/challenges'
+import { readCaller } from '../../lib/people'
+import { findTargets, isHidden, isUrgent, readReports, reasonOf, RESOLUTIONS, TARGETS, toCases, wordsOf, type Report } from '../../lib/reports'
+import { load } from '../../lib/schema'
+import { dateWord, fullWhen, josa, spanWord, whenWord } from '../../lib/words'
+
+const done = Astro.url.searchParams.get('tab') === 'done'
+const wanted = Astro.url.searchParams.get('id')
+const [waiting, reviewed, caller] = await Promise.all([
+  load(() => readReports('received'), '신고를 불러오지 못했어요.'),
+  done ? load(() => readReports('reviewed'), '마친 신고를 불러오지 못했어요.') : null,
+  readCaller(),
+])
+const cases = toCases(waiting.data?.reports ?? [])
+const count = waiting.data && `${cases.length}${waiting.data.more ? '+' : ''}`
+const finished = (reviewed?.data?.reports ?? []).toSorted((a, b) => Date.parse(b.reviewed_at ?? '') - Date.parse(a.reviewed_at ?? ''))
+const find = await findTargets(done ? finished : cases.map((row) => row.first))
+const picked = cases.find((row) => row.key === wanted) ?? cases[0]
+
+const quote = (text: string | null) => (text ? `「${shortLine(text, 60)}」` : null)
+/** 목록에 적는 이름. 참여작은 글이 없을 수 있어 참여한 대사로 부른다. */
+const nameOf = (report: Report) => {
+  const words = quote(report.current_text ?? report.reported_text)
+  return report.target_type === 'entry' ? [quote(find(report).line), '참여작'].filter(Boolean).join(' ') : words ?? `지워진 ${TARGETS[report.target_type]}`
+}
+const left = ({ due }: (typeof cases)[number]) => (due.ms > 0 ? `${spanWord(due.ms)} 남음` : `${spanWord(-due.ms)} 늦음`)
+const STATE: Record<string, string> = { hidden: '지금 가려져 있어요', hidden_by_report: '지금 가려져 있어요', review: '검토하는 동안 가려져 있어요', private: '배우가 나만 보기로 바꿨어요', deleted: '배우가 지웠어요' }
 ---
-<Page title="신고"><div class="empty"><div><h2>이 화면은 아직 만드는 중이에요</h2></div></div></Page>
+<Page title="신고" sub="하루 안에 확인하고 사흘 안에 정해요">
+  <div id="reports" class="sect" data-partial style="gap:32px">
+    <Tabs label="신고" tabs={[{ href: '/ops/reports', text: '기다리는 것', count, on: !done }, { href: '/ops/reports?tab=done', text: '마친 것', on: done }]} />
+    {done ? (
+      reviewed?.error ? <Failed title="마친 신고를 불러오지 못했어요" error={reviewed.error} /> : finished.length === 0 ? <Empty icon="check-circle" title="마친 신고가 없어요" text="정한 신고는 90일 동안 여기에 남아요" /> : (
+        <div class="sect">
+          <table class="list">
+            <thead><tr><th style="width:30%">신고된 것</th><th class="only-wide">까닭</th><th>어떻게 정했나</th><th class="only-wide" style="width:30%">남긴 말</th><th class="num">정한 때</th></tr></thead>
+            <tbody>{finished.map((row) => (
+              <tr>
+                <td><b>{nameOf(row)}</b><small>{[TARGETS[row.target_type], find(row).actor && caller(find(row).actor!)].filter(Boolean).join(' · ')}</small></td>
+                <td class="only-wide">{reasonOf(row.reason)}</td>
+                <td><span class="badge">{RESOLUTIONS[row.resolution ?? ''] ?? '정함'}</span></td>
+                <td class="only-wide">{row.resolution_note ?? '—'}</td>
+                <td class="num">{dateWord(row.reviewed_at)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <p class="caption meta">마친 신고는 90일이 지나면 지워져요</p>
+        </div>
+      )
+    ) : waiting.error ? <Failed title="신고를 불러오지 못했어요" error={waiting.error} />
+      : !picked ? <Empty icon="check-circle" title="기다리는 신고가 없어요" text="새 신고가 오면 여기와 오늘 화면에 나와요" /> : (() => {
+      const { first, reports, people } = picked
+      const target = find(first)
+      const kind = TARGETS[first.target_type]
+      const changed = first.current_text !== null && first.reported_text !== null && first.current_text !== first.reported_text
+      const notes = reports.map((row) => row.note).filter((note) => note !== null)
+      return (
+        <div class:list={['master', { picked: wanted }]}>
+          <nav class="picks" aria-label="기다리는 신고">{cases.map((row) => (
+            <a href={`/ops/reports?id=${row.key}`} aria-current={row === picked ? 'true' : undefined}>
+              <div><p class="row"><span class="badge">{TARGETS[row.first.target_type]}</span><span class="clip">{wordsOf(row.first.reason)} · {row.people}명</span></p><b>{nameOf(row.first)}</b></div>
+              <em class:list={{ urgent: isUrgent(row) }}>{left(row)}</em>
+            </a>
+          ))}</nav>
+          <section class="detail" aria-label="고른 신고">
+            <div class:list={[{ 'with-film': target.hasVideo }]}>
+              {target.hasVideo && <Film kind="challenge-video" id={first.target_id} label="신고된 영상" />}
+              <div class="sect">
+                <div class="detail-head">
+                  <p class="row"><span class="badge">{kind}</span>{STATE[first.target_state] && <span class:list={['badge', { amber: isHidden(first) }]}>{STATE[first.target_state]}</span>}</p>
+                  <h2>{first.target_type === 'entry' ? target.line ?? '챌린지 참여작' : nameOf(first)}</h2>
+                  {target.actor && <p>{caller(target.actor)}{target.at && ` · ${first.target_type === 'comment' ? `${whenWord(target.at)}에 씀` : `${dateWord(target.at)}에 ${first.target_type === 'entry' ? '올림' : '시작'}`}`}</p>}
+                </div>
+                <dl class="facts">
+                  <div><dt>까닭</dt><dd>{[...new Set(reports.map((row) => `${reasonOf(row.reason)} · ${wordsOf(row.reason)}`))].join(', ')}</dd></div>
+                  <div><dt>신고한 사람</dt><dd>{people}명 (누구인지는 보이지 않아요)</dd></div>
+                  {notes.length > 0 && <div><dt>적은 말</dt><dd>{notes.map((note) => `「${note}」`).join('\n')}</dd></div>}
+                  {target.host && <div><dt>달린 곳</dt><dd>{caller(target.host)}의 참여작 {quote(target.line)}</dd></div>}
+                  {first.target_type === 'entry' && !changed && <div><dt>올린 글</dt><dd>{first.current_text || '적은 글이 없어요'}</dd></div>}
+                  {changed && (
+                    <div class="changed"><dt>신고한 뒤에 올린 글이 바뀌었어요</dt><dd><div><span>신고할 때</span>{first.reported_text}</div><div><span>지금</span>{first.current_text}</div></dd></div>
+                  )}
+                  <div><dt>받은 때</dt><dd>{fullWhen(first.created_at)}</dd></div>
+                </dl>
+                {target.actor && <a class="btn text" style="align-self:flex-start" href={`/ops/actors/${target.actor}`}>{first.target_type === 'comment' ? '쓴' : '올린'} 배우 보기</a>}
+              </div>
+            </div>
+            <form class="decide" method="post" data-act="/ops/reports.json">
+              <input type="hidden" name="ids" value={reports.map((row) => row.id).join(',')} />
+              <label class="field"><span>남길 말 (팀만 봐요)</span><textarea class="input" name="note" maxlength="500" placeholder="왜 그렇게 정했는지 적어 두면 다음에 도움이 돼요"></textarea></label>
+              <div class="row" style="gap:12px">
+                <button type="button" class="btn big" data-open="release">다시 보이게 하기</button>
+                <button type="button" class="btn big main" data-open="keep">계속 숨기기</button>
+              </div>
+              <dialog class="confirm" id="keep" aria-labelledby="keep-title">
+                <h2 id="keep-title">이 {josa(kind, '을', '를')} 계속 숨길까요?</h2>
+                <p>한 번 정하면 이 신고는 다시 열 수 없어요. {first.target_type === 'comment' ? '쓴' : '올린'} 배우에게는 계속 「확인 중」으로 보여요.</p>
+                <div class="buttons"><button type="button" class="btn big" data-close>취소</button><button class="btn big main" name="resolution" value="kept_hidden">계속 숨기기</button></div>
+              </dialog>
+              <dialog class="confirm" id="release" aria-labelledby="release-title">
+                <h2 id="release-title">이 {josa(kind, '을', '를')} 다시 보이게 할까요?</h2>
+                <p>한 번 정하면 이 신고는 다시 열 수 없어요. 누르면 앱에 바로 다시 보여요.</p>
+                <div class="buttons"><button type="button" class="btn big" data-close>취소</button><button class="btn big main" name="resolution" value="dismissed">다시 보이게 하기</button></div>
+              </dialog>
+            </form>
+          </section>
+        </div>
+      )
+    })()}
+  </div>
+</Page>
+
+<style>
+  .with-film { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .decide { display: grid; gap: 16px; padding-top: 20px; border-top: 1px solid var(--border); }
+  .facts .changed { grid-template-columns: 1fr; gap: 12px; padding: 16px; border-radius: 12px; background: var(--amber-soft); }
+  .changed dt { font: var(--body2-bold); color: var(--amber); }
+  .changed dd { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .changed dd span { display: block; margin-bottom: 4px; font: var(--caption); color: var(--text-sub); }
+  .confirm .btn.big { padding: 0 8px; }
+  @media (max-width: 720px) { .with-film { grid-template-columns: 1fr; } .with-film :global(.film) { max-width: 240px; } }
+</style>

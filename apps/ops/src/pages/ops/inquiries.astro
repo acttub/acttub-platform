@@ -1,4 +1,63 @@
 ---
+/** 문의: 웹과 앱의 문의하기로 들어온 글. 답은 메일로 보내고, 답한 것은 닫는다. */
+import { createHash } from 'node:crypto'
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Icon from '../../components/ui/Icon.astro'
+import Tabs from '../../components/ui/Tabs.astro'
 import Page from '../../layouts/Page.astro'
+import { categoryOf, INQUIRY_LIMIT, readInquiries } from '../../lib/inquiries'
+import { readCaller } from '../../lib/people'
+import { at, by } from '../../lib/rows'
+import { load } from '../../lib/schema'
+import { fullWhen, whenWord } from '../../lib/words'
+
+const closed = Astro.url.searchParams.get('tab') === 'closed'
+const wanted = Astro.url.searchParams.get('id')
+const [open, shut, caller] = await Promise.all([
+  load(() => readInquiries('open'), '문의를 불러오지 못했어요.'), load(() => readInquiries('closed'), '닫은 문의를 불러오지 못했어요.'), readCaller(),
+])
+const size = (rows: unknown[] | null) => rows && `${rows.length}${rows.length >= INQUIRY_LIMIT ? '+' : ''}`
+const { data, error } = closed ? shut : open
+// 기다리는 것은 오래된 것부터, 닫은 것은 새것부터 본다.
+const rows = (data ?? []).toSorted(by((row) => at(row.created_at) * (closed ? -1 : 1)))
+const picked = rows.find((row) => row.id === wanted) ?? rows[0]
+const [title, ...rest] = picked?.body.trim().split('\n') ?? []
+const body = rest.join('\n').trim()
+const base = closed ? '/ops/inquiries?tab=closed&' : '/ops/inquiries?'
+/** 가명은 서버가 만드는 것과 같이 md5(user_id) 앞 8자리다. */
+const actor = picked?.user_id && createHash('md5').update(picked.user_id).digest('hex').slice(0, 8)
+const mail = picked && `mailto:${encodeURIComponent(picked.email)}?${new URLSearchParams({ subject: `[Acttub] ${title.slice(0, 60)}`, body: `\n\n---\n${picked.body}` }).toString().replaceAll('+', '%20')}`
 ---
-<Page title="문의"><div class="empty"><div><h2>이 화면은 아직 만드는 중이에요</h2></div></div></Page>
+<Page title="문의" sub="웹의 문의하기로 들어온 글이에요. 답은 메일로 보내요.">
+  <div id="inquiries" class="sect" data-partial style="gap:32px">
+    <Tabs label="문의" tabs={[{ href: '/ops/inquiries', text: '답을 기다리는 것', count: size(open.data), on: !closed }, { href: '/ops/inquiries?tab=closed', text: '닫은 것', count: size(shut.data), on: closed }]} />
+    {error ? <Failed title="문의를 불러오지 못했어요" {error} />
+      : !picked ? <Empty icon="mail" title={closed ? '닫은 문의가 없어요' : '답을 기다리는 문의가 없어요'} text={closed ? '답하고 닫은 문의가 여기에 남아요' : '새 문의가 오면 여기와 오늘 화면에 나와요'} /> : (
+      <div class:list={['master', { picked: wanted }]}>
+        <nav class="picks" aria-label="문의">{rows.map((row) => (
+          <a href={`${base}id=${row.id}`} aria-current={row === picked ? 'true' : undefined}>
+            <div><p class="row"><span class="badge">{categoryOf(row.category)}</span></p><b>{row.body.trim().split('\n')[0]}</b></div>
+            <time datetime={row.created_at}>{whenWord(row.created_at)}</time>
+          </a>
+        ))}</nav>
+        <section class="detail" aria-label="고른 문의">
+          <div class="detail-head"><p class="row"><span class="badge">{categoryOf(picked.category)}</span></p><h2>{title}</h2></div>
+          {body && <p class="long">{body}</p>}
+          <hr class="rule" />
+          <dl class="facts">
+            <div><dt>메일</dt><dd>{picked.email}</dd></div>
+            <div><dt>보낸 사람</dt><dd>{actor ? <a class="link" href={`/ops/actors/${actor}`}>{caller(actor)}</a> : '로그인하지 않고 보냄'}</dd></div>
+            <div><dt>보낸 곳</dt><dd>{[picked.client && (/^app|ios|android/i.test(picked.client) ? '앱' : '웹'), actor && '로그인한 상태'].filter(Boolean).join(' · ') || '모름'}</dd></div>
+            <div><dt>받은 때</dt><dd>{fullWhen(picked.created_at)}</dd></div>
+          </dl>
+          <form class="row" method="post" style="gap:12px" data-act="/ops/inquiries.json">
+            <input type="hidden" name="id" value={picked.id} />
+            <button class="btn big" name="status" value={closed ? 'open' : 'closed'}>{closed ? '다시 열기' : '답했어요, 닫기'}</button>
+            <a class="btn big main" href={mail}><Icon name="mail" />메일로 답하기</a>
+          </form>
+        </section>
+      </div>
+    )}
+  </div>
+</Page>

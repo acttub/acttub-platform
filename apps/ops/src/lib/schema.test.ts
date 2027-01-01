@@ -25,16 +25,16 @@ describe('운영 API 읽기', () => {
     await expect(read({ invalid: '모양이 다르다' })).rejects.toThrow('모양이 다르다')
     for (const status of [401, 500]) {
       fakeApi('민감한 본문', { status })
-      await expect(read()).rejects.toThrow(`자료 요청에 실패했습니다. (HTTP ${status})`)
+      await expect(read()).rejects.toThrow(`자료 요청을 서버가 처리하지 못했어요. (HTTP ${status})`)
     }
     fakeApi({}, { status: 404 })
-    await expect(read()).rejects.toThrow('아직 운영에 배포되지 않았습니다')
+    await expect(read()).rejects.toThrow('아직 운영 서버에 없어요')
     await expect(read({ messages: { 404: '없습니다.' } })).rejects.toThrow('없습니다.')
   })
 
   it('토큰이 없으면 부르지 않는다', async () => {
     const { api } = fakeApi({}, { token: '' })
-    await expect(read()).rejects.toThrow('서버 인증 설정')
+    await expect(read()).rejects.toThrow('서버 열쇠')
     expect(api).not.toHaveBeenCalled()
   })
 
@@ -50,7 +50,7 @@ describe('운영 API 읽기', () => {
     expect(timeout).toHaveBeenCalledWith(15_000)
     timeout.mockRestore()
     fakeApi(() => Promise.reject(new Error('Authorization: secret-token')))
-    await expect(read()).rejects.toThrow('자료 서버에 연결하지 못했습니다.')
+    await expect(read()).rejects.toThrow('자료 서버에 연결하지 못했어요.')
   })
 })
 

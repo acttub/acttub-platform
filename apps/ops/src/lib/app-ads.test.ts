@@ -9,7 +9,7 @@ const buildAdBody = checked(build)
 
 const id = '00112233-4455-6677-8899-aabbccddeeff'
 const KEY = 'ads/banner/0b1c2d3e-0000-4000-8000-00000000abcd.png'
-const CHANGED = '운영 API 응답 형식이 달라졌습니다.'
+const CHANGED = '서버가 준 값의 모양이 달라져 읽지 못했어요.'
 const read = (reply: unknown) => {
   fakeApi(reply)
   return readAppAds()
@@ -122,7 +122,7 @@ describe('운영 API 응답 읽기·호출', () => {
   })
   it('토큰이 없으면 호출하지 않고, 있으면 Bearer 로만 보낸다', async () => {
     const { api } = fakeApi({}, { token: '' })
-    await expect(readAppAds()).rejects.toThrow('인증 설정')
+    await expect(readAppAds()).rejects.toThrow('서버 열쇠')
     expect(api).not.toHaveBeenCalled()
     const { call } = fakeApi({ ...period, days: [] }, { token: 'secret-token' })
     await readStats('x', period)
@@ -133,7 +133,7 @@ describe('운영 API 응답 읽기·호출', () => {
     fakeApi({ detail: [{ loc: ['body', 'link_url'], msg: 'Value error, link_url must be an http or https address' }] }, { status: 422 })
     await expect(readAppAds()).rejects.toThrow('link_url')
     fakeApi({ detail: 'Not Found' }, { status: 404 })
-    await expect(readAppAds()).rejects.toThrow('아직 운영에 배포되지 않았습니다')
+    await expect(readAppAds()).rejects.toThrow('아직 운영 서버에 없어요')
   })
   it('어제 합계는 하나라도 실패하면 던지고, 광고가 없으면 0이다', async () => {
     const { ads } = await read({ ads: [row, { ...row, id: id.replace('0', '9') }], slots: [] })

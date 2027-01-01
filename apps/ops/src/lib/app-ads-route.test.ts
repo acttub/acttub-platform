@@ -163,7 +163,7 @@ describe('광고 이미지 올리기 라우트', () => {
     for (const [body, type, status, error] of [
       [large, 'image/png', 413, '이미지는 2MB까지 올릴 수 있습니다.'],
       [large, 'image/gif', 415, '이미지는 PNG·JPEG·WebP만 올릴 수 있습니다.'],
-      [new Uint8Array(), 'image/png', 400, '파일이 비어 있습니다.'],
+      [new Uint8Array(), 'image/png', 400, '파일이 비어 있어요.'],
       [png(320, 50), 'image/jpeg', 422, '이미지 크기를 읽지 못했습니다. 파일을 확인해 주세요.'],
       [png(640, 150), 'image/png', 422, '배너 320×50 이미지여야 합니다. 올린 파일은 640×150 입니다. (2~4배 크기도 됩니다)'],
     ] as const) {
