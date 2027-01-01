@@ -13,6 +13,6 @@ const counts = recordCounts(book)
 ---
 <Page title="기록" sub="배우가 남긴 영상, 대화, 녹음을 그대로 봐요" gap={20}>
   <FindActor slot="actions" />
-  <Tabs label="기록" tabs={(Object.keys(TABS) as (keyof typeof TABS)[]).map((key) => ({ href: `/ops/${key}`, text: TABS[key], count: counts[key] === null ? null : num(counts[key]), on: key === on }))} />
+  <Tabs slot="tabs" label="기록" tabs={(Object.keys(TABS) as (keyof typeof TABS)[]).map((key) => ({ href: `/ops/${key}`, text: TABS[key], count: counts[key] === null ? null : num(counts[key]), on: key === on }))} />
   <slot />
 </Page>

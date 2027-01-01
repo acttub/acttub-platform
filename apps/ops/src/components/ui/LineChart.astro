@@ -34,7 +34,7 @@ const mid = endBefore === null ? 0 : (endNow + endBefore) / 2
       {count > 0 && <i class="dot" style={`top:${endNow}%`}></i>}
       {days.map((day, index) => shown(index) && <span class="day" style={`left:${x(index)}%`}>{day}</span>)}
       {now.values.map((value, index) => (
-        <div class:list={['slot', { left: index > count / 2 }]} style={`left:${x(index)}%;width:${100 / Math.max(1, count - 1)}%`}>
+        <div class:list={['slot', { left: index > count / 2 }]} style={`left:${x(index)}%;width:min(${100 / Math.max(1, count - 1)}%, 96px)`}>
           <p><b>{days[index]}</b><span>{now.name} {num(value)}{unit}</span>{before && before.values[index] !== undefined && <span>{before.name} {num(before.values[index])}{unit}</span>}</p>
         </div>
       ))}

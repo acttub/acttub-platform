@@ -1,0 +1,26 @@
+---
+/** 가로 막대. 한 가지 파랑으로 그리고 값은 막대 끝에 적는다. 모르는 값은 막대 없이 글만 적는다. */
+interface Props { rows: { name: string; value: number | null; text: string; href?: string }[]; /** 이름 칸의 폭. */ name?: number }
+const { rows, name = 112 } = Astro.props
+const max = Math.max(1, ...rows.map((row) => row.value ?? 0))
+---
+<ul class="bars" style={`--name:${name}px`}>
+  {rows.map(({ name, value, text, href }) => {
+    const Tag = href ? 'a' : 'div'
+    return <li><Tag {href}><span>{name}</span>{value !== null && <i style={`--of:${value / max}`}></i>}<b class:list={{ faint: value === null }}>{text}</b></Tag></li>
+  })}
+</ul>
+
+<style>
+  .bars { --room: 132px; display: grid; gap: 12px; }
+  @media (max-width: 720px) { .bars { --room: 92px; } }
+  .bars a, .bars div { display: flex; align-items: center; gap: 12px; min-height: 28px; border-radius: 4px; }
+  .bars a { position: relative; }
+  .bars a::after { content: ''; position: absolute; inset: -6px 0; }
+  .bars a:hover span { text-decoration: underline; }
+  span { flex: none; width: var(--name); overflow-wrap: anywhere; }
+  /* 가장 긴 막대 뒤에도 값을 적을 자리가 남는다. */
+  i { flex: none; width: calc((100% - var(--name) - var(--room)) * var(--of)); height: 20px; border-radius: 0 4px 4px 0; background: var(--chart-now); }
+  b { font: var(--body2-bold); white-space: nowrap; }
+  b.faint { font: var(--caption); color: var(--text-meta); }
+</style>

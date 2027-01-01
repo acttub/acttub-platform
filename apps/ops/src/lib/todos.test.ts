@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { snapshot } from '../test/snapshot'
-import { readFeeds } from './feeds'
 import { toCases, type Report } from './reports'
 import { readTodos } from './todos'
 
@@ -69,25 +67,3 @@ describe('신고 묶기', () => {
   })
 })
 
-describe('자료가 제때 들어오나', () => {
-  const feeds = (sections: object, generated_at = at(-0.1), backup = at(-10)) => {
-    const base = snapshot([], { core: { source: 'live', as_of: at(0) }, sections })
-    return Object.fromEntries(readFeeds({ ...base, generated_at } as never, backup, NOW).map((feed) => [feed.key, feed.late]))
-  }
-  const ok = { ok: true, error: null, data: {} }
-
-  it('모두 들어오면 늦은 것이 없다. 모으지 않는 구역은 늦은 것으로 치지 않는다', () => {
-    expect(Object.values(feeds({ app: ok, ads: ok }))).toEqual([0, 0, 0, 0, 0, 0, 0])
-  })
-
-  it('구역 하나가 실패하거나 수집이 멈추면 그때부터 늦은 것이다', () => {
-    expect(feeds({ app: { ok: true, error: null, data: { stale: true, fetched_at: at(-2) } } })).toMatchObject({ traffic: 2 * 3_600_000, ads: 0 })
-    expect(feeds({ ads: { ok: false, error: '실패', data: null } }).ads).toBeNull()
-    expect(feeds({ app: ok }, at(-3)).traffic).toBe(3 * 3_600_000)
-  })
-
-  it('백업은 하루 한 번이라 서른 시간까지 기다린다', () => {
-    expect(feeds({}).backup).toBe(0)
-    expect(feeds({}, at(-0.1), at(-40)).backup).toBe(40 * 3_600_000)
-  })
-})

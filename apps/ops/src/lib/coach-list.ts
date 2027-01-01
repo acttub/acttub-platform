@@ -5,7 +5,7 @@ import { coachEnd } from './records'
 import { at, by, list } from './rows'
 import type { SessionRow } from './snapshot'
 
-export const ENDS = { talking: '이야기하는 중', coach: '코치가 마무리', actor: '배우가 끝냄', limit: '답 횟수를 다 씀', stopped: '중간에 멈춤', failed: '영상 분석 실패' }
+export const ENDS = { talking: '이야기하는 중', coach: '코치가 마무리', actor: '배우가 끝냄', limit: '답 횟수를 다 씀', stopped: '중간에 멈춤', unstarted: '시작하지 않음', failed: '영상 분석 실패' }
 export const WHEN = { '': '모두', d7: '지난 7일', d28: '지난 28일' }
 export const PLACES = { '': '모두', iPhone: 'iPhone', 안드로이드: '안드로이드', 웹: '웹' }
 export const TURNS = { '': '모두', none: '0번', few: '1–2번', many: '3번 넘게' }

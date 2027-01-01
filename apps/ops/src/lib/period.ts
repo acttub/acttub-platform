@@ -1,7 +1,7 @@
 /** 화면 오른쪽 위에서 고르는 기간. 주소의 ?p= 하나로 정하고, 견주는 것은 늘 바로 앞의 같은 길이다. */
-import { addDays, addMonths, daysBetween, kstDate } from './days'
+import { addDays, addMonths, daysBetween, kstDate, md } from './days'
 import { coreClock, dataOf, type SnapshotLike } from './snapshot'
-import { dayWord } from './words'
+import { dayWord, weekday } from './words'
 
 export type Period = {
   /** 주소에 적는 값. 기본(지난 7일)은 빈 글이다. */
@@ -47,6 +47,10 @@ export function readPeriod(params: URLSearchParams, end: string): Period {
     nowWord: days === 7 && to === end ? '이번 주' : '이 기간',
   }
 }
+
+/** 그래프 아래에 적는 날들. 한 주면 「19 토」, 더 길면 「12/19」. */
+export const dayTicks = ({ from, days }: Pick<Period, 'from' | 'days'>, today: string): string[] =>
+  Array.from({ length: days }, (_, index) => addDays(from, index)).map((day) => (day === today ? '오늘' : days > 7 ? md(day) : `${Number(day.slice(8))} ${weekday(day)}`))
 
 /** 고르는 칸에 늘어놓는 것. */
 export const periodChoices = (end: string): Period[] => ['', '28', 'month', 'last'].map((key) => readPeriod(new URLSearchParams({ p: key }), end))

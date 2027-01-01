@@ -21,7 +21,7 @@ const CLOSED: Record<string, End> = {
 export function coachEnd(row: Pick<SessionRow, 'status' | 'created_at' | 'coach_session_id' | 'coach_status' | 'close_reason'>, now = Date.now()): End {
   if (row.status === 'failed') return { key: 'failed', text: '영상 분석 실패', tone: 'amber' }
   const fresh = now - at(row.created_at) < DAY
-  if (!row.coach_session_id) return fresh ? { key: 'talking', text: '영상을 보는 중', tone: 'blue' } : { key: 'stopped', text: '대화 전에 멈춤' }
+  if (!row.coach_session_id) return fresh ? { key: 'talking', text: '영상을 보는 중', tone: 'blue' } : { key: 'unstarted', text: '대화 전에 멈춤' }
   if (row.coach_status === 'open') return fresh ? { key: 'talking', text: '이야기하는 중', tone: 'blue' } : { key: 'stopped', text: '중간에 멈춤' }
   return CLOSED[row.close_reason ?? ''] ?? { key: 'closed', text: '끝남' }
 }

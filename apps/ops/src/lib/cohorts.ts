@@ -20,7 +20,7 @@ export const mondayOf = (day: string): string => addDays(day, -((new Date(day).g
  *
  * 접속일이 하나도 없는 가입은 뺀다 — 탈퇴(게스트 파기 포함)하면 접속일을 지우므로, 남기면 분모에만 들어간다.
  */
-const ACTIVE_DAYS_COMPLETE_SINCE = '2026-09-13'
+export const ACTIVE_DAYS_COMPLETE_SINCE = '2026-09-13'
 
 export const RETENTION_UNIT = { week: '주', day: '일' }
 export type RetentionUnit = keyof typeof RETENTION_UNIT

@@ -130,7 +130,7 @@ it('/ops 아래는 어디에도 담아 두지 않게 하고, 이름이나 서명
     expect(await header(path, 'Cache-Control')).toBe('private, no-store')
     expect(await header(path, 'X-Robots-Tag')).toBe('noindex, nofollow')
   }
-  for (const path of ['/ops/sessions', '/ops/sessions/c1', '/ops/reading-sessions/r1', '/ops/challenge-videos/e1', '/ops/uploads', '/ops/uploads/u1', '/ops/upload-playback.json', '/ops/actors', '/ops/actors/7c21a0e1', '/ops/parts/todos', '/ops/reports', '/ops/inquiries']) expect(await header(path, 'Referrer-Policy')).toBe('no-referrer')
+  for (const path of ['/ops/sessions', '/ops/sessions/c1', '/ops/reading-sessions/r1', '/ops/challenge-videos/e1', '/ops/uploads', '/ops/uploads/u1', '/ops/upload-playback.json', '/ops/actors', '/ops/actors/7c21a0e1', '/ops/parts/todos', '/ops/reports', '/ops/inquiries', '/ops/feedback', '/ops/acquisition', '/ops/system']) expect(await header(path, 'Referrer-Policy')).toBe('no-referrer')
   for (const path of ['/ops', '/ops/users']) expect(await header(path, 'Referrer-Policy')).toBeNull()
   expect(await header('/', 'Cache-Control')).toBeNull()
 })

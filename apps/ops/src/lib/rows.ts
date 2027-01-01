@@ -9,6 +9,8 @@ export const text = (value: unknown): string | null => (typeof value === 'string
 export const at = (value: unknown): number => Date.parse(text(value) ?? '')
 
 export const sum = (values: number[]): number => values.reduce((total, value) => total + value, 0)
+/** 늘어놓았을 때 가운데 있는 값. 하나도 없으면 null 이다. */
+export const median = (values: number[]): number | null => values.toSorted((a, b) => a - b)[Math.floor((values.length - 1) / 2)] ?? null
 /** 아는 값만 더한다. 하나도 모르면 0 이 아니라 null 이다. */
 export function sumKnown(values: unknown[]): number | null {
   const known = values.map(num).filter((value) => value !== null)

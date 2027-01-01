@@ -2,6 +2,7 @@
 import { won } from './format'
 import type { Snapshot } from './ops-data'
 import { list, sumKnown } from './rows'
+import { USD_KRW } from './spend'
 
 /**
  * Gemini 유료 표준 단가 — **출력** 1M 토큰당 USD.
@@ -19,8 +20,7 @@ const GEMINI_OUTPUT_USD_PER_1M: Record<string, number> = {
   'gemini-2.0-flash': 0.4,
   'gemini-2.0-flash-lite': 0.3,
 }
-/** 구글은 달러로 청구한다. 원은 감을 잡으려고 얹는 값이다. */
-export const USD_KRW = 1443 // 2026-08-01 확인
+export { USD_KRW }
 
 type Usage = { model?: unknown; h24?: unknown; d7?: unknown }
 const priced = ({ model }: Usage) => Object.hasOwn(GEMINI_OUTPUT_USD_PER_1M, String(model))

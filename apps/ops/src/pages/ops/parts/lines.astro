@@ -1,0 +1,22 @@
+---
+/** 「이용」의 대사마다 올라온 참여작 조각. 배우가 연 챌린지의 대사는 회원이 쓴 글이라 기억하는 화면에 굽지 않는다(page-memory.ts). */
+import { readChallengeList, shortLine, weekLine } from '../../../lib/challenges'
+import { kstDate } from '../../../lib/days'
+import { num } from '../../../lib/format'
+import { at, by } from '../../../lib/rows'
+import { load } from '../../../lib/schema'
+import { dayWord, pieces } from '../../../lib/words'
+export const partial = true
+const { data } = await load(readChallengeList, '')
+const today = kstDate(Date.now())!
+const rows = data?.challenges.filter((row) => row.state !== 'scheduled').sort(by((row) => -at(row.starts_at))).slice(0, 8)
+---
+<div class="sect-head"><div class="titles"><h2>대사마다 올라온 참여작</h2><p>새것부터 · 팀이 올린 것은 뺐어요</p></div><a class="btn text small" href="/ops/challenges">모두 보기</a></div>
+{rows?.length ? (
+  <table class="list" style="--row:61px">
+    <thead><tr><th>대사</th><th class="num" style="width:88px">좋아요</th><th class="num" style="width:80px">참여작</th></tr></thead>
+    <tbody>
+      {rows.map((row) => <tr><td><span class="clip">{shortLine(row.line)}</span><small>{[dayWord(kstDate(row.starts_at)!, today) + '부터', weekLine(row)].filter(Boolean).join(' · ')}</small></td><td class="num">{pieces(row.outside_likes)}</td><td class="num">{num(row.outside_entries)}편</td></tr>)}
+    </tbody>
+  </table>
+) : <p class="none">{rows ? '아직 시작한 챌린지가 없어요' : '챌린지를 받지 못했어요'}</p>}

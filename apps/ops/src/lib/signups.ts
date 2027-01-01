@@ -62,7 +62,7 @@ export function signups(core: Row | null, { from = '0000-01-01', to = '9999-12-3
     const uses = (allUses.get(actor) ?? []).filter((use) => use.at >= joined && use.at <= asOfMs).sort(by((use) => use.at))
     const origin = origins.get(actor)?.[0], source = sourceLabel(origin), platform = platformOf(row)
     return {
-      row, at: joined, day: dayOf(joined), platform, uses, uploaded: uploaded >= joined && uploaded <= asOfMs, source, campaign: text(origin?.campaign),
+      row, at: joined, day: dayOf(joined), platform, uses, uploaded: uploaded >= joined && uploaded <= asOfMs, source, origin: origin ?? null, campaign: text(origin?.campaign),
       coverage: { ...classifyCoverage(row, origin, platform !== '웹'), identified: !!origin && source !== SOURCE_UNATTRIBUTED },
     }
   })

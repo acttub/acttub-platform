@@ -1,6 +1,6 @@
 /** 「오늘」의 챙길 일. 네 곳(신고, 문의, 결제, 자료)을 함께 읽고, 한 곳이 실패해도 나머지는 보인다. */
 import { adminErrorMessage } from './admin-api'
-import { isLate, lateTitle, readFeeds, readWarnings } from './feeds'
+import { isLate, lateStory, readFeeds, readWarnings } from './feeds'
 import { categoryOf, readInquiries, INQUIRY_LIMIT } from './inquiries'
 import { readSnapshot } from './ops-data'
 import { isHidden, isUrgent, readReports, TARGETS, toCases } from './reports'
@@ -52,13 +52,9 @@ async function feedTodos(now: number): Promise<Todo[]> {
   const [{ snapshot, snapshotStale }, stored] = await Promise.all([readSnapshot(), readStoredSnapshot().catch(() => null)])
   if (snapshotStale !== null) return [{ icon: 'device', title: '모아 둔 자료를 읽지 못했어요', detail: '유입과 광고, 의견 숫자가 비어 있어요', href: '/ops/system' }]
   const late = readFeeds(snapshot, stored?.sections.core?.data?.as_of ?? null, now).filter(isLate)
-  // 수집기가 멈추면 여러 자료가 함께 늦는다. 가장 오래된 것 하나로 묶어 적는다.
-  const worst = late.toSorted(by((feed) => -(feed.late ?? Infinity)))[0]
+  const story = late.length ? lateStory(late, now) : null
   return [
-    ...(worst ? [{
-      icon: 'device', href: '/ops/system', title: late.length > 1 ? `자료 ${late.length}가지가 제때 안 들어와요` : lateTitle(worst),
-      detail: late.length > 1 ? late.map((feed) => feed.name).join(', ') : `${worst.effect}는 그때 것이에요`, when: worst.at ? `${whenWord(worst.at, now).replace('오늘 ', '')}부터` : undefined,
-    }] : []),
+    ...(story ? [{ icon: 'device', href: '/ops/system', title: story.title, detail: late.length > 1 ? late.map((feed) => feed.name).join(', ') : story.detail.replace(/\.$/, ''), when: story.since ? `${story.since}부터` : undefined }] : []),
     ...readWarnings(snapshot).map((warning) => ({ icon: 'warning', title: warning.title, detail: warning.detail, href: '/ops/system' })),
   ]
 }

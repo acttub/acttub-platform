@@ -9,8 +9,9 @@ import { env } from './env'
 import { teamActorsJson } from './private-data'
 import { list } from './rows'
 import { sharedRead } from './shared-read'
-import { dataOf } from './snapshot'
+import { coreClock, dataOf, isCounted } from './snapshot'
 import { readStoredSnapshot } from './snapshot-source'
+import { fullWhen } from './words'
 
 export type Section = { ok: boolean; error: string | null; error_code?: string; data: Record<string, any> | null }
 export type Snapshot = { generated_at: string; sections: Record<string, Section> }
@@ -49,6 +50,13 @@ const HIDDEN_CORE = {
   ok: false, error: '팀 제외 목록이 백업 집계에 반영되지 않아 코어 지표를 표시하지 않습니다', error_code: 'core_team_actor_exclusion_mismatch', data: null,
 }
 export const isCoreHidden = ({ sections }: Snapshot): boolean => sections.core.error_code === HIDDEN_CORE.error_code
+/** 운영 숫자가 없거나 옛것이면 화면 위에 적을 말. 방금 센 숫자면 null 이다. */
+export function coreTrouble(snapshot: Snapshot): string | null {
+  const core = dataOf(snapshot, 'core')
+  if (isCoreHidden(snapshot)) return '빼야 할 팀 계정이 바뀌어서 모아 둔 숫자를 쓸 수 없어요. 서버가 답하면 다시 보여요.'
+  if (!core) return '숫자를 받지 못했어요.'
+  return isCounted(core) ? null : `지금 숫자를 받지 못했어요. ${fullWhen(new Date(coreClock(snapshot).asOfMs).toISOString())}에 받은 숫자를 보여 드려요.`
+}
 
 /**
  * 저장본의 코어는 저장한 때의 집계라 화면에서 사람을 더 뺄 수 없다. 그때 뺀 팀(`excluded_actors`)이 지금 팀 목록과 똑같을 때만 쓰고,

@@ -24,7 +24,7 @@ export function langfuseTraceUrl(practiceSessionId: string): string | null {
 class Failure extends Error {}
 
 /** 연결 값이 없거나 읽지 못하면 까닭만 돌려준다. 외부 예외에는 주소나 인증값이 섞일 수 있어 정해진 문구만 내보낸다. */
-async function read<T>(kind: 'metrics' | 'observations', fetchImpl: typeof fetch, run: (get: (query: Record<string, string>) => Promise<Row>) => Promise<T>) {
+export async function langfuse<T>(kind: 'metrics' | 'observations', fetchImpl: typeof fetch, run: (get: (query: Record<string, string>) => Promise<Row>) => Promise<T>) {
   const { host } = links()
   const [publicKey, secretKey] = [env('LANGFUSE_PUBLIC_KEY'), env('LANGFUSE_SECRET_KEY')]
   if (!host || !publicKey || !secretKey) return { ok: false as const, error: 'LANGFUSE_HOST · LANGFUSE_PUBLIC_KEY · LANGFUSE_SECRET_KEY 환경변수가 없다' }
@@ -48,8 +48,8 @@ async function read<T>(kind: 'metrics' | 'observations', fetchImpl: typeof fetch
   }
 }
 
-const number = (value: unknown): number => (Number.isFinite(Number(value)) ? Number(value) : 0)
-const total = (rows: Row[], column: string) => sum(rows.map((row) => number(row[column])))
+export const number = (value: unknown): number => (Number.isFinite(Number(value)) ? Number(value) : 0)
+export const total = (rows: Row[], column: string) => sum(rows.map((row) => number(row[column])))
 /** 물을 때 적는 「집계_값」이 답에 오는 칸 이름이다. */
 const USAGE = ['count_count', 'sum_totalCost', 'sum_totalTokens']
 const usage = (rows: Row[]) => ({ calls: total(rows, 'count_count'), costUsd: total(rows, 'sum_totalCost'), tokens: total(rows, 'sum_totalTokens') })
@@ -58,7 +58,7 @@ const errors = (rows: Row[]) => total(rows.filter((row) => row.level === 'ERROR'
 /** 최근 24시간과 7일의 호출을 단계·모델·점수별로 더한 것. */
 export async function readLangfuse({ now = new Date(), fetchImpl = fetch }: { now?: Date; fetchImpl?: typeof fetch } = {}) {
   const toTimestamp = now.toISOString()
-  const result = await read('metrics', fetchImpl, async (get) => {
+  const result = await langfuse('metrics', fetchImpl, async (get) => {
     async function window(days: number) {
       const fromTimestamp = new Date(now.getTime() - days * DAY).toISOString()
       async function metrics(view: string, fields: string[], columns: string[]): Promise<Row[]> {
@@ -106,7 +106,7 @@ function readable(value: unknown): string {
 
 /** 한 코칭 세션의 LLM 호출 원문을 시각순으로. */
 export async function readLangfuseObservations(practiceSessionId: string, { fetchImpl = fetch }: { fetchImpl?: typeof fetch } = {}) {
-  const result = await read('observations', fetchImpl, async (get) => {
+  const result = await langfuse('observations', fetchImpl, async (get) => {
     const rows: Row[] = []
     let cursor: string | null = null
     // 한 세션이 수백 건을 넘을 일은 없지만, 커서가 끝나지 않는 경우를 막으려 5쪽에서 멈춘다.

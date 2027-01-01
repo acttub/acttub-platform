@@ -1,25 +1,23 @@
 ---
 /** 오늘: 챙길 일, 이번 주 숫자, 방금 연습한 배우. 이름이 나오는 두 칸은 연 뒤에 따로 받는다(parts/). */
+import Collect from '../../components/ui/Collect.astro'
 import FindActor from '../../components/ui/FindActor.astro'
 import Icon from '../../components/ui/Icon.astro'
 import LineChart from '../../components/ui/LineChart.astro'
 import Numbers from '../../components/ui/Numbers.astro'
 import PeriodPick from '../../components/ui/PeriodPick.astro'
 import Page from '../../layouts/Page.astro'
-import { addDays, kstDate } from '../../lib/days'
-import { isCoreHidden, readSnapshot } from '../../lib/ops-data'
-import { lastDay, readPeriod } from '../../lib/period'
-import { coreClock, dataOf, isCounted } from '../../lib/snapshot'
-import { requestCollect } from '../../lib/snapshot-source'
+import { afterCollect } from '../../lib/collect'
+import { kstDate } from '../../lib/days'
+import { coreTrouble, readSnapshot } from '../../lib/ops-data'
+import { dayTicks, lastDay, readPeriod } from '../../lib/period'
+import { coreClock, dataOf } from '../../lib/snapshot'
 import { countUses, dailyActors, signupsIn, usesOf, within } from '../../lib/uses'
 import { dayWord, fullWhen, people, rangeWord, times, weekday } from '../../lib/words'
 
 const { searchParams } = Astro.url
-if (Astro.locals.form?.get('action') === 'refresh') {
-  const next = new URLSearchParams(searchParams)
-  next.set('requested', (await requestCollect()) ? '1' : 'fail')
-  return Astro.redirect(`/ops?${next}`)
-}
+const collecting = await afterCollect(Astro)
+if (collecting) return Astro.redirect(collecting)
 
 const { snapshot } = await readSnapshot()
 const core = dataOf(snapshot, 'core')
@@ -33,20 +31,13 @@ const [now, before] = [period, period.before].map((span) => ({
   ...countUses(uses && within(uses, span)), signups: signupsIn(snapshot, span), daily: uses ? dailyActors(uses, span) : null,
 }))
 const old = (value: string) => `${period.beforeWord} ${value}`
-const trouble = isCoreHidden(snapshot) ? '빼야 할 팀 계정이 바뀌어서 모아 둔 숫자를 쓸 수 없어요. 서버가 답하면 다시 보여요.'
-  : !core ? '숫자를 받지 못했어요.'
-  // 모아 둔 자료만 못 읽은 것은 이 화면의 숫자와 상관없다. 챙길 일이 한 줄로 알린다.
-  : !isCounted(core) ? `지금 숫자를 받지 못했어요. ${fullWhen(at)}에 받은 숫자를 보여 드려요.` : null
-const requested = searchParams.get('requested')
-const dayName = (day: string) => (day === today ? '오늘' : `${Number(day.slice(8))} ${weekday(day)}`)
+// 모아 둔 자료만 못 읽은 것은 이 화면의 숫자와 상관없다. 챙길 일이 한 줄로 알린다.
+const trouble = coreTrouble(snapshot)
 ---
 <Page title="오늘" sub={`${dayWord(today)} ${weekday(today)}요일${core ? ` · ${fullWhen(at).replace('오늘 ', '')}에 받은 숫자` : ''}`}>
   <Fragment slot="actions">
     <FindActor />
-    <form method="post" id="refresh" data-generated-at={snapshot.generated_at} data-requested={requested === '1' ? '1' : undefined}>
-      <input type="hidden" name="action" value="refresh" />
-      <button class="btn" data-busy={requested === '1' ? '' : undefined}><Icon name="retry" size={16} />다시 받기</button>
-    </form>
+    <Collect generatedAt={snapshot.generated_at}><Icon name="retry" size={16} />다시 받기</Collect>
   </Fragment>
 
   {trouble && <div class="banner amber" role="alert"><Icon name="warning" /><span>{trouble}</span><button form="refresh">다시 받기</button></div>}
@@ -74,7 +65,7 @@ const dayName = (day: string) => (day === today ? '오늘' : `${Number(day.slice
       <div class="sect-head"><div class="titles"><h2>날마다 연습한 배우</h2></div></div>
       {now.daily && before.daily ? (
         <LineChart
-          label="날마다 연습한 배우 수" days={now.daily.map((_, index) => dayName(addDays(period.from, index)))}
+          label="날마다 연습한 배우 수" days={dayTicks(period, today)}
           now={{ name: period.nowWord, values: now.daily }} before={{ name: period.beforeWord, values: before.daily }}
         />
       ) : <p class="none">연습 기록을 받지 못해 그리지 못했어요</p>}
@@ -84,10 +75,7 @@ const dayName = (day: string) => (day === today ? '오늘' : `${Number(day.slice
       <div class="bones" aria-label="불러오는 중">{[1, 2, 3].map(() => <div><i class="bone"></i><div><i class="bone" style="width:180px;height:16px"></i><i class="bone" style="width:120px;height:12px"></i></div></div>)}</div>
     </section>
   </div>
-  {requested === 'fail' && <p class="toast" role="status">다시 모으라고 하지 못했어요. 잠시 뒤에 다시 눌러 주세요.</p>}
 </Page>
-
-<script src="../../scripts/today.ts"></script>
 
 <style is:global>
   .todos { border-top: 1px solid var(--border); }

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { periodChoices, readPeriod } from './period'
+import { dayTicks, periodChoices, readPeriod } from './period'
 
 const END = '2026-12-25'
 const read = (search: string) => {
@@ -29,4 +29,9 @@ it('틀린 값은 기본으로 본다', () => {
 
 it('고르는 칸에는 네 가지를 둔다', () => {
   expect(periodChoices(END).map(({ key, label }) => [key, label])).toEqual([['', '지난 7일'], ['28', '지난 28일'], ['month', '이번 달'], ['last', '지난달']])
+})
+
+it('그래프 아래에는 한 주면 요일을, 더 길면 날짜를 적는다', () => {
+  expect(dayTicks({ from: '2026-12-19', days: 7 }, END)).toEqual(['19 토', '20 일', '21 월', '22 화', '23 수', '24 목', '오늘'])
+  expect(dayTicks({ from: '2026-12-01', days: 8 }, END).slice(0, 2)).toEqual(['12/1', '12/2'])
 })
