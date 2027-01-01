@@ -11,7 +11,8 @@
  */
 
 import { createChangeListeners } from './home-changes.ts';
-import { dayKey, kstNoon, type PracticeTime } from './practice-activity.ts';
+import { kstDayKey } from './kst.ts';
+import { kstNoon, type PracticeTime } from './practice-activity.ts';
 import { deviceStorage as storage } from './device-storage.ts';
 
 /**
@@ -21,7 +22,7 @@ import { deviceStorage as storage } from './device-storage.ts';
 const LEGACY_KEY = 'acttub.practiceDays.v1';
 const keyFor = (userId: string) => `acttub.practiceDays.v2.${userId}`;
 
-/** 저장된 {dayKey → 대표 ISO 시각}. 값은 buildRecentActivity 에 그대로 먹일 created_at. */
+/** 저장된 {한국 날짜 → 대표 ISO 시각}. 값은 buildRecentActivity 에 그대로 먹일 created_at. */
 type Stored = Record<string, string>;
 
 async function read(userId: string): Promise<Stored> {
@@ -35,14 +36,15 @@ async function read(userId: string): Promise<Stored> {
   }
 }
 
-/** 순수 병합 — 테스트용. 새 날짜만 더하고 있던 날짜는 그대로. */
+/**
+ * 순수 병합 — 테스트용. 새 날짜만 더하고 있던 날짜는 그대로.
+ * 예전 앱은 기기 날짜(YYYY-M-D)를 키로 적었다. 저장된 키를 믿지 않고 시각에서 한국 날짜를 다시 뽑는다.
+ */
 export function mergePracticeDays(stored: Stored, records: readonly PracticeTime[]): Stored {
-  const next = { ...stored };
-  for (const r of records) {
-    const at = new Date(r.created_at);
-    if (Number.isNaN(at.getTime())) continue;
-    const key = dayKey(at);
-    if (!next[key]) next[key] = at.toISOString();
+  const next: Stored = {};
+  for (const at of [...Object.values(stored), ...records.map((r) => r.created_at)]) {
+    const key = kstDayKey(at);
+    if (key && !next[key]) next[key] = new Date(at).toISOString();
   }
   return next;
 }
@@ -65,7 +67,7 @@ export async function rememberPracticeDays(
   // 계정을 아직 모르면 기기 기록을 섞지 않고 서버 기록만 쓴다.
   const stored = userId ? await read(userId) : {};
   const merged = mergePracticeDays(stored, records);
-  if (userId && Object.keys(merged).length !== Object.keys(stored).length) {
+  if (userId && Object.keys(merged).some((day) => !(day in stored))) {
     await storage().setItem(keyFor(userId), JSON.stringify(merged)).catch(() => undefined);
   }
   return Object.values(merged).map((created_at) => ({ created_at }));

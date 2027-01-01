@@ -15,6 +15,7 @@ import { afterHomeReady } from '@/lib/launch-splash';
 import { logEvent } from '@/lib/analytics';
 import { api, APP_VERSION } from '@/lib/api';
 import { currentLanguage, translate as t } from '@/lib/i18n';
+import { kstDayKey } from '@/lib/kst';
 import {
   audioAssetOf,
   ctaOf,
@@ -87,10 +88,11 @@ export function AnnouncementPoster({ loggedIn, blocked = false, onboardingJustFi
     void loadPosterState(AsyncStorage).then((state) => {
       if (cancelled || decided.current) return;
       decided.current = true;
-      const today = localDay(Date.now());
+      const today = kstDayKey(Date.now());
       const status = cloud.status;
       const picked = pickPoster(posters.filter((item) => !seen.current.has(item.slug)), state, {
         today,
+        deviceDay: localDay(Date.now()),
         cloudVoice: status ? { available: status.available, enabled: cloud.enabled, consent: status.consent } : null,
       });
       if (!picked) return;
