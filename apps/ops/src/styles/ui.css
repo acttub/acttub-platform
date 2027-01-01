@@ -47,6 +47,7 @@ svg { flex: none; }
 .btn:hover { background: var(--border); }
 .btn.main { background: var(--blue); color: #fff; }
 .btn.main:hover { background: var(--blue-deep); }
+.btn.danger { background: var(--danger); color: #fff; }
 .btn.soft { background: var(--blue-soft); color: var(--blue-deep); }
 .btn.text { background: none; color: var(--text-sub); }
 .btn.text:hover { background: var(--bg-soft); }

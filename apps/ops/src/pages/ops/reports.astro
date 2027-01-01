@@ -4,12 +4,13 @@ import Empty from '../../components/ui/Empty.astro'
 import Failed from '../../components/ui/Failed.astro'
 import Film from '../../components/ui/Film.astro'
 import Tabs from '../../components/ui/Tabs.astro'
+import Icon from '../../components/ui/Icon.astro'
 import Page from '../../layouts/Page.astro'
 import { shortLine } from '../../lib/challenges'
 import { readCaller } from '../../lib/people'
-import { findTargets, isHidden, isUrgent, readReports, reasonOf, RESOLUTIONS, TARGETS, toCases, wordsOf, type Report } from '../../lib/reports'
+import { choicesOf, findTargets, isHidden, isUrgent, readReports, reasonOf, RESOLUTIONS, stateOf, TARGETS, toCases, wordsOf, type Report } from '../../lib/reports'
 import { load } from '../../lib/schema'
-import { dateWord, fullWhen, josa, spanWord, whenWord } from '../../lib/words'
+import { dateWord, fullWhen, spanWord, whenWord } from '../../lib/words'
 
 const done = Astro.url.searchParams.get('tab') === 'done'
 const wanted = Astro.url.searchParams.get('id')
@@ -31,7 +32,12 @@ const nameOf = (report: Report) => {
   return report.target_type === 'entry' ? [quote(find(report).line), '참여작'].filter(Boolean).join(' ') : words ?? `지워진 ${TARGETS[report.target_type]}`
 }
 const left = ({ due }: (typeof cases)[number]) => (due.ms > 0 ? `${spanWord(due.ms)} 남음` : `${spanWord(-due.ms)} 늦음`)
-const STATE: Record<string, string> = { hidden: '지금 가려져 있어요', hidden_by_report: '지금 가려져 있어요', review: '검토하는 동안 가려져 있어요', private: '배우가 나만 보기로 바꿨어요', deleted: '배우가 지웠어요' }
+/** 이 화면의 단추로 할 수 없는 것. 대상과 지금 모습마다 적는다. */
+const HINTS: Record<string, [words: string, href?: string]> = {
+  'challenge:visible': ['챌린지는 여기서 숨길 수 없어요. 숨기려면 챌린지 화면에서 먼저 숨긴 뒤 신고를 마쳐 주세요.', '/ops/challenges'],
+  'challenge:hidden': ['팀이 숨긴 챌린지예요. 다시 보이게 하려면 챌린지 화면에서 바꿔 주세요.', '/ops/challenges?tab=hidden'],
+  'comment:visible': ['공개돼 있는 댓글을 숨기는 방법은 아직 없어요.'],
+}
 ---
 <Page title="신고" sub="하루 안에 확인하고 사흘 안에 정해요">
   <div id="reports" class="flow" data-partial>
@@ -45,7 +51,7 @@ const STATE: Record<string, string> = { hidden: '지금 가려져 있어요', hi
               <tr>
                 <td><b>{nameOf(row)}</b><small>{[TARGETS[row.target_type], find(row).actor && caller(find(row).actor!)].filter(Boolean).join(' · ')}</small></td>
                 <td class="only-wide">{reasonOf(row.reason)}</td>
-                <td><span class="badge">{RESOLUTIONS[row.resolution ?? ''] ?? '정함'}</span></td>
+                <td><span class="badge">{RESOLUTIONS[row.resolution ?? ''] ?? '정함'}</span><small>{stateOf(row)}</small></td>
                 <td class="only-wide">{row.resolution_note ?? '—'}</td>
                 <td class="num">{dateWord(row.reviewed_at)}</td>
               </tr>
@@ -56,7 +62,8 @@ const STATE: Record<string, string> = { hidden: '지금 가려져 있어요', hi
       )
     ) : waiting.error ? <Failed title="신고를 불러오지 못했어요" error={waiting.error} />
       : !picked ? <Empty icon="check-circle" title="기다리는 신고가 없어요" text="새 신고가 오면 여기와 오늘 화면에 나와요" /> : (() => {
-      const { first, reports, people } = picked
+      const { first, reports } = picked, choices = choicesOf(first)
+      const hint = HINTS[`${first.target_type}:${first.target_state}`] ?? (choices.length ? null : ['지금 모습을 알 수 없어 여기서 정할 수 없어요.'])
       const target = find(first)
       const kind = TARGETS[first.target_type]
       const changed = first.current_text !== null && first.reported_text !== null && first.current_text !== first.reported_text
@@ -65,7 +72,7 @@ const STATE: Record<string, string> = { hidden: '지금 가려져 있어요', hi
         <div class:list={['master', { picked: wanted }]}>
           <nav class="picks" aria-label="기다리는 신고">{cases.map((row) => (
             <a href={`/ops/reports?id=${row.key}`} aria-current={row === picked ? 'true' : undefined}>
-              <div><p class="row"><span class="badge">{TARGETS[row.first.target_type]}</span><span class="clip">{wordsOf(row.first.reason)} · {row.people}명</span></p><b>{nameOf(row.first)}</b></div>
+              <div><p class="row"><span class="badge">{TARGETS[row.first.target_type]}</span><span class="clip">{wordsOf(row.first.reason)} · {row.count}건</span></p><b>{nameOf(row.first)}</b></div>
               <em class:list={{ urgent: isUrgent(row) }}>{left(row)}</em>
             </a>
           ))}</nav>
@@ -74,16 +81,16 @@ const STATE: Record<string, string> = { hidden: '지금 가려져 있어요', hi
               {target.hasVideo && <Film kind="challenge-video" id={first.target_id} label="신고된 영상" />}
               <div class="sect">
                 <div class="detail-head">
-                  <p class="row"><span class="badge">{kind}</span>{STATE[first.target_state] && <span class:list={['badge', { amber: isHidden(first) }]}>{STATE[first.target_state]}</span>}</p>
+                  <p class="row"><span class="badge">{kind}</span><span class:list={['badge', { amber: isHidden(first) }]}>{stateOf(first)}</span></p>
                   <h2>{first.target_type === 'entry' ? target.line ?? '챌린지 참여작' : nameOf(first)}</h2>
-                  {target.actor && <p>{caller(target.actor)}{target.at && ` · ${first.target_type === 'comment' ? `${whenWord(target.at)}에 씀` : `${dateWord(target.at)}에 ${first.target_type === 'entry' ? '올림' : '시작'}`}`}</p>}
+                  {target.actor && <p>{caller(target.actor)}{target.at && ` · ${first.target_type === 'comment' ? `${whenWord(target.at)}에 씀` : `${dateWord(target.at).replace(/일$/, '일에')} ${first.target_type === 'entry' ? '올림' : '시작'}`}`}</p>}
                 </div>
                 <dl class="facts">
                   <div><dt>까닭</dt><dd>{[...new Set(reports.map((row) => `${reasonOf(row.reason)} · ${wordsOf(row.reason)}`))].join(', ')}</dd></div>
-                  <div><dt>신고한 사람</dt><dd>{people}명 (누구인지는 보이지 않아요)</dd></div>
+                  <div><dt>신고</dt><dd>{picked.count}건 (배우인지 AI 검사인지는 알 수 없어요)</dd></div>
                   {notes.length > 0 && <div><dt>적은 말</dt><dd>{notes.map((note) => `「${note}」`).join('\n')}</dd></div>}
                   {target.host && <div><dt>달린 곳</dt><dd>{caller(target.host)}의 참여작 {quote(target.line)}</dd></div>}
-                  {first.target_type === 'entry' && !changed && <div><dt>올린 글</dt><dd>{first.current_text || '적은 글이 없어요'}</dd></div>}
+                  {first.target_type === 'entry' && !changed && <div><dt>올린 글</dt><dd>{(first.current_text ?? first.reported_text) || (first.target_state === 'deleted' ? '지워져서 볼 수 없어요' : '적은 글이 없어요')}</dd></div>}
                   {changed && (
                     <div class="changed"><dt>신고한 뒤에 올린 글이 바뀌었어요</dt><dd><div><span>신고할 때</span>{first.reported_text}</div><div><span>지금</span>{first.current_text}</div></dd></div>
                   )}
@@ -94,21 +101,22 @@ const STATE: Record<string, string> = { hidden: '지금 가려져 있어요', hi
             </div>
             <form class="decide" method="post" data-act="/ops/reports.json">
               <input type="hidden" name="ids" value={reports.map((row) => row.id).join(',')} />
-              <label class="field"><span>남길 말 (팀만 봐요)</span><textarea class="input" name="note" maxlength="500" placeholder="왜 그렇게 정했는지 적어 두면 다음에 도움이 돼요"></textarea></label>
+              <input type="hidden" name="target_type" value={first.target_type} />
+              <input type="hidden" name="target_state" value={first.target_state} />
+              {choices.length > 0 && <label class="field"><span>남길 말 (팀만 봐요)</span><textarea class="input" name="note" maxlength="500" placeholder="왜 그렇게 정했는지 적어 두면 다음에 도움이 돼요"></textarea></label>}
+              {hint && <div class="banner"><Icon name="info" /><span>{hint[0]}</span>{hint[1] && <a href={hint[1]}>챌린지로 가기</a>}</div>}
               <div class="row" style="gap:12px">
-                <button type="button" class="btn big" data-open="release">다시 보이게 하기</button>
-                <button type="button" class="btn big main" data-open="keep">계속 숨기기</button>
+                {choices.map(({ send, label, ask, stays }) => (ask
+                  ? <button type="button" class:list={['btn big', { main: stays }]} data-open={send}>{label}</button>
+                  : <button class:list={['btn big', { main: stays }]} name="resolution" value={send}>{label}</button>))}
               </div>
-              <dialog class="confirm" id="keep" aria-labelledby="keep-title">
-                <h2 id="keep-title">이 {josa(kind, '을', '를')} 계속 숨길까요?</h2>
-                <p>한 번 정하면 이 신고는 다시 열 수 없어요. {first.target_type === 'comment' ? '쓴' : '올린'} 배우에게는 계속 「확인 중」으로 보여요.</p>
-                <div class="buttons"><button type="button" class="btn big" data-close>취소</button><button class="btn big main" name="resolution" value="kept_hidden">계속 숨기기</button></div>
-              </dialog>
-              <dialog class="confirm" id="release" aria-labelledby="release-title">
-                <h2 id="release-title">이 {josa(kind, '을', '를')} 다시 보이게 할까요?</h2>
-                <p>한 번 정하면 이 신고는 다시 열 수 없어요. 누르면 앱에 바로 다시 보여요.</p>
-                <div class="buttons"><button type="button" class="btn big" data-close>취소</button><button class="btn big main" name="resolution" value="dismissed">다시 보이게 하기</button></div>
-              </dialog>
+              {choices.filter(({ ask }) => ask).map(({ send, label, ask, detail, danger }) => (
+                <dialog class="confirm" id={send} aria-labelledby={`${send}-title`}>
+                  <h2 id={`${send}-title`}>{ask}</h2>
+                  <p>{detail}</p>
+                  <div class="buttons"><button type="button" class="btn big" data-close>취소</button><button class:list={['btn big', danger ? 'danger' : 'main']} name="resolution" value={send}>{label}</button></div>
+                </dialog>
+              ))}
             </form>
           </section>
         </div>

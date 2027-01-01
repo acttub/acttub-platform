@@ -18,10 +18,14 @@ async function reportTodo(now: number): Promise<Todo[]> {
   const cases = toCases(reports, now)
   if (!cases.length) return []
   const soonest = cases.toSorted(by((row) => row.due.ms))[0]
-  const hidden = [...new Set(cases.filter((row) => isHidden(row.first)).map((row) => TARGETS[row.first.target_type]))].join(', ')
+  // 같은 종류라도 공개돼 있는 것이 섞이면 몇 건인지로 적는다.
+  const kindOf = ({ first }: (typeof cases)[number]) => TARGETS[first.target_type]
+  const [hidden, others] = [cases.filter((row) => isHidden(row.first)), cases.filter((row) => !isHidden(row.first))]
+  const kinds = [...new Set(hidden.map(kindOf))]
+  const mixed = others.some((row) => kinds.includes(kindOf(row)))
   return [{
     icon: 'flag', title: `신고 ${cases.length}건${more ? ' 넘게' : '이'} 판정을 기다려요`, urgent: isUrgent(soonest), href: '/ops/reports',
-    detail: [counted(cases.map((row) => TARGETS[row.first.target_type])), hidden && `${josa(hidden, '은', '는')} 지금 가려져 있어요`].filter(Boolean).join(' · '),
+    detail: [counted(cases.map(kindOf)), hidden.length && `${mixed ? `${hidden.length}건은` : josa(kinds.join(', '), '은', '는')} 지금 가려져 있어요`].filter(Boolean).join(' · '),
     when: soonest.due.ms > 0 ? `${spanWord(soonest.due.ms)} 안에` : `${spanWord(-soonest.due.ms)} 늦음`,
   }]
 }

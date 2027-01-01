@@ -39,6 +39,16 @@ describe('챙길 일', () => {
     expect(todos.find((todo) => todo.href === '/ops/inquiries')).toMatchObject({ title: '답하지 않은 문의 1건', detail: '결제 1 · 가장 오래된 것은 어제 12:20', when: '하루 지남' })
   })
 
+  it('공개돼 있는 것이 섞이면 모두 가려졌다고 하지 않고 몇 건인지 적는다', async () => {
+    const detail = async (...reports: Report[]) => {
+      answers['/reports'] = { reports, next_cursor: null }
+      return (await readTodos(NOW)).todos.find((todo) => todo.href === '/ops/reports')?.detail
+    }
+    const open = report(2, 4, { target_id: id(102), target_state: 'public' })
+    expect(await detail(report(1, 19), open)).toBe('참여작 2 · 1건은 지금 가려져 있어요')
+    expect(await detail(open)).toBe('참여작 1')
+  })
+
   it('한 곳이 실패해도 나머지는 보이고, 실패한 곳은 모두 마쳤다고 하지 않는다', async () => {
     delete answers['/support/inquiries']
     const { todos, failed } = await readTodos(NOW)
@@ -58,7 +68,7 @@ describe('신고 묶기', () => {
   it('같은 대상의 신고를 한 줄로, 먼저 온 것의 기한으로 묶는다', () => {
     const [only, ...rest] = toCases([report(2, 3), report(1, 19)], NOW)
     expect(rest).toEqual([])
-    expect([only.first.id, only.people, only.reports.length, only.due]).toEqual([id(1), 2, 2, { ms: 5 * 3_600_000, checked: false }])
+    expect([only.first.id, only.count, only.reports.length, only.due]).toEqual([id(1), 2, 2, { ms: 5 * 3_600_000, checked: false }])
   })
 
   it('하루가 지나면 정할 기한을 센다. 사흘이 지나면 늦은 만큼이다', () => {
