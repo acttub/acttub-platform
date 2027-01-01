@@ -1,10 +1,10 @@
 # Claude PR 리뷰(SOMA-1246): dev 로 가는 PR 이 열리거나, 새 커밋이 올라오거나, 다시 열리거나, 준비 완료로 바뀌면 Claude 가
 # 루트 REVIEW.md 기준으로 리뷰해 댓글을 단다. 줄에 다는 지적은 claude[bot], 요약은 github-actions[bot] 이름이다. 다시 보려면
 # PR 에 「@claude review」 댓글을 단다(쓰기 권한이 있는 사람만). 문서만 바뀐 PR·초안 PR·main 으로 가는 PR 은 건너뛴다.
-# 승인하지 않으며 ruleset 의 required check 에 넣지 않는다.
+# 승인하지 않는다.
 # 실행마다 PR 전체를 다시 보되, 앞서 단 지적은 되풀이하지 않고 요약에 고쳐졌는지만 적는다(SOMA-1267).
 #
-# 저장소가 공개라 PR 에는 누구나 글을 쓸 수 있고, 이 실행은 토큰을 쥐고 있다. 그래서 지시문에 기대지 않고 할 수 있는 일을 줄인다.
+# PR 의 글에는 지시처럼 읽히는 바깥 글이 섞일 수 있고, 이 실행은 토큰을 쥐고 있다. 그래서 지시문에 기대지 않고 할 수 있는 일을 줄인다.
 #  - 읽는 글: claude-review-input.sh 가 팀원과 리뷰 자신이 쓴 글만 골라 .claude-review/ 에 담는다.
 #  - 도구: Read·Grep·Glob 과 줄 댓글뿐이다(--tools). 셸·웹·파일 쓰기가 없고, dontAsk 라 허용하지 않은 것은 묻지 않고 거절한다.
 #    모드를 적지 않으면 액션이 auto 를 써서 허용하지 않은 도구도 판정에 따라 돌 수 있다.
@@ -13,6 +13,10 @@
 #  - 포크 PR 은 건너뛴다. 액션(v1)은 .claude·.mcp.json·루트 CLAUDE.md 를 기준 브랜치 것으로 되돌리지만 REVIEW.md 와
 #    apps/<앱>/CLAUDE.md 는 되돌리지 않아, 포크가 고친 지침대로 리뷰하게 된다.
 # 고칠 때는 .github/scripts/claude-review-input-test.sh 를 돌린다.
+#
+# PR 에서는 CI 가 돌지 않으므로, 리뷰 앞에서 몇 초짜리 검사 셋(문서 참조·저장소 배치·비밀값)을 한다. 떨어지면 리뷰하지 않고 빨갛게
+# 끝난다. 「@claude review」로 부른 실행은 검사 없이 리뷰만 한다.
+# slim 러너는 15분이 넘으면 끊긴다.
 #
 # 요약 댓글은 실행마다 새로 단다. 첫 줄의 「리뷰한 커밋」은 어느 커밋을 봤는지 남기는 기록이다.
 # Secrets: CLAUDE_CODE_OAUTH_TOKEN(주 토큰), CLAUDE_CODE_OAUTH_TOKEN_FALLBACK(주 토큰이 실패하면, 예: 사용 한도).
@@ -50,8 +54,8 @@ jobs:
     concurrency:
       group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: true
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
     env:
       PR: ${{ github.event.pull_request.number || github.event.issue.number }}
       REVIEW_ARGS: >-
@@ -85,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 2 # 저장소 배치 검사가 합칠 브랜치의 끝(HEAD^1)과 견준다.
           persist-credentials: false
 
       # 댓글로 요청한 실행은 기본 브랜치에서 시작한다. 포크인지 본 다음에만 PR 의 코드를 받고, 리뷰할 커밋은 댓글을 단 때의 것으로
@@ -119,6 +123,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ steps.target.outputs.sha }}
         run: .github/scripts/claude-review-input.sh
+
+      - name: 문서 참조와 저장소 배치
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 .github/scripts/doc-refs.py
+          python3 .github/scripts/repo-rules.py
+
+      # 이 PR 이 더한 줄만 본다. 시험용 가짜 값이면 그 줄에 gitleaks:allow 를 적는다.
+      - name: 비밀값
+        if: github.event_name == 'pull_request'
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          sed -n '/^+/p' "$GITHUB_WORKSPACE/.claude-review/pr.diff" | ./gitleaks stdin --no-banner --redact --verbose
 
       - name: 리뷰(주 토큰)
         id: primary

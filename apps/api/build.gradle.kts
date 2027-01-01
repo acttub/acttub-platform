@@ -83,10 +83,7 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// CI 는 시험을 러너 둘에서 나눠 돌린다(-PtestHalf=1 과 2, ci.yml 의 api_test). 1 은 아래 도메인이고 2 는 나머지 전부라, 새 패키지가
-// 생겨도 빠지지 않는다. 같은 Spring 설정을 쓰는 클래스가 갈리면 기동이 늘어 도메인으로 가른다. 12-25 에 잰 시간의 51% 가 1 이다.
-val firstHalf = listOf("account", "coaching", "community").map { "com/acttub/actingapi/$it/**" }
-// 저장소 문서만 바뀐 PR 은 그 문서를 읽는 시험만 돌린다(-PtestTag=docs, DocsTagTest).
+// 저장소 문서만 바뀌었으면 그 문서를 읽는 시험만 돌린다(-PtestTag=docs, DocsTagTest).
 val testTag = providers.gradleProperty("testTag").orNull
 
 fun JavaForkOptions.configureTestDocker() {
@@ -117,12 +114,6 @@ tasks.register<JavaExec>("regenerateFingerprint") {
 tasks.withType<Test>().configureEach {
     configureTestDocker()
     useJUnitPlatform { testTag?.let { includeTags(it) } }
-    when (val half = providers.gradleProperty("testHalf").orNull) {
-        null -> {}
-        "1" -> include(firstHalf)
-        "2" -> exclude(firstHalf)
-        else -> error("testHalf 는 1 이나 2 다: $half")
-    }
     // Spring context가 많은 전체 스위트는 기본 512MB worker에서 후반부 OOM이 재현됐다.
     // CI 정본 명령(./gradlew test)이 추적되지 않는 로컬 init script 없이 완주하게 고정한다.
     // 1g 에서도 블로그 IT 가 더해진 뒤 종료 단계 OOM(memory-worker)이 났다(2026-11-01).
@@ -133,7 +124,8 @@ tasks.withType<Test>().configureEach {
     // fork 마다 JVM 이 따로라 PostgresContainerSupport 의 컨테이너도 fork 마다 따로 뜬다.
     // 3·4 로 올려도 CI(4코어)에서 빨라지지 않았다. 2 에서 이미 CPU 를 85% 넘게 쓰고, 늘린 fork 마다 컨텍스트가
     // 다시 떠서 일의 합이 늘었다. 4 는 메모리 16GB 중 14.6GB 를 썼다(SOMA-1215, 값마다 5번 잼, 2026-12-02).
-    maxParallelForks = 2
+    // 비공개 저장소의 CI 러너는 2코어·8GB 라 3g fork 둘과 DB 둘이 들어가지 않는다. 그래서 ci.yml 은 -PtestForks=1 로 부른다.
+    maxParallelForks = providers.gradleProperty("testForks").map(String::toInt).getOrElse(2)
     systemProperty("file.encoding", "UTF-8")
     // ValueCheckCatalogIT 가 기능 스펙의 「상태」 표를 읽는다. 스펙만 고쳐도 테스트가 다시 돌게 입력으로 둔다.
     inputs.files(fileTree("../../docs/specs")).withPropertyName("featureSpecs").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -162,29 +154,16 @@ tasks.withType<Test>().configureEach {
     }
 }
 
-// `./gradlew test jacocoTestReport` → build/reports/jacoco/test/ (html, Sonar 가 읽는 xml).
+// `./gradlew test jacocoTestReport` → build/reports/jacoco/test/html.
 // 시험은 모두 이 프로젝트에 있으므로 모듈의 클래스도 이 보고서가 함께 센다.
 // platform/schema와 operation/schema를 뺀다. 각 기능 패키지에 둔 엔티티는 보고서에 포함한다.
 tasks.named<JacocoReport>("jacocoTestReport") {
     reports {
-        xml.required = true
         html.required = true
     }
     val mains = listOf(sourceSets.main.get()) + subprojects.map { it.the<SourceSetContainer>()["main"] }
     sourceDirectories.setFrom(mains.map { it.allJava.sourceDirectories })
     classDirectories.setFrom(mains.map { main -> main.output.classesDirs.asFileTree.matching { exclude("**/schema/**") } })
-}
-
-// Sonar 가 Java 의 타입을 풀 외부 jar 를 build/sonar 에 모은다(sonar-project.properties 의 sonar.java.libraries·test.libraries).
-// 운영 코드: 모듈의 implementation 의존성은 이 프로젝트의 compileClasspath 에 없어서, 실행 jar 에 실리는 runtimeClasspath 를 쓴다.
-// 시험: 시험은 모두 이 프로젝트에 있으므로 testCompileClasspath 를 쓴다.
-// 각각 한 그래프로 풀리므로 같은 라이브러리는 한 판만 들어간다. 모듈의 클래스는 jar 가 아니라 클래스 폴더를 Sonar 설정이 가리킨다.
-tasks.register<Sync>("sonarLibraries") {
-    fun externalJars(configuration: String) = configurations[configuration].incoming
-        .artifactView { componentFilter { it !is ProjectComponentIdentifier } }.files
-    into(layout.buildDirectory.dir("sonar"))
-    into("main") { from(externalJars("runtimeClasspath")) }
-    into("test") { from(externalJars("testCompileClasspath")) }
 }
 
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {

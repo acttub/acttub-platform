@@ -3,7 +3,7 @@
 #
 #   deploy/home/smoke.sh                # 어느 디렉토리에서 실행해도 된다
 #   SMOKE_KEEP=1 deploy/home/smoke.sh   # 실패 원인을 보려고 스택·이미지·디렉토리를 남긴다
-#   SMOKE_RESTORE=false deploy/home/smoke.sh  # 10 단계(restore-db.sh 왕복)를 건너뛴다 — CI 가 복원과 무관한 PR 에서 쓴다
+#   SMOKE_RESTORE=false deploy/home/smoke.sh  # 10 단계(restore-db.sh 왕복)를 건너뛴다 — CI 가 복원과 무관한 변경에서 쓴다
 #   SMOKE_BUILD_ONLY=1 SMOKE_EXPORT_API_IMAGE=… SMOKE_EXPORT_WEB_IMAGE=… deploy/home/smoke.sh
 #                                       # 1·2 단계(api·web 이미지 빌드·검사)만 하고 이미지를 남긴다 — CI 모니터링 잡이 쓴다. ops 는 굽지 않는다
 #   SMOKE_BUILD_CACHE=read|write deploy/home/smoke.sh  # API 이미지 레이어를 GitHub Actions 캐시에서 읽는다(write 는 쓰기도) — CI 전용(러너 토큰 필요)
@@ -144,7 +144,7 @@ step "jar 빌드 (apps/api ./gradlew bootJar)"
 
 step "API 이미지 빌드 → $IMAGE (컨텍스트 apps/api)"
 # SMOKE_BUILD_CACHE 가 있으면 apt(ffmpeg·tesseract) 레이어를 Actions 캐시(범위 acttub-api, deploy.yml 과 같다)에서 읽는다.
-# 쓰기(write)는 매일 dev schedule 만 한다 — 바뀌는 jar 레이어까지 올려 쓰는 실행은 아끼는 만큼 느려진다. 웹 이미지는 캐시하지
+# 쓰기(write)는 dev 에서 돈 ci.yml 만 한다 — 바뀌는 jar 레이어까지 올려 쓰는 실행은 아끼는 만큼 느려진다. 웹 이미지는 캐시하지
 # 않는다 — node_modules 레이어를 받는 시간이 pnpm install 보다 길다(SOMA-1076 실측).
 api_cache=()
 case "${SMOKE_BUILD_CACHE:-}" in
