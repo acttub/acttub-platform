@@ -1,15 +1,10 @@
-import { experimental_AstroContainer as AstroContainer } from 'astro/container'
-// @ts-expect-error 타입 묶음이 없다. 시험에서만 쓴다.
-import { JSDOM } from 'jsdom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PostForm from '../components/ui/PostForm.astro'
 import type { BlogPost } from '../lib/blog-admin'
+import { at, draw, newWindow, write } from '../test/screen'
 
 const ID = '00112233-4455-6677-8899-aabbccddeeff'
 const row: BlogPost = { id: ID, slug: 'practice-alone', status: 'draft', title: '혼자 맞추는 법', summary: '세 가지', body_markdown: '본문', category: 'practice', app_cta: 'none', cover_image_url: null, published_at: null, created_at: '2026-12-25T05:00:00Z', updated_at: '2026-12-25T05:20:00Z' }
-// Astro 화면은 노드에서만 그려진다. 그린 글자를 시험마다 새로 만든 창에 넣는다.
-const container = await AstroContainer.create()
-const GLOBALS = ['document', 'history', 'location', 'localStorage', 'sessionStorage', 'FormData', 'Event', 'HTMLElement', 'HTMLAnchorElement', 'HTMLImageElement']
 /** 서버에 보낸 것과, 서버가 줄 답. */
 let sent: Record<string, string>[] = [], reply: (body: Record<string, string>) => Response | Promise<Response>
 
@@ -18,9 +13,7 @@ beforeEach(() => {
   reply = (body) => Response.json({ post: { ...row, ...body, id: ID, published_at: body.status === 'published' ? '2026-12-25T05:32:00Z' : null } })
   vi.useFakeTimers({ now: Date.parse('2026-12-25T05:20:00Z') })
   vi.stubGlobal('fetch', async (_: string, init: RequestInit) => { const body = JSON.parse(String(init.body)); sent.push(body); return reply(body) })
-  const { window } = new JSDOM('', { url: 'https://ops.example.com/ops/blog/new' })
-  for (const name of GLOBALS) vi.stubGlobal(name, window[name])
-  vi.stubGlobal('addEventListener', window.addEventListener.bind(window))
+  newWindow('/ops/blog/new')
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -28,18 +21,10 @@ afterEach(() => {
   vi.resetModules()
 })
 async function open(post?: BlogPost) {
-  document.body.innerHTML = (await container.renderToString(PostForm, { props: { post } })).replace(/^[\s\S]*<main/, '<main').replace(/<\/main>[\s\S]*$/, '</main>')
+  await draw(PostForm, { props: { post } })
   await import('./blog')
 }
-const at = <E extends HTMLElement>(selector: string) => document.querySelector<E>(selector)!
 const state = () => at('[data-state]').textContent
-function write(values: Record<string, string>) {
-  for (const [name, value] of Object.entries(values)) {
-    const field = at<HTMLInputElement>(`[name=${name}]`)
-    field.value = value
-    field.dispatchEvent(new Event('input', { bubbles: true }))
-  }
-}
 const rest = (ms = 2_000) => vi.advanceTimersByTimeAsync(ms)
 const press = async (selector: string) => { at(selector).click(); await rest(0) }
 
