@@ -1,139 +1,70 @@
 ---
-/** /ops/challenges — 지금 있는 챌린지, 참여와 반응, 참여작 기록. */
-import Card from '../../components/Card.astro'
-import OpsPage from '../../components/OpsPage.astro'
-import Table from '../../components/Table.astro'
-import FeatureMetrics from '../../components/v2/FeatureMetrics.astro'
-import { groupByChallenge, hostLabel, moderationLabel, readChallengeList, shortLine, STATE_LABEL, VISIBILITY } from '../../lib/challenges'
-import { CHART_COLORS as C } from '../../lib/chart-colors'
-import { counted, deriveFeatures } from '../../lib/features'
-import { count, dateTime, num, when } from '../../lib/format'
-import { readSnapshot } from '../../lib/ops-data'
-import { sumComplete } from '../../lib/rows'
+/** 챌린지: 지금 하는 것을 보고, 새로 열고, 앱에서 숨긴다. */
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Icon from '../../components/ui/Icon.astro'
+import Pages from '../../components/ui/Pages.astro'
+import Tabs from '../../components/ui/Tabs.astro'
+import Page from '../../layouts/Page.astro'
+import { CHALLENGE_TABS, inTab, readChallengeList, weekLine, type Challenge } from '../../lib/challenges'
+import { kstDate } from '../../lib/days'
+import { num, pick } from '../../lib/format'
+import { paged, withParams } from '../../lib/paging'
+import { readCaller } from '../../lib/people'
 import { load } from '../../lib/schema'
-import { coreClock } from '../../lib/snapshot'
+import { dayWord, pieces } from '../../lib/words'
 
-// 지금 있는 챌린지 목록은 저장본이 아니라 운영 API 에서 바로 읽는다(대사가 저장본에 남지 않게).
-const [{ snapshot, snapshotStale }, { data: list, error: listError }] = await Promise.all([
-  readSnapshot(),
-  load(readChallengeList, '챌린지 목록을 불러오지 못했습니다.'),
-])
-const clock = coreClock(snapshot)
-
-const stats = deriveFeatures(snapshot)?.challenges
-const { challenges, entries, likes, comments, saves, views, reports, ai_reports: ai }: Record<string, any> = stats ?? {}
-const recent = stats?.recentEntries
-// 참여작의 challenge_id 는 챌린지 ID 앞 8자다.
-const groups = groupByChallenge(recent ?? [], (row) => row.challenge_id, list?.challenges, (row) => row.id.slice(0, 8))
-const hidden = recent?.filter((row) => row.visibility === 'private').length ?? 0
-
-const STATUS = { visible: '정상', hidden_by_report: '신고로 숨김', deleted: '삭제' }
-const ORIGIN = { team: '팀 챌린지', member: '멤버 챌린지' }
-const AI_REPORT: Record<string, string> = { ready: '완료', failed: '실패', pending: '대기' }
-const label = (names: Record<string, string>, value: string) => names[value] ?? (value || '—')
+const [{ data, error }, caller] = await Promise.all([load(readChallengeList, '챌린지를 불러오지 못했어요.'), readCaller()])
+const all = data?.challenges ?? []
+const tab = pick(Astro.url.searchParams, 'tab', CHALLENGE_TABS, 'now')
+const { rows, ...at } = paged(inTab(all, tab), Astro.url.searchParams)
+const today = kstDate(Date.now())!
+const host = (row: Challenge) => (row.origin === 'team' ? '팀' : row.host_actor ? caller(row.host_actor) : '탈퇴한 배우')
+const EMPTY = { now: '지금 하고 있는 챌린지가 없어요', week: '이번 주 대사로 정한 챌린지가 없어요', ended: '끝난 챌린지가 없어요', hidden: '숨긴 챌린지가 없어요' }
 ---
-<OpsPage title="챌린지" pageHint={`참여 사용자와 참여작 조회 기록 · 탭 단순 방문자는 아님 · ${clock.source} · 팀 제외`} {snapshot} {snapshotStale}>
-  <div class="ops-overview">
-    <Card id="challenge-videos" title="참여작 영상" hint="가명·등록 일시·공개 여부를 확인하고, 필요할 때만 영상을 불러온다">
-      <a slot="side" class="card-src" href="/ops/challenge-videos">챌린지 영상 →</a>
-    </Card>
-
-    <Card id="challenge-list" title="지금 있는 챌린지" hint="운영 DB에서 바로 읽음 · 팀 계정이 연 것도 포함 · 진행 중 → 예정 → 종료 순 · 참여작은 삭제 제외 · 좋아요는 팀 계정이 누른 것 포함, 팀 밖 좋아요는 팀이 누른 것 제외">
-      {list && <span slot="side" class="mono">진행 중 {list.challenges.filter((row) => row.state === 'active').length}개 · 전체 {list.challenges.length}개</span>}
-      {listError && <p class="empty-copy">{listError}</p>}
-      {list?.challenges.length === 0 && <p class="empty-copy">삭제되지 않은 챌린지가 없다.</p>}
-      {list && list.challenges.length > 0 && (
-        <Table rows={list.challenges} rowClass={(row) => row.state === 'ended' && 'challenge-ended'} columns={[
-          ['상태', (row) => <td><span class={`challenge-state is-${row.state}`}>{STATE_LABEL[row.state]}</span>{row.featured_on && <span class="muted"> · 선정일 {row.featured_on.slice(5).replace('-', '/')}</span>}</td>],
-          ['대사', (row) => <td class="challenge-line">{row.line}</td>],
-          ['작품 · 인물', (row) => <td>{row.work}{row.character && <span class="muted"> · {row.character}</span>}</td>],
-          ['연 사람', (row) => hostLabel(row)],
-          ['기간 (한국 시각)', (row) => <td class="mono">{when(row.starts_at)} ~ {when(row.ends_at)}</td>],
-          ['#참여작', (row) => num(row.entries)],
-          ['#공개', (row) => num(row.public_entries)],
-          ['#팀 밖', (row) => num(row.outside_entries)],
-          ['#좋아요', (row) => count(row.likes)],
-          ['#팀 밖 좋아요', (row) => count(row.outside_likes)],
-          ['노출', (row) => moderationLabel(row.moderation)],
-          ['ID', (row) => <td class="muted mono">{row.id.slice(0, 8)}</td>],
-        ]} />
-      )}
-    </Card>
-
-    {!stats ? <section class="overview-card"><p class="empty-copy">챌린지 지표는 운영 API(ops-core)에서 아직 수집되지 않았다.</p></section> : (
+<Page title="챌린지" sub="팀이 연 것과 배우가 연 것을 함께 봐요" gap={24}>
+  <a slot="actions" class="btn main" href="/ops/challenges/new"><Icon name="plus" size={16} />챌린지 열기</a>
+  <div id="challenges" class="flow" data-partial>
+    {!data ? <Failed title="챌린지를 불러오지 못했어요" error={error!} /> : (
       <>
-        <FeatureMetrics
-          id="challenge" title="챌린지 · 최근 30일" hint="팀 제외 · 막대 = 참여작, 선 = 좋아요 · 댓글 · 기록된 조회. 조회는 참여작 조회 기록이며 챌린지 탭 단순 방문자가 아니다."
-          label="챌린지 핵심 지표"
-          kpis={[
-            ['최근 7일 · 참여한 배우', count(entries?.users_d7), '참여작을 등록한 사용자 수'],
-            ['최근 7일 · 기록된 조회 사용자', count(views?.users_d7), '참여작 조회 기록 기준 · 탭 단순 방문자 아님'],
-            ['최근 7일 · 참여작', count(entries?.d7), counted`누적 참여작 ${entries?.total}건 · 공개 ${entries?.public} · 비공개 ${stats.privateEntries}`],
-            ['현재 · 진행 중 챌린지', count(challenges?.active), counted`누적 생성 ${challenges?.total}개`],
-          ]}
-          daily={stats.daily}
-          series={[['참여작', 'entries', C.gray], ['좋아요', 'likes', C.main], ['댓글', 'comments', C.good], ['기록된 조회', 'views', C.app]]}
-          rows={[
-            ['챌린지', challenges, counted`진행 중 ${challenges?.active} · 팀 ${challenges?.team} · 멤버 ${challenges?.member}`],
-            ['참여작', entries, counted`공개 ${entries?.public} · 비공개 ${stats.privateEntries} · 배우 ${entries?.users}명 · 신고로 숨김 ${entries?.hidden_by_report}`],
-            ['좋아요', likes, counted`누른 배우 ${likes?.users}명`],
-            ['댓글', comments, counted`쓴 배우 ${comments?.users}명`],
-            ['저장', saves, ''],
-            ['기록된 조회', views, counted`7일 조회 사용자 ${views?.users_d7}명 · 참여작 조회 기록 기준 · 탭 단순 방문자 아님`],
-            ['신고', reports, counted`처리 대기 ${reports?.received}`],
-            ['AI 리포트', { total: sumComplete([ai?.ready, ai?.failed, ai?.pending]) }, counted`완료 ${ai?.ready} · 실패 ${ai?.failed} · 대기 ${ai?.pending}`],
-          ]}
-        />
-
-        <Card id="challenge-entries" title="참여작 목록 · 비공개 포함" hint="삭제되지 않은 최신 50건 · 챌린지별로 묶음(진행 중 → 예정 → 종료) · 묶음 안은 최신 등록순 · 팀 제외 · 배우는 세션 표와 같은 가명 · 캡션은 가져오지 않는다">
-          {!recent && <p class="empty-copy">참여작별 목록은 운영 API(ops-core)가 아직 주지 않는다. 비공개 수는 위 표의 전체 - 공개로 계산한 값이다. 운영 API 배포(SOMA-578) 뒤에 보인다.</p>}
-          {recent?.length === 0 && <p class="empty-copy">팀을 빼면 삭제되지 않은 참여작이 없다.</p>}
-          {recent && recent.length > 0 && (
-            <>
-              <p class="muted v2-note">{recent.length}건 · 비공개 {hidden}건 · 공개 {recent.length - hidden}건</p>
-              <Table
-                {groups}
-                groupHead={({ challenge, key, rows }) => (
-                  <>
-                    {challenge ? (
-                      <>
-                        <span class={`challenge-state is-${challenge.state}`}>{STATE_LABEL[challenge.state]}</span>
-                        <strong>{challenge.work}</strong>{challenge.character && <span class="muted"> · {challenge.character}</span>}
-                        <span class="muted"> · {ORIGIN[challenge.origin]} · 「{shortLine(challenge.line)}」</span>
-                      </>
-                    ) : <span>{label(ORIGIN, rows[0].challenge_origin)} <span class="muted">· 지금 목록에 없는 챌린지</span></span>}
-                    <span class="muted mono"> · {key} · {rows.length}건</span>
-                  </>
-                )}
-                rowClass={(row) => row.visibility === 'private' && 'entry-private'}
-                columns={[
-                  ['등록', (row) => dateTime(row.created_at)],
-                  ['배우', (row) => row.actor],
-                  ['공개', (row) => <td><span class:list={['entry-badge', row.visibility === 'private' && 'is-private']}>{label(VISIBILITY, row.visibility)}</span></td>],
-                  ['상태', (row) => label(STATUS, row.status)],
-                  ['영상', (row) => row.has_video ? '있음' : '없음'],
-                  ['#조회', (row) => num(row.views)],
-                  ['#좋아요', (row) => num(row.likes)],
-                  ['#댓글', (row) => num(row.comments)],
-                  ['AI 리포트', (row) => AI_REPORT[row.ai_report ?? ''] ?? '없음'],
-                  ['참여작', (row) => <td class="muted">{row.entry_id}</td>],
-                ]}
-              />
-            </>
-          )}
-        </Card>
+        <Tabs label="챌린지" tabs={(Object.keys(CHALLENGE_TABS) as (keyof typeof CHALLENGE_TABS)[]).map((key) => ({ href: withParams(Astro.url, { tab: key === 'now' ? null : key }), text: CHALLENGE_TABS[key], count: num(inTab(all, key).length), on: key === tab }))} />
+        {!rows.length ? <Empty icon="slate" title={EMPTY[tab]} text={tab === 'now' || tab === 'week' ? '새로 열면 앱에 바로 나와요' : undefined} /> : (
+          <div>
+            <table class="list" style="--row:61px">
+              <thead><tr><th>대사</th><th class="only-wide" style="width:136px">연 사람</th><th class="only-wide" style="width:144px">{tab === 'ended' ? '끝난 날' : '끝나는 날'}</th><th class="only-wide" style="width:88px">참여</th><th class="only-wide" style="width:96px">좋아요</th><th class="act"><span class="sr">숨기기</span></th></tr></thead>
+              <tbody>{rows.map((row) => {
+                const shown = row.moderation === 'visible'
+                return (
+                  <tr>
+                    <td>
+                      <b title={row.line}>{row.line}</b>
+                      <small>{[row.work, row.character, weekLine(row, all), row.moderation === 'review' && '신고가 여럿 와서 가려졌어요'].filter(Boolean).join(' · ')}</small>
+                      <small class="only-narrow">{host(row)} · {dayWord(kstDate(row.ends_at)!, today)}까지 · {num(row.outside_entries)}편</small>
+                    </td>
+                    <td class="only-wide"><span class="clip">{host(row)}</span></td>
+                    <td class="only-wide">{dayWord(kstDate(row.ends_at)!, today)}</td>
+                    <td class="only-wide">{num(row.outside_entries)}편</td>
+                    <td class="only-wide">{pieces(row.outside_likes)}</td>
+                    <td class="act">
+                      <form method="post" data-act="/ops/challenges.json">
+                        <input type="hidden" name="id" value={row.id} /><input type="hidden" name="was" value={row.moderation} /><input type="hidden" name="entries" value={row.public_entries} />
+                        <button class="btn text" name="moderation" value={shown ? 'hidden' : 'visible'}>{shown ? '숨기기' : '다시 보이기'}</button>
+                      </form>
+                    </td>
+                  </tr>
+                )
+              })}</tbody>
+            </table>
+            <Pages {at} unit="개" note={['참여와 좋아요에서 팀 계정의 것은 뺐어요', data.count > all.length && `모두 ${num(data.count)}개 가운데 ${num(all.length)}개만 볼 수 있어요`].filter(Boolean).join(' · ')} />
+          </div>
+        )}
       </>
     )}
-    <p class="muted v2-note">{clock.source} · 팀 제외(팀 이메일 + OPS_TEAM_ACTORS 가명)</p>
   </div>
-</OpsPage>
+</Page>
+
 <style>
-  .challenge-line { min-width: 220px; max-width: 360px; white-space: normal; }
-  .challenge-state, .entry-badge { background:var(--surface-2); border-radius:5px; padding:3px 7px; font-size:11px; white-space:nowrap; }
-  .challenge-state.is-active { background:var(--good-bg); color:var(--good); }
-  .challenge-state.is-scheduled { background:var(--app-bg); color:var(--app); }
-  .challenge-state + strong { margin-left:6px; }
-  .entry-badge.is-private { background:var(--warn-bg); color:var(--warn); }
-  :global(.entry-private td) { background: rgba(251, 191, 36, 0.04); }
-  :global(.challenge-ended td) { color: var(--ink-tertiary); }
+  .act { width: 124px; text-align: right !important; }
+  .act .btn { margin: -8px 0; }
+  @media (max-width: 720px) { .act { width: 104px; } .act .btn { padding: 0 8px; } }
 </style>

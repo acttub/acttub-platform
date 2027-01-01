@@ -16,7 +16,7 @@ const rows = data?.challenges.filter((row) => row.state !== 'scheduled').sort(by
   <table class="list" style="--row:61px">
     <thead><tr><th>대사</th><th class="num" style="width:88px">좋아요</th><th class="num" style="width:80px">참여작</th></tr></thead>
     <tbody>
-      {rows.map((row) => <tr><td><span class="clip">{shortLine(row.line)}</span><small>{[dayWord(kstDate(row.starts_at)!, today) + '부터', weekLine(row)].filter(Boolean).join(' · ')}</small></td><td class="num">{pieces(row.outside_likes)}</td><td class="num">{num(row.outside_entries)}편</td></tr>)}
+      {rows.map((row) => <tr><td><span class="clip">{shortLine(row.line)}</span><small>{[dayWord(kstDate(row.starts_at)!, today) + '부터', weekLine(row, data!.challenges)].filter(Boolean).join(' · ')}</small></td><td class="num">{pieces(row.outside_likes)}</td><td class="num">{num(row.outside_entries)}편</td></tr>)}
     </tbody>
   </table>
 ) : <p class="none">{rows ? '아직 시작한 챌린지가 없어요' : '챌린지를 받지 못했어요'}</p>}

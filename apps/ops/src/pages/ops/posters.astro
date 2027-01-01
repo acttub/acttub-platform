@@ -1,4 +1,46 @@
 ---
+/** 공지: 앱을 열 때 뜨는 것을 켜고 끈다. */
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Icon from '../../components/ui/Icon.astro'
+import Pages from '../../components/ui/Pages.astro'
+import Tabs from '../../components/ui/Tabs.astro'
 import Page from '../../layouts/Page.astro'
+import { num } from '../../lib/format'
+import { paged } from '../../lib/paging'
+import { FREQUENCIES, isOver, readPosters, spanOf, toWhom } from '../../lib/posters'
+import { load } from '../../lib/schema'
+
+const { data, error } = await load(readPosters, '공지를 불러오지 못했어요.')
+const off = Astro.url.searchParams.get('tab') === 'off'
+const on = data?.filter((row) => row.active) ?? [], rest = data?.filter((row) => !row.active) ?? []
+const { rows, ...at } = paged(off ? rest : on, Astro.url.searchParams)
 ---
-<Page title="공지"><div class="empty"><div><h2>이 화면은 아직 만드는 중이에요</h2></div></div></Page>
+<Page title="공지" sub="앱을 열 때 한 장씩 보여요. 지난 공지는 앱의 「공지사항」에 남아요." gap={24}>
+  <a slot="actions" class="btn main" href="/ops/posters/new"><Icon name="plus" size={16} />공지 만들기</a>
+  <div id="posters" class="flow" data-partial>
+    {!data ? <Failed title="공지를 불러오지 못했어요" error={error!} /> : (
+      <>
+        <Tabs label="공지" tabs={[{ href: '/ops/posters', text: '켜진 것', count: num(on.length), on: !off }, { href: '/ops/posters?tab=off', text: '꺼진 것', count: num(rest.length), on: off }]} />
+        {!rows.length ? <Empty icon="bell" title={off ? '꺼진 공지가 없어요' : '지금 켜진 공지가 없어요'} text={off ? undefined : rest.length ? '꺼진 공지를 다시 켜거나 새로 만들 수 있어요' : '새로 만들면 앱을 열 때 보여요'} /> : (
+          <div>
+            <table class="list" style="--row:61px">
+              <thead><tr><th>공지</th><th class="only-wide" style="width:176px">누구에게</th><th class="only-wide" style="width:144px">얼마나 자주</th><th class="only-wide" style="width:208px">보이는 기간</th><th style="width:84px">켜기</th><th class="go"></th></tr></thead>
+              <tbody>{rows.map((row) => (
+                <tr>
+                  <td><a class="cover" href={`/ops/posters/${row.id}`}><b>{row.title}</b></a><small>{row.cta_label ?? '버튼 없음'}</small><small class="only-narrow">{spanOf(row)}</small></td>
+                  <td class="only-wide"><span class="clip">{toWhom(row)}</span></td>
+                  <td class="only-wide">{FREQUENCIES[row.frequency]}</td>
+                  <td class="only-wide">{spanOf(row)}{row.active && isOver(row) && <small>기간이 끝나 안 보여요</small>}</td>
+                  <td><form method="post" data-act="/ops/posters.json"><input type="hidden" name="id" value={row.id} /><input type="checkbox" class="switch" role="switch" name="on" value="1" checked={row.active} aria-label={`「${row.title}」 켜기`} /></form></td>
+                  <td class="go"><Icon name="forward" size={16} /></td>
+                </tr>
+              ))}</tbody>
+            </table>
+            <Pages {at} unit="개" />
+          </div>
+        )}
+      </>
+    )}
+  </div>
+</Page>

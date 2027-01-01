@@ -4,9 +4,12 @@
  */
 import { createHash } from 'node:crypto'
 import { z } from 'astro/zod'
+import { api, need, parseForm, refuse, type Done } from './admin-route'
+import { dayTrouble, DURATIONS, LINE_MAX, lengthOf, tidyLine } from './challenge-form'
 import { daysBetween, kstDate } from './days'
+import { num } from './format'
 import { teamAliases } from './private-data'
-import { at } from './rows'
+import { at, by } from './rows'
 import { adminRead, alias, count, id, maybeCount, time, unique } from './schema'
 import { dayWord, spanWord } from './words'
 
@@ -37,8 +40,6 @@ export type ChallengeComment = z.infer<typeof comment>
 export type Challenge = z.infer<typeof challenge>
 
 export const COMMENT_LIMIT = 200
-export const VISIBILITY = { all: '전체', public: '공개', private: '비공개' }
-export const STATE_LABEL = { active: '진행 중', scheduled: '예정', ended: '종료' }
 
 const read = <T>(path: string, subject: string, shape: z.ZodType<T>, query: Record<string, string | number>) =>
   adminRead(path, shape, {
@@ -50,15 +51,6 @@ const read = <T>(path: string, subject: string, shape: z.ZodType<T>, query: Reco
 export const readChallengeVideos = () => read('/challenge-videos', '챌린지 영상 목록', videoList, { visibility: 'all', limit: 100 })
 export const readChallengeComments = () => read('/challenge-comments', '댓글', commentList, { limit: COMMENT_LIMIT })
 export const readChallengeList = () => read('/challenges', '챌린지 목록', challengeList, { limit: 100 })
-
-export function hostLabel(row: Pick<Challenge, 'origin' | 'host_actor' | 'host_is_team'>): string {
-  if (row.origin === 'team') return 'Acttub 공식(관리자)'
-  if (row.host_is_team) return `팀 계정 · 배우 ${row.host_actor ?? '—'}`
-  return row.host_actor ? `배우 ${row.host_actor}` : '주최자 탈퇴'
-}
-
-const MODERATION: Record<string, string> = { visible: '노출', review: '검토 중', hidden: '숨김' }
-export const moderationLabel = (value: string): string => MODERATION[value] ?? value
 
 /** 영상 API 의 challenge_ref = left(md5(challenge_id), 8). 같은 식으로 목록 ID 를 바꾼다. */
 export const challengeRefOf = (challengeId: string): string => createHash('md5').update(challengeId).digest('hex').slice(0, 8)
@@ -74,13 +66,6 @@ export function groupByChallenge<Row>(rows: Row[], keyOf: (row: Row) => string, 
     .map((key) => ({ key, challenge: listed.get(key) ?? null, rows: byKey.get(key)! }))
 }
 
-/** 「이번 주 대사」로 정한 챌린지가 지금 어느 주의 것인지. 정하지 않았으면 null 이다. 날은 서버처럼 한국 날짜로 센다. */
-export function weekLine({ featured_on: day, state }: Pick<Challenge, 'featured_on' | 'state'>, now = Date.now()): string | null {
-  if (!day) return null
-  const today = kstDate(now)!, past = daysBetween(day, today)
-  if (past < 0) return `${dayWord(day, today)}부터 이번 주 대사`
-  return state === 'active' ? '이번 주 대사' : past < 14 ? '지난주 대사' : `${dayWord(day, today)} 주의 대사`
-}
 /** 「사흘 남음」 「끝남」. */
 export const leftWord = ({ state, starts_at, ends_at }: Pick<Challenge, 'state' | 'starts_at' | 'ends_at'>, now = Date.now()): string =>
   state === 'ended' ? '끝남' : state === 'scheduled' ? `${dayWord(kstDate(starts_at)!, kstDate(now)!)}에 시작` : `${spanWord(at(ends_at) - now)} 남음`
@@ -89,4 +74,61 @@ export const leftWord = ({ state, starts_at, ends_at }: Pick<Challenge, 'state' 
 export function shortLine(line: string, max = 40): string {
   const first = line.trim().split(/\s*\n\s*/)[0]
   return first.length > max ? `${first.slice(0, max)}…` : first
+}
+
+type Featured = Pick<Challenge, 'featured_on' | 'state' | 'moderation'>
+/** 지금 홈에 「이번 주 대사」로 나오는 챌린지. 서버처럼 첫날이 오늘까지인 것 가운데 가장 늦은 것을 고른다. */ const nowFeatured = (all: Featured[], today: string) =>
+  all.filter((row) => row.state === 'active' && row.moderation === 'visible' && row.featured_on && row.featured_on <= today).sort(by((row) => row.featured_on!)).at(-1)
+
+/** 「이번 주 대사」로 정한 챌린지가 어느 주의 것인지. 정하지 않았으면 null 이다. 날은 서버처럼 한국 날짜로 센다. */
+export function weekLine(row: Featured, all: Featured[], now = Date.now()): string | null {
+  const { featured_on: day } = row
+  if (!day) return null
+  const today = kstDate(now)!, past = daysBetween(day, today)
+  if (past < 0) return `${dayWord(day, today)}부터 이번 주 대사`
+  return nowFeatured(all, today) === row ? '이번 주 대사' : past >= 7 && past < 14 ? '지난주 대사' : `${dayWord(day, today)} 주의 대사`
+}
+
+export const CHALLENGE_TABS = { now: '하고 있는 것', week: '이번 주 대사로 정한 것', ended: '끝난 것', hidden: '숨긴 것' }
+/** 새로 연 것부터. 「이번 주 대사로 정한 것」은 지금 나오는 것과 그 뒤에 나올 것을 날짜 순서로 둔다. */
+export function inTab(all: Challenge[], tab: keyof typeof CHALLENGE_TABS, now = Date.now()): Challenge[] {
+  const today = kstDate(now)!, shown = all.filter((row) => row.moderation === 'visible')
+  if (tab === 'hidden') return all.filter((row) => row.moderation !== 'visible').sort(by((row) => -at(row.starts_at)))
+  if (tab === 'week') return shown.filter((row) => row === nowFeatured(shown, today) || (row.featured_on && row.featured_on > today)).sort(by((row) => row.featured_on!))
+  return shown.filter((row) => (row.state === 'ended') === (tab === 'ended')).sort(by((row) => -at(row.starts_at)))
+}
+
+const call = api('챌린지', {
+  challenge_not_found: '이 챌린지가 없어요. 목록을 다시 불러와 주세요.',
+  featured_date_conflict: '그날에는 이미 다른 대사가 있어요. 다른 날을 골라 주세요.',
+  request_fingerprint_mismatch: '조금 전에 누른 것으로 이미 열렸어요. 챌린지 목록을 확인해 주세요.',
+})
+/** 답은 앱이 읽는 카드다. 옵스는 열렸는지만 본다. */
+const made = z.object({ id })
+const words = (max: number, message: string) => z.string().trim().refine((value) => lengthOf(value) <= max, message).transform((value) => value || undefined).optional()
+const opening = z.object({
+  request_id: id,
+  line: z.string().transform(tidyLine).refine((line) => line, '대사를 적어 주세요.').refine((line) => lengthOf(line) <= LINE_MAX, `대사는 ${LINE_MAX}자까지 적을 수 있어요.`),
+  work: z.string().trim().min(1, '작품을 적어 주세요. 지은 대사면 「창작」이라고 적어요.').refine((work) => lengthOf(work) <= 100, '작품은 100자까지 적을 수 있어요.'),
+  character: words(100, '인물은 100자까지 적을 수 있어요.'),
+  scene_note: words(500, '장면 설명은 500자까지 적을 수 있어요.'),
+  duration_days: z.coerce.number().refine((days) => (DURATIONS as readonly number[]).includes(days), '7일이나 14일을 골라 주세요.'),
+  featured_on: z.iso.date().or(z.literal('')).optional(),
+})
+/** 쓸 수 없는 첫날은 화면이 먼저 막는다. 화면을 연 뒤에 생긴 것은 여기와 서버가 막는다. */
+export async function openChallenge(sent: unknown, now = Date.now()): Promise<Done> {
+  const { featured_on: day, ...body } = parseForm(opening, sent)
+  const trouble = day ? dayTrouble(day, { days: body.duration_days, today: kstDate(now)!, taken: [] }) : null
+  if (trouble) refuse(422, trouble)
+  await call('/challenges', made, { method: 'POST', body: { ...body, featured_on: day || undefined } })
+  return { done: '챌린지를 열었어요', go: '/ops/challenges' }
+}
+
+const MODERATIONS = ['visible', 'review', 'hidden'] as const
+const moderating = z.object({ id, moderation: z.enum(MODERATIONS), was: z.enum(MODERATIONS), entries: z.coerce.number().int().nonnegative() })
+export async function moderateChallenge(sent: unknown): Promise<Done> {
+  const { id: key, moderation, was, entries } = need(moderating, sent, '보낸 값이 올바르지 않아요. 화면을 새로 열어 주세요.')
+  await call(`/challenges/${key}/moderation`, made, { method: 'PATCH', body: { moderation } })
+  const what = entries ? `챌린지와 참여작 ${num(entries)}편을` : '챌린지를'
+  return { done: `${what} ${moderation === 'visible' ? '다시 보이게 했어요' : '숨겼어요'}`, undo: { id: key, moderation: was, was: moderation, entries } }
 }

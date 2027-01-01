@@ -2,7 +2,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 html { scrollbar-gutter: stable; }
 body { margin: 0; background: var(--bg); color: var(--text); font: var(--body2); word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; }
-h1, h2, h3, p, dl, dd, ul, ol, figure, fieldset { margin: 0; padding: 0; border: 0; }
+h1, h2, h3, p, dl, dd, ul, ol, figure, fieldset, legend { margin: 0; padding: 0; border: 0; }
 ul, ol { list-style: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, summary, label:has(input), select { cursor: pointer; }
@@ -19,6 +19,7 @@ svg { flex: none; }
 .page-top { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .page-head { display: flex; align-items: center; gap: 12px; min-height: 52px; }
 .page-head > .titles { flex: 1; min-width: 0; }
+.page-head:has(> .titles:only-child > h1:only-child) { min-height: 0; }
 .page-head > .face { margin-right: 8px; }
 .page-head h1 { font: var(--title1); }
 .page-head p { margin-top: 4px; color: var(--text-sub); }
@@ -107,6 +108,8 @@ svg { flex: none; }
 .cover:focus-visible::after { outline: 2px solid var(--blue); outline-offset: -2px; }
 .list .go { width: 32px; color: var(--icon-faint); padding-left: 0; }
 .list .go svg { display: block; margin-left: auto; }
+/* 줄 전체를 덮은 링크 위에서 따로 눌린다. */
+.list td form { position: relative; z-index: 1; display: flex; }
 .list.short { --row: 44px; }
 
 .pages { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 32px; color: var(--text-sub); font-variant-numeric: tabular-nums; }
@@ -189,6 +192,18 @@ textarea.input { height: auto; min-height: 120px; padding: 16px; resize: vertica
 .help { font: var(--caption); color: var(--text-meta); }
 .wrong { display: flex; align-items: center; gap: 6px; font: var(--caption); color: var(--danger); }
 
+/* 왼쪽에 적고 오른쪽에서 앱의 모습을 본다 */
+.compose { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 40px; align-items: start; }
+.fields { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.choose { gap: 12px; }
+.choose > legend { float: left; width: 100%; }
+.finish { display: flex; flex-direction: column; gap: 12px; padding-top: 20px; border-top: 1px solid var(--border); }
+.finish > .row { gap: 12px; }
+.preview { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 32px; }
+.preview h2 { font: var(--caption-bold); color: var(--text-sub); }
+.phone { border: 1px solid var(--border); border-radius: 24px; overflow: hidden; }
+
 /* 켜고 끄기 */
 .switch { appearance: none; flex: none; width: 51px; height: 31px; margin: 0; border-radius: 999px; background: var(--icon-faint); position: relative; cursor: pointer; transition: background .15s; }
 .switch::before { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; transition: translate .15s; }
@@ -234,7 +249,8 @@ dialog::backdrop { background: var(--scrim); }
 
 @media (min-width: 1024px) { .toast { left: calc(50% + 116px); } }
 @media (max-width: 1023px) {
-  .split, .master { grid-template-columns: minmax(0, 1fr); }
+  .split, .master, .compose { grid-template-columns: minmax(0, 1fr); }
+  .preview { position: static; max-width: 360px; }
   .watch { gap: 24px; }
   .detail { min-height: 0; padding: 24px 0 0; border: 0; border-top: 1px solid var(--border); }
   /* 좁은 화면에서는 줄을 누르면 내용이 먼저 보인다. */
@@ -251,6 +267,7 @@ dialog::backdrop { background: var(--scrim); }
   .stats > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .only-wide { display: none; }
   .watch { grid-template-columns: minmax(0, 1fr); }
+  .pair { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .watch .film { max-width: 280px; margin: 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; } }

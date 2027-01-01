@@ -36,7 +36,7 @@ const ROW = 5
         {groups.map(({ key, challenge, rows }) => (
           <section class="sect lines">
             <div class="sect-head">
-              <div class="titles"><h2 class="clip">{challenge ? `「${shortLine(challenge.line, 80)}」` : '대사를 찾지 못한 챌린지'}</h2><p>{challenge ? [weekLine(challenge) ?? (challenge.origin === 'member' ? '배우가 연 챌린지' : '팀이 연 챌린지'), leftWord(challenge), `참여 ${people(challenge.outside_entries)}`].join(' · ') : `영상 ${num(rows.length)}개`}</p></div>
+              <div class="titles"><h2 class="clip">{challenge ? `「${shortLine(challenge.line, 80)}」` : '대사를 찾지 못한 챌린지'}</h2><p>{challenge ? [weekLine(challenge, challenges.data!.challenges) ?? (challenge.origin === 'member' ? '배우가 연 챌린지' : '팀이 연 챌린지'), leftWord(challenge), `참여 ${people(challenge.outside_entries)}`].join(' · ') : `영상 ${num(rows.length)}개`}</p></div>
               {!only && rows.length > ROW && <a class="btn text small" href={withParams(Astro.url, { line: key })}>모두 보기</a>}
             </div>
             <ul class="films">{(only ? rows : rows.slice(0, ROW)).map((row) => {

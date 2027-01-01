@@ -100,7 +100,7 @@ describe('기억한 화면', () => {
 
 describe('기억하지 않는 것', () => {
   it('돈, 영상 주소, 회원이 쓴 글, 고치는 화면과 JSON 은 열 때마다 새로 그린다', async () => {
-    for (const path of ['subscribers', 'sessions', 'advisors', 'challenge-videos', 'features', 'reading-sessions', 'app-ads', 'blog', 'langfuse/abc', 'app-ads.json', 'latest.json', 'login']) {
+    for (const path of ['subscribers', 'sessions', 'advisors', 'challenge-videos', 'challenges', 'challenges/new', 'posters', 'posters/p1', 'acquisition', 'system', 'feedback', 'reading-sessions', 'app-ads', 'blog', 'langfuse/abc', 'app-ads.json', 'latest.json', 'login']) {
       draw.mockClear()
       for (const _ of [1, 2]) expect((await open(`/ops/${path}`)).html).not.toContain('data-ask')
       expect(draw, path).toHaveBeenCalledTimes(2)

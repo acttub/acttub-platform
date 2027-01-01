@@ -28,7 +28,7 @@ export function hideToast(): void {
   if (box) box.hidden = true
 }
 
-/** 화면을 다시 연 뒤에 보일 알림. 줄이 목록에서 빠지는 일은 화면을 새로 받은 뒤 알린다. */
+/** 다른 화면으로 옮긴 뒤에 보일 알림. */
 const LATER = 'ops-toast'
 export const toastLater = (text: string): void => { try { sessionStorage.setItem(LATER, text) } catch {} }
 export function showLater(): void {

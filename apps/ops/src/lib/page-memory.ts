@@ -12,7 +12,7 @@ import type { APIContext, MiddlewareNext } from 'astro'
 import { sum } from './rows'
 import { behind } from './shared-read'
 
-const PAGES = /^\/ops(\/(ads|ai|challenges|coaching|growth|reading|signup-72h|social|use|users))?$/
+const PAGES = /^\/ops(\/(ads|ai|coaching|growth|reading|signup-72h|social|use|users))?$/
 const FRESH_MS = 15_000 // 저장본을 GitHub 에 다시 묻는 간격(snapshot-source.ts)과 같다
 const KEEP_MS = 24 * 60 * 60_000
 const MAX_BYTES = 32 * 1024 * 1024 // 컨테이너 512MB 가운데 화면을 그릴 때 쓰는 몫을 남긴다

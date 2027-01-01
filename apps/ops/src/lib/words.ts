@@ -4,10 +4,10 @@ import { num } from './format'
 
 const HOUR = 60 * 60_000
 
-/** 「12월 25일」. 올해가 아니면 연도를 붙인다. */
+/** 「12월 25일」. 반년 넘게 떨어진 다른 해면 연도를 붙인다. */
 export function dayWord(day: string, today = kstDate(Date.now())!): string {
   const [year, month, date] = day.split('-').map(Number)
-  return `${year === Number(today.slice(0, 4)) ? '' : `${year}년 `}${month}월 ${date}일`
+  return `${year === Number(today.slice(0, 4)) || Math.abs(daysBetween(day, today)) < 183 ? '' : `${year}년 `}${month}월 ${date}일`
 }
 export const weekday = (day: string): string => '일월화수목금토'[new Date(day).getUTCDay()]
 

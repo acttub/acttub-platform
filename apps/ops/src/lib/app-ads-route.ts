@@ -1,6 +1,6 @@
 import { z } from 'astro/zod'
 import { AdminApiError } from './admin-api'
-import { need, readImage, readJson, refuse, route } from './admin-route'
+import { need, putImage, readImage, readJson, refuse, route } from './admin-route'
 import { ad, adApi, adFrequency, buildAdBody, buildFrequencyBody, fitsSize, imageSize, period, readStats, status } from './app-ads'
 import { AD_SIZES } from './app-ads-view'
 import { addDays, kstDate } from './days'
@@ -50,7 +50,6 @@ export const postImage = route('광고', async ({ request, url }) => {
   const { key, upload_url } = await adApi('/ad-images', z.object({ key: z.string(), upload_url: z.string() }), {
     method: 'POST', body: { size, width, height, content_type: type, size_bytes: bytes.length },
   })
-  const put = await fetch(upload_url, { method: 'PUT', headers: { 'Content-Type': type }, body: bytes, signal: AbortSignal.timeout(30_000) })
-  if (!put.ok) refuse(502, `이미지를 저장소에 올리지 못했습니다 (${put.status}).`)
+  await putImage(upload_url, type, bytes)
   return { key, width, height }
 })

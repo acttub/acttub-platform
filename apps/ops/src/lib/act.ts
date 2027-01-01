@@ -4,7 +4,7 @@
  */
 import { $$, make, post } from './client'
 import type { Done } from './admin-route'
-import { toast } from './toast'
+import { toast, toastLater } from './toast'
 
 const FAILED = '하지 못했어요'
 
@@ -24,7 +24,10 @@ async function send(path: string, body: unknown, box: HTMLElement | null): Promi
   const done: Done = await post(path, FAILED, body)
   // 칸을 새로 그리면 그 안의 창도 함께 닫힌다.
   if (box) await redraw(document.getElementById(box.id) ?? box, done.go)
-  else if (done.go) return location.assign(done.go)
+  else if (done.go) {
+    toastLater(done.done)
+    return location.assign(done.go)
+  }
   document.dispatchEvent(new Event('ops:acted'))
   toast(done.done, done.undo && {
     label: '되돌리기',

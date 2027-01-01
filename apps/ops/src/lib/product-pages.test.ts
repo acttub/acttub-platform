@@ -6,7 +6,6 @@ const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.ur
 describe('제품별 페이지 구조', () => {
   it.each([
     ['reading', 'reading'],
-    ['challenges', 'challenge'],
   ])('%s 전용 페이지는 해당 기능만 렌더한다', (page, id) => {
     const source = read(`pages/ops/${page}.astro`)
     expect(source).toMatch(new RegExp(`<FeatureMetrics\\s+id="${id}"`))
@@ -14,11 +13,6 @@ describe('제품별 페이지 구조', () => {
     expect(source).not.toContain('<FeedbackDetails')
   })
 
-  it('챌린지 페이지에서 영상 목록으로 이동할 수 있다', () => {
-    const challenges = read('pages/ops/challenges.astro')
-    expect(challenges).toContain('href="/ops/challenge-videos"')
-    expect(challenges).toContain('챌린지 영상 →')
-  })
 
   it('기존 리뷰·기타 정보와 전용 페이지는 보존한다', () => {
     const features = read('pages/ops/features.astro')

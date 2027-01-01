@@ -8,7 +8,7 @@ import { readForm } from './form-body'
 import { recall } from './page-memory'
 
 /** 사람 이름, 회원이 쓴 글, 서명 주소, 돈이 있는 곳. 바깥 링크를 눌러도 이 주소를 알리지 않는다. */
-const NO_REFERRER = /^\/ops\/((actors|sessions|reading-sessions|challenge-videos|uploads)(\/.*)?|parts\/.*|subscribers|reports|inquiries|feedback|acquisition|system|app-ads|blog|.*\.json)$/
+const NO_REFERRER = /^\/ops\/((actors|sessions|reading-sessions|challenge-videos|uploads|challenges|posters)(\/.*)?|parts\/.*|subscribers|reports|inquiries|feedback|acquisition|system|app-ads|blog|.*\.json)$/
 /** 화면이 아니라 화면 안에 채울 것을 주는 주소. 비밀번호를 묻는 화면 대신 401 로 답한다. */
 const ANSWERS = /\.json$|^\/ops\/parts\//
 

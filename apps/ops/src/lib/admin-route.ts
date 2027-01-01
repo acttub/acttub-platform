@@ -61,3 +61,9 @@ export async function readImage(request: Request) {
   if (bytes.length > MAX_IMAGE_BYTES) refuse(413, IMAGE_ERRORS[413])
   return { type, bytes }
 }
+
+/** 운영 API 가 준 저장소 주소로 서버가 대신 올린다. 브라우저는 저장소에 직접 올리지 않는다. */
+export async function putImage(to: string, type: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+  const put = await fetch(to, { method: 'PUT', headers: { 'Content-Type': type }, body: bytes, signal: AbortSignal.timeout(30_000) })
+  if (!put.ok) refuse(502, `그림을 저장소에 올리지 못했어요. (${put.status})`)
+}

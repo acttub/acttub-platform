@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { POST } from '../pages/ops/reports.json'
 import { POST as setInquiry } from '../pages/ops/inquiries.json'
+import { press } from '../test/press'
 
 const id = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`
 const report = (key: string) => ({
@@ -26,11 +27,6 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
-const press = async (run: typeof POST, body: unknown, origin = 'https://ops.example.com') => {
-  const url = new URL('https://ops.example.com/ops/reports.json')
-  const response = await run({ url, request: new Request(url, { method: 'POST', headers: { origin }, body: JSON.stringify(body) }) } as never) as Response
-  return [response.status, await response.json()]
-}
 
 it('다시 보이게 하려면 그 대상에 남은 신고를 모두 풀어야 한다', async () => {
   refuse[id(2)] = [422, 'report_already_reviewed'] // 그사이 다른 사람이 정했다
