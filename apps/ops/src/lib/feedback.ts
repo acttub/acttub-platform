@@ -18,6 +18,15 @@ const item = z.object({
 const list = z.object({ items: z.array(item), limit: z.int(), has_more: z.boolean() })
 export type FeedbackItem = z.infer<typeof item>
 
+const RATED: Record<string, string> = {
+  helpful: '연습 노트가 도움이 됐어요', not_helpful: '연습 노트가 도움이 안 됐어요', good: '리딩이 좋았어요', bad: '리딩이 아쉬웠어요',
+}
+/** 의견 한 줄의 제목. */
+export const feedbackTitle = (item: FeedbackItem): string => RATED[item.rating ?? ''] ?? '연습을 나가면서 남긴 말'
+/** 그 의견이 나온 연습 기록. */
+export const feedbackHref = (item: FeedbackItem): string | null =>
+  item.reading_session_id ? `/ops/reading-sessions/${item.reading_session_id}` : item.practice_id ? `/ops/sessions/${item.practice_id}` : null
+
 export const feedbackFilters = (params: URLSearchParams) => ({
   includeTeam: params.get('feedback_team') === '1',
   kind: pick(params, 'feedback_kind', KINDS, 'all'),

@@ -1,13 +1,19 @@
 ---
-/** 영상 한 편. 누르면 그때 10분짜리 주소를 받아 그 자리에서 재생한다(lib/film.ts). 주소는 화면에 적어 두지 않는다. */
+/**
+ * 영상 한 편. 누르면 그때 10분짜리 주소를 받아 그 자리에서 재생한다(lib/film.ts). 주소는 화면에 적어 두지 않는다.
+ * 코칭 영상은 기록과 함께 온 1시간짜리 주소(`src`)뿐이라 그것을 쓴다.
+ */
 import { clock } from '../../lib/words'
 import Icon from './Icon.astro'
-interface Props { kind: 'challenge-video' | 'upload'; id: string; label: string; ms?: number | null; wide?: boolean }
-const { kind, id, label, ms, wide } = Astro.props
+type Source = { kind: 'challenge-video' | 'upload'; id: string } | { src: string }
+type Props = Source & { label: string; ms?: number | null; wide?: boolean }
+const { label, ms, wide } = Astro.props
+const own = 'src' in Astro.props ? { src: Astro.props.src } : { film: Astro.props.kind, id: Astro.props.id }
 ---
-<div class:list={['film', { wide }]} data-film={kind} data-id={id}>
+<div class:list={['film', { wide }]} data-film={own.film ?? 'ready'} data-id={own.id}>
+  {own.src && <video preload="metadata" playsinline src={own.src}></video>}
   <button type="button" class="film" aria-label={`${label} 재생`}>
     <span class="play"><Icon name="play" size={28} /></span>
-    {ms != null && <span class="length">{clock(ms)}</span>}
+    {(ms != null || own.src) && <span class="length" hidden={ms == null}>{ms != null && clock(ms)}</span>}
   </button>
 </div>

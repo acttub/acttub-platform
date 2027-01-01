@@ -78,7 +78,7 @@ export async function readSnapshot({ core = true } = {}) {
     snapshotStale = name === 'TimeoutError' ? 'GitHub가 10초 안에 답하지 않음' : message
   }
   // 구역 하나가 빠져도 화면이 통째로 500 이 되지 않게 「미연결」로 채운다.
-  const missing = { ok: false, error: '스냅샷에 이 구역이 없다', data: null }
+  const missing = { ok: false, error: '받은 숫자에 이 부분이 없어요.', data: null }
   const filled = Object.fromEntries(EXPECTED_SECTIONS.map((name) => [name, stored.sections[name] ?? missing]))
   let snapshot = hideOtherTeam({ ...stored, sections: { ...stored.sections, ...filled } })
   try {

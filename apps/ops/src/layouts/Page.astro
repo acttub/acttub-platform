@@ -1,15 +1,16 @@
 ---
-/** 새 디자인의 화면 하나: 틀, 뒤로, 제목 줄, 내용. 제목 줄 오른쪽은 slot="actions" 다. */
+/** 새 디자인의 화면 하나: 틀, 뒤로, 제목 줄, 내용. 제목 줄 왼쪽은 slot="lead", 오른쪽은 slot="actions" 다. */
 import '../styles/ui.css'
 import Icon from '../components/ui/Icon.astro'
 import Frame from './Frame.astro'
-interface Props { title: string; sub?: string | null; back?: { href: string; label: string } }
-const { title, sub, back } = Astro.props
+interface Props { title: string; sub?: string | null; back?: { href: string; label: string }; /** 칸 사이의 세로 간격. */ gap?: number }
+const { title, sub, back, gap = 32 } = Astro.props
 ---
 <Frame {title}>
-  <main id="main" class="page">
+  <main id="main" class="page" style={`--gap:${gap}px`}>
     {back && <a class="back" href={back.href}><Icon name="back" />{back.label}</a>}
     <header class="page-head">
+      <slot name="lead" />
       <div class="titles"><h1><slot name="title">{title}</slot></h1>{sub && <p>{sub}</p>}<slot name="sub" /></div>
       <slot name="actions" />
     </header>

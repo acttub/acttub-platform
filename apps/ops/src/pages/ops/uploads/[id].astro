@@ -1,0 +1,26 @@
+---
+/** 올리기만 한 영상 하나. 배우가 지웠거나 그새 쓰인 영상이면 누를 때 서버가 알려 준다. */
+import Empty from '../../../components/ui/Empty.astro'
+import Failed from '../../../components/ui/Failed.astro'
+import Film from '../../../components/ui/Film.astro'
+import Page from '../../../layouts/Page.astro'
+import { readActors } from '../../../lib/actors'
+import { readUploads, whatNext } from '../../../lib/uploads'
+import { clock, fullWhen } from '../../../lib/words'
+
+const book = await readActors()
+const uploads = readUploads(book.core)
+const row = uploads?.find((each) => each.upload_intent_id === Astro.params.id)
+if (uploads && !row) Astro.response.status = 404
+const actor = row && book.who(row.actor)
+---
+<Page title="올리기만 한 영상" back={{ href: '/ops/uploads', label: '기록' }} gap={20}>
+  {row && <p slot="sub">{[actor!.label, fullWhen(row.created_at), row.duration_ms !== null && clock(row.duration_ms)].filter(Boolean).join(' · ')}</p>}
+  {actor && <a slot="actions" class="btn" href={`/ops/actors/${actor.code}`}>배우 보기</a>}
+  {!row ? (uploads ? <Empty icon="video" title="이 영상을 찾지 못했어요" text="지워졌거나 그새 코칭이나 챌린지에 쓰였어요"><a class="btn" href="/ops/uploads">올린 영상 보기</a></Empty> : <Failed title="기록을 불러오지 못했어요" error={book.snapshot.sections.core.error ?? '운영 숫자를 받지 못했어요.'} />) : (
+    <div class="watch" style="--film:360px">
+      {row.is_team ? <div class="film gone"><span>팀 계정의 영상은 여기서 볼 수 없어요</span></div> : <Film kind="upload" id={row.upload_intent_id} label={`${actor!.label}의 영상`} ms={row.duration_ms} />}
+      <dl class="told"><div><dt>그 뒤에 한 것</dt><dd>{whatNext(row, actor!)}</dd></div></dl>
+    </div>
+  )}
+</Page>

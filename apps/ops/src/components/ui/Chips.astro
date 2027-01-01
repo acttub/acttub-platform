@@ -1,0 +1,7 @@
+---
+/** 하나를 고르는 칩. 수를 모르면 적지 않는다. */
+import { num } from '../../lib/format'
+interface Props { label: string; chips: { href: string; text: string; count?: number | null; on: boolean }[] }
+const { label, chips } = Astro.props
+---
+<nav class="chips" aria-label={label}>{chips.map(({ href, text, count, on }) => <a class="chip" {href} aria-current={on ? 'true' : undefined}>{text}{count != null && <span>{num(count)}</span>}</a>)}<slot /></nav>

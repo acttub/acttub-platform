@@ -1,0 +1,7 @@
+---
+/** 배우의 얼굴 자리. 사진은 운영 화면에 오지 않는다. */
+import Icon from './Icon.astro'
+interface Props { size: number }
+const { size } = Astro.props
+---
+<span class="face" style={`width:${size}px;height:${size}px`}><Icon name="person" size={size / 2} /></span>

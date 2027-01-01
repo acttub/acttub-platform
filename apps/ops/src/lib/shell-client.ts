@@ -19,6 +19,12 @@ export function closePicks(): void {
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') close() })
 }
 
+/** 좁은 화면에서 탭이 넘치면 지금 탭이 보이게 밀어 둔다. */
+export const showTab = (): void => $$('.tabs [aria-current]').forEach((tab) => {
+  const tabs = tab.parentElement!
+  tabs.scrollLeft = tab.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - tab.offsetWidth) / 2
+})
+
 const paint = (counts: Record<string, number | null>) => $$('[data-count]').forEach((badge) => {
   const count = counts[badge.dataset.count!]
   badge.hidden = !count

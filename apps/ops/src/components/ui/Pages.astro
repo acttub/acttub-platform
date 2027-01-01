@@ -1,0 +1,16 @@
+---
+/** 표 아래의 쪽 넘김. 한 쪽뿐이면 아무것도 두지 않는다. */
+import { num } from '../../lib/format'
+import { PAGE_SIZE, withParams, type Paged } from '../../lib/paging'
+interface Props { at: Paged; unit: string; note?: string | null }
+const { at: { page, pages, from, to, total }, unit, note } = Astro.props
+const go = (to: number) => withParams(Astro.url, { page: to > 1 ? to : null })
+---
+{pages > 1 && (
+  <nav class="pages" aria-label="쪽 넘기기">
+    {page > 1 ? <a class="btn" href={go(page - 1)}>앞 {PAGE_SIZE}{unit}</a> : <span class="btn" aria-disabled="true">앞 {PAGE_SIZE}{unit}</span>}
+    <span>{num(from)}–{num(to)} / {num(total)}{unit}</span>
+    {page < pages ? <a class="btn" href={go(page + 1)}>다음 {Math.min(PAGE_SIZE, total - to)}{unit}</a> : <span class="btn" aria-disabled="true">다음 {PAGE_SIZE}{unit}</span>}
+  </nav>
+)}
+{note && <p class="meta caption foot-note">{note}</p>}

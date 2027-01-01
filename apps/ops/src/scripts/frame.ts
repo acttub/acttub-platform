@@ -3,10 +3,11 @@ import { watchActs } from '../lib/act'
 import { watchFilms } from '../lib/film'
 import { reopenIfRedrawn } from '../lib/ops-refresh'
 import { watchPartialNav } from '../lib/partial-nav'
-import { carryPeriod, closePicks, showCounts } from '../lib/shell-client'
+import { carryPeriod, closePicks, showCounts, showTab } from '../lib/shell-client'
 
 carryPeriod()
 closePicks()
+showTab()
 watchActs() // 조건만 바꾸는 이동(watchPartialNav)보다 먼저 받아야 단추가 주소로 나가지 않는다.
 watchPartialNav()
 watchFilms()

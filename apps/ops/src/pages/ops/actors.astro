@@ -1,4 +1,68 @@
 ---
-/** 새 화면이 설 때까지 지금 있는 화면으로 보낸다. */
-return Astro.redirect('/ops/session-rows' + Astro.url.search)
+/** 배우: 모두를 최근에 연습한 순서로 보고, 이름이나 번호로 찾는다. */
+import Chips from '../../components/ui/Chips.astro'
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import FindActor from '../../components/ui/FindActor.astro'
+import Icon from '../../components/ui/Icon.astro'
+import Pages from '../../components/ui/Pages.astro'
+import Page from '../../layouts/Page.astro'
+import { FILTERS, findActors, readActors, underName } from '../../lib/actors'
+import { num, pick } from '../../lib/format'
+import { paged, withParams } from '../../lib/paging'
+import { readDetails } from '../../lib/records'
+import { dateWord, times, whenWord } from '../../lib/words'
+
+const params = Astro.url.searchParams
+const q = (params.get('q') ?? '').trim().slice(0, 40)
+const book = await readActors()
+const all = book.actors
+const filter = pick(params, 'f', { all: '모두', week: '', pro: '', advisor: '', team: '팀' }, 'all')
+const base = filter === 'team' ? book.team : filter === 'all' ? all ?? [] : (all ?? []).filter(FILTERS[filter].keep)
+const found = findActors(base, q)
+const { rows, ...at } = paged(found, params)
+const details = await readDetails(rows.flatMap((actor) => actor.uses.slice(0, 1)), book.core)
+const link = (f: string | null) => withParams(Astro.url, { f })
+// 못 받은 것으로 고르는 칩에는 수를 적지 않는다.
+const unknown: Record<string, unknown> = { pro: book.planError, advisor: book.advisorError }
+const chips = [
+  { href: link(null), text: '모두', on: filter === 'all' },
+  ...Object.entries(FILTERS).map(([key, { text, keep }]) => ({ href: link(key), text, count: unknown[key] || !all ? null : all.filter(keep).length, on: filter === key })),
+  { href: link('team'), text: '팀', count: book.team.length, on: filter === 'team' },
+]
 ---
+<Page title="배우" sub={all ? `모두 ${num(all.length)}명 · 팀 계정은 뺐어요` : '가입하고 연습한 배우를 봐요'}>
+  <div class="sect" style="gap:16px">
+    <FindActor value={q} wide />
+    <div id="actors" class="flow" data-partial>
+      <Chips label="배우 고르기" {chips} />
+      {!all && filter !== 'team' ? <Failed title="배우를 불러오지 못했어요" error={book.snapshot.sections.core.error ?? '운영 숫자를 받지 못했어요.'} />
+        : !rows.length ? (
+          <Empty icon="search" title={q ? `「${q}」와 맞는 배우가 없어요` : '여기에 맞는 배우가 없어요'} text={q ? '이름이나 배우 번호 앞 네 자리로 찾아요' : '다른 조건으로 골라 보세요'}>
+            {q ? <a class="btn" href="/ops/actors">찾는 말 지우기</a> : <a class="btn" href={link(null)}>모두 보기</a>}
+          </Empty>
+        ) : (
+        <div>
+          <table class="list">
+            <thead><tr><th>배우</th><th class="only-wide" style="width:136px">온 곳</th><th class="only-wide" style="width:128px">가입</th><th class="num" style="width:88px">이번 주</th><th class="num only-wide" style="width:88px">모두</th><th class="only-wide" style="width:324px;padding-left:16px">마지막으로 한 것</th><th class="go"></th></tr></thead>
+            <tbody>{rows.map((actor) => {
+              const [last] = actor.uses
+              return (
+                <tr>
+                  <td><a class="cover" href={`/ops/actors/${actor.code}`}><b>{actor.label}</b></a><small>{underName(actor)}</small></td>
+                  <td class="only-wide">{actor.from ?? '모름'}</td>
+                  <td class="only-wide">{dateWord(actor.signupAt)}</td>
+                  <td class="num">{actor.team ? '—' : times(actor.week.length)}</td>
+                  <td class="num only-wide">{actor.team ? '—' : times(actor.uses.length)}</td>
+                  <td class="only-wide" style="padding-left:16px">{last ? <><span class="clip">{details.headline(last)}</span><small>{whenWord(last.created_at)}</small></> : <span class="meta">아직 연습 없음</span>}</td>
+                  <td class="go"><Icon name="forward" size={16} /></td>
+                </tr>
+              )
+            })}</tbody>
+          </table>
+          <Pages {at} unit="명" note={filter === 'team' ? '팀 계정은 숫자로 세지 않아요. 마지막으로 한 것은 코칭만 알 수 있어요.' : book.nameError ? '이름을 받지 못해 배우 번호로 보여 드려요.' : null} />
+        </div>
+      )}
+    </div>
+  </div>
+</Page>

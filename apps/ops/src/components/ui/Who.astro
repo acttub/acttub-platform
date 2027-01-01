@@ -1,0 +1,7 @@
+---
+/** 표의 배우 칸: 이름과 그 아래 한 줄. 줄 전체를 누르면 `href` 로 간다. */
+import { underName, type Actor } from '../../lib/actors'
+interface Props { actor: Actor; href: string; under?: string }
+const { actor, href, under = underName(actor) } = Astro.props
+---
+<td><a class="cover" {href}><b>{actor.label}</b></a><small>{under}</small></td>

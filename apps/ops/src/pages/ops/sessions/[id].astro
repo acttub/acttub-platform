@@ -1,0 +1,127 @@
+---
+/** 코칭 한 번: 영상과 배우가 적은 것, 주고받은 말, 연습 노트, AI 가 받은 글과 쓴 글. */
+import face from '../../../assets/acty-face.png'
+import Empty from '../../../components/ui/Empty.astro'
+import Failed from '../../../components/ui/Failed.astro'
+import Film from '../../../components/ui/Film.astro'
+import Icon from '../../../components/ui/Icon.astro'
+import Tabs from '../../../components/ui/Tabs.astro'
+import Page from '../../../layouts/Page.astro'
+import { readActors } from '../../../lib/actors'
+import { USD_KRW } from '../../../lib/ai-usage'
+import { MAX_SESSIONS, readCoachSessions } from '../../../lib/advisor-sessions'
+import { shortLine } from '../../../lib/challenges'
+import { feedbackTitle, readFeedback } from '../../../lib/feedback'
+import { fixed, num, pick, won } from '../../../lib/format'
+import { readLangfuseObservations, stepLabels } from '../../../lib/langfuse'
+import { withParams } from '../../../lib/paging'
+import { coachEnd } from '../../../lib/records'
+import { list, sum } from '../../../lib/rows'
+import { id as uuid, load } from '../../../lib/schema'
+import type { SessionRow } from '../../../lib/snapshot'
+import { fullWhen, lengthWord } from '../../../lib/words'
+
+const TABS = { talk: '대화', note: '연습 노트', ai: 'AI 입력과 출력' }
+const tab = pick(Astro.url.searchParams, 'tab', TABS, 'talk')
+const id = uuid.safeParse(Astro.params.id).data
+const book = await readActors()
+// 연습 번호와 대화 번호 어느 쪽으로 와도 연다. 목록에 없을 만큼 오래된 것은 대화 번호로만 찾는다.
+const row = id ? (list(book.core?.sessions) as SessionRow[]).find((each) => each.practice_session_id === id || each.coach_session_id === id) : undefined
+const talkId = row ? row.coach_session_id : id
+const practice = row?.practice_session_id ?? id
+const [talk, calls, said] = await Promise.all([
+  talkId ? load(() => readCoachSessions({ limit: MAX_SESSIONS, ids: [talkId] }), '대화를 불러오지 못했어요.') : null,
+  tab === 'ai' && practice ? readLangfuseObservations(practice) : null,
+  tab === 'note' && practice ? load(() => readFeedback(true), '') : null,
+])
+const session = talk?.data?.find((each) => each.coach_session_id === talkId)
+const found = Boolean(row || session)
+if (!found && !talk?.error) Astro.response.status = 404
+const actor = row && book.who(row.actor)
+const end = row ? coachEnd(row) : session && coachEnd({ status: 'completed', created_at: session.created_at, coach_session_id: session.coach_session_id, coach_status: session.status, close_reason: session.close_reason })
+const at = session?.created_at ?? row?.created_at
+const title = [session?.situation, session?.character_context].map((value) => value?.trim() && shortLine(value, 24)).filter(Boolean).join(' · ') || '코칭'
+const answers = session ? session.turns.filter((turn) => turn.role === 'actor').length : row?.turns_actor
+const sub = [actor?.label, fullWhen(at), answers != null && (answers ? `배우가 ${num(answers)}번 답함` : '배우가 답하지 않음')].filter(Boolean).join(' · ')
+const facts = [['인물', session?.character_context], ['배우가 적은 상황', session?.situation], ['코치에게 물은 것', session?.goal]].filter((fact): fact is [string, string] => Boolean(fact[1]?.trim()))
+const rated = said?.data?.items.find((item) => item.kind === 'note_rating' && item.practice_id === practice)
+const steps = calls?.ok ? calls.observations : []
+---
+<Page {title} back={{ href: '/ops/sessions', label: '기록' }} gap={20}>
+  <Fragment slot="title">{title}{end && <span class:list={['badge', end.tone]}>{end.text}</span>}</Fragment>
+  {found && <p slot="sub">{sub}</p>}
+  {actor && <a slot="actions" class="btn" href={`/ops/actors/${actor.code}`}>배우 보기</a>}
+  {!found ? (talk?.error ? <Failed title="기록을 불러오지 못했어요" error={talk.error} /> : <Empty icon="video" title="이 기록을 찾지 못했어요" text="지워졌거나 팀 계정의 기록이에요"><a class="btn" href="/ops/sessions">코칭 기록 보기</a></Empty>) : (
+    <div id="session" class="flow" data-partial>
+      <Tabs label="이 코칭" tabs={(Object.keys(TABS) as (keyof typeof TABS)[]).map((key) => ({ href: withParams(Astro.url, { tab: key === 'talk' ? null : key }), text: TABS[key], on: key === tab }))} />
+      <div class="watch">
+        <div class="watch-film">
+          {session?.video_url ? <Film src={session.video_url} label="연습 영상" /> : <div class="film gone"><Icon name="video" size={24} /><span>볼 수 있는 영상이 없어요</span></div>}
+          {session && !session.video_url && <p class="sub">배우가 영상을 지웠거나 영상 없이 말로만 한 코칭이에요.</p>}
+          <dl class="told">{facts.map(([name, value]) => <div><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+        </div>
+        <section aria-label={TABS[tab]}>
+          {tab === 'talk' && (talk?.error ? <Failed title="대화를 불러오지 못했어요" error={talk.error} />
+            : !session?.turns.length ? <Empty icon="comment" title="주고받은 말이 없어요" text={end?.key === 'failed' ? '영상을 분석하지 못해 대화를 시작하지 못했어요' : actor?.team ? '팀 계정의 대화는 여기서 볼 수 없어요' : '대화를 시작하기 전에 멈췄어요'} /> : (
+              <ol class="talk">{session.turns.map((turn) => (turn.role === 'actor'
+                ? <li class="me"><p>{turn.text}</p></li>
+                : <li><span class="coach"><img src={face.src} width="28" height="32" alt="" /></span><div><b>코치</b><p>{turn.text}</p></div></li>
+              ))}</ol>
+            ))}
+          {tab === 'note' && (
+            <>
+              <Empty icon="write" title="연습 노트는 아직 여기서 볼 수 없어요" text="서버가 노트의 글을 운영 화면에 주지 않아요" />
+              {rated && (
+                <div class="rated"><Icon name={rated.rating === 'helpful' ? 'thumb-up' : 'thumb-down'} /><div><p>{feedbackTitle(rated)} · {fullWhen(rated.created_at)}</p>{rated.body && <p class="said">「{rated.body}」</p>}</div></div>
+              )}
+            </>
+          )}
+          {tab === 'ai' && calls && (!calls.ok ? <Failed title="AI 기록을 불러오지 못했어요" error="Langfuse가 답하지 않아요. 잠시 뒤에 다시 불러와 주세요." />
+            : !steps.length ? <Empty icon="comment" title="AI를 부른 기록이 없어요" text="Langfuse에 남지 않은 코칭일 수 있어요" /> : (
+              <>
+                <div class="row calls-head"><p class="sub">AI를 {num(steps.length)}번 불렀어요 · 모두 {lengthWord(Math.round(sum(steps.map((step) => step.latencySec ?? 0))))} · {won(sum(steps.map((step) => step.costUsd)) * USD_KRW)}</p>{calls.traceUrl && <a class="btn text" href={calls.traceUrl} target="_blank" rel="noreferrer"><Icon name="external" size={16} />Langfuse에서 보기</a>}</div>
+                <div class="calls">{steps.map((step) => (
+                  <details>
+                    <summary><span class="two"><b>{stepLabels[step.name] ?? step.name}{step.level === 'ERROR' && <span class="badge red">실패</span>}</b><small>{[fixed(step.latencySec, 1, '초'), won(step.costUsd * USD_KRW), step.model].filter(Boolean).join(' · ')}</small></span><Icon name="down" /></summary>
+                    {step.level === 'ERROR' && step.statusMessage && <p class="wrong">{step.statusMessage}</p>}
+                    <div class="got"><b>받은 글</b><p>{step.input || '비어 있어요'}</p></div>
+                    <div class="got wrote"><b>쓴 글</b><p>{step.output || '비어 있어요'}</p></div>
+                  </details>
+                ))}</div>
+              </>
+            ))}
+        </section>
+      </div>
+    </div>
+  )}
+</Page>
+
+<style>
+  .talk { display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+  .talk li { display: flex; gap: 8px; max-width: 350px; }
+  .talk p { padding: 12px 16px; border-radius: 4px 16px 16px 16px; background: var(--bg-soft); font: var(--body1); white-space: pre-wrap; }
+  .talk b { display: block; margin-bottom: 4px; font: var(--caption-bold); color: var(--text-sub); }
+  .talk .me { align-self: flex-end; }
+  .talk .me p { border-radius: 16px 16px 4px 16px; background: var(--blue-soft); }
+  .coach { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; background: var(--blue-soft); }
+  .rated { display: flex; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--text-sub); }
+  .rated .said { margin-top: 4px; color: var(--text); }
+  .calls-head { min-height: 44px; margin-bottom: 16px; }
+  .calls-head p { flex: 1; }
+  .calls { border-top: 1px solid var(--border); }
+  .calls details { border-bottom: 1px solid var(--border); padding-bottom: 0; }
+  .calls details[open] { padding-bottom: 20px; }
+  .calls summary { display: flex; align-items: center; gap: 12px; padding: 12px; list-style: none; }
+  .calls summary::-webkit-details-marker { display: none; }
+  .calls summary:hover { background: var(--bg-subtle); }
+  .calls summary > :global(svg) { color: var(--icon-faint); }
+  .calls [open] summary > :global(svg) { rotate: 180deg; }
+  .calls .two { flex: 1; min-width: 0; }
+  .calls b { font: var(--body2-bold); }
+  .calls b .badge { margin-left: 8px; }
+  .calls small { margin-top: 4px; font: var(--caption); color: var(--text-sub); }
+  .got { margin: 4px 12px 0; padding: 16px; border-radius: 12px; background: var(--bg-soft); }
+  .got b { font: var(--caption-bold); color: var(--text-sub); }
+  .got p { margin-top: 8px; max-height: 480px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .got.wrote { margin-top: 16px; background: none; border: 1px solid var(--border); }
+</style>

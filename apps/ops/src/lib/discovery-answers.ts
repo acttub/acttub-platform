@@ -19,6 +19,11 @@ const SOURCE_LABELS: Record<string, string> = {
   community: '필름메이커스 같은 커뮤니티',
   other: '기타',
 }
+/** 표와 사실 칸에 적는 짧은 이름. */
+const SHORT: Record<string, string> = {
+  instagram: '인스타그램', naver_search: '네이버 검색', google_youtube: '구글·유튜브', app_store_search: '스토어 검색', friend: '친구 소개', academy_school: '학원·학교', community: '커뮤니티', other: '그 밖',
+}
+export const discoveryWord = (source: string | null): string | null => source && (SHORT[source] ?? source)
 const INSTAGRAM_LABELS = {
   ad: '광고로',
   official_post: '액터브 계정 게시물',

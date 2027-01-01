@@ -34,7 +34,7 @@ const left = ({ due }: (typeof cases)[number]) => (due.ms > 0 ? `${spanWord(due.
 const STATE: Record<string, string> = { hidden: '지금 가려져 있어요', hidden_by_report: '지금 가려져 있어요', review: '검토하는 동안 가려져 있어요', private: '배우가 나만 보기로 바꿨어요', deleted: '배우가 지웠어요' }
 ---
 <Page title="신고" sub="하루 안에 확인하고 사흘 안에 정해요">
-  <div id="reports" class="sect" data-partial style="gap:32px">
+  <div id="reports" class="flow" data-partial>
     <Tabs label="신고" tabs={[{ href: '/ops/reports', text: '기다리는 것', count, on: !done }, { href: '/ops/reports?tab=done', text: '마친 것', on: done }]} />
     {done ? (
       reviewed?.error ? <Failed title="마친 신고를 불러오지 못했어요" error={reviewed.error} /> : finished.length === 0 ? <Empty icon="check-circle" title="마친 신고가 없어요" text="정한 신고는 90일 동안 여기에 남아요" /> : (

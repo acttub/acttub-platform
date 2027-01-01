@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { fakeApi } from '../test/fake-api'
-import { readingFilters, readReadingDetail, readReadingSessions } from './reading-records'
+import { readReadingDetail, readReadingSessions } from './reading-records'
 
 const session = {
   id: '00112233-4455-6677-8899-aabbccddeeff', actor: '1234abcd', script_title: '갈매기 3막', started_at: '2026-09-29T01:02:03Z', ended_at: null,
@@ -14,21 +14,15 @@ const recording = {
   transcript_source: 'stt', transcript: '나는 갈매기예요', matched: true,
 }
 const detail = { session, lines: [line], recordings: [recording] }
-const all = readingFilters(new URLSearchParams())
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
 
-it('상태와 표시 개수는 고를 수 있는 값만 받는다. 서버에서 없어진 중단(stopped)은 고를 수 없다', () => {
-  expect(readingFilters(new URLSearchParams('status=completed&limit=100'))).toEqual({ status: 'completed', limit: '100' })
-  for (const query of ['', 'status=deleted&limit=999', 'status=stopped']) expect(readingFilters(new URLSearchParams(query))).toEqual({ status: 'all', limit: '50' })
-})
-
 it('목록을 팀 가명을 빼 달라고 부르고, 옛 회차의 stopped 도 읽는다', async () => {
   const sessions = [{ ...session, status: 'stopped' }]
   const { call } = fakeApi({ sessions, count: 1 })
-  expect(await readReadingSessions({ status: 'completed', limit: '100' })).toEqual({ sessions, count: 1 })
+  expect(await readReadingSessions('completed')).toEqual({ sessions, count: 1 })
   expect(String(call().url)).toBe('https://acttub.com/v2/admin/reading-sessions?status=completed&limit=100&exclude_actors=aaaaaaaa%2Cbbbbbbbb')
 })
 
@@ -36,7 +30,7 @@ it('목록의 모양이 다르면 빈 목록으로 바꾸지 않는다', async (
   const wrong = [{ actor: 'raw-user-id' }, { status: '<script>' }].map((change) => ({ sessions: [{ ...session, ...change }], count: 1 }))
   for (const reply of [{}, { sessions: [], count: -1 }, { sessions: [session, session], count: 2 }, { sessions: [session], count: 2 }, ...wrong]) {
     fakeApi(reply)
-    await expect(readReadingSessions(all)).rejects.toThrow('리딩 목록 응답 형식')
+    await expect(readReadingSessions('all')).rejects.toThrow('리딩 목록 응답 형식')
   }
 })
 
@@ -44,7 +38,7 @@ it('글자는 서버처럼 이모지 하나를 하나로 세고, 읽지 못한 �
   const longest = { ...session, script_title: '🎭'.repeat(200) }
   const tooLong = { ...session, id: line.id, script_title: '🎭'.repeat(201) }
   fakeApi({ sessions: [longest, tooLong, { ...session, id: recording.id, status: 'paused' }, null], count: 4 })
-  expect(await readReadingSessions(all)).toEqual({ sessions: [longest], count: 4 })
+  expect(await readReadingSessions('all')).toEqual({ sessions: [longest], count: 4 })
 })
 
 it('줄 수도 서버가 저장하는 10,000줄까지 읽는다', async () => {

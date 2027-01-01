@@ -69,7 +69,7 @@ export type Target = { line: string | null; actor: string | null; at: string | n
 export async function findTargets(reports: Report[]): Promise<(report: Report) => Target> {
   const kinds = new Set(reports.map((row) => row.target_type))
   const [videos, comments, challenges] = await Promise.all([
-    kinds.has('entry') ? load(() => readChallengeVideos({ visibility: 'all', limit: '100' }), '') : null,
+    kinds.has('entry') ? load(readChallengeVideos, '') : null,
     kinds.has('comment') ? load(readChallengeComments, '') : null,
     kinds.size ? load(readChallengeList, '') : null,
   ])

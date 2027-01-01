@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '../test/fake-api'
 import {
-  authorLabel, challengeRefOf, commentsByEntry, groupByChallenge, hostLabel, readChallengeComments, readChallengeList, readChallengeVideos,
-  shortLine, videoFilters, type Challenge, type ChallengeComment,
+  challengeRefOf, groupByChallenge, hostLabel, leftWord, readChallengeComments, readChallengeList, readChallengeVideos, shortLine, weekLine,
+  type Challenge, type ChallengeComment,
 } from './challenges'
 
 const id = (head: string) => `${head}2233-4455-6677-8899-aabbccddeeff`
@@ -19,19 +19,13 @@ const challenge: Challenge = {
   host_is_team: true, duration_days: 7, featured_on: null, starts_at: '2026-10-07T05:00:00Z', ends_at: '2026-10-14T05:00:00Z', state: 'active',
   moderation: 'visible', entries: 3, public_entries: 2, outside_entries: 1, likes: 5, outside_likes: 3,
 }
-const all = videoFilters(new URLSearchParams())
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
 
-it('공개 여부와 표시 개수는 고를 수 있는 값만 받는다', () => {
-  expect(videoFilters(new URLSearchParams('visibility=private&limit=100'))).toEqual({ visibility: 'private', limit: '100' })
-  expect(videoFilters(new URLSearchParams('visibility=secret&limit=500'))).toEqual({ visibility: 'all', limit: '50' })
-})
-
 it.each([
-  ['참여작', () => readChallengeVideos(all), 'entries', entry, '/v2/admin/challenge-videos', { limit: '50', visibility: 'all' }],
+  ['참여작', readChallengeVideos, 'entries', entry, '/v2/admin/challenge-videos', { limit: '100', visibility: 'all' }],
   ['댓글', readChallengeComments, 'comments', comment, '/v2/admin/challenge-comments', { limit: '200' }],
   ['챌린지', readChallengeList, 'challenges', challenge, '/v2/admin/challenges', { limit: '100' }],
 ])('%s: 팀 가명을 붙여 부르고 응답을 그대로 읽는다', async (_name, read, key, row, path, query) => {
@@ -42,7 +36,7 @@ it.each([
 })
 
 it.each([
-  [() => readChallengeVideos(all), 'entries', entry, [
+  [readChallengeVideos, 'entries', entry, [
     { actor: 'raw-user-id' }, { challenge_ref: 'not-an-alias' }, { status: '<script>' }, { likes: -1 }, { visibility: 'secret' }, { created_at: '어제' },
   ]],
   [readChallengeComments, 'comments', comment, [{ status: 'deleted' }, { actor: 'user@example.com' }, { body: '' }, { body: '👏'.repeat(501) }]],
@@ -57,25 +51,24 @@ it.each([
 it('좋아요 수를 서버가 아직 안 주면 null 로 두고, 댓글 길이는 서버처럼 글자 수로 센다', async () => {
   const { likes: _likes, outside_likes: _outside, ...older } = entry
   fakeApi({ entries: [older], count: 1 })
-  expect((await readChallengeVideos(all)).entries[0]).toMatchObject({ likes: null, outside_likes: null })
+  expect((await readChallengeVideos()).entries[0]).toMatchObject({ likes: null, outside_likes: null })
   fakeApi({ entries: [entry, entry], count: 2 })
-  await expect(readChallengeVideos(all)).rejects.toThrow('응답 형식')
+  await expect(readChallengeVideos()).rejects.toThrow('응답 형식')
   fakeApi({ comments: [{ ...comment, body: '👏'.repeat(500) }], count: 1 })
   expect((await readChallengeComments()).comments).toHaveLength(1)
 })
 
 describe('화면에 보이는 모양', () => {
-  it('댓글을 참여작별로 묶고 오래된 것부터 보인다', () => {
-    const later = { ...comment, id: id('2211'), created_at: '2026-10-17T06:00:00Z' }
-    const other = { ...comment, id: id('3311'), entry_id: id('4411') }
-    const grouped = commentsByEntry([later, other, comment])
-    expect(grouped.get(comment.entry_id)?.map((item) => item.id)).toEqual([comment.id, later.id])
-    expect(grouped.get(other.entry_id)).toHaveLength(1)
+  it('이번 주 대사로 정한 날과 남은 날을 한국 날짜로 말한다', () => {
+    const now = Date.parse('2026-12-25T05:20:00Z')
+    const word = (featured_on: string | null, state: Challenge['state']) => weekLine({ featured_on, state }, now)
+    expect([word(null, 'active'), word('2026-12-22', 'active'), word('2026-12-15', 'ended'), word('2026-12-08', 'ended'), word('2026-12-29', 'scheduled')])
+      .toEqual([null, '이번 주 대사', '지난주 대사', '12월 8일 주의 대사', '12월 29일부터 이번 주 대사'])
+    const left = (state: Challenge['state']) => leftWord({ state, starts_at: '2026-12-28T15:00:00Z', ends_at: '2026-12-28T15:00:00Z' }, now)
+    expect([left('active'), left('scheduled'), left('ended')]).toEqual(['사흘 남음', '12월 29일에 시작', '끝남'])
   })
 
-  it('작성자와 주최자는 팀 여부를 붙여 가명으로 보인다', () => {
-    expect(authorLabel(comment)).toBe('팀 · 배우 abcd1234')
-    expect(authorLabel({ actor: 'abcd1234', actor_is_team: false })).toBe('배우 abcd1234')
+  it('주최자는 팀 여부를 붙여 가명으로 보인다', () => {
     expect(hostLabel({ origin: 'team', host_actor: null, host_is_team: false })).toBe('Acttub 공식(관리자)')
     expect(hostLabel(challenge)).toBe('팀 계정 · 배우 1234abcd')
     expect(hostLabel({ origin: 'member', host_actor: 'deadbeef', host_is_team: false })).toBe('배우 deadbeef')

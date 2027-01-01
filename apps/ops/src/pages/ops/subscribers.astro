@@ -1,57 +1,91 @@
 ---
-/** /ops/subscribers — 누가 Pro 구독 중인가. 이름은 저장본에 남기지 않고, 팀 계정도 빼지 않고 「팀」만 붙인다. */
-import Table from '../../components/Table.astro'
-import Admin from '../../layouts/Admin.astro'
-import { day, num, when } from '../../lib/format'
+/** 구독: 누가 Pro 이고, 누가 곧 끝나고, 누구의 결제가 안 되나. 팀 계정은 뺀다. */
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import FindActor from '../../components/ui/FindActor.astro'
+import Icon from '../../components/ui/Icon.astro'
+import Numbers from '../../components/ui/Numbers.astro'
+import Pages from '../../components/ui/Pages.astro'
+import Tabs from '../../components/ui/Tabs.astro'
+import Page from '../../layouts/Page.astro'
+import { readActors, underName } from '../../lib/actors'
+import { kstTime } from '../../lib/days'
+import { pick } from '../../lib/format'
+import { paged, withParams } from '../../lib/paging'
+import { list } from '../../lib/rows'
 import { load } from '../../lib/schema'
-import {
-  personLabel, PROVIDER_LABEL, readSubscribers, sortSubscriptions, STATE_LABEL, subscriptionState, summarize, teamNames,
-} from '../../lib/subscribers'
+import { countSubscribers, dueWord, inState, perPeople, priceWord, readSubscribers, STATES, storeWord, type Grant, type State, type Subscriber } from '../../lib/subscribers'
+import { dateWord, people, whenWord } from '../../lib/words'
 
-const { data, error } = await load(readSubscribers, '구독 응답을 읽지 못했습니다.')
-const names = teamNames()
-const summary = data && summarize(data)
-const won = (value: number) => `₩${num(value)}`
-const GRANT_STATE: Record<string, string> = { scheduled: '예정', active: '진행 중', ended: '끝남' }
+// 「오늘」의 할 일은 ?tab=failed 로 온다.
+const TABS = { ...STATES, grants: '그냥 드린 Pro' }
+const asked = Astro.url.searchParams.get('tab')
+const tab = asked === 'failed' ? 'past_due' : pick(Astro.url.searchParams, 'tab', TABS, 'subscribed')
+const [{ data }, book] = await Promise.all([load(readSubscribers, ''), readActors()])
+
+const grants = (data?.grants ?? []).filter((row) => !row.is_team && row.state !== 'ended')
+const states = (Object.keys(STATES) as State[])
+const byState = new Map(states.map((state) => [state, inState(data?.subscriptions ?? [], state)]))
+const signups = book.core && Array.isArray(book.core.signup_rows) ? list(book.core.signup_rows).map((row) => String(row.signup_at)) : null
+const counts = data && countSubscribers(data.subscriptions, signups)
+const now = counts && [perPeople(counts.pro.now, counts.people?.now ?? 0), perPeople(counts.pro.before, counts.people?.before ?? 0)]
+
+type Row = Subscriber | Grant
+const who = (row: Row) => book.who(row.actor)
+/** 이름은 구독 응답에도 있다. 이름 표를 못 받았을 때 쓴다. */
+const label = (row: Row) => { const actor = who(row); return actor.name ?? row.name ?? row.nickname ?? actor.label }
+const under = (row: Row) => {
+  const actor = who(row)
+  return [underName({ ...actor, plan: null, name: actor.name ?? row.name ?? row.nickname }), tab === 'past_due' && priceWord(row as Subscriber)].filter(Boolean).join(' · ')
+}
+const last = (row: Row) => whenWord(who(row).uses[0]?.created_at)
+/** 둘을 주면 굵은 글과 그 아래 작은 글이다. */
+type Column = { name: string; width: number; cell: (row: any) => string | [string, string]; num?: true; wide?: true }
+const LAST: Column = { name: '마지막 연습', width: 140, cell: last, num: true }
+const STORE: Column = { name: '어디서 결제', width: 144, cell: storeWord, wide: true }
+const FIRST: Column = { name: '처음 구독', width: 128, cell: (row: Subscriber) => dateWord(row.subscribed_at), wide: true }
+const price = (wide?: true): Column => ({ name: '요금', width: 128, cell: priceWord, wide })
+const COLUMNS: Record<keyof typeof TABS, Column[]> = {
+  subscribed: [price(true), STORE, { name: '다음 결제', width: 192, cell: (row: Subscriber) => dueWord(row.period_end) }, FIRST, { ...LAST, wide: true }],
+  ending: [price(true), { name: '해지한 때', width: 144, cell: (row: Subscriber) => dateWord(row.canceled_at), wide: true }, { name: 'Pro가 끝나는 때', width: 160, cell: (row: Subscriber) => dueWord(row.period_end) }, { ...LAST, wide: true }],
+  past_due: [{ name: '무슨 일인가요', width: 440, wide: true, cell: (row: Subscriber) => ['결제가 되지 않았어요', row.pro_now ? '다시 결제해 보는 동안 Pro는 그대로예요. 먼저 메일로 알려 주면 좋아요.' : '지금은 Pro가 아니에요. 메일로 알려 주면 좋아요.'] }, STORE, LAST],
+  ended: [price(true), STORE, FIRST, { name: '끝난 때', width: 128, cell: (row: Subscriber) => dateWord(row.period_end) }, { ...LAST, wide: true }],
+  grants: [{ name: '까닭', width: 348, cell: (row: Grant) => row.reason, wide: true }, { name: '언제부터 언제까지', width: 256, cell: (row: Grant) => `${dueWord(row.starts_at)}–${dueWord(row.ends_at)}` }],
+}
+const columns = COLUMNS[tab]
+const { rows, ...at } = paged<Row>(tab === 'grants' ? grants : byState.get(tab)!, Astro.url.searchParams)
+const href = (key: string) => withParams(Astro.url, { tab: key === 'subscribed' ? null : key })
+const EMPTY = { subscribed: '지금 구독 중인 배우가 없어요', ending: '곧 끝나는 구독이 없어요', past_due: '결제가 안 된 구독이 없어요', ended: '끝난 구독이 없어요', grants: '그냥 드린 Pro가 없어요' }
 ---
-<Admin title="구독" pageHint="누가 Pro 구독 중인가 · 팀 포함" lead="Pro 구독 장부 전부와 결제 없이 받은 Pro입니다. 팀 계정도 빼지 않고 「팀」으로 표시합니다.">
-  {error && <p class="alert alert-bad">불러오지 못했습니다 — {error}</p>}
-  {data && summary && (
+<Page title="구독" sub={['팀 계정은 뺐어요', data && `${kstTime(data.generated_at)}에 받은 숫자`].filter(Boolean).join(' · ')} gap={24}>
+  <FindActor slot="actions" />
+  {!data || !counts ? <Failed title="구독 목록을 불러오지 못했어요" error="결제에는 문제가 없어요. 이 화면만 다시 불러와 주세요." /> : (
     <>
-      <p class="note">운영 DB 직접 조회(운영 API) · {when(data.generated_at)} 기준 · 팀 포함</p>
-      <p class="note">
-        <strong>지금 Pro 구독 {summary.proNow}명</strong> (팀 제외 {summary.proNowOutside}명)
-        · 구독 중 {summary.subscribed} · 해지했지만 기간 남음 {summary.canceledPro}
-        {summary.pastDue > 0 && ` · 결제 실패 ${summary.pastDue}`}
-        · 끝남 {summary.ended}
-        · 결제 없이 받은 Pro 진행 중 {summary.grantsActive}{summary.grantsScheduled > 0 && ` · 예정 ${summary.grantsScheduled}`}
-      </p>
-
-      <h2>구독</h2>
-      {data.subscriptions.length === 0 ? <p class="note">구독 기록이 없습니다.</p> : (
-        <Table wide rows={sortSubscriptions(data.subscriptions)} columns={[
-          ['사람', (row) => <td>{personLabel(row, names)}{row.is_team && <span class="badge">팀</span>}<div class="note">배우 {row.actor}</div></td>],
-          ['상태', (row) => <td>{STATE_LABEL[subscriptionState(row)]}</td>],
-          ['결제 경로', (row) => <td>{PROVIDER_LABEL[row.provider] ?? row.provider}</td>],
-          ['요금제', (row) => <td>{row.plan === 'yearly' ? '연' : '월'} {won(row.amount)}</td>],
-          ['이번 기간', (row) => <td>{day(row.period_start)} ~ {day(row.period_end)}</td>],
-          ['해지한 때', (row) => <td>{when(row.canceled_at)}</td>],
-          ['처음 구독', (row) => <td>{when(row.subscribed_at)}</td>],
-          ['가입', (row) => <td>{day(row.signed_up_at)}</td>],
-          ['웹 실결제', (row) => <td>{row.provider === 'toss' ? `${won(row.paid_amount)} (${row.paid_count}건)` : '스토어 장부'}</td>],
-        ]} />
-      )}
-      <p class="note">해지는 자동결제를 끈 것입니다. 이미 낸 기간이 끝날 때까지는 Pro이고, 끝나면 「끝남」으로 바뀝니다. 앱스토어·Play 결제 금액은 스토어 장부에만 있어 여기서는 요금제 정가만 보입니다.</p>
-
-      <h2>결제 없이 받은 Pro</h2>
-      {data.grants.length === 0 ? <p class="note">없습니다.</p> : (
-        <Table wide rows={data.grants} columns={[
-          ['사람', (grant) => <td>{personLabel(grant, names)}{grant.is_team && <span class="badge">팀</span>}<div class="note">배우 {grant.actor}</div></td>],
-          ['사유', (grant) => <td>{grant.reason}</td>],
-          ['기간', (grant) => <td>{when(grant.starts_at)} ~ {when(grant.ends_at)}</td>],
-          ['상태', (grant) => <td>{GRANT_STATE[grant.state] ?? grant.state}</td>],
-        ]} />
-      )}
+      <Numbers items={[
+        ['지금 Pro', people(counts.pro.now), `한 달 전 ${people(counts.pro.before)}`],
+        ['이번 달에 시작', people(counts.started.now), `지난달 ${people(counts.started.before)}`],
+        ['이번 달에 해지', people(counts.canceled.now), `지난달 ${people(counts.canceled.before)}`],
+        ['가입한 사람 가운데 Pro', counts.people ? now![0] : '—', !counts.people ? '가입한 사람 수를 받지 못했어요' : now![0] === now![1] ? '한 달 전과 같아요' : `한 달 전 ${now![1]}`],
+      ]} />
+      <div id="subscribers" class="flow" data-partial>
+        <Tabs label="구독" tabs={(Object.keys(TABS) as (keyof typeof TABS)[]).map((key) => ({ href: href(key), text: TABS[key], count: key === 'grants' ? grants.length : byState.get(key)!.length, on: key === tab }))} />
+        {!rows.length ? <Empty icon="card" title={EMPTY[tab]} /> : (
+          <div>
+            <table class="list">
+              <thead><tr><th>배우</th>{columns.map(({ name, width, num, wide }) => <th class:list={{ num, 'only-wide': wide }} style={`width:${width}px`}>{name}</th>)}{tab === 'grants' && <th class="only-wide" style="width:136px">지금</th>}<th class="go"></th></tr></thead>
+              <tbody>{rows.map((row) => (
+                <tr>
+                  <td><a class="cover" href={`/ops/actors/${row.actor.slice(-8)}`}><b>{label(row)}</b></a><small>{under(row)}</small></td>
+                  {columns.map(({ cell, num, wide }) => { const words = cell(row); return <td class:list={{ num, 'only-wide': wide }}>{typeof words === 'string' ? words : <><b>{words[0]}</b><small>{words[1]}</small></>}</td> })}
+                  {'state' in row && <td class="only-wide">{row.state === 'active' ? <span class="badge blue">쓰는 중</span> : <span class="badge">{dueWord(row.starts_at)}부터</span>}</td>}
+                  <td class="go"><Icon name="forward" size={16} /></td>
+                </tr>
+              ))}</tbody>
+            </table>
+            <Pages {at} unit="명" />
+          </div>
+        )}
+      </div>
     </>
   )}
-</Admin>
+</Page>

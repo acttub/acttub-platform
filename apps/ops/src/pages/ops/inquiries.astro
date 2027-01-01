@@ -30,7 +30,7 @@ const actor = picked?.user_id && createHash('md5').update(picked.user_id).digest
 const mail = picked && `mailto:${encodeURIComponent(picked.email)}?${new URLSearchParams({ subject: `[Acttub] ${title.slice(0, 60)}`, body: `\n\n---\n${picked.body}` }).toString().replaceAll('+', '%20')}`
 ---
 <Page title="문의" sub="웹의 문의하기로 들어온 글이에요. 답은 메일로 보내요.">
-  <div id="inquiries" class="sect" data-partial style="gap:32px">
+  <div id="inquiries" class="flow" data-partial>
     <Tabs label="문의" tabs={[{ href: '/ops/inquiries', text: '답을 기다리는 것', count: size(open.data), on: !closed }, { href: '/ops/inquiries?tab=closed', text: '닫은 것', count: size(shut.data), on: closed }]} />
     {error ? <Failed title="문의를 불러오지 못했어요" {error} />
       : !picked ? <Empty icon="mail" title={closed ? '닫은 문의가 없어요' : '답을 기다리는 문의가 없어요'} text={closed ? '답하고 닫은 문의가 여기에 남아요' : '새 문의가 오면 여기와 오늘 화면에 나와요'} /> : (

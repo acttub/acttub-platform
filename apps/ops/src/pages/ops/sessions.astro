@@ -1,54 +1,115 @@
 ---
-/**
- * /ops/sessions — 배우 세션(영상 + 코치 대화).
- * 배우 얼굴과 자기 연기에 대해 한 말이 뜬다. 지표를 볼 때마다 대화 전문이 실리지 않게 개요와 나눠 둔 화면이다.
- */
-import SessionCard from '../../components/SessionCard.astro'
-import SessionFilters from '../../components/SessionFilters.astro'
-import Admin from '../../layouts/Admin.astro'
-import { MAX_SESSIONS } from '../../lib/advisor-sessions'
-import { coachSessionPage } from '../../lib/coach-sessions'
+/** 기록 · 코칭: 누가 무엇을 물었고 어떻게 끝났나. 내용은 볼 때마다 운영 API 에서 받는다. */
+import Chips from '../../components/ui/Chips.astro'
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Icon from '../../components/ui/Icon.astro'
+import Pages from '../../components/ui/Pages.astro'
+import Records from '../../components/ui/Records.astro'
+import Who from '../../components/ui/Who.astro'
+import { readActors, underName } from '../../lib/actors'
+import { MAX_SESSIONS, personaWord, readAdvisorSessions, readCoachSessions } from '../../lib/advisor-sessions'
+import { activeFilters, coachFilters, coachRows, ENDS, filterCoaching, PLACES, TURNS, WHEN, WHO } from '../../lib/coach-list'
+import { num } from '../../lib/format'
+import { paged } from '../../lib/paging'
+import { coachEnd } from '../../lib/records'
+import { load } from '../../lib/schema'
+import { whenWord } from '../../lib/words'
 
-const page = await coachSessionPage(Astro.url.searchParams)
-const { wanted, filters, filtering, sessions, people, error } = page
-const { group, query } = filters
+const params = Astro.url.searchParams
+// 예전 주소(?session=)로 온 링크는 그 기록으로 보낸다.
+const old = params.get('session')
+if (old) return Astro.redirect(`/ops/sessions/${encodeURIComponent(old)}`)
+const book = await readActors()
+const isAdvisor = (actor: string) => book.who(actor).advisor
+const filters = coachFilters(params)
+const all = coachRows(book)
+const found = filterCoaching(all, filters, isAdvisor)
+const { rows, ...at } = paged(found, params)
+const ids = rows.flatMap((row) => row.coach_session_id ?? [])
+const [texts, advised] = await Promise.all([
+  ids.length ? load(() => readCoachSessions({ limit: MAX_SESSIONS, ids }), '대화를 읽지 못했어요.') : null,
+  rows.some((row) => isAdvisor(row.actor)) ? load(readAdvisorSessions, '') : null,
+])
+const words = new Map(texts?.data?.map((session) => [session.coach_session_id, session]))
+const personas = new Map(advised?.data?.sessions.map((session) => [session.coach_session_id, personaWord(session.persona)]))
+
+const active = activeFilters(filters)
+const none = coachFilters(new URLSearchParams())
+const count = (change: Partial<typeof none>) => filterCoaching(all, { ...none, ...change }, isAdvisor).length
+const quick = (['talking', 'stopped', 'failed'] as const).map((end) => ({ href: `/ops/sessions?end=${end}`, text: ENDS[end], count: count({ ends: [end] }), on: filters.ends[0] === end }))
+// 칩 하나로 고른 것이면 칩을 켜 두고, 서랍에서 고른 것이면 켠 조건을 늘어놓아 하나씩 끌 수 있게 한다.
+const simple = active.length === 0 || (active.length === 1 && (['advisor'].includes(filters.who) || quick.some((chip) => chip.on)))
+const without = ({ name, value }: (typeof active)[number]) => {
+  const next = new URLSearchParams(params)
+  next.delete('page')
+  next.delete(name, value)
+  return `/ops/sessions${next.size ? `?${next}` : ''}`
+}
+const groups: { title: string; name: string; options: Record<string, string>; type: 'radio' | 'checkbox'; on: (key: string) => boolean }[] = [
+  { title: '언제', name: 'days', options: WHEN, type: 'radio', on: (key: string) => filters.days === key }, { title: '어디서', name: 'place', options: PLACES, type: 'radio', on: (key: string) => filters.place === key },
+  { title: '주고받은 횟수', name: 'turns', options: TURNS, type: 'radio', on: (key: string) => filters.turns === key }, { title: '어떻게 끝났나', name: 'end', options: ENDS, type: 'checkbox', on: (key: string) => filters.ends.includes(key as keyof typeof ENDS) },
+  { title: '누구', name: 'who', options: WHO, type: 'radio', on: (key: string) => filters.who === key },
+]
+const first = (value: string | null | undefined) => value?.trim().split('\n')[0] || null
+const total = book.uses?.filter((use) => use.feature === 'coaching').length ?? 0
 ---
-<Admin title="코칭 영상·대화" pageHint="코칭 세션의 영상과 대화 전문" lead="코칭 세션의 영상과 대화 전문을 확인합니다." generatedAt={page.generatedAt}>
-  <div slot="actions">{wanted && <a class="btn btn-ghost" href="/ops/sessions">세션 목록</a>} <a class="btn btn-ghost" href="/ops/coaching">코칭 지표</a></div>
-  {!wanted && (
-    <>
-      <SessionFilters id="session-actor-list" {filters} {people} choices={page.choices}>
-        <button type="submit" class="btn btn-neon">적용</button>
-        {filtering && <a class="btn btn-ghost" href="/ops/sessions">초기화</a>}
-      </SessionFilters>
-      <p class="note">
-        {filtering
-          ? `전체 코칭에서 거른 결과 ${sessions.length}건${page.olderCount > 0 ? `(최근 50건 밖 ${page.olderCount}건 포함)` : ''}.${page.truncated ? ' 맞는 세션이 너무 많아 최근 50건 밖은 최신 50개까지만 보인다. 날짜를 좁히면 더 예전 것도 본다.' : ''}`
-          : '필터는 전체 코칭에서 거른다. 검색어나 날짜를 넣어야 최근 50건 밖까지 찾는다.'}
-        {' '}사용자 검색은 이름, 가명 일부(예: 4b72), '자문', '팀'으로 찾는다. 턴 = 코치 + 배우 합계, 날짜는 한국 시각.
-      </p>
-      {page.nameError && query && <p class="note">이름 표를 불러오지 못해 이름 검색은 빠졌다 — {page.nameError}</p>}
-      {page.historyError && <p class="alert alert-bad">자문단의 최근 대화를 못 받아 빠진 것이 있을 수 있다 — {page.historyError}</p>}
-      {page.advisorError && (group === 'advisor' || group === 'general') && <p class="alert alert-bad">자문단 목록을 불러오지 못해 자문단/일반 구분은 적용하지 않았다 — {page.advisorError}</p>}
-    </>
-  )}
-  {error && <p class="alert alert-bad">불러오지 못했습니다 — {error}</p>}
-  {!error && sessions.length === 0 && <p class="note">{filtering ? '조건에 맞는 세션이 없습니다.' : '세션이 없습니다.'}</p>}
+<Records on="sessions" {book}>
+  <div id="coaching" class="flow" data-partial>
+    {!book.core ? <Failed title="코칭 기록을 불러오지 못했어요" error={book.snapshot.sections.core.error ?? '운영 숫자를 받지 못했어요.'} /> : (
+      <>
+        <Chips label="코칭 고르기" chips={simple
+          ? [{ href: '/ops/sessions', text: '모두', on: !active.length }, ...quick, { href: '/ops/sessions?who=advisor', text: '자문단', count: book.advisorError ? null : count({ who: 'advisor' }), on: filters.who === 'advisor' }]
+          : active.map((each) => ({ href: without(each), text: each.text, on: true }))}>
+          <button type="button" class="btn text more" data-open="more"><Icon name="filter" size={16} />더 거르기</button>
+        </Chips>
+        {texts?.error && <p class="banner"><Icon name="info" /><span>대화 내용을 받지 못해 누가 언제 했는지만 보여 드려요.</span></p>}
+        {!rows.length ? (
+          <Empty icon={active.length ? 'filter' : 'video'} title={active.length ? '조건에 맞는 기록이 없어요' : '아직 코칭 기록이 없어요'} text={active.length ? '조건을 하나씩 꺼 보거나 모두 지워 보세요' : undefined}>
+            {active.length > 0 && <a class="btn" href="/ops/sessions">조건 지우기</a>}
+          </Empty>
+        ) : (
+          <div>
+            <table class="list">
+              <thead><tr><th>배우</th><th class="only-wide" style="width:232px">상황과 인물</th><th class="only-wide" style="width:232px">코치에게 물은 것</th><th class="num only-wide" style="width:96px">주고받음</th><th class="end">어떻게 끝났나</th><th class="num only-wide" style="width:120px">언제</th><th class="go"></th></tr></thead>
+              <tbody>{rows.map((row) => {
+                const actor = book.who(row.actor), session = words.get(row.coach_session_id ?? ''), end = coachEnd(row), persona = personas.get(row.coach_session_id ?? '')
+                const [scene, role, ask] = [session?.situation, session?.character_context, session?.goal].map(first)
+                return (
+                  <tr>
+                    <Who {actor} href={`/ops/sessions/${row.practice_session_id}`} under={persona ? `자문단 · ${persona}` : underName(actor)} />
+                    <td class="only-wide">{scene || role ? <><span class="clip">{scene ?? role}</span>{scene && role && <small>{role}</small>}</> : <span class="meta">적지 않음</span>}</td>
+                    <td class="only-wide">{ask ? <span class="clip">{ask}</span> : <span class="meta">적지 않음</span>}</td>
+                    <td class="num only-wide">{num(row.turns_actor ?? 0)}번</td>
+                    <td class="end"><span class:list={['badge', end.tone]}>{end.text}</span></td>
+                    <td class="num only-wide"><time datetime={row.created_at}>{whenWord(row.created_at).replace('오늘 ', '')}</time></td>
+                    <td class="go"><Icon name="forward" size={16} /></td>
+                  </tr>
+                )
+              })}</tbody>
+            </table>
+            <Pages {at} unit="개" note={total > all.length && at.page === at.pages ? `최근 ${num(all.length)}개까지 볼 수 있어요` : null} />
+          </div>
+        )}
+      </>
+    )}
+  </div>
+  <dialog class="drawer" id="more" aria-labelledby="more-title">
+    <div class="drawer-head"><h2 id="more-title">더 거르기</h2><button type="button" class="icon-btn" data-close aria-label="닫기"><Icon name="close" size={24} /></button></div>
+    <form class="filters" action="/ops/sessions" data-asks="/ops/sessions.json">
+      {groups.map(({ title, name, options, type, on }) => (
+        <fieldset><legend>{title}</legend><div class="chips">{Object.entries(options).map(([key, text]) => <label class="chip"><input {type} {name} value={key} checked={on(key)} />{text}</label>)}</div></fieldset>
+      ))}
+      <div class="drawer-foot"><a class="btn big" href="/ops/sessions">모두 지우기</a><button class="btn big main">{num(found.length)}개 보기</button></div>
+    </form>
+  </dialog>
+</Records>
+<script src="../../scripts/filters.ts"></script>
 
-  {/* 영상은 바로 보이고 대화만 접는다. 대화가 다 펼쳐져 있으면 목록을 훑을 수 없다. */}
-  {sessions.map((session) => {
-    const seat = page.seats.get(session.coach_session_id)
-    const actor = seat?.actor ?? ''
-    const href = `/ops/sessions?session=${session.coach_session_id}`
-    return (
-      <SessionCard
-        {session} {href} who={seat?.total ? `${actor} · ${seat.nth}/${seat.total}번째 · ${seat.device}` : actor} noVideo="영상 없음" open={Boolean(wanted)}
-        badges={[people.advisorActors.has(actor) && `자문 ${people.advisorActors.get(actor)}`, people.actorNames?.get(actor), people.teamActors.has(actor) && '팀']}
-        facts={{ 상황: session.situation, 인물: session.character_context, 서브텍스트: session.subtext }}
-      ><span class="badge">턴 {session.turns.length}</span>{!wanted && <a class="session-link" {href}>상세</a>}</SessionCard>
-    )
-  })}
-  {!wanted && !filtering && page.limit < MAX_SESSIONS && sessions.length >= page.limit && (
-    <p class="note"><a href={`/ops/sessions?limit=${Math.min(MAX_SESSIONS, page.limit + 10)}`}>더 보기</a></p>
-  )}
-</Admin>
+<style>
+  legend { margin-bottom: 12px; padding: 0; font: var(--body2-bold); }
+  .end { width: 184px; padding-left: 16px; }
+  @media (max-width: 720px) { .end { width: 136px; } }
+  .filters { display: flex; flex-direction: column; gap: 24px; flex: 1; }
+  .drawer-foot .main { flex: 1; }
+</style>

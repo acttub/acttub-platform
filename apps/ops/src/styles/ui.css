@@ -14,14 +14,18 @@ svg { flex: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* 화면 */
-.page { display: flex; flex-direction: column; gap: 32px; padding: 32px 40px 40px; min-width: 0; }
-.back { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -12px 0 -20px -4px; color: var(--text-sub); }
+.page { display: flex; flex-direction: column; gap: var(--gap); padding: 32px 40px 40px; min-width: 0; }
+.back { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--text-sub); }
 .page-head { display: flex; align-items: center; gap: 12px; min-height: 52px; }
 .page-head > .titles { flex: 1; min-width: 0; }
+.page-head > .face { margin-right: 8px; }
 .page-head h1 { font: var(--title1); }
 .page-head p { margin-top: 4px; color: var(--text-sub); }
+.page-head h1:has(.badge) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sect { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .sect-tight { gap: 8px; }
+/* 조건을 바꾸면 통째로 바뀌는 칸. 간격은 화면과 같다. */
+.flow { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .sect-head { display: flex; align-items: center; gap: 12px; }
 .sect-head > .titles { flex: 1; min-width: 0; }
 .sect-head h2, .sect-head h3 { font: var(--headline); }
@@ -60,7 +64,7 @@ svg { flex: none; }
 .badge.amber { background: var(--amber-soft); color: var(--amber); }
 .badge.red { background: var(--danger-soft); color: var(--danger); }
 .badge.solid { background: var(--blue-deep); color: #fff; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); white-space: nowrap; position: relative; }
 .chip::after { content: ''; position: absolute; inset: -5px 0; }
 .chip span { color: var(--text-meta); }
@@ -103,6 +107,11 @@ svg { flex: none; }
 .list .go svg { display: block; margin-left: auto; }
 .list.short { --row: 44px; }
 
+.pages { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 32px; color: var(--text-sub); font-variant-numeric: tabular-nums; }
+.foot-note { margin-top: 20px; text-align: center; }
+.face { display: inline-grid; place-items: center; flex: none; border-radius: 999px; background: var(--bg-soft); color: var(--icon-faint); }
+.two > * { display: block; }
+
 /* 알리는 띠 */
 .banner { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-radius: 12px; background: var(--bg-soft); }
 .banner > :nth-child(2) { flex: 1; min-width: 0; }
@@ -137,8 +146,17 @@ svg { flex: none; }
 
 /* 영상 자리. 누르면 그 자리에서 재생한다. */
 .film { position: relative; display: block; width: 100%; aspect-ratio: 9 / 16; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--video); color: #fff; text-align: center; }
+.film > button.film { position: absolute; inset: 0; height: 100%; background: none; }
+.film.gone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: var(--bg-soft); color: var(--text-sub); }
+/* 왼쪽에 영상과 배우가 적은 것, 오른쪽에 내용 */
+.watch { display: grid; grid-template-columns: var(--film, 280px) minmax(0, 1fr); gap: 40px; align-items: start; }
+.watch-film { display: flex; flex-direction: column; gap: 20px; }
+.told { display: flex; flex-direction: column; gap: 20px; }
+.told dt { font: var(--caption); color: var(--text-meta); }
+.told dd { margin-top: 4px; white-space: pre-wrap; }
 .film.wide { aspect-ratio: 16 / 9; }
-.film video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.film video { width: 100%; height: 100%; object-fit: contain; }
+.film video[controls] { background: #000; }
 .film .play { position: absolute; left: 12px; bottom: 12px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: rgb(25 31 40 / .9); }
 .film .length { position: absolute; right: 8px; bottom: 8px; padding: 3px 8px; border-radius: 999px; background: rgb(25 31 40 / .9); font: var(--micro); }
 .film .say { position: absolute; inset: 0; display: grid; place-content: center; gap: 8px; padding: 16px; }
@@ -215,12 +233,14 @@ dialog::backdrop { background: var(--scrim); }
 @media (min-width: 1024px) { .toast { left: calc(50% + 116px); } }
 @media (max-width: 1023px) {
   .split, .master { grid-template-columns: minmax(0, 1fr); }
+  .watch { gap: 24px; }
   .detail { min-height: 0; padding: 24px 0 0; border: 0; border-top: 1px solid var(--border); }
   /* 좁은 화면에서는 줄을 누르면 내용이 먼저 보인다. */
   .master.picked .detail { order: -1; padding-top: 0; border-top: 0; }
 }
+@media (min-width: 721px) { .only-narrow { display: none !important; } }
 @media (max-width: 720px) {
-  .page { padding: 20px 16px 32px; gap: 24px; }
+  .page { padding: 20px 16px 32px; gap: min(24px, var(--gap)); }
   .page-head { flex-wrap: wrap; }
   .page-head > .titles { flex-basis: 100%; }
   .stats { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
@@ -228,5 +248,7 @@ dialog::backdrop { background: var(--scrim); }
   .stats > div:nth-child(odd) { padding-left: 0; border-left: 0; }
   .stats > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .only-wide { display: none; }
+  .watch { grid-template-columns: minmax(0, 1fr); }
+  .watch .film { max-width: 280px; margin: 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; } }

@@ -7,7 +7,7 @@ import type { APIRoute } from 'astro'
 
 const rules = {
   prerender: [{
-    where: { and: [{ href_matches: '/ops*' }, { not: { href_matches: '/ops/langfuse/*' } }, { not: { selector_matches: '[download], [target=_blank]' } }] },
+    where: { and: [{ href_matches: '/ops*' }, { not: { href_matches: '/ops/*\\?*tab=ai*' } }, { not: { selector_matches: '[download], [target=_blank]' } }] },
     eagerness: 'moderate',
   }],
 }

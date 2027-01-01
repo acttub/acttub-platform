@@ -4,9 +4,11 @@
  */
 import { createHash } from 'node:crypto'
 import { z } from 'astro/zod'
-import { LIMITS, pick } from './format'
+import { daysBetween, kstDate } from './days'
 import { teamAliases } from './private-data'
+import { at } from './rows'
 import { adminRead, alias, count, id, maybeCount, time, unique } from './schema'
+import { dayWord, spanWord } from './words'
 
 const label = z.string().regex(/^[^\u0000-\u001f\u007f<>]{1,64}$/)
 const text = (max: number) => z.string().min(1).max(max)
@@ -38,25 +40,16 @@ export const COMMENT_LIMIT = 200
 export const VISIBILITY = { all: '전체', public: '공개', private: '비공개' }
 export const STATE_LABEL = { active: '진행 중', scheduled: '예정', ended: '종료' }
 
-export const videoFilters = (params: URLSearchParams) => ({
-  visibility: pick(params, 'visibility', VISIBILITY, 'all'), limit: pick(params, 'limit', LIMITS, '50'),
-})
-
 const read = <T>(path: string, subject: string, shape: z.ZodType<T>, query: Record<string, string | number>) =>
   adminRead(path, shape, {
     subject, query: { ...query, exclude_actors: teamAliases() },
     invalid: `${subject} 응답 형식이 올바르지 않습니다. 빈 목록으로 처리하지 않았습니다.`,
   })
 
-export const readChallengeVideos = (filters: ReturnType<typeof videoFilters>) => read('/challenge-videos', '챌린지 영상 목록', videoList, filters)
+/** 서버가 한 번에 주는 가장 많은 수다. */
+export const readChallengeVideos = () => read('/challenge-videos', '챌린지 영상 목록', videoList, { visibility: 'all', limit: 100 })
 export const readChallengeComments = () => read('/challenge-comments', '댓글', commentList, { limit: COMMENT_LIMIT })
 export const readChallengeList = () => read('/challenges', '챌린지 목록', challengeList, { limit: 100 })
-
-/** 참여작 id → 그 참여작의 댓글(오래된 것부터). 앱 댓글 시트처럼 위에서 아래로 읽게 한다. */
-export const commentsByEntry = (rows: ChallengeComment[]): Map<string, ChallengeComment[]> =>
-  Map.groupBy(rows.toSorted((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)), (row) => row.entry_id)
-
-export const authorLabel = (row: Pick<ChallengeComment, 'actor' | 'actor_is_team'>): string => `${row.actor_is_team ? '팀 · ' : ''}배우 ${row.actor}`
 
 export function hostLabel(row: Pick<Challenge, 'origin' | 'host_actor' | 'host_is_team'>): string {
   if (row.origin === 'team') return 'Acttub 공식(관리자)'
@@ -80,6 +73,17 @@ export function groupByChallenge<Row>(rows: Row[], keyOf: (row: Row) => string, 
   return [...listed.keys().filter((key) => byKey.has(key)), ...byKey.keys().filter((key) => !listed.has(key))]
     .map((key) => ({ key, challenge: listed.get(key) ?? null, rows: byKey.get(key)! }))
 }
+
+/** 「이번 주 대사」로 정한 챌린지가 지금 어느 주의 것인지. 정하지 않았으면 null 이다. 날은 서버처럼 한국 날짜로 센다. */
+export function weekLine({ featured_on: day, state }: Pick<Challenge, 'featured_on' | 'state'>, now = Date.now()): string | null {
+  if (!day) return null
+  const today = kstDate(now)!, past = daysBetween(day, today)
+  if (past < 0) return `${dayWord(day, today)}부터 이번 주 대사`
+  return state === 'active' ? '이번 주 대사' : past < 14 ? '지난주 대사' : `${dayWord(day, today)} 주의 대사`
+}
+/** 「사흘 남음」 「끝남」. */
+export const leftWord = ({ state, starts_at, ends_at }: Pick<Challenge, 'state' | 'starts_at' | 'ends_at'>, now = Date.now()): string =>
+  state === 'ended' ? '끝남' : state === 'scheduled' ? `${dayWord(kstDate(starts_at)!, kstDate(now)!)}에 시작` : `${spanWord(at(ends_at) - now)} 남음`
 
 /** 묶음 머리에 쓸 짧은 대사(첫 줄, 최대 40자). */
 export function shortLine(line: string, max = 40): string {

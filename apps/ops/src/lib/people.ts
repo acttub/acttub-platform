@@ -26,8 +26,8 @@ const advisorShape = z.object({ actors: z.array(z.object({ actor: alias, advisor
 /** 표에 없는 해시는 「미등록 자문위원」으로 남긴다. */
 export const advisorActorNames = (payload: z.infer<typeof advisorShape>, names = advisorNames()): Map<string, string> =>
   new Map(payload.actors.map((row) => [`배우 ${row.actor}`, names.get(row.advisor_hash) ?? UNKNOWN_ADVISOR]))
-const readAdvisorActors = async () =>
-  advisorActorNames(await adminRead('/advisor-actors', advisorShape, { subject: '자문위원 이름표' }))
+const readAdvisorActors = sharedRead(async () =>
+  advisorActorNames(await adminRead('/advisor-actors', advisorShape, { subject: '자문위원 이름표' })), 60_000)
 
 const nameShape = z.object({ actors: z.array(z.object({ actor: z.string(), name: z.string().nullish() })) })
 export const actorNames = (payload: z.infer<typeof nameShape>): Map<string, string> => new Map(payload.actors

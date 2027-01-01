@@ -6,7 +6,7 @@ import { by, sum, text, type Row } from './rows'
 
 /** AI 비용과 원문 화면이 같이 쓰는 단계 이름. 파이프라인 순서이고, 모르는 단계는 원래 이름을 그대로 보인다. */
 export const stepLabels: Record<string, string> = {
-  observation: '관찰(영상)', transcription: '받아쓰기', 'coach.turn': '코치 1차', 'coach.regeneration': '코치 재생성', report: '코칭 노트', 'memory.extraction': '기억 추출',
+  observation: '영상에서 본 것 적기', transcription: '말 받아 적기', 'coach.turn': '코치의 말 쓰기', 'coach.regeneration': '코치의 말 다시 쓰기', report: '연습 노트 쓰기', 'memory.extraction': '기억할 것 고르기',
 }
 
 function links() {

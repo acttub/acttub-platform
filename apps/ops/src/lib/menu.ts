@@ -18,7 +18,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { href: '/ops/actors', label: '배우', icon: 'people' },
       { href: '/ops/subscribers', label: '구독', icon: 'card' },
-      { href: '/ops/sessions', label: '기록', icon: 'video', also: ['/ops/session-rows', '/ops/advisors', '/ops/reading-sessions', '/ops/challenge-videos', '/ops/uploads'] },
+      { href: '/ops/sessions', label: '기록', icon: 'video', also: ['/ops/reading-sessions', '/ops/challenge-videos', '/ops/uploads'] },
     ],
   },
   {

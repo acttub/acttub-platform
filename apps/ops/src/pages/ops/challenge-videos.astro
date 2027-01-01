@@ -1,166 +1,69 @@
 ---
-/** /ops/challenge-videos — 챌린지 참여작과 댓글. 영상은 누를 때만 짧은 재생 주소를 받는다. */
-import Card from '../../components/Card.astro'
-import ErrorCard from '../../components/ErrorCard.astro'
-import RecordFilters from '../../components/RecordFilters.astro'
-import Select from '../../components/Select.astro'
-import Table from '../../components/Table.astro'
-import Admin from '../../layouts/Admin.astro'
-import {
-  authorLabel, challengeRefOf, COMMENT_LIMIT, commentsByEntry, groupByChallenge, readChallengeComments, readChallengeList, readChallengeVideos,
-  shortLine, STATE_LABEL, videoFilters, VISIBILITY,
-} from '../../lib/challenges'
-import { LIMITS, num, whenYear } from '../../lib/format'
+/** 기록 · 챌린지: 같은 대사끼리 묶은 참여작. 서버가 최근 100개만 주고 팀 계정의 것은 주지 않는다. */
+import Chips from '../../components/ui/Chips.astro'
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Film from '../../components/ui/Film.astro'
+import Records from '../../components/ui/Records.astro'
+import { readActors } from '../../lib/actors'
+import { challengeRefOf, groupByChallenge, leftWord, readChallengeList, readChallengeVideos, shortLine, weekLine } from '../../lib/challenges'
+import { num, pick } from '../../lib/format'
+import { withParams } from '../../lib/paging'
 import { load } from '../../lib/schema'
+import { people, whenWord } from '../../lib/words'
 
-const filters = videoFilters(Astro.url.searchParams)
-// 챌린지 목록은 묶음의 순서와 이름에만 쓴다. 못 읽어도 참여작은 ref 로 묶어 보인다.
-const [videos, talk, list] = await Promise.all([
-  load(() => readChallengeVideos(filters), '챌린지 영상 요청을 처리하지 못했습니다.'),
-  load(readChallengeComments, '댓글을 불러오지 못했습니다.'),
-  load(readChallengeList, '챌린지 목록을 불러오지 못했습니다.'),
+const SHOW = { all: '모두', public: '공개', private: '나만 보기', hidden: '가려진 것' }
+const show = pick(Astro.url.searchParams, 'show', SHOW, 'all')
+const only = Astro.url.searchParams.get('line')
+const [book, { data, error }, challenges] = await Promise.all([
+  readActors(), load(readChallengeVideos, '챌린지 영상을 읽지 못했어요.'), load(readChallengeList, ''),
 ])
-const entries = videos.data?.entries ?? []
-const groups = groupByChallenge(entries, (entry) => entry.challenge_ref, list.data?.challenges, (row) => challengeRefOf(row.id))
-const comments = talk.data?.comments ?? []
-const threads = commentsByEntry(comments)
-const talkIsCut = comments.length >= COMMENT_LIMIT
-
-const STATUS: Record<string, string> = {
-  visible: '정상', active: '정상', hidden_by_report: '신고로 숨김', published: '게시됨', ready: '준비됨', completed: '완료',
-  pending: '대기', processing: '처리 중', failed: '실패', hidden: '숨김',
-}
-const KIND: Record<string, string> = { official: '공식', team: '팀', member: '멤버', daily: '일일', weekly: '주간' }
-const label = (value: string, labels: Record<string, string>) => labels[value] ?? value.replaceAll('_', ' ')
+const hidden = (row: { status: string }) => row.status !== 'visible'
+const all = data?.entries ?? []
+const found = all.filter((row) => (show === 'all' || (show === 'hidden' ? hidden(row) : row.visibility === show)) && (!only || row.challenge_ref === only))
+const groups = groupByChallenge(found, (row) => row.challenge_ref, challenges.data?.challenges, (row) => challengeRefOf(row.id))
+/** 한 줄에 놓는 수. 더 있으면 「모두 보기」로 연다. */
+const ROW = 5
 ---
-<Admin title="챌린지 영상" pageHint="참여작 영상 확인" lead="팀 계정을 제외한 참여작과 달린 댓글을 확인한다">
-  <a slot="actions" class="btn btn-ghost" href="/ops/challenges">챌린지 지표</a>
-  <Card id="challenge-video-filter" title="목록 조건" hint="앱 공개 여부는 조회만 하며 여기에서 바꾸지 않는다">
-    {videos.data && (
-      <span slot="side" class="mono">표시 {num(entries.length)}건{videos.data.count !== entries.length && ` · 전체 ${num(videos.data.count)}건`}</span>
+<Records on="challenge-videos" {book}>
+  <div id="challenge" class="flow" data-partial>
+    {!data ? <Failed title="챌린지 영상을 불러오지 못했어요" error={error!} /> : (
+      <>
+        <Chips label="챌린지 영상 고르기" chips={(Object.keys(SHOW) as (keyof typeof SHOW)[]).map((key) => ({ href: withParams(Astro.url, { show: key === 'all' ? null : key }), text: SHOW[key], count: key === 'hidden' ? all.filter(hidden).length : null, on: key === show }))}>
+          {only && <a class="chip" aria-current="true" href={withParams(Astro.url, { line: null })}>대사 하나만 보는 중</a>}
+        </Chips>
+        {!groups.length && <Empty icon={show === 'all' ? 'slate' : 'filter'} title={all.length ? '조건에 맞는 영상이 없어요' : '아직 챌린지 영상이 없어요'}>{all.length > 0 && <a class="btn" href="/ops/challenge-videos">조건 지우기</a>}</Empty>}
+        {groups.map(({ key, challenge, rows }) => (
+          <section class="sect lines">
+            <div class="sect-head">
+              <div class="titles"><h2 class="clip">{challenge ? `「${shortLine(challenge.line, 80)}」` : '대사를 찾지 못한 챌린지'}</h2><p>{challenge ? [weekLine(challenge) ?? (challenge.origin === 'member' ? '배우가 연 챌린지' : '팀이 연 챌린지'), leftWord(challenge), `참여 ${people(challenge.outside_entries)}`].join(' · ') : `영상 ${num(rows.length)}개`}</p></div>
+              {!only && rows.length > ROW && <a class="btn text small" href={withParams(Astro.url, { line: key })}>모두 보기</a>}
+            </div>
+            <ul class="films">{(only ? rows : rows.slice(0, ROW)).map((row) => {
+              const actor = book.who(row.actor)
+              return (
+                <li>
+                  {row.has_video ? <Film kind="challenge-video" id={row.id} label={`${actor.label}의 영상`} /> : <div class="film gone"><span>지워진 영상</span></div>}
+                  <a href={`/ops/challenge-videos/${row.id}`}><b class="clip">{actor.label}</b><small>{[whenWord(row.created_at), row.likes != null && row.visibility === 'public' && `좋아요 ${num(row.likes)}`].filter(Boolean).join(' · ')}</small>{hidden(row) ? <span class="badge amber">가려져 있어요</span> : row.visibility === 'private' && <span class="badge">나만 보기</span>}</a>
+                </li>
+              )
+            })}</ul>
+          </section>
+        ))}
+        {data.count >= 100 && <p class="meta caption foot-note">최근 100개까지 볼 수 있어요</p>}
+      </>
     )}
-    <RecordFilters>
-      <Select label="공개 여부" name="visibility" value={filters.visibility} options={VISIBILITY} />
-      <Select label="표시 개수" name="limit" value={filters.limit} options={LIMITS} />
-    </RecordFilters>
-  </Card>
-
-  {videos.error && (
-    <ErrorCard title="목록을 불러오지 못했습니다" message={videos.error}>
-      <a class="card-src" href={Astro.url.pathname + Astro.url.search}>다시 조회</a>
-    </ErrorCard>
-  )}
-  {videos.data && entries.length === 0 && <section class="overview-card"><p class="empty-copy">조건에 맞는 참여작이 없습니다.</p></section>}
-  {entries.length > 0 && (
-    <Card
-      id="challenge-video-list" title="참여작" class="entries"
-      hint={`챌린지별로 묶음(진행 중 → 예정 → 종료) · 묶음 안은 최신 등록순${list.data ? '' : ' · 챌린지 목록을 못 읽어 이름 없이 묶음'} · 영상 보기를 누르면 해당 영상이 재생된다 · 좋아요는 팀 계정이 누른 것 포함, 팀이 누른 게 있으면 「팀 밖」 수를 같이 보인다`}
-    >
-      <Table
-        {groups}
-        groupHead={({ key, challenge, rows: [{ challenge_kind: kind }, ...others] }) => (
-          <>
-            {challenge ? (
-              <>
-                <span class:list={['group-state', `is-${challenge.state}`]}>{STATE_LABEL[challenge.state]}</span>
-                <strong>{challenge.work}</strong>{challenge.character && <span class="muted"> · {challenge.character}</span>}
-                <span class="muted"> · 「{shortLine(challenge.line)}」</span>
-              </>
-            ) : <span>{label(kind, KIND)} 챌린지{list.data && <span class="muted"> · 지금 목록에 없음</span>}</span>}
-            <span class="muted mono"> · {key} · {others.length + 1}건</span>
-          </>
-        )}
-        columns={[
-          ['배우', (entry) => <td><span class="badge badge-actor">배우 {entry.actor}</span></td>],
-          ['등록 일시', (entry) => <td class="mono"><time datetime={entry.created_at}>{whenYear(entry.created_at)}</time></td>],
-          ['공개 여부', (entry) => <td><span class:list={['badge', entry.visibility]}>{VISIBILITY[entry.visibility]}</span></td>],
-          ['상태', (entry) => <td>{label(entry.status, STATUS)}</td>],
-          ['#좋아요', ({ likes, outside_likes: outside }) => (
-            <td class="num">{likes === null ? <span class="muted">—</span> : num(likes)}{outside !== null && outside !== likes && <span class="muted"> · 팀 밖 {num(outside)}</span>}</td>
-          )],
-          ['챌린지', (entry) => <td>{label(entry.challenge_kind, KIND)} <span class="muted mono">{entry.challenge_ref}</span></td>],
-          ['영상', (entry) => (
-            <td>{entry.has_video ? <button type="button" class="btn btn-ghost" data-media-id={entry.id} data-title={`배우 ${entry.actor} 영상`}>영상 보기</button> : <span class="muted">영상 없음</span>}</td>
-          )],
-          ['댓글', ({ id }) => (
-            <td class="thread">
-              {talk.error ? <span class="muted">—</span> : !threads.has(id) ? <span class="muted">{talkIsCut ? '최근 범위에 없음' : '0'}</span> : (
-                <details>
-                  <summary>댓글 {threads.get(id)!.length}</summary>
-                  <ul>
-                    {threads.get(id)!.map((comment) => (
-                      <li>
-                        <div>
-                          <span class:list={['badge', comment.actor_is_team ? 'team' : 'badge-actor']}>{authorLabel(comment)}</span>
-                          <time class="mono muted" datetime={comment.created_at}>{whenYear(comment.created_at)}</time>
-                          {comment.status === 'hidden' && <span class="badge hidden-badge">숨김</span>}
-                        </div>
-                        <p>{comment.body}</p>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </td>
-          )],
-        ]}
-      />
-    </Card>
-  )}
-
-  <Card id="challenge-comment" title="최근 댓글" hint="모든 참여작의 댓글을 최근 순으로 보여 준다. 팀 댓글과 팀 참여작의 댓글도 함께 표시한다">
-    {talk.data && <span slot="side" class="mono">{num(comments.length)}건{talkIsCut && ` · 최근 ${COMMENT_LIMIT}건까지`}</span>}
-    {talk.error && <p class="talk-error" role="alert">{talk.error}</p>}
-    {talk.data && comments.length === 0 && <p class="empty-copy">아직 댓글이 없습니다.</p>}
-    {comments.length > 0 && (
-      <Table rows={comments} columns={[
-        ['작성 일시', (comment) => <td class="mono"><time datetime={comment.created_at}>{whenYear(comment.created_at)}</time></td>],
-        ['작성자', (comment) => <td><span class:list={['badge', comment.actor_is_team ? 'team' : 'badge-actor']}>{authorLabel(comment)}</span></td>],
-        ['내용', (comment) => <td class="body">{comment.body}</td>],
-        ['상태', (comment) => <td>{comment.status === 'hidden' ? <span class="badge hidden-badge">숨김</span> : '보임'}</td>],
-        ['참여작', (comment) => (
-          <td>{comment.entry_is_team ? '팀 참여작' : `배우 ${comment.entry_actor}`} · {VISIBILITY[comment.entry_visibility]}<span class="muted mono"> {comment.challenge_ref}</span></td>
-        )],
-      ]} />
-    )}
-  </Card>
-
-  <section class="overview-card player" data-player hidden aria-live="polite">
-    <div class="card-head">
-      <div><h2 data-title>영상</h2><p data-line></p><p data-state></p></div>
-      <button type="button" class="btn btn-ghost" data-reissue>주소 재발급</button>
-    </div>
-    <button type="button" class="btn btn-neon" data-play disabled>영상 재생</button>
-    <video controls preload="metadata" playsinline data-media></video>
-  </section>
-
-  <p class="muted v2-note">참여작 목록에는 가명과 메타정보만, 댓글은 앱에 보이는 본문과 작성자 가명만 표시합니다. 댓글은 저장본에 남기지 않고 화면을 열 때마다 운영 서버에서 읽습니다. 재생 주소는 이 화면에 저장하지 않고, 요청할 때마다 10분짜리 주소를 새로 발급합니다.</p>
-</Admin>
-
-<script>
-  import { mountPlayer } from '../../lib/player'
-  mountPlayer('challenge-video', '영상')
-</script>
+  </div>
+</Records>
 
 <style>
-  .overview-card { margin-bottom: 12px; }
-  .group-state { background: var(--surface-2); border-radius: 5px; padding: 3px 7px; font-size: 11px; margin-right: 6px; white-space: nowrap; }
-  .is-active { background: var(--good-bg); color: var(--good); }
-  .is-scheduled { background: var(--app-bg); color: var(--app); }
-  .entries td { vertical-align: middle; }
-  .entries td.num { white-space: normal; }
-  .entries td.thread { white-space: normal; min-width: 120px; max-width: 420px; }
-  .thread summary { cursor: pointer; color: var(--neon); font-weight: 700; }
-  .thread ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
-  .thread li { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
-  .thread p { margin: 4px 0 0; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
-  .thread li div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; }
-  .body { white-space: pre-wrap; word-break: break-word; min-width: 220px; max-width: 520px; }
-  .talk-error { color: var(--bad); }
-  .team { color: var(--warn); border-color: var(--warn); }
-  .hidden-badge { color: var(--bad); border-color: var(--bad); }
-  .public { color: var(--neon); border-color: var(--neon); }
-  .private { color: var(--muted); }
-  .player { scroll-margin-top: calc(var(--ops-topbar-height, 160px) + 16px); }
-  .player video { display: block; width: min(100%, 720px); max-height: 70vh; margin-top: 14px; border-radius: 10px; background: #000; }
+  .lines { gap: 16px; }
+  .films { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, calc(50% - 8px)), 168px)); gap: 24px; }
+  .films :global(.film) { aspect-ratio: 168 / 240; }
+  .films a { display: block; margin-top: 8px; }
+  .films b { font: var(--body2-bold); }
+  .films a:hover b { text-decoration: underline; }
+  .films small { display: block; margin-top: 4px; font: var(--caption); color: var(--text-sub); }
+  .films .badge { margin-top: 4px; }
+  @media (max-width: 720px) { .films { gap: 16px; } }
 </style>

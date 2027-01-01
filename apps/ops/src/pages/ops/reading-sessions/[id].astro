@@ -1,0 +1,86 @@
+---
+/** 리딩 한 번: 대본과 앱이 들은 말, 줄마다의 녹음. 녹음 주소는 누를 때만 받는다. */
+import Empty from '../../../components/ui/Empty.astro'
+import Failed from '../../../components/ui/Failed.astro'
+import Icon from '../../../components/ui/Icon.astro'
+import Page from '../../../layouts/Page.astro'
+import { readActors } from '../../../lib/actors'
+import { num } from '../../../lib/format'
+import { MODES, readingEnd } from '../../../lib/records'
+import { readReadingDetail } from '../../../lib/reading-records'
+import { id as uuid, load } from '../../../lib/schema'
+import { clock, fullWhen, lengthWord, pieces } from '../../../lib/words'
+
+const id = uuid.safeParse(Astro.params.id).data
+const [book, { data, error }] = await Promise.all([readActors(), id ? load(() => readReadingDetail(id), '리딩 기록을 읽지 못했어요.') : { data: null, error: null }])
+if (!id) Astro.response.status = 404
+const session = data?.session
+const actor = session && book.who(session.actor)
+const lines = data?.lines ?? []
+const recordings = new Map(data?.recordings.map((row) => [row.line_id, row]))
+const roles = [...new Set(lines.flatMap((line) => (line.is_mine && line.character_name) || []))]
+const title = session ? [session.script_title, roles.join(', ')].filter(Boolean).join(' · ') : '리딩'
+const scenes = lines.filter((line) => line.kind === 'scene')
+const speaker = (line: (typeof lines)[number]) => line.character_name ?? (line.kind === 'scene' ? `장면 ${scenes.indexOf(line) + 1}` : line.kind === 'direction' ? '지문' : '대사')
+const range = lines.filter((line) => line.in_range)
+const part = range.length > 0 && range.length < lines.length
+---
+<Page {title} back={{ href: '/ops/reading-sessions', label: '기록' }} gap={20}>
+  <Fragment slot="title">{title}{session && <span class="badge">{readingEnd(session).text}</span>}</Fragment>
+  {session && <p slot="sub">{[actor!.label, fullWhen(session.started_at), MODES[session.mode], lengthWord(session.elapsed_seconds), recordings.size > 0 && `녹음 ${pieces(recordings.size)}`].filter(Boolean).join(' · ')}</p>}
+  {actor && <a slot="actions" class="btn" href={`/ops/actors/${actor.code}`}>배우 보기</a>}
+  {!session ? (error ? <Failed title="기록을 불러오지 못했어요" {error} /> : <Empty icon="book" title="이 기록을 찾지 못했어요"><a class="btn" href="/ops/reading-sessions">리딩 기록 보기</a></Empty>) : (
+    <>
+      {recordings.size === 0 && <p class="banner"><Icon name="info" /><span>이 회차에는 녹음이 없어요.</span></p>}
+      {part && <p class="sub">대본 {num(lines.length)}줄 가운데 {num(range[0].ordinal)}번째부터 {num(range.at(-1)!.ordinal)}번째 줄까지 연습했어요. 연습하지 않은 줄은 흐리게 보여요.</p>}
+      <table class="list script">
+        <thead><tr><th style="width:88px">배역</th><th>대사</th>{recordings.size > 0 && <><th class="only-wide heard">앱이 들은 말</th><th style="width:112px">녹음</th></>}</tr></thead>
+        <tbody>{lines.map((line) => {
+          const audio = recordings.get(line.id)
+          return (
+            <tr class:list={[{ mine: line.is_mine, cue: line.kind !== 'dialogue', out: !line.in_range }]}>
+              <td>{speaker(line)}</td>
+              <td>{line.text}{audio?.matched === false && <small class="only-narrow differ">대본과 다르게 말했어요</small>}</td>
+              {recordings.size > 0 && (
+                <>
+                  <td class="only-wide heard">{audio && (audio.transcript ? <>{audio.transcript}{audio.matched === false && <small class="differ">대본과 다르게 말했어요</small>}</> : <span class="meta">받아 적은 말이 없어요</span>)}</td>
+                  <td>{audio && <button type="button" class="btn listen" data-recording={audio.id} data-line={line.text} aria-label={`${speaker(line)} 「${line.text}」 녹음 듣기`}><Icon name="play" size={16} /><Icon name="pause" size={16} /><span>{clock(audio.duration_ms)}</span></button>}</td>
+                </>
+              )}
+            </tr>
+          )
+        })}</tbody>
+      </table>
+      <div class="playing" hidden role="group" aria-label="녹음 재생">
+        <button type="button" class="icon-btn" data-toggle aria-label="멈춤"><Icon name="pause" size={24} /><Icon name="play" size={24} /></button>
+        <b class="clip"></b>
+        <span class="sub" data-time aria-live="off"></span>
+        <button type="button" class="btn" data-next><Icon name="next" size={16} />다음 대사</button>
+        <p class="wrong" role="alert" hidden></p>
+      </div>
+    </>
+  )}
+</Page>
+<script src="../../../scripts/reading.ts"></script>
+
+<style>
+  .script { --row: 52px; }
+  .script td { white-space: pre-wrap; }
+  .script td:first-child { color: var(--text-sub); }
+  .script .heard { width: 34%; padding-left: 16px; color: var(--text-sub); }
+  .script .mine td:first-child { color: var(--blue-deep); font-weight: 700; }
+  .script .mine td:nth-child(2) { font-weight: 700; }
+  .script .cue td:nth-child(2) { color: var(--text-meta); }
+  .script .out td { color: var(--text-meta); font-weight: 400; }
+  .script .differ { color: var(--amber); font-weight: 400; white-space: normal; }
+  .script tr.on { background: var(--blue-soft); }
+  .playing { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-height: 72px; margin: 20px -40px -40px; padding: 12px 40px; border-top: 1px solid var(--border); background: var(--bg); }
+  .playing[hidden] { display: none; }
+  .playing b { flex: 1; min-width: 0; font: var(--body2-bold); }
+  .playing p { flex-basis: 100%; }
+  .script tr.on.sound .listen { background: var(--blue); color: #fff; }
+  /* 소리가 나는 동안만 멈춤 그림을 보인다. */
+  .listen :global(svg:nth-of-type(2)), .on.sound .listen :global(svg:first-of-type), .playing [data-toggle] :global(svg:first-of-type), .playing.sound [data-toggle] :global(svg:last-of-type) { display: none; }
+  .on.sound .listen :global(svg:nth-of-type(2)), .playing.sound [data-toggle] :global(svg:first-of-type) { display: block; }
+  @media (max-width: 720px) { .playing { margin: 20px -16px -32px; padding: 12px 16px; } }
+</style>
