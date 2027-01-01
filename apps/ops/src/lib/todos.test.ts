@@ -14,10 +14,12 @@ const report = (n: number, hoursAgo: number, more: Partial<Report> = {}): Report
 const fresh = { generated_at: at(-0.1), sections: { core: { ok: true, error: null, data: { as_of: at(-10), source: 'backup', excluded_actors: [] } } } }
 
 let answers: Record<string, unknown>
+let stored: () => Response
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
   vi.stubEnv('ACTTUB_API_BASE', 'https://api.example.test')
   vi.stubEnv('ACTTUB_ADMIN_TOKEN', 'token')
+  stored = () => new Response(JSON.stringify(fresh))
   answers = {
     '/reports': { reports: [report(1, 19), report(2, 4, { target_type: 'comment', target_id: id(101), target_state: 'visible' })], next_cursor: null },
     '/support/inquiries': { inquiries: [{ id: id(3), category: 'billing', email: 'a@example.com', body: '글', status: 'open', created_at: at(-26) }] },
@@ -25,7 +27,7 @@ beforeEach(() => {
   }
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
     const url = new URL(input)
-    if (url.hostname === 'api.github.com') return new Response(JSON.stringify(fresh))
+    if (url.hostname === 'api.github.com') return stored()
     const answer = answers[url.pathname.replace('/v2/admin', '')]
     return answer ? Response.json(answer) : new Response('{}', { status: 500 })
   }))
@@ -44,6 +46,13 @@ describe('챙길 일', () => {
     const { todos, failed } = await readTodos(NOW)
     expect(todos.map((todo) => todo.href)).toContain('/ops/reports')
     expect(failed.map((todo) => todo.title)).toContain('문의 쪽 일을 불러오지 못했어요')
+  })
+
+  it('모아 둔 자료를 못 읽으면 자료 일은 그 한 줄뿐이다', async () => {
+    vi.setSystemTime(NOW + 3_600_000) // 앞 시험이 읽어 둔 자료를 다시 쓰지 않게 한다
+    stored = () => new Response('{}', { status: 500 })
+    const { todos } = await readTodos(NOW)
+    expect(todos.filter((todo) => todo.href === '/ops/system').map((todo) => todo.title)).toEqual(['모아 둔 자료를 읽지 못했어요'])
   })
 })
 

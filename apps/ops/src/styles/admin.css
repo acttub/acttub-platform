@@ -81,6 +81,6 @@
 /* 경고 상자. 밝은 배경 대신 검정 위 테두리로 알린다. */
 .alert-bad {
   background: var(--surface);
-  border: 1px solid #5a2733;
-  color: #ff8a9b;
+  border: 1px solid var(--bad);
+  color: var(--bad);
 }

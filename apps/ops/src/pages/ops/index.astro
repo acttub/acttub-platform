@@ -9,7 +9,7 @@ import Page from '../../layouts/Page.astro'
 import { addDays, kstDate } from '../../lib/days'
 import { isCoreHidden, readSnapshot } from '../../lib/ops-data'
 import { lastDay, readPeriod } from '../../lib/period'
-import { coreClock, dataOf } from '../../lib/snapshot'
+import { coreClock, dataOf, isCounted } from '../../lib/snapshot'
 import { requestCollect } from '../../lib/snapshot-source'
 import { countUses, dailyActors, signupsIn, usesOf, within } from '../../lib/uses'
 import { dayWord, fullWhen, people, rangeWord, times, weekday } from '../../lib/words'
@@ -21,7 +21,7 @@ if (Astro.locals.form?.get('action') === 'refresh') {
   return Astro.redirect(`/ops?${next}`)
 }
 
-const { snapshot, snapshotStale } = await readSnapshot()
+const { snapshot } = await readSnapshot()
 const core = dataOf(snapshot, 'core')
 const at = new Date(coreClock(snapshot).asOfMs).toISOString()
 const today = kstDate(Date.now())!
@@ -35,7 +35,8 @@ const [now, before] = [period, period.before].map((span) => ({
 const old = (value: string) => `${period.beforeWord} ${value}`
 const trouble = isCoreHidden(snapshot) ? '빼야 할 팀 계정이 바뀌어서 모아 둔 숫자를 쓸 수 없어요. 서버가 답하면 다시 보여요.'
   : !core ? '숫자를 받지 못했어요.'
-  : core.live_error || snapshotStale ? `지금 숫자를 받지 못했어요. ${fullWhen(at)}에 받은 숫자를 보여 드려요.` : null
+  // 모아 둔 자료만 못 읽은 것은 이 화면의 숫자와 상관없다. 챙길 일이 한 줄로 알린다.
+  : !isCounted(core) ? `지금 숫자를 받지 못했어요. ${fullWhen(at)}에 받은 숫자를 보여 드려요.` : null
 const requested = searchParams.get('requested')
 const dayName = (day: string) => (day === today ? '오늘' : `${Number(day.slice(8))} ${weekday(day)}`)
 ---

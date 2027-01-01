@@ -56,6 +56,10 @@ describe('오늘', () => {
     expect(html).toContain('지금 숫자를 받지 못했어요. 오늘 04:00에 받은 숫자를 보여 드려요.')
     expect(html).toContain('9월 17일부터 어제까지')
   })
+
+  it('모아 둔 자료만 못 읽고 숫자는 방금 셌으면 옛 숫자라고 하지 않는다', async () => {
+    expect(await open({ activity_rows, signup_rows }, { stale: 'GitHub가 10초 안에 답하지 않음' })).not.toContain('지금 숫자를 받지 못했어요')
+  })
 })
 
 it('뺀 팀이 지금 목록과 다르면 숫자 대신 까닭을 보인다', async () => {

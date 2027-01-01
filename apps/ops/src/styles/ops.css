@@ -493,7 +493,7 @@
     white-space: normal;
   }
   .state { color: var(--neon) !important; font-weight: 700; }
-  .state-bad { color: #ff8a9b !important; }
+  .state-bad { color: var(--bad) !important; }
   .note {
     margin: 0 0 var(--s-sm);
   }
@@ -515,9 +515,9 @@
   .fixed-warning {
     margin-top: var(--s-md);
     padding: 10px 12px;
-    border: 1px solid #5a2733;
+    border: 1px solid var(--bad);
     border-radius: var(--r-md);
-    color: #ffb3bf;
+    color: var(--bad);
     font-size: 0.8125rem;
     font-weight: 600;
   }

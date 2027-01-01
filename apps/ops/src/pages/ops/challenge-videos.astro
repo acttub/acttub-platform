@@ -144,9 +144,9 @@ const label = (value: string, labels: Record<string, string>) => labels[value] ?
 
 <style>
   .overview-card { margin-bottom: 12px; }
-  .group-state { background: #252a35; border-radius: 5px; padding: 3px 7px; font-size: 11px; margin-right: 6px; white-space: nowrap; }
-  .is-active { background: #14352a; color: #4ade80; }
-  .is-scheduled { background: #1e2a44; color: #93c5fd; }
+  .group-state { background: var(--surface-2); border-radius: 5px; padding: 3px 7px; font-size: 11px; margin-right: 6px; white-space: nowrap; }
+  .is-active { background: var(--good-bg); color: var(--good); }
+  .is-scheduled { background: var(--app-bg); color: var(--app); }
   .entries td { vertical-align: middle; }
   .entries td.num { white-space: normal; }
   .entries td.thread { white-space: normal; min-width: 120px; max-width: 420px; }

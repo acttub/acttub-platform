@@ -34,6 +34,7 @@
 /* 코호트 표 */
 #main .v2-cohort td, #main .v2-cohort th { white-space: nowrap; }
 #main .v2-cohort td.cell { text-align: right; font-family: var(--mono); }
+#main .v2-cohort td.cell small { color: var(--ink-sub); }
 #main .v2-cohort td.cell.partial { outline: 1px dashed var(--muted); outline-offset: -3px; }
 
 @media (max-width: 760px) {

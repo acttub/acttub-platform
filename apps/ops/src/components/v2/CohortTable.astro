@@ -28,7 +28,7 @@ const words = {
 const offsetLabel = (k: number) => (k ? `+${k}${RETENTION_UNIT[unit]}` : `${words.start} ${when}`)
 const heat = (value: number | null) => {
   const alpha = value && 0.1 + (value / 100) * 0.55
-  return alpha === null ? '' : `background:rgba(214,255,62,${alpha.toFixed(2)});color:${alpha > 0.4 ? 'var(--bg)' : 'var(--ink)'}`
+  return alpha === null ? '' : `background:color-mix(in srgb, var(--neon) ${Math.round(alpha * 65)}%, transparent)`
 }
 const { cohorts, maxSpan } = data.status === 'ready' ? data : { cohorts: [], maxSpan: 0 }
 const offsets = Array.from({ length: maxSpan + 1 }, (_, k) => k)

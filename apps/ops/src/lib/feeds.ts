@@ -1,7 +1,7 @@
 /** 화면이 쓰는 자료가 제때 들어오는지. 「오늘」의 챙길 일과 시스템 화면이 같은 목록을 본다. */
 import type { Snapshot } from './ops-data'
 import { at, list } from './rows'
-import { coreClock, dataOf, num } from './snapshot'
+import { coreClock, dataOf, isCounted, num } from './snapshot'
 import { josa, spanWord } from './words'
 
 const HOUR = 60 * 60_000
@@ -49,9 +49,8 @@ function collected(snapshot: Snapshot, source: Source, now: number): Feed {
 export function readFeeds(snapshot: Snapshot, backupAt: string | null, now = Date.now()): Feed[] {
   const core = dataOf(snapshot, 'core')
   const clock = coreClock(snapshot)
-  const counted = core && !core.live_error && core.source !== 'backup'
   return [
-    { key: 'core', name: '가입, 연습', screens: '오늘, 배우, 이용', at: core ? new Date(clock.asOfMs).toISOString() : null, late: counted ? 0 : core ? now - clock.asOfMs : null, effect: '오늘, 배우, 이용 화면의 숫자' },
+    { key: 'core', name: '가입, 연습', screens: '오늘, 배우, 이용', at: core ? new Date(clock.asOfMs).toISOString() : null, late: isCounted(core) ? 0 : core ? now - clock.asOfMs : null, effect: '오늘, 배우, 이용 화면의 숫자' },
     ...SOURCES.map((source) => collected(snapshot, source, now)),
     { key: 'backup', name: 'DB 백업', screens: '—', at: backupAt, late: backupAt && now - at(backupAt) <= BACKUP_LATE ? 0 : backupAt ? now - at(backupAt) : null, effect: '백업' },
   ]

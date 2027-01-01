@@ -129,11 +129,11 @@ const label = (names: Record<string, string>, value: string) => names[value] ?? 
 </OpsPage>
 <style>
   .challenge-line { min-width: 220px; max-width: 360px; white-space: normal; }
-  .challenge-state, .entry-badge { background:#252a35; border-radius:5px; padding:3px 7px; font-size:11px; white-space:nowrap; }
-  .challenge-state.is-active { background:#14352a; color:#4ade80; }
-  .challenge-state.is-scheduled { background:#1e2a44; color:#93c5fd; }
+  .challenge-state, .entry-badge { background:var(--surface-2); border-radius:5px; padding:3px 7px; font-size:11px; white-space:nowrap; }
+  .challenge-state.is-active { background:var(--good-bg); color:var(--good); }
+  .challenge-state.is-scheduled { background:var(--app-bg); color:var(--app); }
   .challenge-state + strong { margin-left:6px; }
-  .entry-badge.is-private { background:#3b2f14; color:#fbbf24; }
+  .entry-badge.is-private { background:var(--warn-bg); color:var(--warn); }
   :global(.entry-private td) { background: rgba(251, 191, 36, 0.04); }
-  :global(.challenge-ended td) { opacity: 0.6; }
+  :global(.challenge-ended td) { color: var(--ink-tertiary); }
 </style>

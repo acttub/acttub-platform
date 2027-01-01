@@ -19,6 +19,9 @@ export function dataOf(snapshot: SnapshotLike, name: string): any | null {
   return section?.ok ? section.data ?? null : null
 }
 
+/** 코어를 운영 DB 에서 방금 셌는지. 아니면 하루 한 번 뜨는 백업에서 센 옛 숫자다. */
+export const isCounted = (core: any): boolean => Boolean(core) && !core.live_error && core.source !== 'backup'
+
 export type SessionRow = {
   practice_session_id: string
   created_at: string

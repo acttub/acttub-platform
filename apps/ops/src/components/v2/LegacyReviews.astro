@@ -34,17 +34,17 @@ const SCREEN: Record<string, string> = { coach: '코치 화면', report: '결과
   .legacy-summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
   .legacy-summary::-webkit-details-marker { display: none; }
   .legacy-summary h2 { margin: 0; font-size: 17px; }
-  .legacy-summary:focus-visible { outline: 2px solid #86a8ff; outline-offset: 6px; border-radius: 4px; }
+  .legacy-summary:focus-visible { outline: 2px solid var(--blue-deep); outline-offset: 6px; border-radius: 4px; }
   .legacy-preview-count { color: var(--muted); font-size: 12px; }
-  .legacy-toggle { margin-left: auto; color: #86a8ff; font-size: 12px; }
+  .legacy-toggle { margin-left: auto; color: var(--blue-deep); font-size: 12px; }
   .legacy-disclosure[open] .legacy-expand, .legacy-disclosure:not([open]) .legacy-collapse { display: none; }
   .legacy-hint,.legacy-count,.legacy-imported,.legacy-meta { color: var(--muted); font-size: 12px; line-height: 1.7; }
   .legacy-hint { margin: 12px 0 0; }
   .legacy-count { margin: 14px 0 2px; }
   .legacy-imported { margin: 0 0 14px; }
-  .legacy-error { color: #fda4af; line-height: 1.7; }
+  .legacy-error { color: var(--bad); line-height: 1.7; }
   .legacy-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .legacy-item { border: 1px solid #30343c; border-radius: 10px; padding: 18px; min-width: 0; }
+  .legacy-item { border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
   .legacy-item header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .legacy-item header span,.legacy-item time { color: var(--muted); font-size: 12px; }
   .legacy-item time { margin-left: auto; }

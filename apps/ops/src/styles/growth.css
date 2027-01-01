@@ -43,7 +43,8 @@
 #main .gm-table td b { font-size: 13.5px; }
 #main .gm-table tr.is-total th, #main .gm-table tr.is-total td { border-top: 2px solid var(--line); }
 #main .gm-heat { text-align: right; background: color-mix(in srgb, var(--neon) calc(var(--a) * var(--gm-heat-k, 100%)), transparent); }
-html:not([data-theme='light']) .gm { --gm-heat-k: 42%; }
+.gm { --gm-heat-k: 42%; }
+#main .gm-heat small { color: var(--ink-sub); }
 .gm-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--ink-sub); font-size: 12px; font-weight: 600; }
 .gm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .gm-stat { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
@@ -99,6 +100,6 @@ html:not([data-theme='light']) .gm { --gm-heat-k: 42%; }
 
 /* 72시간 화면 */
 .s72 .gm-table td.is-rate { font-weight: 700 }
-.s72 .gm-table tr.is-pending td, .s72 .gm-table tr.is-pending th { opacity: .6 }
+.s72 .gm-table tr.is-pending td, .s72 .gm-table tr.is-pending th { color: var(--ink-sub) }
 .s72 .gm-table tr.is-total th, .s72 .gm-table tr.is-total td { border-top: 2px solid var(--line, #333) }
 .s72-def { margin: 0 0 12px; line-height: 1.6 }
