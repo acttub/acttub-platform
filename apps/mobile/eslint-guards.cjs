@@ -39,6 +39,21 @@ function screenReaderHidden(context) {
   };
 }
 
+const DEVICE_DATE = new Set(['getFullYear', 'getMonth', 'getDate', 'getDay', 'setHours', 'setDate', 'toDateString']);
+
+// 기기 날짜로 정한 「오늘」은 해외 기기와 UTC로 도는 밤 검사에서 한국 날짜와 하루 어긋난다(SOMA-1460).
+function deviceDate(context) {
+  return {
+    CallExpression({ callee }) {
+      if (!DEVICE_DATE.has(callee.property?.name)) return;
+      context.report({
+        node: callee.property,
+        message: '오늘·연도는 lib/kst.ts의 kstDayKey로 정하세요. 일부러 기기 날짜를 쓰면 이 줄에서 규칙을 끄고 까닭을 적으세요.',
+      });
+    },
+  };
+}
+
 function excludesIos(node) {
   if (node.type === 'LogicalExpression') {
     if (node.operator === '&&') return excludesIos(node.left) || excludesIos(node.right);
@@ -98,6 +113,7 @@ module.exports = {
     'analytics-boundary': { create: analyticsBoundary },
     'screen-reader-hidden': { create: screenReaderHidden },
     'ios-swipe-back': { create: iosSwipeBack },
+    'device-date': { create: deviceDate },
     'test-style': require('./eslint-test-style.cjs'),
   },
 };

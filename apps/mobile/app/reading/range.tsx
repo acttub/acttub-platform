@@ -332,6 +332,7 @@ export default function ReadingRange() {
     );
   };
 
+  // eslint-disable-next-line acttub/device-date -- 회차를 한 시각을 기기 시계로 적는 relativeDay와 같은 기준이다.
   const today = useRenderSnapshot(() => new Date().setHours(0, 0, 0, 0));
   // 첫 리딩 모드의 독백은 고를 배역이 없다 — 마이크 상태를 안 뒤 한 번 바로 시작한다(권한 창·고품질 목소리 동의는 그대로 뜬다).
   const autoStart = useEffectEvent(onStart);
