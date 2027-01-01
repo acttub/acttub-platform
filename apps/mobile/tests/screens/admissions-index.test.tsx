@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import AdmissionsScreen from '@/app/admissions/index';
 import { api } from '@/lib/api';
-import { admissions, notice, todayText, university } from '../helpers/admissions';
+import { kstDayKey } from '@/lib/kst';
+import { admissions, notice, university } from '../helpers/admissions';
 
 const mockRouter = { back: jest.fn(), push: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
@@ -26,7 +27,7 @@ const payload = admissions({
       track: '수시',
       discipline: 'acting',
       apply_start: '2020-01-01',
-      apply_end: todayText(),
+      apply_end: kstDayKey(),
       csat_minimum: '없음',
       practical_items: [{ category: 'free_acting' }, { category: 'mime' }],
     }),

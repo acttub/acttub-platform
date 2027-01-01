@@ -35,8 +35,8 @@
     "generate:v2-schema": "openapi-typescript ../api/spec/openapi.json -o lib/api/v2-schema.d.ts",
     "pretypecheck": "npm run generate:v2-schema",
     "typecheck": "rm -rf .expo/types && expo customize tsconfig.json && test -s .expo/types/router.d.ts && tsc --noEmit",
-    "test:coverage": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-exclude='tests/**' --test-coverage-exclude='app/**' --test-coverage-exclude='components/**' --test-coverage-exclude='hooks/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.mjs",
-    "test:screens": "jest --coverage"
+    "test:coverage": "mkdir -p coverage && TZ=UTC node --test --experimental-test-coverage --test-coverage-exclude='tests/**' --test-coverage-exclude='app/**' --test-coverage-exclude='components/**' --test-coverage-exclude='hooks/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.mjs",
+    "test:screens": "TZ=UTC jest --coverage"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

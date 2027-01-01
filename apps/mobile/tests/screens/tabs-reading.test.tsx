@@ -57,8 +57,7 @@ const voice = {
   consentSheet: null,
 };
 
-const now = new Date();
-const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).toISOString();
+const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
 function card(overrides: Partial<ScriptCard>): ScriptCard {
   return {

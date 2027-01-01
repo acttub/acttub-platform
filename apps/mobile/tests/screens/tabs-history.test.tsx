@@ -20,6 +20,7 @@ const listPracticeGroups = api.listPracticeGroups as jest.Mock;
 const patchPracticeGroup = api.patchPracticeGroup as jest.Mock;
 const deletePracticeGroup = api.deletePracticeGroup as jest.Mock;
 
+// eslint-disable-next-line acttub/device-date -- 화면이 묶음의 달과 올해를 기기 날짜로 적는다.
 const year = new Date().getFullYear();
 const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
