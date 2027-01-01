@@ -67,6 +67,9 @@ class AccountProvidersIT {
     StubProviders.StubKakaoUsers kakao;
 
     @Autowired
+    StubProviders.StubKakaoTokens kakaoTokens;
+
+    @Autowired
     StubProviders.StubNaverTokens naver;
 
     private final Map<String, UUID> documents = new LinkedHashMap<>();
@@ -87,6 +90,7 @@ class AccountProvidersIT {
         address = "10.3.0." + ADDRESSES.incrementAndGet();
         apple.reset();
         kakao.reset();
+        kakaoTokens.reset();
         naver.reset();
     }
 
@@ -212,6 +216,117 @@ class AccountProvidersIT {
         assertThat(mapper.readTree(noCode.getContentAsString()).path("detail").path(0).path("loc"))
                 .extracting(textNode -> textNode.stringValue(null)).containsExactly("body", "authorization_code");
         assertThat(naver.exchanges).as("빠진 값이 있으면 네이버를 부르지 않는다").isEmpty();
+    }
+
+    @Test
+    @DisplayName("account.login: 웹의 카카오는 id_token 없이 낸 authorization code·code verifier·redirect URI 를 서버가 한 번만 교환한다 — 가입 제출은 다시 교환하지 않는다")
+    void accountLogin_webKakaoCodeIsExchangedOnceAndSignupDoesNotExchangeAgain() throws Exception {
+        JsonNode first = login(kakaoWeb("k-web"));
+
+        assertThat(first.path("result").stringValue(null)).isEqualTo("signup_required");
+        assertThat(kakaoTokens.exchanges).containsExactly(
+                new StubProviders.StubKakaoTokens.Exchange("k-web", "kakao-verifier", "https://acttub.com/auth/kakao/web"));
+        assertThat(count("users")).as("가입 제출 전에는 아무 행도 없다").isZero();
+
+        JsonNode created = signup(first.path("signup_token").stringValue(null));
+
+        assertThat(created.path("result").stringValue(null)).isEqualTo("signed_in");
+        assertThat(created.path("user").path("email").isNull()).as("이메일 동의가 없으면 비어 있다").isTrue();
+        assertThat(kakaoTokens.exchanges).as("한 번뿐인 코드를 가입 제출에서 다시 쓰지 않는다").hasSize(1);
+        assertThat(jdbc.queryForMap("SELECT provider,provider_uid FROM user_identities"))
+                .containsEntry("provider", "kakao").containsEntry("provider_uid", "k-web");
+        assertThat(jdbc.queryForObject(
+                "SELECT apple_token_encrypted IS NULL AND naver_token_encrypted IS NULL FROM user_identities",
+                Boolean.class)).as("카카오 토큰은 저장하지 않는다").isTrue();
+    }
+
+    @Test
+    @DisplayName("account.login: 앱에서 가입한 카카오 회원이 웹에서 코드로 로그인하면 같은 계정이다 — 같은 카카오 앱의 회원번호는 키 종류와 무관하게 같다")
+    void accountLogin_webKakaoLoginReachesTheAccountCreatedInTheApp() throws Exception {
+        String member = signUp("kakao", "k-1");
+        assertThat(kakaoTokens.exchanges).as("앱 경로(id_token)는 코드 교환을 부르지 않는다").isEmpty();
+
+        JsonNode web = login(kakaoWeb("k-1"));
+
+        assertThat(web.path("result").stringValue(null)).isEqualTo("signed_in");
+        assertThat(web.path("user").path("id").stringValue(null)).isEqualTo(member);
+        assertThat(count("users")).isEqualTo(1);
+        assertThat(count("user_identities")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("account.login: 웹 카카오의 이메일은 앱과 같은 규칙이다 — 카카오가 검증했다고 알린 이메일만 기존 계정에 붙는다")
+    void accountLogin_webKakaoEmailFollowsTheAppRules() throws Exception {
+        signUp("google", "g-1|actor@example.test|verified");
+
+        var unverified = perform(kakaoWeb("k-9|actor@example.test"));
+        assertThat(unverified.getStatus()).isEqualTo(409);
+
+        kakao.verifiedEmails.add("actor@example.test");
+        JsonNode attached = login(kakaoWeb("k-9|actor@example.test"));
+        assertThat(attached.path("result").stringValue(null)).isEqualTo("signed_in");
+        assertThat(count("users")).isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT provider FROM user_identities ORDER BY provider", String.class))
+                .containsExactly("google", "kakao");
+    }
+
+    @Test
+    @DisplayName("account.login: id_token 과 code 가 함께 오면 앱 경로가 이긴다 — 코드는 교환하지 않는다")
+    void accountLogin_kakaoIdTokenWinsOverACode() throws Exception {
+        Map<String, String> body = kakaoWeb("k-code");
+        body.put("id_token", "k-token");
+
+        JsonNode first = login(body);
+
+        assertThat(first.path("result").stringValue(null)).isEqualTo("signup_required");
+        assertThat(kakaoTokens.exchanges).isEmpty();
+        assertThat(signup(first.path("signup_token").stringValue(null)).path("user").path("id").stringValue(null))
+                .isNotBlank();
+        assertThat(jdbc.queryForObject("SELECT provider_uid FROM user_identities", String.class)).isEqualTo("k-token");
+    }
+
+    @Test
+    @DisplayName("account.login: 카카오가 답하지 않으면 웹 로그인은 기존 회원도 502 이고, 코드가 이미 쓰였으면 401, 웹 키가 거절되면 503 이다")
+    void accountLogin_webKakaoFailuresAreMappedLikeNaver() throws Exception {
+        signUp("kakao", "k-1");
+
+        kakaoTokens.unavailable = true;
+        var outage = perform(kakaoWeb("k-1"));
+        assertThat(outage.getStatus()).isEqualTo(502);
+        assertThat(mapper.readTree(outage.getContentAsString()))
+                .isEqualTo(mapper.readTree("{\"detail\":\"provider_unavailable\"}"));
+        assertThat(perform("kakao", "k-1").getStatus()).as("앱의 ID 토큰 경로는 영향이 없다").isEqualTo(200);
+        kakaoTokens.unavailable = false;
+
+        var used = perform(kakaoWeb("used-code"));
+        assertThat(used.getStatus()).isEqualTo(401);
+        assertThat(mapper.readTree(used.getContentAsString()))
+                .isEqualTo(mapper.readTree("{\"detail\":\"invalid_provider_token\"}"));
+
+        kakaoTokens.misconfigured = true;
+        var misconfigured = perform(kakaoWeb("k-1"));
+        assertThat(misconfigured.getStatus()).isEqualTo(503);
+        assertThat(mapper.readTree(misconfigured.getContentAsString()))
+                .isEqualTo(mapper.readTree("{\"detail\":\"provider_not_configured\"}"));
+        assertThat(perform("kakao", "k-1").getStatus()).as("앱의 ID 토큰 경로는 영향이 없다").isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("account.login: 웹 카카오는 code·code verifier·redirect URI 가 빠지면 422 배열이고 카카오를 부르지 않는다 — 아무것도 없으면 예전처럼 id_token 이다")
+    void accountLogin_webKakaoCredentialsAreRequired() throws Exception {
+        for (var missing : List.of(
+                Map.entry("{\"provider\":\"kakao\"}", "id_token"),
+                Map.entry("{\"provider\":\"kakao\",\"code_verifier\":\"v\",\"redirect_uri\":\"r\"}", "id_token"),
+                Map.entry("{\"provider\":\"kakao\",\"authorization_code\":\"c\",\"redirect_uri\":\"r\"}",
+                        "code_verifier"),
+                Map.entry("{\"provider\":\"kakao\",\"authorization_code\":\"c\",\"code_verifier\":\"v\"}",
+                        "redirect_uri"))) {
+            var response = postLogin(missing.getKey());
+            assertThat(response.getStatus()).as(missing.getKey()).isEqualTo(422);
+            assertThat(mapper.readTree(response.getContentAsString()).path("detail").path(0).path("loc"))
+                    .extracting(textNode -> textNode.stringValue(null)).containsExactly("body", missing.getValue());
+        }
+        assertThat(kakaoTokens.exchanges).isEmpty();
     }
 
     @Test
@@ -361,6 +476,27 @@ class AccountProvidersIT {
         if ("apple".equals(provider)) {
             body.put("authorization_code", "apple-code");
         }
+        return postLogin(mapper.writeValueAsString(body));
+    }
+
+    /** 웹의 카카오 로그인 요청. 스텁의 코드 교환이 받은 코드를 그대로 ID 토큰으로 돌려준다. */
+    private static Map<String, String> kakaoWeb(String code) {
+        Map<String, String> body = new LinkedHashMap<>();
+        body.put("provider", "kakao");
+        body.put("authorization_code", code);
+        body.put("code_verifier", "kakao-verifier");
+        body.put("redirect_uri", "https://acttub.com/auth/kakao/web");
+        body.put("state", "kakao-state");
+        return body;
+    }
+
+    private JsonNode login(Map<String, String> body) throws Exception {
+        var response = perform(body);
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
+        return mapper.readTree(response.getContentAsString());
+    }
+
+    private MockHttpServletResponse perform(Map<String, String> body) throws Exception {
         return postLogin(mapper.writeValueAsString(body));
     }
 

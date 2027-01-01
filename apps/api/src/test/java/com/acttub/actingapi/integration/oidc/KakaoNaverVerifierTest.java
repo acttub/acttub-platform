@@ -65,7 +65,7 @@ class KakaoNaverVerifierTest {
     @Test
     @DisplayName("account.login: 설정이 없으면 503 으로 옮길 설정 오류이고, 검증 실패는 401 로 옮길 잘못된 토큰이다")
     void missingConfigurationAndDecoderFailuresAreToldApart() {
-        assertThatThrownBy(() -> new KakaoProviderVerifier("", null).verify("t"))
+        assertThatThrownBy(() -> new KakaoProviderVerifier("", (org.springframework.security.oauth2.jwt.JwtDecoder) null).verify("t"))
                 .isInstanceOf(ProviderConfigurationError.class);
         assertThatThrownBy(() -> new NaverProviderVerifier(" ", null).verify("t"))
                 .isInstanceOf(ProviderConfigurationError.class);
@@ -76,6 +76,38 @@ class KakaoNaverVerifierTest {
         assertThatThrownBy(() -> new NaverProviderVerifier("client-id", token -> {
                     throw new JwtValidationException("invalid", List.of(new OAuth2Error("invalid_token")));
                 }).verify("forged"))
+                .isInstanceOf(InvalidIdentityToken.class);
+    }
+
+    @Test
+    @DisplayName("account.login: 카카오 청중은 앱 키 목록에 웹(REST API) 키를 더한 것이다 — 키 종류와 무관하게 같은 회원번호(sub)다")
+    void kakaoAcceptsTheWebKeyAsAnAudienceToo() {
+        Jwt web = jwt(KakaoProviderVerifier.ISSUER, "web-rest-key", Instant.now().plusSeconds(600));
+
+        assertThat(KakaoProviderVerifier.validator("native-app-key,web-rest-key").validate(web).hasErrors()).isFalse();
+        assertThat(new KakaoProviderVerifier("native-app-key", "web-rest-key", token -> web).verifyExchanged("t"))
+                .isEqualTo(new ProviderIdentity("uid-1", "actor@example.test", false, "web-rest-key"));
+    }
+
+    @Test
+    @DisplayName("account.login: 앱 경로와 웹 경로는 각자의 키가 없으면 따로 설정 오류다 — 웹 키만 있어도 앱 경로의 설정 안 됨은 그대로다")
+    void nativeAndWebConfigurationAreMissingIndependently() {
+        Jwt token = jwt(KakaoProviderVerifier.ISSUER, "web-rest-key", Instant.now().plusSeconds(600));
+        KakaoProviderVerifier webOnly = new KakaoProviderVerifier("", "web-rest-key", t -> token);
+        KakaoProviderVerifier nativeOnly = new KakaoProviderVerifier("native-app-key", "", t -> token);
+
+        assertThatThrownBy(() -> webOnly.verify("t"))
+                .isInstanceOf(ProviderConfigurationError.class).hasMessage("KAKAO_OAUTH_CLIENT_ID not configured");
+        assertThat(webOnly.verifyExchanged("t").providerUid()).isEqualTo("uid-1");
+        assertThatThrownBy(() -> nativeOnly.verifyExchanged("t"))
+                .isInstanceOf(ProviderConfigurationError.class).hasMessage("KAKAO_WEB_CLIENT_ID not configured");
+        assertThat(nativeOnly.verify("t").providerUid()).isEqualTo("uid-1");
+        assertThatThrownBy(() -> new KakaoProviderVerifier("", "", (org.springframework.security.oauth2.jwt.JwtDecoder) null)
+                .verifyExchanged("t"))
+                .isInstanceOf(ProviderConfigurationError.class);
+        assertThatThrownBy(() -> new KakaoProviderVerifier("n", "w", t -> {
+                    throw new JwtValidationException("invalid", List.of(new OAuth2Error("invalid_token")));
+                }).verifyExchanged("forged"))
                 .isInstanceOf(InvalidIdentityToken.class);
     }
 

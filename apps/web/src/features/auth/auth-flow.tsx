@@ -19,12 +19,16 @@ import { useTask } from "@/lib/react/use-task";
 
 import {
   GOOGLE_WEB_CLIENT_ID,
+  kakaoAuthorizeUrl,
   naverAuthorizeUrl,
   peekNext,
+  providerLayout,
   rememberNext,
+  takeKakaoLogin,
   takeNaverLogin,
   takeNext,
   webProviders,
+  type RedirectProvider,
   type WebProvider,
 } from "./login-providers";
 import {
@@ -41,7 +45,7 @@ import {
 /**
  * 웹 가입·로그인(SOMA-834). /signup 과 /login 이 같은 흐름을 쓴다 — 제목과 아래 안내만 다르다.
  * 순서: 소셜 선택 → (처음 온 신원이면) 동의 → 가입 완료. 이미 있는 계정이면 바로 next(기본 /account)로 간다.
- * 네이버에서 돌아온 화면(naverCallback)도 같은 흐름이고, 가입이 필요하면 같은 동의 단계로 이어진다.
+ * 네이버·카카오에서 돌아온 화면(callback)도 같은 흐름이고, 가입이 필요하면 같은 동의 단계로 이어진다.
  */
 type Mode = "login" | "signup";
 
@@ -103,29 +107,34 @@ const providersQuery = queryOptions({
 /** `known` 은 웹 서버가 미리 받은 로그인 방법이다. 없거나 처음부터 다시 할 때는 브라우저가 묻는다. */
 export const AuthFlow = withPageQueries(AuthFlowContent);
 
-function AuthFlowContent({ mode, naverCallback = false, known }: { mode: Mode; naverCallback?: boolean; known?: string[] }) {
+const TAKE_LOGIN: Record<RedirectProvider, (search: string) => LoginInput | string> = {
+  naver: takeNaverLogin,
+  kakao: takeKakaoLogin,
+};
+
+function AuthFlowContent({ mode, callback, known }: { mode: Mode; callback?: RedirectProvider; known?: string[] }) {
   const [step, setStep] = useState<Step>({ kind: "choose" });
   // 「다른 방법으로」를 펼쳤는지. 로그인에 실패해 처음부터 다시 해도 펼친 채로 둔다.
   const [more, setMore] = useState(false);
-  const answer = useQuery({ ...providersQuery, enabled: !naverCallback, initialData: known });
+  const answer = useQuery({ ...providersQuery, enabled: !callback, initialData: known });
   const router = useRouter();
   const copy = COPY[mode];
 
   useEffect(() => {
     const { search } = window.location;
-    if (!naverCallback) {
+    if (!callback) {
       rememberNext(new URLSearchParams(search).get("next") ?? "/account");
       return;
     }
-    const input = takeNaverLogin(search);
+    const input = TAKE_LOGIN[callback](search);
     void Promise.resolve().then(() =>
       typeof input === "string" ? setStep({ kind: "error", text: input }) : logIn(input, setStep),
     );
-  }, [naverCallback]);
+  }, [callback]);
 
-  /** 처음 화면으로 되돌린다. 네이버에서 돌아온 화면이면 next 를 지키며 원래 화면으로 간다(문서를 새로 열지 않아 출처도 남는다). */
+  /** 처음 화면으로 되돌린다. 제공자에서 돌아온 화면이면 next 를 지키며 원래 화면으로 간다(문서를 새로 열지 않아 출처도 남는다). */
   function restart() {
-    if (naverCallback) {
+    if (callback) {
       router.push(`/${mode}?next=${encodeURIComponent(peekNext())}`);
       return;
     }
@@ -136,11 +145,16 @@ function AuthFlowContent({ mode, naverCallback = false, known }: { mode: Mode; n
   const answered = !answer.isPending;
   // 200 인데 목록이 아닌 답(중간 장비가 끼운 글 등)은 못 받은 것으로 본다.
   const providers = Array.isArray(answer.data) ? webProviders(answer.data) : [];
-  // 첫 번째 제공자가 큰 버튼, 나머지는 「다른 방법으로」 아래. 카카오가 열리면 카카오가 맨 앞에 온다(login-providers.ts TODO).
-  const [first, ...rest] = providers.map((provider, index) => {
-    const ProviderButton = provider === "google" ? GoogleButton : NaverButton;
+  // 첫 번째 제공자가 큰 버튼, 나머지는 「다른 방법으로」 아래. 카카오가 있으면 카카오가 맨 앞이고 구글과 함께 접지 않는다(providerLayout).
+  const layout = providerLayout(providers);
+  const button = (provider: WebProvider, index: number) => {
+    const ProviderButton = BUTTONS[provider];
     return <ProviderButton key={provider} big={index === 0} setStep={setStep} />;
-  });
+  };
+  const first = layout.shown.map((provider, index) => button(provider, index));
+  const rest = layout.folded.map((provider, index) => button(provider, layout.shown.length + index));
+  // 카카오 로그인이 되는 화면에서는 카카오를 앱에서만 된다고 하지 않는다.
+  const appOnly = providers.includes("kakao") || callback === "kakao" ? "애플" : "카카오·애플";
 
   if (step.kind === "consent") return <ConsentStep {...step} setStep={setStep} />;
   if (step.kind === "done") return <DoneStep />;
@@ -155,7 +169,7 @@ function AuthFlowContent({ mode, naverCallback = false, known }: { mode: Mode; n
         ) : null}
         {step.kind === "choose" && answered ? (
           <div className="space-y-3">
-            {first ?? <p className="text-sm leading-6 text-[#4e5968]">지금은 웹에서 계속할 수 없어요. 앱에서 가입하거나 로그인해 주세요.</p>}
+            {first.length > 0 ? first : <p className="text-sm leading-6 text-[#4e5968]">지금은 웹에서 계속할 수 없어요. 앱에서 가입하거나 로그인해 주세요.</p>}
             {rest.length > 0 ? (
               <button
                 type="button"
@@ -187,7 +201,7 @@ function AuthFlowContent({ mode, naverCallback = false, known }: { mode: Mode; n
         <Link href={copy.swapHref} className="font-bold text-[#3182f6]">{copy.swapLabel}</Link>
       </p>
       <p className="mt-3 text-center text-sm text-[#8b95a1]">
-        카카오·애플 로그인은 지금은 앱에서만 돼요.
+        {appOnly} 로그인은 지금은 앱에서만 돼요.
       </p>
     </Panel>
   );
@@ -206,15 +220,36 @@ function Panel({ title, lead, width = "max-w-[400px]", children }: { title: stri
 
 type ButtonProps = { big: boolean; setStep: SetStep };
 
-function NaverButton({ big, setStep }: ButtonProps) {
-  async function start() {
-    setStep({ kind: "busy", text: "네이버로 이동하는 중이에요" });
-    window.location.assign(await naverAuthorizeUrl(window.location.origin));
-  }
+/** 이 탭을 제공자 인가 화면으로 보낸다. 돌아오면 /auth/<제공자>/web 이 이어받는다. */
+async function leaveFor(name: string, authorizeUrl: () => Promise<string>, setStep: SetStep) {
+  setStep({ kind: "busy", text: `${name}로 이동하는 중이에요` });
+  window.location.assign(await authorizeUrl());
+}
+
+/** 카카오 로그인 버튼은 노란색(#FEE500) 바탕에 검은 글자와 말풍선 심벌이다(카카오 디자인 가이드). 있으면 늘 맨 앞 큰 버튼이다. */
+function KakaoButton({ setStep }: ButtonProps) {
   return (
     <button
       type="button"
-      onClick={() => void start()}
+      onClick={() => void leaveFor("카카오", () => kakaoAuthorizeUrl(window.location.origin), setStep)}
+      className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#fee500] font-bold text-[#191919]"
+    >
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" className="shrink-0">
+        <path
+          fill="#191919"
+          d="M12 3C6.48 3 2 6.58 2 11c0 2.84 1.87 5.33 4.68 6.75l-.95 3.5a.4.4 0 0 0 .6.43L10.4 19.1c.52.06 1.05.1 1.6.1 5.52 0 10-3.58 10-8S17.52 3 12 3z"
+        />
+      </svg>
+      카카오로 계속하기
+    </button>
+  );
+}
+
+function NaverButton({ big, setStep }: ButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={() => void leaveFor("네이버", () => naverAuthorizeUrl(window.location.origin), setStep)}
       className={`flex h-14 w-full items-center justify-center gap-2 rounded-2xl font-bold ${big ? "bg-[#03c75a] text-white" : "bg-white text-[#191f28] ring-1 ring-[#e5e8eb]"}`}
     >
       <span className={`flex h-6 w-6 items-center justify-center rounded text-sm font-black ${big ? "bg-white text-[#03c75a]" : "bg-[#03c75a] text-white"}`} aria-hidden="true">N</span>
@@ -254,6 +289,12 @@ function GoogleButton({ setStep }: ButtonProps) {
 
   return <div ref={ref} className="flex min-h-12 justify-center" />;
 }
+
+const BUTTONS: Record<WebProvider, (props: ButtonProps) => React.ReactNode> = {
+  kakao: KakaoButton,
+  google: GoogleButton,
+  naver: NaverButton,
+};
 
 function ConsentStep({ signupToken, documents, provider, setStep }: Consent & { setStep: SetStep }) {
   const lines = consentLines(documents);

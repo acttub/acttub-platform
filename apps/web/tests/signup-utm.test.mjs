@@ -118,7 +118,7 @@ test("네이버에 다녀와 새 문서에서 가입해도 utm 이 실리고, �
     assert.equal(back.signupUtm(), null);
 
     const { AuthFlow } = await openIn("back", "features/auth/auth-flow.tsx");
-    await act(() => render(react.createElement(AuthFlow, { mode: "login", naverCallback: true })));
+    await act(() => render(react.createElement(AuthFlow, { mode: "login", callback: "naver" })));
     assert.equal(window.sessionStorage.length, 0);
     const signups = await agreeAndSignUp();
 
