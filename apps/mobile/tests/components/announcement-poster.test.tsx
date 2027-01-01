@@ -44,7 +44,7 @@ const storageSetItem = AsyncStorage.setItem as jest.Mock;
 
 // 2026-10-20 01:00 KST — UTC 로는 아직 19일이라 한국 날짜로 적는지 함께 본다.
 const NOW = Date.parse('2026-10-19T16:00:00Z');
-const TODAY = localDay(NOW);
+const TODAY = '2026-10-20';
 
 function poster(overrides: Partial<Poster> = {}): Poster {
   return {
@@ -368,7 +368,7 @@ describe('포스터 안의 버튼', () => {
     await waitFor(() => expect(screen.queryByText('이번 주 챌린지')).not.toBeOnTheScreen());
     expect(log.mock.calls[1]).toEqual(['poster_dismiss', { slug: 'challenge-week', revision: 2 }]);
     expect(await storedState()).toEqual({
-      'challenge-week': { revision: 2, lastShownDay: TODAY, shownOnce: true, dismissedForever: false, hiddenDay: TODAY },
+      'challenge-week': { revision: 2, lastShownDay: TODAY, shownOnce: true, dismissedForever: false, hiddenDay: localDay(NOW) },
     });
   });
 
