@@ -21,48 +21,44 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "ai_jobs")
 public class AiJobEntity extends AppGeneratedUuidEntity {
 
-    @Column(name = "user_id", nullable = false)
+    @Column(nullable = false)
     private UUID userId;
 
-    @Column(name = "kind", nullable = false)
+    @Column(nullable = false)
     private String kind;
 
-    @Column(name = "target_id", nullable = false)
+    @Column(nullable = false)
     private UUID targetId;
 
-    @Column(name = "request_id", nullable = false)
+    @Column(nullable = false)
     private UUID requestId;
 
     @JdbcTypeCode(SqlTypes.CHAR)
-    @Column(name = "request_fingerprint", nullable = false, columnDefinition = "char(64)")
+    @Column(nullable = false, columnDefinition = "char(64)")
     private String requestFingerprint;
 
-    @Column(name = "status", nullable = false)
+    @Column(nullable = false)
     private String status;
 
-    @Column(name = "attempt_count", nullable = false)
+    @Column(nullable = false)
     private int attemptCount;
 
-    @Column(name = "lease_token")
     private UUID leaseToken;
 
-    @Column(name = "lease_expires_at")
     private Instant leaseExpiresAt;
 
-    @Column(name = "failure_reason")
     private String failureReason;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "result", columnDefinition = "jsonb")
+    @Column(columnDefinition = "jsonb")
     private String result;
 
-    @Column(name = "memory_epoch")
     private Integer memoryEpoch;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
-    @Column(name = "updated_at", nullable = false)
+    @Column(nullable = false)
     private Instant updatedAt;
 
     protected AiJobEntity() {

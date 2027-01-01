@@ -16,7 +16,7 @@ registerHooks({
     return next(specifier, context);
   },
 });
-const { keepReadingInBackground, restorePlaybackAudio } = await import('../lib/reading/ios-audio-restore.ts');
+const { startReadingAudio, restorePlaybackAudio } = await import('../lib/reading/ios-audio-restore.ts');
 const s = globalThis.__iosAudioTest;
 
 test('iOS 는 인식이 끝나면 오디오를 일반 재생으로 되돌리고, 실패해도 던지지 않는다', async () => {
@@ -24,7 +24,7 @@ test('iOS 는 인식이 끝나면 오디오를 일반 재생으로 되돌리고,
   s.fails = true;
   restorePlaybackAudio();
   await new Promise((resolve) => setImmediate(resolve));
-  // 배경으로 가도 멈추지 않는 리딩 설정(SOMA-802)은 되돌릴 때도 유지한다.
+  // 배경에서 재생·녹음하지 않는 설정은 되돌릴 때도 유지한다.
   const restored = { playsInSilentMode: true, allowsRecording: false, shouldPlayInBackground: false, allowsBackgroundRecording: false };
   assert.deepEqual(s.modes, [restored, restored]);
 });
@@ -40,10 +40,10 @@ test('리딩은 배경에서 재생·녹음하지 않는다 — 백그라운드 
   s.fails = false;
   s.modes = [];
   s.os = 'android';
-  keepReadingInBackground();
+  startReadingAudio();
   s.os = 'ios';
   s.fails = true;
-  keepReadingInBackground();
+  startReadingAudio();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(s.modes, [
     { playsInSilentMode: true, shouldPlayInBackground: false, allowsBackgroundRecording: false },

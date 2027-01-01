@@ -10,7 +10,7 @@ dependencies {
     api("org.flywaydb:flyway-database-postgresql")
     api("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
     // runtimeOnly 가 아니다. 제약명 문자열로 유니크 위반을 가르는 코드가
-    // PSQLException.getServerErrorMessage().getConstraint() 를 컴파일 타임에 참조한다 (apps/api/CONTRACT.md §6 #10).
+    // PSQLException.getServerErrorMessage().getConstraint() 를 컴파일 타임에 참조한다.
     api("org.postgresql:postgresql")
     // 실패 분류(FailureClassifier)가 S3 예외를 가른다. 파일 저장소 연동(integration/storage)도 이 SDK 를 쓴다.
     api(platform("software.amazon.awssdk:bom:2.31.30"))

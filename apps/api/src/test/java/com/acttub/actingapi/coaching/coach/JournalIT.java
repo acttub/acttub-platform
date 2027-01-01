@@ -3,22 +3,16 @@ package com.acttub.actingapi.coaching.coach;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.coaching.coach.app.ConversationRepository;
-import com.acttub.actingapi.coaching.coach.app.JournalRepository;
-import com.acttub.actingapi.coaching.coach.app.JournalService;
-import com.acttub.actingapi.account.profile.app.ProfileService;
-import com.acttub.actingapi.notification.push.app.PracticeReminderRepository;
-import com.acttub.actingapi.integration.llm.GeneratedText;
-import com.acttub.actingapi.platform.observability.LlmTelemetry;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.account.profile.ProfileService;
+import com.acttub.actingapi.notification.push.PracticeReminderRepository;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -29,10 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -42,15 +33,12 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /**
- * practice.journal 배우 일지 — HTTP 와 실제 Postgres 로 만들기·읽기·고치기·소유권·탈퇴·코칭 숙제 알림을 본다. 모델은 정해 둔 답을 낸다.
+ * practice.journal 배우 일지 — HTTP 와 실제 Postgres 로 만들기·읽기·고치기·소유권·탈퇴·코칭 숙제 알림을 본다.
  */
 @SpringBootTest(properties = "JWT_SECRET=test-secret")
 @AutoConfigureMockMvc
-@Import({MutableClock.Fixture.class, JournalIT.Fixture.class})
+@Import(MutableClock.Fixture.class)
 class JournalIT {
-
-    /** 모델 답. null 이면 실패한다. */
-    static final AtomicReference<String> MODEL = new AtomicReference<>();
 
     @Autowired
     MockMvc mvc;
@@ -81,11 +69,6 @@ class JournalIT {
     void setUp() {
         jdbc.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
         clock.set(Instant.parse("2026-10-23T00:00:00Z"));
-        MODEL.set("""
-                {"schema_version":"acttub.actor_journal_draft.v4",
-                 "practice":[{"text":"상대 눈을 보며 낮게 말해 봤어요","basis":"actor_report","source_refs":["m0"]}],
-                 "character":[{"aspect":"partner","text":"연인","source_refs":["c0"]}],
-                 "feedback":[{"text":"앞 대사부터 붙잡듯 말해 봐도 좋아요","giver":"coach","moment_ref":null,"source_refs":["c1"]}]}""");
         member = member();
         bearer = bearer(member);
         practice = practice(member);
@@ -93,20 +76,19 @@ class JournalIT {
     }
 
     @Test
-    @DisplayName("practice.journal: 답 4개로 만들면 201 — 배우 답은 그대로, 근거 없는 AI 칸은 빈 칸. 두 번째는 다시 만들지 않고 200")
-    void create_keepsAnswersAndDropsGroundlessDraft() throws Exception {
+    @DisplayName("practice.journal: 답 4개로 만들면 201 — 배우 답은 그대로, 자동 칸은 비어 있고 ready 다. 두 번째는 다시 만들지 않고 200")
+    void create_keepsAnswersAndLeavesTheDraftEmpty() throws Exception {
         JsonNode made = json(post("/v2/practices/{id}/journal", practice).content(ANSWERS), 201);
 
         assertThat(LenientJson.asText(made.path("draft_status"))).isEqualTo("ready");
         assertThat(LenientJson.asText(made.path("answers").path("feeling").path("text"))).isEqualTo("낮게 하니까 오히려 더 떨렸어요");
         assertThat(LenientJson.asText(made.path("answers").path("next").path("text"))).isEqualTo("앞 대사부터 상대를 보며 말하기");
-        assertThat(made.path("practice")).hasSize(1);
+        assertThat(made.path("practice")).isEmpty();
         assertThat(made.path("character")).isEmpty();
-        assertThat(made.path("feedback").get(0).path("at").isNull()).isTrue();
+        assertThat(made.path("feedback")).isEmpty();
         assertThat(made.path("purpose").isNull()).isTrue();
         assertThat(LenientJson.asText(made.path("title"))).isEqualTo("카페 이별");
 
-        MODEL.set(null);
         JsonNode again = json(post("/v2/practices/{id}/journal", practice).content("{\"answers\":{}}"), 200);
         assertThat(LenientJson.asText(again.path("id"))).isEqualTo(LenientJson.asText(made.path("id")));
         assertThat(LenientJson.asText(json(get("/v2/practices/{id}/journal", practice), 200).path("answers").path("review")))
@@ -115,10 +97,9 @@ class JournalIT {
     }
 
     @Test
-    @DisplayName("practice.journal: 대화가 없는 회차의 일지는 모델을 부르지 않고 ready 다. 옛 값 skipped 는 CHECK 가 막는다")
+    @DisplayName("practice.journal: 대화가 없는 회차에도 일지를 만든다. 옛 값 skipped 는 CHECK 가 막는다")
     void create_withoutConversationIsReadyAndSkippedIsRejected() throws Exception {
         UUID quiet = practice(member);
-        MODEL.set(null);
         JsonNode made = json(post("/v2/practices/{id}/journal", quiet).content(ANSWERS), 201);
         assertThat(LenientJson.asText(made.path("draft_status"))).isEqualTo("ready");
         assertThat(made.path("practice")).isEmpty();
@@ -128,16 +109,6 @@ class JournalIT {
         assertThatThrownBy(() -> jdbc.update("UPDATE actor_journals SET draft_status='skipped' WHERE practice_id=?", quiet))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_actor_journals_draft_status");
-    }
-
-    @Test
-    @DisplayName("practice.journal: 모델이 두 번 실패하면 배우 답만으로 저장한다(failed)")
-    void create_failedModelKeepsAnswers() throws Exception {
-        MODEL.set(null);
-        JsonNode made = json(post("/v2/practices/{id}/journal", practice).content(ANSWERS), 201);
-        assertThat(LenientJson.asText(made.path("draft_status"))).isEqualTo("failed");
-        assertThat(made.path("practice")).isEmpty();
-        assertThat(LenientJson.asText(made.path("answers").path("review"))).isEqualTo("소리 안 질러도 붙잡을 수 있었다");
     }
 
     @Test
@@ -173,6 +144,55 @@ class JournalIT {
         perform(post("/v2/practices/{id}/journal", practice).content("{\"answers\":{\"review\":\"%s\"}}".formatted("가".repeat(301))), 422);
         perform(post("/v2/practices/{id}/journal", practice).content("{\"answers\":{},\"extra\":1}"), 422);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM actor_journals", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("목록·묶음 조회·수정은 같은 회차의 일지를 먼저 쓰고, 배우가 비우면 노트로 돌아간다")
+    void groupNextTakeFollowsJournalEdits() throws Exception {
+        JsonNode note = json(get("/v2/practices/{id}/note", practice), 200);
+        assertThat(json(get("/v2/practices"), 200).at("/groups/0/next_take")).isEqualTo(note.path("next_take"));
+        perform(post("/v2/practices/{id}/journal", practice).content(ANSWERS), 201);
+        assertThat(json(get("/v2/practices"), 200).at("/groups/0/next_take").stringValue(null)).isEqualTo("앞 대사부터 상대를 보며 말하기");
+        JsonNode edited = json(put("/v2/practices/{id}/journal", practice).content("""
+                {"answers":{"next":{"undecided":false,"text":"  빛을 보고 멈추기  "}},"practice":[],"character":[],"feedback":[]}
+                """), 200).at("/answers/next/text");
+        assertThat(edited.stringValue(null)).isEqualTo("빛을 보고 멈추기");
+        assertThat(json(get("/v2/practices"), 200).at("/groups/0/next_take")).isEqualTo(edited);
+        assertThat(json(get("/v2/practices/{id}/group", practice), 200).path("next_take")).isEqualTo(edited);
+        assertThat(json(patch("/v2/practices/{id}/group", practice).content("{\"hidden\":true}"), 200).path("next_take"))
+                .isEqualTo(edited);
+        assertThat(json(get("/v2/practices?filter=hidden"), 200).at("/groups/0/next_take")).isEqualTo(edited);
+        perform(put("/v2/practices/{id}/journal", practice).content("""
+                {"answers":{},"practice":[],"character":[],"feedback":[]}
+                """), 200);
+        assertThat(json(get("/v2/practices/{id}/group", practice), 200).path("next_take")).isEqualTo(note.path("next_take"));
+    }
+
+    @Test
+    @DisplayName("묶음의 가장 최근 제안을 고른다. 빈 회차·옛 숨김·다른 회원의 일지는 끼어들지 않는다")
+    void groupNextTakeUsesLatestVisibleSuggestion() throws Exception {
+        UUID second = practice(member);
+        jdbc.update("UPDATE practices SET root_id=?, ordinal=2 WHERE id=?", practice, second);
+        UUID third = practice(member);
+        jdbc.update("UPDATE practices SET root_id=?, ordinal=3 WHERE id=?", practice, third);
+        perform(post("/v2/practices/{id}/journal", second).content(ANSWERS), 201);
+        assertThat(json(get("/v2/practices"), 200).at("/groups/0/next_take").stringValue(null)).isEqualTo("앞 대사부터 상대를 보며 말하기");
+        UUID quiet = practice(member);
+        JsonNode groups = json(get("/v2/practices"), 200).path("groups");
+        assertThat(groups).hasSize(2);
+        for (JsonNode group : groups) {
+            if (group.path("root_id").stringValue(null).equals(quiet.toString())) {
+                assertThat(group.path("next_take").isNull()).isTrue();
+            } else {
+                assertThat(group.path("next_take").stringValue(null)).isEqualTo("앞 대사부터 상대를 보며 말하기");
+            }
+        }
+        jdbc.update("UPDATE practices SET legacy_hidden_at=now() WHERE id=?", second);
+        assertThat(json(get("/v2/practices/{id}/group", practice), 200).path("next_take").stringValue(null))
+                .isEqualTo("대사가 끝나도 시선을 두고 찍어보세요");
+        bearer = bearer(member());
+        assertThat(json(get("/v2/practices"), 200).path("groups")).isEmpty();
+        perform(get("/v2/practices/{id}/group", practice), 404);
     }
 
     @Test
@@ -247,20 +267,5 @@ class JournalIT {
                 .getResponse();
         assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(status);
         return response;
-    }
-
-    @TestConfiguration
-    static class Fixture {
-        /** 모델만 정해 둔 답으로 바꾼다. 저장소·대화 읽기는 실제 것이다. */
-        @Bean
-        @Primary
-        JournalService fixedModelJournalService(JournalRepository journals, ConversationRepository conversations,
-                LlmTelemetry telemetry, ObjectMapper json, Clock clock) {
-            return new JournalService(journals, conversations, (system, input) -> {
-                String reply = MODEL.get();
-                if (reply == null) throw new IllegalStateException("model down");
-                return new GeneratedText(reply, null, "fixed");
-            }, telemetry, json, clock, UUID::randomUUID);
-        }
     }
 }

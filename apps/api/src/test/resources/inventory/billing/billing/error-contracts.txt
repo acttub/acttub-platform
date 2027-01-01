@@ -1,0 +1,34 @@
+# PG 심사 전용 테스트 결제(SOMA-620). 쿠키 세션 전용이라 앱 인증 오류와 겹치지 않는다.
+# 앱 Pro 정기결제(SOMA-818).
+# 앱 스토어 구독 검증·알림(SOMA-818 2단계).
+billing.billing.StoreBillingController|400|invalid_notification | 1 | billing.billing.StoreBillingControllerTest
+billing.billing.StoreBillingController|401|unauthorized | 1 | billing.billing.StoreBillingControllerTest
+billing.billing.StoreBillingController|429|rate limit exceeded | 1 | billing.billing.StoreBillingControllerTest
+billing.billing.StoreBillingController|502|store_upstream_error | 1 | billing.billing.StoreBillingControllerTest
+billing.billing.StoreBillingController|503|store_unavailable | 1 | billing.billing.StoreBillingControllerTest
+billing.billing.StoreBillingService|403|billing_member_required | 1 | billing.billing.StoreBillingServiceTest
+billing.billing.StoreBillingService|404|billing_unavailable | 1 | billing.billing.StoreBillingServiceTest
+billing.billing.StoreBillingService|409|already_subscribed | 1 | billing.billing.StoreBillingServiceTest
+billing.billing.StoreBillingService|502|store_upstream_error | 1 | billing.billing.StoreBillingServiceTest
+billing.billing.StoreBillingService|503|store_unavailable | 1 | billing.billing.StoreBillingServiceTest
+billing.billing.BillingController|429|rate limit exceeded | 1 | 제외: 공용 FixedWindowRateLimiter 의 거절 — 리미터와 다른 컨트롤러의 같은 응답이 단언한다
+billing.billing.CheckoutService|403|billing_member_required | 1 | billing.billing.SubscriptionServiceTest
+billing.billing.CheckoutService|404|billing_unavailable | 1 | billing.billing.SubscriptionServiceTest
+billing.billing.ProStatus|404|billing_unavailable | 1 | billing.billing.SubscriptionServiceTest
+billing.billing.SubscriptionService|404|billing_unavailable | 1 | billing.billing.SubscriptionServiceTest
+billing.billing.CheckoutService|409|already_subscribed | 2 | billing.billing.SubscriptionServiceTest
+billing.billing.SubscriptionService|409|managed_by_store | 1 | billing.billing.SubscriptionServiceTest
+billing.billing.CheckoutService|409|no_subscription | 1 | billing.billing.SubscriptionServiceTest
+billing.billing.SubscriptionService|409|no_subscription | 2 | billing.billing.SubscriptionServiceTest
+billing.billing.CheckoutService|409|payment_pending | 1 | billing.billing.SubscriptionServiceTest
+billing.billing.CheckoutService|422|invalid_purpose | 1 | billing.billing.SubscriptionServiceTest
+# 웹 연 구독(SOMA-1068).
+billing.billing.CheckoutService|422|invalid_plan | 1 | billing.billing.WebYearlyPlanTest
+billing.billing.CheckoutService|422|plan_unavailable | 1 | billing.billing.WebYearlyPlanTest
+billing.billing.PgReviewController|404|pg_review_unavailable | 1 | billing.billing.PgReviewControllerTest
+billing.billing.PgReviewController|401|invalid_credentials | 1 | billing.billing.PgReviewControllerTest
+billing.billing.PgReviewController|401|pg_review_login_required | 1 | billing.billing.PgReviewControllerTest
+billing.billing.PgReviewController|403|origin_not_allowed | 1 | billing.billing.PgReviewControllerTest
+billing.billing.PgReviewController|409|checkout_not_allowed | 1 | billing.billing.PgReviewControllerTest
+billing.billing.PgReviewController|429|rate limit exceeded | 1 | billing.billing.PgReviewControllerTest
+billing.billing.PgReviewController|429|pg_review_session_limit | 1 | billing.billing.PgReviewControllerTest

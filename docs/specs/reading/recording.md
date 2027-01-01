@@ -17,10 +17,10 @@
 | `POST /v2/reading/sessions/{session_id}/recordings` | multipart `ReadingRecordingUploadForm`(request_id·line_id·attempt_no·audio·duration_ms·transcript_source, transcript·matched 선택), `X-Request-Id`(선택, 있으면 본문과 같아야 한다). 서버가 받아 m4a가 아니면 변환하고 객체 저장소에 올린 뒤 행을 만든다. 올릴 자리를 따로 받지 않는다 | `ReadingSessionRecording` 201(생성·대체), 200(같은 요청 재전송·더 작은 attempt_no, 현재 값) | `recording_too_long`·`recording_empty`·`invalid_line`·`recording_quota` 422, 칸 형태 422 배열, `session_not_found` 404, `audio_conversion_failed`·`storage_not_configured` 503, 25MB 초과 `upload_too_large` 413 |
 | `GET /v2/reading/sessions/{session_id}`(재생) | `session_id` | `ReadingSession`의 `recordings`(줄 순서, 10분 서명 `playback_url`) 200 | `session_not_found` 404 |
 | `DELETE /v2/reading/recordings/{recording_id}` | `recording_id` | 204, 객체는 삭제 장부로 | `recording_not_found` 404 |
-| `ReadingRecordingCleanup.attempt`(대본·회차·녹음 삭제, 대체, 반영하지 못한 올리기의 커밋 직후), `AccountCleanupScheduler.run`(주기는 [account.withdraw](../account/withdraw.md#입력출력)) | 삭제 장부의 `reading_recording_delete` | 녹음 객체 삭제 | 실패하면 장부에 남아 재시도([account.withdraw](../account/withdraw.md#상태)) |
+| `ReadingRecordingCleanup.attempt`(대본·회차·녹음 삭제, 대체, 반영하지 못한 올리기의 커밋 직후), `AccountCleanupScheduler.run`(주기는 [account.withdraw](../account/withdraw.md#입력출력)) | 삭제 장부의 `reading_recording_delete` | 녹음 객체를 뒤에서 삭제. 요청의 응답은 기다리지 않는다 | 실패하면 장부에 남아 재시도([account.withdraw](../account/withdraw.md#상태)) |
 | 탈퇴·미이관 게스트 30일 파기(account.withdraw) | 그 사람의 녹음 행 | 보관 동의자만 행을 남기고 회차·줄 연결을 비움, 나머지는 행·전사 삭제와 객체 장부 | — |
 | `AccountHousekeepingScheduler.run`의 탈퇴 3년 파기(매일, [account.withdraw](../account/withdraw.md#입력출력)) | 최초 탈퇴 뒤 3년 지난 보관 녹음 | 행 삭제와 객체 장부 | — |
-| `RetranscribeWorkerScheduler`(`READING_RETRANSCRIBE_ENABLED=true`일 때만) | `queued`, 또는 임대가 지난 `running` 다시 받아쓰기 | 녹음의 transcript·matched를 채움 | 아래 「다시 받아쓰기」 |
+| `RetranscribeWorkerScheduler`(`READING_RETRANSCRIBE_ENABLED`, 기본 켜짐) | `queued`, 또는 임대가 지난 `running` 다시 받아쓰기 | 녹음의 transcript·matched를 채움 | 아래 「다시 받아쓰기」 |
 
 ## 상태
 reading_recordings에는 상태 컬럼이 없다. attempt_no(1 이상)는 대체 순서를, transcript_source(stt·none)는 전사 출처를 가를 뿐이다.
@@ -48,7 +48,8 @@ reading_recording_retranscripts.status — 녹음 하나의 서버 다시 받아
   권한이 있으면 기본은 켬이며 quiz 방식도 켤 수 있고 끌 수 있다. 내 차례에만 녹음하고 상대역 재생·일시정지 중에는
   녹음하지 않는다. 웹 시작 화면은 "소리는 어디에도 안 나가요"라고 쓰지 않는다.
 - 단위는 내 대사 줄 하나 = 파일 하나다. (reading_session_id, line_id)가 유일하다. 같은 줄을 다시 말하면
-  (웹 quiz의 "다시") 새 녹음이 이전 것을 대체한다. 기기는 줄마다 시도 번호(attempt_no, 1부터 1씩)를 붙여 보내고,
+  (웹 quiz의 "다시") 새 녹음이 이전 것을 대체한다. 기기는 줄마다 시도 번호(attempt_no, 1부터 1씩)를 붙여 보내고(앱은 회차를
+  이어 하면 서버에 있는 녹음과 아직 못 올린 녹음의 번호 다음부터 센다),
   서버는 저장된 번호보다 큰 시도만 받아 대체하며(행 id는 그대로) 같은 번호는 같은 결과(멱등), 작은 번호는 무시하고
   200으로 현재 값을 돌려준다. 대체된 객체는 삭제 장부로 지운다. 시도마다 남기는 안은 저장량과 화면 복잡도 때문에
   0.1.0에서 택하지 않았다.
@@ -60,26 +61,31 @@ reading_recording_retranscripts.status — 녹음 하나의 서버 다시 받아
   서버 경유를 받아들이고 영상처럼 올릴 자리를 따로 받지 않는다. 올리기는 회차의 진행 상태와 분리된다. 다음 줄을
   막지 않고, completed 회차에도 소유권·줄·한도 검사를 통과하면 받는다(session_closed는 진행 저장에만).
   회차·대본이 지워졌거나 이관돼 주인이 바뀌었으면 404이고 녹음이 되살아나지 않는다([저장 직전 재확인](../common.md#저장-직전-재확인)).
-  칸의 모양(필수·UUID·정수·값 목록, transcript_source가 none인데 전사·대조가 실림) 오류는 422 배열이다. `X-Request-Id`
+  칸의 모양(필수·UUID·정수·값 목록, transcript_source가 none인데 전사·대조가 실림, 전사 5,000자 초과) 오류는 422 배열이다. `X-Request-Id`
   헤더는 reading.script와 같은 규칙이다. 요청 전체가 25MB를 넘으면 칸을 읽기 전에 413 upload_too_large다.
-- 검사 순서: 크기·길이(422 recording_too_long) → 회차(404 session_not_found)·줄(422 invalid_line)·같은 요청 id(200
-  현재 값)·같은 줄에 같거나 큰 attempt_no(200 현재 값) → 변환 → 객체 저장(스토리지 설정이 없으면 503
+- 검사 순서: 크기·기기가 알려 준 길이(422 recording_too_long) → 회차(404 session_not_found)·줄(422 invalid_line)·같은 요청 id(200
+  현재 값)·같은 줄에 같거나 큰 attempt_no(200 현재 값) → m4a의 실제 길이(422 recording_too_long) 또는 변환 → 객체 저장(스토리지 설정이 없으면 503
   storage_not_configured) → 최종 저장(같은 확인을 다시 하고 총량을 본다).
 - 형식: 앱은 되도록 m4a(AAC)로 올리되 온디바이스 STT가 켜진 동안은 인식기가 저장한 파일을 그대로 올릴 수 있다. 웹은 브라우저가 내는
   형식(webm/opus 또는 mp4/aac)으로 올린다. 서버는 content_type을 보고 m4a(AAC)가 아니면(`audio/mp4`·`audio/m4a`·`audio/x-m4a`·
-  `audio/aac`는 그대로 둔다) 올리는 자리에서 m4a로 바꿔 저장한다(영상에 쓰는
+  `audio/aac`는 길이를 읽을 수 있으면 그대로 둔다) 올리는 자리에서 m4a로 바꿔 저장한다(영상에 쓰는
   ffmpeg, 내용은 읽지 않음). 저장 형식이 하나여야 이관 뒤 앱에서 웹
   녹음을 들을 수 있다. 변환에 성공한 m4a만 저장 완료다. 변환이 실패하면 503 audio_conversion_failed로 답하고
   행을 만들지 않으며 임시 객체를 정리한다. 기기는 같은 요청 id로 다시 시도한다. content_type·바이트 수(변환 뒤)·
   길이를 행에 둔다.
-- 인식기 녹음은 기기가 지원할 때(`supportsRecording()`, Android 13+·iOS)만 켠다. 녹음이 켜진 회차인데 지원하지 않으면 그 회차는 받아쓰기 대신 녹음기로 받는다. 인식기 파일은 `audioend` 뒤에야 다 써지므로 최대 1.5초 기다려 가져간다. 비어서 버린 녹음은 `reading_recording_empty`(kind·reason·platform)로 센다.
+- 인식기 녹음은 기기가 지원할 때(`supportsRecording()`, Android 13+·iOS)만 켠다. 녹음이 켜진 회차인데 지원하지 않으면 그 회차는 받아쓰기 대신 녹음기로 받는다. 인식기 파일은 `audioend` 뒤에야 다 써지므로 최대 1.5초 기다려 가져간다. 인식기가 차례 중간에 스스로 끝나 녹음기가 이어받았으면 파일이 둘인데, 받아쓴 글이 있으면 인식기 파일을, 없으면 녹음기 파일을 올리고 다른 하나는 지운다. 비어서 버린 녹음은 `reading_recording_empty`(kind·reason·platform)로 센다.
 - 독백(SOMA-597, [reading.session](session.md#규칙제약) 「독백」)은 문장마다 끊지 않고 한 번에 녹음한다. 파일은 녹음 조각마다 하나이고 그
-  조각을 듣기 시작한 문장 줄에 올린다 — 보통은 첫 문장 줄 하나이고, 인식기가 스스로 끝났거나 180초에 이르러 이어 들은 조각은 그때 읽던 문장
-  줄이다(같은 줄이면 시도 번호가 올라 대체된다). 전사는 싣지 않는다(문장 하나와 비교할 글이 아니다) — 문장별 말한 것은 진행 저장의 줄 결과로 간다.
+  조각을 듣기 시작한 문장 줄에 올린다 — 보통은 첫 문장 줄 하나이고, 인식기가 스스로 끝났거나 180초에 이르렀거나 일시정지·나가기로 닫혀 이어
+  들은 조각은 그때 읽던 문장 줄이다. 그 줄에 이번 회차의 녹음이 이미 있으면 뒤의 가까운 빈 문장 줄에, 뒤가 모두 찼으면 앞의 가까운 빈 문장 줄에
+  올려 앞 조각을 지우지 않는다. 모든 줄이 찼을 때만 시도 번호를 올려 대체한다. 전사에는 그 조각에서 받아쓴 글 전체를 싣고, 문장별 말한 것은
+  진행 저장의 줄 결과로 간다.
 - 객체 키는 사용자·회차·줄·요청 id로 만들어 재사용하지 않는다. 올렸지만 저장에 반영하지 못한 객체(최종 저장의
   거절, 재전송, 작은 시도 번호)는 삭제 장부에 넣는다. 같은 요청 id의 올리기가 겹치면 키가 같으므로, 그 키를 가리키는
   저장된 행이 있으면(먼저 저장된 행, 그 뒤 이관·줄 변경·탈퇴 보관을 거친 행 포함) 장부에 넣지 않는다.
-- 한도: 파일 10,000,000바이트(올린 원본 기준), 길이 180초를 넘으면 422 recording_too_long. line_id가 그 회차의 구간
+- 한도: 파일 10,000,000바이트(올린 원본 기준), 길이 180초를 넘으면 422 recording_too_long. 이 길이는 기기가 알려 준 값이라, m4a로
+  온 녹음은 서버가 파일에 적힌 길이도 읽어 한도보다 5초 넘게 길면 같은 코드로 거절한다(녹음기를 여닫는 시간만큼 파일이 더 길 수 있다). 길이를
+  읽지 못한 m4a는 다른 형식처럼 변환한다. 파일에 적힌 길이도 실제와 다를 수 있어, 서버는 소리를 쓰는 자리(m4a로 바꾸기·다시 받아쓰기·목소리
+  코칭)에서 한도까지만 담는다. line_id가 그 회차의 구간
   안 내 대사 줄이 아니면 422 invalid_line. 계정당 총량은 저장된 바이트 합으로 회원 1,000,000,000바이트, 게스트
   100,000,000바이트이며 넘으면 기존은 보존하고 새 저장만 422 recording_quota다. 대체는 앞 녹음의 바이트를 빼고 센다. 이관으로 넘어도 보존한다. 숫자는
   성능·사용량 근거 없는 초기 한도다.
@@ -88,7 +94,7 @@ reading_recording_retranscripts.status — 녹음 하나의 서버 다시 받아
   보낸 matched는 받기만 하고 쓰지 않는다(옛 앱 호환, 최소 지원 판을 올릴 때 걷는다). transcript_source는 stt(기기 STT)·none이고
   none이면 transcript·matched가 NULL이다. 입력하기(타이핑)로 한 대조는 녹음 행을 만들지 않고 회차의 line_results에만 남는다.
   matched는 정상 인식 뒤 대조 미달만 false이고 인식 불가·무발화·1,000자 초과는 NULL이다. 점수·거리는 저장하지 않는다.
-  통과선과 대조 규칙은 [reading.memorization](memorization.md#규칙제약)과 같다.
+  통과선과 대조 규칙은 [reading.session](session.md#규칙제약)과 같다.
 - 재생은 짧은 서명 URL(10분)로 한다. `playback_expires_at`이 만료 시각이고 조회할 때마다 새로 만든다. 스토리지
   설정이 없으면 둘 다 null이다. 없는 녹음과 남의 녹음은 같은 404 recording_not_found다.
 - 앱 회차 상세(R4.9~R4.16)의 "전체 듣기"는 내 대사 녹음을 줄 순서로 이어 튼다(R4.12). 「대본」은 "구간 전체 | 내 녹음만"
@@ -107,18 +113,23 @@ reading_recording_retranscripts.status — 녹음 하나의 서버 다시 받아
     달력 3년 남겨 영상과 같은 3년 파기가 지운다. 동의를 철회하면 함께 파기한다. 대본 원문·배역 이름은 보관 행에
     복제하지 않는다. 보관 행은 일반 API에서 보이지 않는다.
   - 동의하지 않은 사람의 전사는 녹음과 함께 지운다(영상 연습의 받아쓰기 보존 규칙과 다르다). (account.withdraw, ERD 변경)
-- 다시 받아쓰기(`READING_RETRANSCRIBE_ENABLED`, 코드 기본 false, 배포 compose 기본 true): 기기가 인식(stt)을 켰는데 받아쓴 글이 빈
+- 다시 받아쓰기(`READING_RETRANSCRIBE_ENABLED`, 기본 켜짐): 기기가 인식(stt)을 켰는데 받아쓴 글이 빈
   녹음은 저장 뒤 서버가 다시 받아쓰도록 줄 세운다. 줄 세우기가 실패해도 녹음 저장은 성공이다. 인식을 쓰지 않은 녹음(none)은 건드리지
-  않는다. 워커는 1분 넘는 녹음(too_long)과 1.5초 못 되는 녹음(too_short)은 보내지 않고, 녹음의 순간 최댓값이 기준(-30dBFS)보다
-  작으면 보내지 않는다(silent). 그 밖에는 받아쓰기 모델(Gemini)로 보내 받은 글로 transcript를 채우고 matched를 다시 정한다. 하루 호출
-  한도(`READING_RETRANSCRIBE_DAILY_LIMIT`)에 닿으면 다음 주기로 미룬다. 시도는 2회, 임대는 300초다. 녹음 객체와 행은 그대로 두고
+  않는다. 워커는 1분 넘는 녹음(too_long)과 1.5초 못 되는 녹음(too_short)은 보내지 않는다. 기기가 알려 준 길이로 먼저 거르고, 모델에 보낼
+  16kHz 모노 소리를 뽑은 뒤 그 길이로 다시 본다. 소리는 파일에 적힌 길이와 상관없이 1분과 여유 1초까지만 뽑는다. 뽑은 소리의 순간 최댓값이
+  기준(-30dBFS)보다 작으면 보내지 않는다(silent). 그 밖에는 받아쓰기 모델(Gemini)로 보내 받은 글로 transcript를 채우고 matched를 다시 정한다. 하루(한국 날짜)
+  호출 한도(`READING_RETRANSCRIBE_DAILY_LIMIT`)에 닿으면 다음 날로 미루고, 한 사람의 녹음은 하루 300번까지만 보낸다. 넘은 녹음은 줄에
+  남아 다음 날 받아쓴다. 한도는 모델을 부른 횟수로 세어 녹음을 지우거나 같은 줄을 다시 올려도 줄지 않는다(reading_voice_usage의
+  retranscriptions). 같은 줄을 다시 올린 녹음은 줄의 맨 뒤에 선다. 시도는 2회, 임대는 300초다. 녹음 객체와 행은 그대로 두고
   내용만 읽는다. 기준값은 `RetranscribeConfiguration`이 정본이다. 녹음 주인이 활성 계정이 아니면(탈퇴 뒤 남은 보관 녹음) 모델에 보내지
   않고 stale로 닫으며, 받아쓰는 사이에 탈퇴했어도 녹음의 transcript를 채우지 않는다([공통 「저장 직전 재확인」](../common.md#저장-직전-재확인)의 모델을 기다린 뒤의 저장).
   임대를 잃은 워커는 녹음을 고치지 않는다.
 
 ## 예외
 - 올리기 실패(오프라인, 503): 기기가 파일과 요청 id를 들고 있다가 다시 시도한다. 회차가 끝난 뒤에도 남은 파일을
-  이어서 시도하고, 앱을 다시 열어도 큐가 남는다. 7일 지난 파일은 버린다. 웹은 서버 저장이 끝나기 전에 탭을
+  이어서 시도하고, 앱을 다시 열어도 큐가 남는다. 7일 지난 파일은 버린다. 앱은 한 녹음이 계속 실패해도(변환 실패·서버 오류·413)
+  뒤의 녹음을 먼저 올리고, 녹음마다 넣은 계정을 적어 다른 계정으로 로그인한 동안에는 올리지 않는다. 못 올린 파일은 탈퇴할 때와
+  그 회차나 대본을 지울 때 기기에서 지운다. 읽는 도중에 앱이 꺼져 대기 줄에 넣지 못한 조각은 다음에 앱을 켤 때 지운다. 웹은 서버 저장이 끝나기 전에 탭을
   닫으면 "저장 중인 녹음이 있어요"를 알린다.
 - 마이크 권한 거부: 앱은 회차를 시작하지 못한다. 웹은 record가 끔이고 화면에 녹음 표시가 없다.
 - 같은 (회차, 줄)에 더 큰 시도 번호: 뒤 것이 남고 앞 객체는 삭제 장부에 들어간다. 같은 요청 id: 행 하나. 더 작은 시도
@@ -132,7 +143,8 @@ reading_recording_retranscripts.status — 녹음 하나의 서버 다시 받아
 - 변환 실패: 503 audio_conversion_failed, 행·객체 없음, 기기가 같은 요청 id로 재시도.
 - 스토리지 설정이 없음: 올리기는 503 storage_not_configured, 회차 조회는 열리고 재생 주소만 null이다.
 - 요청 전체가 25MB를 넘음: 413 upload_too_large, 행·객체 없음.
-- 일시정지·상대역 재생 중: 마이크가 꺼져 있어 그 소리는 녹음에 없다.
+- 일시정지·상대역 재생 중: 마이크가 꺼져 있어 그 소리는 녹음에 없다. 줄이 끝나기 전에 일시정지·나가기로 닫힌 녹음은 버린다(그 줄은
+  이어서 할 때 처음부터 다시 한다). 독백만 멈춘 데까지의 녹음을 올린다.
 
 ## 검증 방법
 - record 켬으로 회차를 시작해 내 대사 둘을 말함: reading_recordings 2행, 각 행의 line_id가 그 줄이고 user_id가 나이며
@@ -143,6 +155,8 @@ reading_recording_retranscripts.status — 녹음 하나의 서버 다시 받아
 - 변환을 실패시킴: 503 audio_conversion_failed, 행·객체 없음. 같은 요청 id로 다시: 200.
 - 소리가 들어 있을 수 없는 파일(변환 뒤 m4a 1,000바이트 미만, 예: 머리만 있는 258바이트 m4a·44바이트 wav): 422 recording_empty, 행·객체 없음. 앱은 올리기 전에 같은 판단으로 거른다(wav 9,600바이트·그 밖 2,000바이트·0.3초 미만은 보내지 않음).
 - 10,000,001바이트 파일: 422 recording_too_long, 행 없음. 181초: 422 recording_too_long. 정확히 180초: 저장되고 녹음이 멈춘다.
+- 기기는 1초라고 알렸지만 파일은 200초인 m4a: 422 recording_too_long, 행·객체 없음. 182초인 m4a: 저장된다. 길이를 읽을 수 없는 m4a: 변환해 저장하고, 변환도
+  안 되면 503 audio_conversion_failed.
 - 총량 1,000,000,000바이트를 넘긴 회원의 새 녹음: 422 recording_quota, 기존 행 그대로. 게스트 100,000,000바이트 초과도 같다.
   이관으로 총량을 넘긴 회원: 기존은 모두 보이고 새 저장만 422.
 - 구간 밖 줄 id 또는 상대역 줄 id: 422 invalid_line. completed 회차에 검사를 통과한 올리기: 201. 지워진 회차: 404.

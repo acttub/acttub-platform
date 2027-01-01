@@ -15,6 +15,18 @@ class StructuredJsonTest {
     }
 
     @Test
+    void unfencedStripsOnlyAWrappingCodeFence() {
+        assertThat(StructuredJson.unfenced("```json\n{\"a\":1}\n```")).isEqualTo("{\"a\":1}");
+        assertThat(StructuredJson.unfenced("```{}```")).isEqualTo("{}");
+        assertThat(StructuredJson.unfenced(" {\"a\":1} ")).isEqualTo("{\"a\":1}");
+        assertThat(StructuredJson.unfenced("```JSON\n{\"a\":1}\n``` 이렇게 정리했어요")).isEqualTo("{\"a\":1}");
+        assertThat(StructuredJson.unfenced("```json {\"a\":\"``` 안\"}")).as("닫는 울타리가 없다").isEqualTo("{\"a\":\"``` 안\"}");
+        assertThat(StructuredJson.unfenced("{\"a\":\"``` 안\"}")).isEqualTo("{\"a\":\"``` 안\"}");
+        assertThat(StructuredJson.unfenced("```")).isEmpty();
+        assertThat(StructuredJson.unfenced(null)).isNull();
+    }
+
+    @Test
     void missingOversizedNonObjectDuplicateOrTrailingOutputIsRejected() {
         assertThatThrownBy(() -> StructuredJson.parse(null)).hasMessage("missing or oversized JSON output");
         assertThatThrownBy(() -> StructuredJson.parse("{\"a\":\"" + "x".repeat(1_500_000) + "\"}"))
@@ -23,24 +35,5 @@ class StructuredJsonTest {
         assertThatThrownBy(() -> StructuredJson.parse("")).hasMessage("JSON output must be an object");
         assertThatThrownBy(() -> StructuredJson.parse("{\"a\":1,\"a\":2}")).hasMessage("invalid JSON output");
         assertThatThrownBy(() -> StructuredJson.parse("{\"a\":1} {\"b\":2}")).hasMessage("invalid JSON output");
-    }
-
-    @Test
-    void unknownContractsAndMissingOrUnreadableResourcesFailLoudly() {
-        assertThatThrownBy(() -> StructuredJson.schema("layer9_unknown"))
-                .hasMessage("unknown output contract: layer9_unknown");
-        assertThatThrownBy(() -> StructuredJson.resource("/coaching/no-such.json"))
-                .hasMessage("missing resource: /coaching/no-such.json");
-        assertThatThrownBy(() -> StructuredJson.resource("/coach/coach-opening-policy.txt"))
-                .hasMessage("cannot read JSON resource: /coach/coach-opening-policy.txt");
-    }
-
-    @Test
-    void schemaCarriesItsReferencedDefinitionsAndTheDraft() {
-        var schema = StructuredJson.schema("layer1_chunk");
-
-        assertThat(LenientJson.asText(schema.path("$schema"))).isEqualTo("https://json-schema.org/draft/2020-12/schema");
-        assertThat(schema.path("$defs").isObject()).isTrue();
-        assertThat(StructuredJson.instructions("지침", "layer1_chunk")).startsWith("지침\n\n출력 계약의 실제 JSON Schema:\n{");
     }
 }

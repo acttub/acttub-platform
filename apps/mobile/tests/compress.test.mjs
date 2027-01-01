@@ -43,7 +43,7 @@ test('길이로 6MB 목표 비트레이트를 정하되 화질 하한과 상한 
 test('길이를 알면 그 비트레이트로 720px 에 맞춰 줄이고 전후 크기를 돌려준다', async () => {
   assert.deepEqual(await compressVideo('file:///in.mp4'), { uri: 'file:///out.mp4', originalBytes: 40_000_000, compressedBytes: 5_000_000 });
   assert.deepEqual(state.calls, [['compress', 'file:///in.mp4', {
-    compressionMethod: 'manual', bitrate: 774_861, maxSize: 720, progressDivider: 5, getCancellationId: 'function',
+    compressionMethod: 'manual', bitrate: 774_861, maxSize: 720, progressDivider: 5, preserveMetadata: false, getCancellationId: 'function',
   }]]);
 });
 
@@ -52,7 +52,7 @@ test('길이를 못 읽으면 자동 모드로 줄인다', async () => {
     state.calls = [];
     state.meta = meta;
     await compressVideo('file:///in.mp4');
-    assert.deepEqual(state.calls[0][2], { compressionMethod: 'auto', maxSize: 720, progressDivider: 5, getCancellationId: 'function' });
+    assert.deepEqual(state.calls[0][2], { compressionMethod: 'auto', maxSize: 720, progressDivider: 5, preserveMetadata: false, getCancellationId: 'function' });
   }
 });
 

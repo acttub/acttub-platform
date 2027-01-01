@@ -14,8 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.reading.reading.app.CloudVoiceRepository;
-import com.acttub.actingapi.reading.reading.app.CloudVoiceRepository.CacheEntry;
+import com.acttub.actingapi.reading.reading.CloudVoices.CacheEntry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +30,7 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
     private static final LocalDate DAY = LocalDate.of(2026, 11, 25);
 
     @Autowired
-    CloudVoiceRepository voices;
+    CloudVoices voices;
 
     private UUID owner;
 
@@ -80,19 +79,39 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
     }
 
     @Test
+    @DisplayName("firstReading*: 앞선 날에 목소리를 만든 기록이 있으면 첫 리딩이 아니다. 그 회차를 시작한 날과 그 뒤에 만든 것, 받아쓰기만 한 날은 세지 않는다")
+    void firstReadingIsJudgedByTheVoiceUsage() {
+        UUID script = script(owner);
+        UUID line = line(script, 1, "dialogue", character(script, "니나", 0), "안녕");
+        // 한국 시각으로 11월 25일 0시 — UTC 로는 전날이다
+        UUID session = sessionAt(owner, script, line, 1, java.time.Instant.parse("2026-11-24T15:00:00Z"));
+        usage(owner, DAY, 5);
+        usage(owner, DAY.plusDays(1), 5);
+        usage(owner, DAY.minusDays(1), 0);
+        usage(member(), DAY.minusDays(1), 5);
+        assertThat(voices.firstReadingSession(owner, session)).isTrue();
+
+        usage(owner, DAY.minusDays(2), 1);
+        assertThat(voices.firstReadingSession(owner, session)).isFalse();
+        jdbc.update("DELETE FROM reading_sessions WHERE id=?", session);
+        assertThat(voices.firstReadingScript(owner, script, DAY.minusDays(2))).as("쓴 그날").isTrue();
+        assertThat(voices.firstReadingScript(owner, script, DAY.minusDays(1))).isFalse();
+    }
+
+    @Test
     @DisplayName("firstReadingScript: 내 대본이고 내 회차가 아직 하나도 없을 때만 true 다")
     void firstReadingScriptNeedsNoSessionYet() {
         UUID script = script(owner);
         UUID line = line(script, 1, "dialogue", character(script, "니나", 0), "안녕");
         UUID stranger = member();
 
-        assertThat(voices.firstReadingScript(owner, script)).isTrue();
-        assertThat(voices.firstReadingScript(stranger, script)).as("남의 대본").isFalse();
-        assertThat(voices.firstReadingScript(owner, UUID.randomUUID())).isFalse();
+        assertThat(voices.firstReadingScript(owner, script, DAY)).isTrue();
+        assertThat(voices.firstReadingScript(stranger, script, DAY)).as("남의 대본").isFalse();
+        assertThat(voices.firstReadingScript(owner, UUID.randomUUID(), DAY)).isFalse();
 
         session(owner, script, line, line);
-        assertThat(voices.firstReadingScript(owner, script)).as("회차가 생겼다").isFalse();
-        assertThat(voices.firstReadingScript(owner, script(owner))).as("다른 대본이어도 회차가 있으면 아니다").isFalse();
+        assertThat(voices.firstReadingScript(owner, script, DAY)).as("회차가 생겼다").isFalse();
+        assertThat(voices.firstReadingScript(owner, script(owner), DAY)).as("다른 대본이어도 회차가 있으면 아니다").isFalse();
     }
 
     @Test
@@ -125,6 +144,16 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
                 .isEqualTo(now.plus(2, java.time.temporal.ChronoUnit.MICROS));
         assertThat(voices.dailyUsage(owner, DAY)).isEqualTo(2);
         assertThat(count("reading_voice_usage")).as("이미 저장된 해시를 다시 만든 사람에게는 차감하지 않는다").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("recordSpent: 저장 기록 없이 그날 줄 수만 하나 올린다")
+    void recordSpentCountsALineWithoutACacheRow() {
+        voices.recordSpent(owner, DAY);
+        voices.recordSpent(owner, DAY);
+
+        assertThat(voices.dailyUsage(owner, DAY)).isEqualTo(2);
+        assertThat(count("reading_voice_cache")).isZero();
     }
 
     @Test
@@ -215,8 +244,8 @@ class CloudVoiceRepositoryIT extends ReadingRepositoryFixture {
         assertThat(statementsOf(() -> voices.dailyUsage(owner, DAY))).containsExactly(usage);
         assertThat(statementsOf(() -> voices.monthlyUsage(owner, YearMonth.of(2026, 11)))).containsExactly(usage);
         assertThat(statementsOf(() -> voices.monthlyUsage(YearMonth.of(2026, 11)))).containsExactly(usage);
-        assertThat(statementsOf(() -> voices.firstReadingSession(owner, UUID.randomUUID()))).containsExactly("select (표 없음)");
-        assertThat(statementsOf(() -> voices.firstReadingScript(owner, script))).containsExactly("select (표 없음)");
+        assertThat(statementsOf(() -> voices.firstReadingSession(owner, UUID.randomUUID()))).containsExactly("select reading_sessions");
+        assertThat(statementsOf(() -> voices.firstReadingScript(owner, script, DAY))).containsExactly("select (표 없음)", "select (표 없음)");
         assertThat(statementsOf(() -> voices.findCache(hash("a")))).containsExactly(cache);
         assertThat(statementsOf(() -> voices.allCached(List.of(hash("a"))))).containsExactly("count reading_voice_cache");
         assertThat(statementsOf(() -> voices.recordSuccess(owner, DAY, entry("a"), "model", "Kore", "gemini", 10, now)))

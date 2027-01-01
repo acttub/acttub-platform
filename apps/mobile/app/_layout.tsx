@@ -1,7 +1,6 @@
 import { reminderOpenEvent, reminderTarget } from '@/lib/reminder-target';
 import Feather from '@expo/vector-icons/Feather';
 import { DefaultTheme, ThemeProvider, getFocusedRouteNameFromRoute } from 'expo-router/react-navigation';
-import type { NativeStackHeaderProps } from 'expo-router';
 import { useFonts } from 'expo-font';
 import {
   router,
@@ -11,6 +10,7 @@ import {
   useRouter,
   useSegments,
   type Href,
+  type NativeStackHeaderProps,
 } from 'expo-router';
 import type { NavigationBarStyle } from 'expo-navigation-bar';
 import { requireOptionalNativeModule } from 'expo';
@@ -27,7 +27,7 @@ import { useStoreRecovery } from '@/hooks/use-store-recovery';
 import { logEvent, logScreenView } from '@/lib/analytics';
 import { adRequestConfigFor } from '@/lib/ads';
 import { initAdMob, setAdRequestConfig } from '@/lib/ads-native';
-import { kstDate } from '@/lib/auditions';
+import { kstDayKey } from '@/lib/kst';
 import { initMetaSdk } from '@/lib/meta-events';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { beforeTrackingRequest, TRACKING_INTRO_KEY } from '@/lib/tracking-intro';
@@ -53,7 +53,9 @@ import {
   resolveBootstrapStep,
   type BootstrapRecoveryParams,
 } from '@/lib/app-bootstrap';
-import { sweepDeviceFiles } from '@/lib/account-files';
+import { sweepDeviceFiles, trimVoiceFiles } from '@/lib/account-files';
+import { sweepLibraryFiles } from '@/lib/library/library-runner';
+import { sweepRecordingFiles } from '@/lib/reading/recording-runner';
 import { LaunchSplashScreen } from '@/components/launch-splash-screen';
 import { MarketingNoticeHost } from '@/components/marketing-notice-dialog';
 import { ReconsentPopup } from '@/components/reconsent-popup';
@@ -86,6 +88,12 @@ void flushPendingPushTokenDeletions();
 // 앞선 실행이 올리던 도중에 죽어 남긴 임시 파일(줄인 사진·영상)을 지운다. 아직 아무것도 올리지
 // 않는 때라 쓰는 중인 파일을 건드리지 않는다.
 void sweepDeviceFiles();
+// 리딩 목소리 파일이 200MB를 넘으면 오래된 것부터 지운다. 아직 읽는 중이 아니라 트는 파일을 건드리지 않는다.
+void trimVoiceFiles();
+// 보관함의 오래된 기기 사본과 옛 촬영 원본도 지운다(practice.record). 목록을 못 읽으면 지우지 않고 다음에 다시 한다.
+void sweepLibraryFiles().catch(() => undefined);
+// 읽는 도중에 앱이 꺼져 남은 녹음 조각을 지운다. 아직 못 올린 녹음은 둔다.
+void sweepRecordingFiles().catch(() => undefined);
 // 버튼을 연달아 눌러도 같은 화면이 한 번만 열리고, 뒤로 가기는 한 화면만 닫힌다(lib/navigation-guard.ts).
 installNavigationGuard(router);
 // 리딩 기기 목소리 모델은 서버가 주는 fp16 묶음 주소로 받는다(SOMA-747). 못 받으면 원본 fp32.
@@ -130,7 +138,7 @@ function RootNavigator() {
   // SOMA-876 — 나이에 따라 AdMob 요청 설정을 다시 건다. 로그아웃·프로필 미수신은 청소년 기준이다.
   const adBirthDate = user ? (profile.me?.profile?.birth_date ?? null) : null;
   useEffect(() => {
-    void setAdRequestConfig(adRequestConfigFor(adBirthDate, kstDate()));
+    void setAdRequestConfig(adRequestConfigFor(adBirthDate, kstDayKey()));
   }, [adBirthDate]);
   const signupPending = signup !== null;
   const segments = useSegments();
@@ -141,21 +149,17 @@ function RootNavigator() {
   } = useGlobalSearchParams<BootstrapRecoveryParams>();
   const router = useRouter();
   const hasConsentGate = consentEntry.status !== 'allowed';
-  const consentGateRef = useRef({
-    active: hasConsentGate,
-    generation: 0,
-  });
-  if (consentGateRef.current.active !== hasConsentGate) {
-    consentGateRef.current = {
-      active: hasConsentGate,
-      generation: consentGateRef.current.generation + 1,
-    };
+  // 동의 화면이 열리거나 닫히면 이전에 시작한 복구 결과를 새 화면에서 쓰지 않는다.
+  const [gate, setGate] = useState({ active: hasConsentGate, generation: 0 });
+  if (gate.active !== hasConsentGate) {
+    setGate({ active: hasConsentGate, generation: gate.generation + 1 });
   }
-  const consentGate = consentGateRef.current.generation;
-  // 화면을 녹화하는 PostHog 는 현재 판 동의를 마친 동안만 켠다(lib/posthog.ts).
+  const consentGate = gate.generation;
+  // 화면을 녹화하는 PostHog(lib/posthog.ts). 지난번에 통과한 것으로 먼저 연 동안에는 entry 가 비어 있어 켜지 않는다.
+  const consented = consentEntry.status === 'allowed' && !!consentEntry.entry;
   useEffect(() => {
-    syncPostHog(consentEntry.status);
-  }, [consentEntry.status]);
+    syncPostHog(consented);
+  }, [consented]);
   // 재동의 팝업은 결정이 필요하거나 판정을 못 읽었을 때 홈에서 열리고, 통과하거나 로그아웃하면 닫힌다. 다른 화면에서는
   // 홈에 올 때까지 미룬다 — 묻기 시작부터 막기 시작까지는 서버가 요청을 통과시킨다. 그 화면의 요청이 동의 때문에 막히면
   // (consentBlocked) 홈으로 옮기지 않고 그 자리에서 연다(SOMA-1194).
@@ -186,65 +190,25 @@ function RootNavigator() {
     owner: string | null;
     consentGate: number | null;
     pending: PendingAnalysisHandle | null;
-  }>({
-    status: 'loading',
-    owner: null,
-    consentGate: null,
-    pending: null,
-  });
+  }>({ status: 'loading', owner: null, consentGate: null, pending: null });
 
   useEffect(() => {
-    let active = true;
     if (status === 'loading') {
-      setRecovery({
-        status: 'loading',
-        owner: null,
-        consentGate: null,
-        pending: null,
-      });
-      return () => {
-        active = false;
-      };
+      setRecovery({ status: 'loading', owner: null, consentGate: null, pending: null });
+      return;
     }
     if (status === 'signedOut' || !user) {
-      setRecovery({
-        status: 'ready',
-        owner: null,
-        consentGate,
-        pending: null,
-      });
-      return () => {
-        active = false;
-      };
+      setRecovery({ status: 'ready', owner: null, consentGate, pending: null });
+      return;
     }
-    setRecovery({
-      status: 'loading',
-      owner: user.id,
-      consentGate,
-      pending: null,
-    });
-    void pendingAnalysisStore
-      .loadForOwner(user.id)
-      .then((pending) => {
-        if (active) {
-          setRecovery({
-            status: 'ready',
-            owner: user.id,
-            consentGate,
-            pending,
-          });
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setRecovery({
-            status: 'ready',
-            owner: user.id,
-            consentGate,
-            pending: null,
-          });
-        }
-      });
+    // 계정이나 동의가 바뀐 뒤에 끝난 조회는 성공해도 실패해도 버린다.
+    let active = true;
+    const session = { owner: user.id, consentGate };
+    const finish = (pending: PendingAnalysisHandle | null) => {
+      if (active) setRecovery({ ...session, status: 'ready', pending });
+    };
+    setRecovery({ ...session, status: 'loading', pending: null });
+    void pendingAnalysisStore.loadForOwner(user.id).then(finish).catch(() => finish(null));
     return () => {
       active = false;
     };
@@ -325,6 +289,8 @@ function RootNavigator() {
     const inUpdateRequired = first === 'update-required';
     // 점검이 풀리면 로그인·동의·이름 화면처럼 게이트가 다음 화면으로 옮긴다(홈부터 다시).
     const inMaintenance = first === 'maintenance';
+    const entering = inLogin || inConsent || inMaintenance;
+    const leavingGate = entering || inProfileName;
 
     if (bootstrap.stage === 'update-gate') {
       completedBootstrapRef.current = null;
@@ -353,7 +319,7 @@ function RootNavigator() {
     if (bootstrap.stage === 'consent-gate') {
       completedBootstrapRef.current = null;
       // 다른 화면에서 홈으로 옮기지 않는다(재동의 팝업은 홈에 오거나 요청이 막히면 뜬다). 로그인 직후(로그인·가입 화면)일 때만 홈을 깐다.
-      if (bootstrap.route && (inLogin || inConsent || inMaintenance)) router.replace(bootstrap.route as Href);
+      if (bootstrap.route && entering) router.replace(bootstrap.route as Href);
       return;
     }
     if (bootstrap.stage === 'profile-gate') {
@@ -369,7 +335,7 @@ function RootNavigator() {
 
     const completed = completedBootstrapRef.current;
     if (completed?.sessionKey === sessionKey) {
-      if (inLogin || inConsent || inProfileName || inMaintenance) {
+      if (leavingGate) {
         router.replace(completed.route);
       }
       return;
@@ -389,7 +355,7 @@ function RootNavigator() {
         router.replace(bootstrap.route as Href);
         return;
       }
-    } else if (inLogin || inConsent || inProfileName || inMaintenance) {
+    } else if (leavingGate) {
       router.replace(bootstrap.route as Href);
     }
     completedBootstrapRef.current = {
@@ -460,14 +426,10 @@ function RootNavigator() {
     const readyToShow =
       blocked ||
       status === 'signedOut' ||
+      signedInHome ||
       (status === 'signedIn' &&
         Boolean(user) &&
-        (consentScreenReady ||
-          (consentEntry.status === 'allowed' &&
-            (profileScreenReady ||
-              (profileStatus === 'complete' &&
-                recovery.status === 'ready' &&
-                recovery.owner === user?.id)))));
+        (consentScreenReady || (consentEntry.status === 'allowed' && profileScreenReady)));
     // 로그인·동의·프로필 확인과 홈 첫 데이터(최대 HOME_SPLASH_HOLD_MS)가 끝나면 닫는다. 한때 앱 코드가 뜬 지 2초에 무조건
     // 닫았는데(#1296), 홈과 상관없는 호출을 홈 뒤로 미뤄(#1300) 로딩이 끝날 때 닫는 쪽으로 되돌렸다.
     if (readyToShow && !holdSplashForHome) setLaunchDone(true);
@@ -478,8 +440,7 @@ function RootNavigator() {
     user,
     consentEntry.status,
     profileStatus,
-    recovery.status,
-    recovery.owner,
+    signedInHome,
   ]);
 
   if (status === 'loading' && !blocked) return null;
@@ -520,9 +481,12 @@ function RootNavigator() {
           name="(tabs)"
           options={({ route }) => ({ headerShown: false, title: tabBackTitle(getFocusedRouteNameFromRoute(route)) })}
         />
+        {/* 연습 기록 — 머리는 화면이 NavHeader 로 그린다. */}
+        <Stack.Screen name="history" options={{ title: t('history.title'), headerShown: false }} />
+        {/* 예전 리딩·코칭 탭 주소 — 연습 탭으로 넘기기만 해서 머리를 그리지 않는다. */}
+        <Stack.Screen name="reading/index" options={{ headerShown: false }} />
+        <Stack.Screen name="coaching" options={{ headerShown: false }} />
         <Stack.Screen name="upload" options={{ title: t('stack.upload') }} />
-        <Stack.Screen name="talk" options={{ title: t('talk.title') }} />
-        <Stack.Screen name="coach-other" options={{ title: t('coachOther.title') }} />
         <Stack.Screen
           name="record-video"
           // 헤더는 여기 한 곳에서 숨긴다 — 화면이 따로 바꾸면 iOS에서 다시 그릴 때마다 뒤집혀 깜빡였다.
@@ -543,8 +507,8 @@ function RootNavigator() {
         <Stack.Screen name="challenge-play" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
         <Stack.Screen name="challenge-upload" options={{ title: t('challengeUpload.title') }} />
         <Stack.Screen name="saved-videos" options={{ headerShown: false }} />
+        <Stack.Screen name="past-videos" options={{ headerShown: false }} />
         <Stack.Screen name="line-pick" options={{ title: t('linePick.title') }} />
-        <Stack.Screen name="challenge-others" options={{ title: t('challenges.sameLineTitle') }} />
         <Stack.Screen name="line-search" options={{ headerShown: false }} />
         <Stack.Screen name="line-new" options={{ headerShown: false, presentation: 'modal' }} />
         {/* 배우 게시판(SOMA-873) — 머리는 화면이 NavHeader 로 그린다. */}

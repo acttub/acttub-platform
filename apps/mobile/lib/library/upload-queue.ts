@@ -1,16 +1,19 @@
 /**
  * 보관함 업로드 대기 큐(practice.record). 촬영이 끝나면 기기에 먼저 저장하고 여기 넣어 서버로 올린다 — 올릴 자리
  * 받기 · 올리기 · 마무리 세 단계를 지나면 videos 행(보관함 저장)이 생긴다. 큐는 저장소에 남아 앱을 다시 열어도
- * 이어 올리고, 실패(오프라인)는 기기 파일과 같은 요청 id 를 들고 다시 시도한다. 자리가 만료됐으면(422
- * upload_expired) 같은 요청 id 로 처음부터 다시 올린다. 7일 지난 대기 파일은 버리고 알린다. 총량 초과(video_quota)는
- * 실패로 남겨 정리 뒤 다시 올리고, 크기·길이 거절은 다시 보내도 같아 버린다. 큐는 계정별이다(owner).
+ * 이어 올린다.
  *
- * 압축·크기 재기(prepare)·API·파일 삭제는 넣어 받는다 — 네이티브 없이 성립한다.
+ * - 자리 번호가 남아 있으면 마무리부터 부른다. 다 올라간 뒤 답만 못 받았으면 그것으로 끝난다.
+ * - 서버가 그 자리로는 끝낼 수 없다고 하면(파일이 없음, 자리 만료·없음) 새 요청 id 로 처음부터 다시 올린다.
+ * - 어떤 오류도 영상 파일을 지우지 않는다. 실패는 까닭과 함께 남고 화면이 보여 준다.
+ * - 파일을 지우는 것은 둘뿐이다: 사용자가 버렸을 때(remove), 7일 동안 못 올렸을 때(까닭 `expired` 로 남아 화면이 알린다).
+ *
+ * 큐는 계정별이다(owner). 압축·크기 재기(prepare)·API·파일 삭제는 넣어 받는다 — 네이티브 없이 성립한다.
  */
 import { ApiError, NetworkError, RequestAbortError } from '../api-request.ts';
 import type { DeviceStorage } from '../device-storage.ts';
 import { DAY_MS } from '../kst.ts';
-import { dropStale, storedList } from '../stored-queue.ts';
+import { storedList } from '../stored-queue.ts';
 import type { Video, VideoIntentResponse } from './types.ts';
 import { videoErrorCodeOf } from './video-checks.ts';
 
@@ -24,15 +27,18 @@ export type QueuedVideo = {
   id: string;
   owner: string;
   requestId: string;
-  /** 기기 보관 복사본(원본). 올릴 때는 prepare 가 줄인 파일을 만든다. */
+  /** 기기에 둔 영상. 올릴 때는 prepare 가 줄인 파일을 만든다. */
   uri: string;
   contentType: string;
   /** 기기가 잰 길이. 모르면 null — prepare 가 잰다. */
   durationMs: number | null;
   createdAt: number;
+  /** 얼굴 가리기를 골랐다 — 마무리할 때 알려 서버가 원본을 미리 분석에 보내지 않게 한다. */
+  faceMosaic?: boolean;
+  /** 받은 자리. 올리기 전에 적으므로 파일이 다 올라갔다는 뜻은 아니다. */
   intentId: string | null;
-  intentExpiresAt: string | null;
   status: QueuedVideoStatus;
+  /** 못 올린 까닭 — 서버·기기 검사의 코드, 오류 이름, 또는 7일이 지나 파일을 지웠다는 `expired`. */
   lastError: string | null;
 };
 
@@ -40,196 +46,151 @@ export type PreparedUpload = { uri: string; byteSize: number; contentType: strin
 
 export type UploadQueueDependencies = {
   storage: DeviceStorage;
+  newRequestId: () => string;
+  /** 지금 로그인한 계정인가. 영상은 넣은 계정으로만 올린다. */
+  isSignedIn: (owner: string) => boolean;
   /** 올릴 파일을 만든다(압축·크기 검사). 한도를 넘으면 code 가 video_too_large·video_too_long 인 오류를 던진다. */
   prepare: (entry: QueuedVideo) => Promise<PreparedUpload>;
   intent: (entry: QueuedVideo, prepared: PreparedUpload) => Promise<VideoIntentResponse>;
   put: (uploadUrl: string, uri: string, contentType: string) => Promise<'uploaded' | 'cancelled'>;
-  complete: (intentId: string, requestId: string) => Promise<Video>;
-  /** 올리려고 만든 임시 파일을 지운다(선택). */
-  cleanup?: (prepared: PreparedUpload, entry: QueuedVideo) => Promise<void>;
+  complete: (entry: QueuedVideo, intentId: string) => Promise<Video>;
+  /** 올리려고 만든 임시 파일을 지운다. */
+  cleanup: (prepared: PreparedUpload, entry: QueuedVideo) => Promise<void>;
   /** 없는 파일이어도 던지지 않는다. */
   deleteFile: (uri: string) => Promise<void>;
-  now?: () => number;
+  /** 큐에서 빼기 전에 영상 id 를 적는다. 못 적으면 던진다 — 항목이 남아 다음에 다시 마무리한다(같은 영상이다). */
+  onUploaded: (entry: QueuedVideo, video: Video) => Promise<void>;
   onChange?: () => void;
-  onUploaded?: (entry: QueuedVideo, video: Video) => void;
-  onDiscarded?: (entries: QueuedVideo[]) => void;
-  onFailed?: (entry: QueuedVideo, code: string) => void;
+  now?: () => number;
 };
-
-export type FlushResult = { uploaded: number; failed: number; discarded: number };
 
 function isConnection(error: unknown): boolean {
   return error instanceof NetworkError || error instanceof RequestAbortError || (error instanceof ApiError && error.status >= 500);
 }
 
-/** 다시 보내도 같은 답인 거절 — 항목을 버린다. */
-function isPermanent(error: unknown): boolean {
+/** 이 자리로는 끝낼 수 없다 — 새 요청 id 로 처음부터 다시 올려야 한다. */
+function needsNewIntent(error: unknown): boolean {
   const code = videoErrorCodeOf(error);
-  if (code === 'video_too_large' || code === 'video_too_long' || code === 'video_not_ready' || code === 'request_fingerprint_mismatch') return true;
-  return error instanceof ApiError && (error.status === 403 || error.status === 404);
+  if (code === 'video_not_ready' || code === 'upload_expired' || code === 'request_fingerprint_mismatch') return true;
+  return error instanceof ApiError && error.status === 404;
+}
+
+/** 다시 올려 볼 수 있는 실패인가. 너무 크거나 긴 영상은 답이 같고, 7일이 지난 것은 파일이 없다. */
+export function canRetryUpload(lastError: string | null): boolean {
+  return lastError !== 'video_too_large' && lastError !== 'video_too_long' && lastError !== 'expired';
 }
 
 export function createUploadQueue(deps: UploadQueueDependencies) {
   const now = deps.now ?? Date.now;
-  const flushing = new Map<string, Promise<FlushResult>>();
+  const flushing = new Map<string, Promise<void>>();
   /** 도는 중에 다시 불린 계정 — 그 사이 들어온 항목은 돌던 목록에 없으니 끝난 뒤 한 번 더 돈다(SOMA-734). */
   const rerun = new Set<string>();
-  const { read, write } = storedList<QueuedVideo>(deps.storage, LIBRARY_QUEUE_KEY, () => deps.onChange?.());
+  const list = storedList<QueuedVideo>(deps.storage, LIBRARY_QUEUE_KEY, deps.onChange);
 
-  async function patch(id: string, change: Partial<QueuedVideo>): Promise<void> {
-    const list = await read();
-    await write(list.map((e) => (e.id === id ? { ...e, ...change } : e)));
-  }
+  /** 그 계정의 항목(오래된 것부터). 계정을 주지 않으면 모두다. 못 읽으면 던진다 — 빈 목록으로 보면 화면이 영상을 잃은 것으로 안다. */
+  const entries = async (owner?: string) => (await list.change((all) => all)).filter((e) => !owner || e.owner === owner);
+  const patch = (id: string, change: Partial<QueuedVideo>) =>
+    list.change((all) => all.map((e) => (e.id === id ? { ...e, ...change } : e)));
 
-  async function drop(id: string, uri: string | null): Promise<void> {
-    const list = await read();
-    await write(list.filter((e) => e.id !== id));
-    if (uri) await deps.deleteFile(uri).catch(() => undefined);
-  }
-
-  function intentAlive(entry: QueuedVideo): boolean {
-    if (!entry.intentId || !entry.intentExpiresAt) return false;
-    const at = Date.parse(entry.intentExpiresAt);
-    return Number.isNaN(at) ? false : at - 60_000 > now();
-  }
-
-  /** 한 항목을 끝까지. 결과: uploaded · retry(남김) · dropped. */
-  async function uploadOne(entry: QueuedVideo): Promise<'uploaded' | 'retry' | 'dropped'> {
-    let prepared: PreparedUpload;
+  /** 한 항목을 끝까지 올린다. 연결이 끊겼거나 계정이 바뀌었으면 false — 나머지도 다음 flush 로 미룬다. */
+  async function uploadOne(entry: QueuedVideo): Promise<boolean> {
+    let current = entry;
+    let prepared: PreparedUpload | null = null;
+    const update = async (change: Partial<QueuedVideo>) => {
+      current = { ...current, ...change };
+      await patch(entry.id, change);
+    };
+    /** 서버를 부르기 직전마다 본다. 압축하거나 올리는 사이 계정이 바뀌면 다음 사람의 보관함으로 갈 수 있다. */
+    const assertOwner = () => {
+      if (!deps.isSignedIn(entry.owner)) throw new RequestAbortError('cancelled');
+    };
     try {
-      prepared = await deps.prepare(entry);
-    } catch (error) {
-      // 압축 실패로 원본도 올릴 수 없는 경우(SOMA-737): 버리지 않고 실패로 남겨 다시 시도하게 한다.
-      if ((error as { retryable?: boolean } | null)?.retryable === true) {
-        await patch(entry.id, { status: 'failed', lastError: 'compress_failed' });
-        deps.onFailed?.(entry, 'compress_failed');
-        return 'retry';
-      }
-      const code = videoErrorCodeOf(error) ?? 'prepare_failed';
-      if (isPermanent(error) || code === 'prepare_failed') {
-        deps.onFailed?.(entry, code);
-        await drop(entry.id, entry.uri);
-        return 'dropped';
-      }
-      await patch(entry.id, { status: 'failed', lastError: code });
-      return 'retry';
-    }
-    try {
-      let current = entry;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        if (!intentAlive(current)) {
-          const intent = await deps.intent(current, prepared);
-          await patch(current.id, { intentId: intent.intent_id, intentExpiresAt: intent.expires_at, status: 'uploading', lastError: null });
-          current = { ...current, intentId: intent.intent_id, intentExpiresAt: intent.expires_at, status: 'uploading' };
-          const put = await deps.put(intent.upload_url, prepared.uri, prepared.contentType);
-          if (put === 'cancelled') {
-            await patch(current.id, { status: 'queued' });
-            return 'retry';
-          }
-        }
+      await update({ status: 'uploading', lastError: null });
+      for (let restarted = false; ; restarted = true) {
         try {
-          const video = await deps.complete(current.intentId!, current.requestId);
-          await drop(current.id, null);
-          deps.onUploaded?.(current, video);
-          return 'uploaded';
-        } catch (error) {
-          if (videoErrorCodeOf(error) === 'upload_expired' && attempt === 0) {
-            // 마무리 전에 앱이 죽어 자리가 만료됐다 — 같은 요청 id 로 처음부터 다시 올린다.
-            await patch(current.id, { intentId: null, intentExpiresAt: null });
-            current = { ...current, intentId: null, intentExpiresAt: null };
-            continue;
+          let intentId = current.intentId;
+          if (!intentId) {
+            prepared ??= await deps.prepare(current);
+            assertOwner();
+            const intent = await deps.intent(current, prepared);
+            intentId = intent.intent_id;
+            await update({ intentId });
+            assertOwner();
+            if ((await deps.put(intent.upload_url, prepared.uri, prepared.contentType)) === 'cancelled') {
+              await update({ status: 'queued' });
+              return false;
+            }
           }
-          throw error;
+          assertOwner();
+          await deps.onUploaded(current, await deps.complete(current, intentId));
+          await list.change((all) => all.filter((e) => e.id !== entry.id));
+          return true;
+        } catch (error) {
+          if (restarted || !needsNewIntent(error)) throw error;
+          await update({ requestId: deps.newRequestId(), intentId: null });
         }
       }
-      await patch(entry.id, { status: 'queued' });
-      return 'retry';
     } catch (error) {
-      if (isPermanent(error)) {
-        deps.onFailed?.(entry, videoErrorCodeOf(error) ?? 'rejected');
-        await drop(entry.id, entry.uri);
-        return 'dropped';
-      }
-      const code = videoErrorCodeOf(error);
-      if (code === 'video_quota') {
-        // 기존은 보존되고 이 항목만 실패로 남는다 — 보관함을 정리한 뒤 다시 올린다.
-        await patch(entry.id, { status: 'failed', lastError: code });
-        return 'retry';
-      }
-      await patch(entry.id, { status: isConnection(error) ? 'queued' : 'failed', lastError: code ?? (error instanceof Error ? error.name : 'error') });
-      return 'retry';
+      // 계정이 바뀌었으면 남은 것도 올리지 않는다. 그 계정으로 돌아오면 이어 올린다.
+      const stopped = isConnection(error) || !deps.isSignedIn(entry.owner);
+      const lastError = videoErrorCodeOf(error) ?? (error instanceof Error ? error.name : 'error');
+      await update({ status: stopped ? 'queued' : 'failed', lastError });
+      return !stopped;
     } finally {
-      await deps.cleanup?.(prepared, entry).catch(() => undefined);
+      if (prepared) await deps.cleanup(prepared, entry).catch(() => undefined);
     }
   }
 
-  async function runFlush(owner: string): Promise<FlushResult> {
-    const result: FlushResult = { uploaded: 0, failed: 0, discarded: 0 };
-    let list = await read();
-    const { stale, fresh } = await dropStale(list, now() - LIBRARY_QUEUE_TTL_MS, deps.deleteFile, (e) => e.owner === owner);
-    if (stale.length > 0) {
-      list = fresh;
-      await write(list);
-      result.discarded += stale.length;
-      deps.onDiscarded?.(stale);
+  /** 7일 동안 못 올린 영상의 파일을 지우고, 화면이 알릴 수 있게 항목은 남긴다. */
+  async function expireStale(owner: string): Promise<void> {
+    const cutoff = now() - LIBRARY_QUEUE_TTL_MS;
+    let stale: QueuedVideo[] = [];
+    await list.change((all) => {
+      stale = all.filter((e) => e.owner === owner && e.lastError !== 'expired' && e.createdAt < cutoff);
+      return stale.length === 0 ? all : all.map((e) => (stale.includes(e) ? { ...e, status: 'failed', lastError: 'expired' } : e));
+    });
+    await Promise.allSettled(stale.map((e) => deps.deleteFile(e.uri)));
+  }
+
+  async function runFlush(owner: string): Promise<void> {
+    await expireStale(owner);
+    for (const entry of (await entries(owner)).filter((e) => canRetryUpload(e.lastError))) {
+      if (!(await uploadOne(entry))) return;
     }
-    const mine = list.filter((e) => e.owner === owner);
-    for (const entry of mine) {
-      const outcome = await uploadOne(entry);
-      if (outcome === 'uploaded') result.uploaded += 1;
-      else if (outcome === 'dropped') result.failed += 1;
-      else {
-        result.failed += 1;
-        // 연결이 끊겼으면 나머지도 실패할 것이다 — 다음 flush 로 미룬다.
-        const latest = (await read()).find((e) => e.id === entry.id);
-        if (latest?.status === 'queued') {
-          result.failed += mine.length - mine.indexOf(entry) - 1;
-          break;
-        }
-      }
-    }
-    return result;
   }
 
   return {
-    async enqueue(entry: Omit<QueuedVideo, 'intentId' | 'intentExpiresAt' | 'status' | 'lastError'> & Partial<Pick<QueuedVideo, 'status' | 'lastError'>>): Promise<QueuedVideo> {
-      const full: QueuedVideo = { intentId: null, intentExpiresAt: null, status: 'queued', lastError: null, ...entry };
-      const list = await read();
-      await write([...list.filter((e) => e.id !== full.id), full]);
+    async enqueue(entry: Omit<QueuedVideo, 'intentId' | 'status' | 'lastError'>): Promise<QueuedVideo> {
+      const full: QueuedVideo = { ...entry, intentId: null, status: 'queued', lastError: null };
+      await list.change((all) => [...all, full]);
       return full;
     },
-    /** 그 계정의 대기 항목(오래된 것부터). */
-    async pending(owner: string): Promise<QueuedVideo[]> {
-      return (await read()).filter((e) => e.owner === owner);
-    },
+    pending: entries,
+    /** 사용자가 버린 영상 — 파일도 지운다. */
     async remove(id: string): Promise<void> {
-      const list = await read();
-      const target = list.find((e) => e.id === id);
-      await drop(id, target?.uri ?? null);
+      let target: QueuedVideo | undefined;
+      await list.change((all) => {
+        target = all.find((e) => e.id === id);
+        return target ? all.filter((e) => e !== target) : all;
+      });
+      if (target) await deps.deleteFile(target.uri).catch(() => undefined);
     },
     /**
      * 계정별로 한 번에 하나씩만 돈다. 도는 중에 부르면 같은 결과를 기다리되, 돌던 것이 끝나면 한 번 더 돈다 — 돌기
      * 시작할 때 읽은 목록에 없는, 그 사이 들어온 영상이 「올리는 중」에 남지 않게(SOMA-734).
      */
-    flush(owner: string): Promise<FlushResult> {
+    flush(owner: string): Promise<void> {
       const running = flushing.get(owner);
       if (running) {
         rerun.add(owner);
         return running;
       }
       const next = (async () => {
-        const total: FlushResult = { uploaded: 0, failed: 0, discarded: 0 };
         do {
           rerun.delete(owner);
-          const result = await runFlush(owner);
-          total.uploaded += result.uploaded;
-          total.failed += result.failed;
-          total.discarded += result.discarded;
+          await runFlush(owner);
         } while (rerun.has(owner));
-        return total;
-      })().finally(() => {
-        if (flushing.get(owner) === next) flushing.delete(owner);
-      });
+      })().finally(() => flushing.delete(owner));
       flushing.set(owner, next);
       return next;
     },

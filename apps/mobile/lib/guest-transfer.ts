@@ -1,3 +1,5 @@
+import { api } from '@/lib/api';
+import type { Schema } from '@/lib/api/schema';
 import { ApiError, classifyUnprocessable } from './api-request.ts';
 
 /**
@@ -16,7 +18,7 @@ export type MemoryChoice = 'member' | 'guest';
 /** 팝업의 기본은 회원 것이다. 고른 쪽만 남는다. */
 export const DEFAULT_MEMORY_CHOICE: MemoryChoice = 'member';
 
-export type TransferRequestBody = { code: string; memory_choice?: MemoryChoice };
+export type TransferRequestBody = Schema<'GuestTransferRequest'>;
 
 /** 숫자만 남겨 여섯 자리까지 받는다. */
 export function formatTransferCodeInput(text: string): string {
@@ -54,15 +56,13 @@ function outcomeForFailure(error: unknown): TransferOutcome {
   return { kind: 'retry', message: error instanceof Error ? error.message : null };
 }
 
-export function createGuestTransfer(dependencies: {
-  send: (body: TransferRequestBody) => Promise<unknown>;
-}) {
+export function createGuestTransfer() {
   /** 409 를 받아 선택을 기다리는 코드. 팝업을 닫으면 비운다. */
   let awaitingChoice: string | null = null;
 
   async function request(code: string, memoryChoice?: MemoryChoice): Promise<TransferOutcome> {
     try {
-      await dependencies.send(transferRequestBody(code, memoryChoice));
+      await api.transferGuestData(transferRequestBody(code, memoryChoice));
       awaitingChoice = null;
       return { kind: 'transferred' };
     } catch (error) {

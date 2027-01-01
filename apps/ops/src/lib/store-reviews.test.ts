@@ -4,7 +4,7 @@ import { createStoreReviewsReader, parseAppleReview, parsePlayReview } from './s
 const app = { trackId: 6793056855, bundleId: 'com.acttub.app', averageUserRating: 5, userRatingCount: 2 }
 const appleRow = (id = 'one') => ({ id: { label: id }, 'im:rating': { label: '5' }, title: { label: '제목' }, content: { label: '<script>alert(1)</script> 원문' }, author: { name: { label: '작성자' } }, updated: { label: '2026-10-03T12:00:00+09:00' }, 'im:version': { label: '0.1.2' } })
 const playRow = (id = 'one') => ({ id, score: 4, text: '리뷰 원문', userName: '작성자', version: '0.0.3', date: new Date('2026-08-14T07:01:09Z'), replyText: '개발자 답변', replyDate: new Date('2026-09-18T06:57:59Z'), url: 'javascript:alert(1)' })
-const feed = (entries: unknown[] | undefined = undefined, next = '') => ({ feed: {
+const feed = (entries: unknown | undefined = undefined, next = '') => ({ feed: {
   ...(entries === undefined ? {} : { entry: entries }),
   link: [{ attributes: { rel: 'self', href: 'https://itunes.apple.com/kr/rss/customerreviews/page=1/id=6793056855/sortby=mostrecent/json' } }, { attributes: { rel: 'next', href: next } }],
 } })
@@ -18,6 +18,26 @@ function fixture() {
 }
 
 describe('공개 스토어 리뷰', () => {
+  it('단일 Apple 행과 공백을 허용하고 잘못된 Play id는 그쪽만 실패한다', async () => {
+    const f = fixture()
+    const entry = { id: { label: ' one ' }, 'im:rating': { label: ' 5 ' }, content: false }
+    f.fetchMock.mockImplementation(async url => Response.json(url.includes('/lookup?') ? { results: [app] } : feed(entry)))
+    f.playReviews.mockResolvedValue({ data: [playRow(' ')] })
+    const { sources } = await f.read()
+    expect(sources[0].reviews).toMatchObject([{ id: 'one', rating: 5, text: '' }])
+    expect(sources[1].status).toBe('error')
+    expect(() => parseAppleReview({ ...entry, 'im:rating': { label: 5 } })).toThrow()
+  })
+  it('다른 앱의 self 링크를 거절하고 Play의 숫자와 문자열 별점은 읽는다', async () => {
+    const f = fixture()
+    const other = feed()
+    other.feed.link[0].attributes.href = '/id=123/'
+    f.fetchMock.mockImplementation(async url => Response.json(url.includes('/lookup?') ? { results: [app] } : other))
+    f.playReviews.mockResolvedValue({ data: [{ id: 'a', score: 5 }, { id: 'b', score: ' 5 ' }] })
+    const { sources } = await f.read()
+    expect(sources[0].status).toBe('error')
+    expect(sources[1].reviews.map(row => row.rating)).toEqual([5, 5])
+  })
   it('별점 평가 2개와 본문 리뷰 0개를 혼동하지 않는다', async () => {
     const f = fixture(); const result = await f.read()
     expect(result.sources[0]).toMatchObject({ status: 'ok', reviews: [], ratingSummary: { average: 5, ratingCount: 2, reviewCount: null } })
@@ -33,7 +53,7 @@ describe('공개 스토어 리뷰', () => {
   it('날짜·버전·닉네임이 없으면 추정하지 않는다', () => {
     expect(parsePlayReview({ id: 'id', score: 1, date: 'not a date' })).toMatchObject({ createdAt: null, version: null, author: null, reply: null, text: '' })
   })
-  it.each([0, 6, null, '', 'oops', 2.5])('유효하지 않은 별점 %s는 0개로 숨기지 않는다', value => {
+  it.each([0, 6, true, null, '', 'oops', 2.5])('유효하지 않은 별점 %s는 0개로 숨기지 않는다', value => {
     expect(() => parsePlayReview({ id: 'x', score: value })).toThrow()
   })
   it('한 스토어 실패가 다른 스토어 리뷰를 가리지 않는다', async () => {

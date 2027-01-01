@@ -18,6 +18,11 @@ jest.mock('expo-router', () => {
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
 });
+jest.mock('expo-router/react-navigation', () => ({
+  useNavigation: () => ({ setOptions: jest.fn() }),
+  usePreventRemove: jest.fn(),
+  NavigationContext: require('react').createContext(undefined),
+}));
 jest.mock('@/lib/auth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/api', () => ({
@@ -52,8 +57,13 @@ const post = (over: Partial<CommunityPost> = {}): CommunityPost => ({
   like_count: 0,
   comment_count: 0,
   liked_by_me: false,
+  view_count: 0,
+  anonymous: false,
+  images: [],
+  mine: false,
+  updated_at: new Date(Date.now() - 12 * 60_000).toISOString(),
   author_name: '하늘',
-  author: { id: 'u-sky' },
+  author: { id: 'u-sky', nickname: null, alias: null },
   is_mine: false,
   status: 'visible',
   created_at: new Date(Date.now() - 12 * 60_000).toISOString(),
@@ -138,6 +148,7 @@ describe('글쓰기', () => {
     await fireEvent.press(screen.getByRole('button', { name: '올리기' }));
     await waitFor(() =>
       expect(api.createPartnerRecruitment).toHaveBeenCalledWith({
+        request_id: expect.any(String),
         title: '[상대역 구함] 햄릿',
         body: '같이 리딩할 상대역을 구해요.',
         roles: '여자 주인공 상대역',
@@ -194,7 +205,7 @@ describe('게시판 목록', () => {
             next_cursor: null,
           },
     );
-    await render(<CommunityBoard bottomSpace={0} onWrite={jest.fn()} onSeen={jest.fn()} />);
+    await render(<CommunityBoard bottomSpace={0} onWrite={jest.fn()} />);
 
     expect(await screen.findByText('마감한 글')).toBeOnTheScreen();
     expect(screen.getAllByText('모집 중')).toHaveLength(1);
@@ -227,7 +238,7 @@ describe('글 상세', () => {
 
   test('내 모집 글은 확인 뒤 마감하고, 마감하면 상태가 바뀌고 버튼이 사라진다', async () => {
     mockParams = { id: 'p1' };
-    (api.communityPost as jest.Mock).mockResolvedValue(post({ is_mine: true, author: { id: 'me' }, partner_recruitment: open }));
+    (api.communityPost as jest.Mock).mockResolvedValue(post({ is_mine: true, author: { id: 'me', nickname: null, alias: null }, partner_recruitment: open }));
     (api.closePartnerRecruitment as jest.Mock).mockResolvedValue({ ...open, status: 'closed', closed_at: '2026-12-22T00:00:00Z' });
     await render(<CommunityPostScreen />);
 

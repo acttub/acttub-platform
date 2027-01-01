@@ -1,6 +1,7 @@
 package com.acttub.actingapi.coaching.analysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -23,12 +24,12 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.coaching.analysis.app.AnalysisResult;
-import com.acttub.actingapi.coaching.analysis.app.PracticeAnalysisStore;
 import com.acttub.actingapi.integration.observation.ObservationItem;
 import com.acttub.actingapi.integration.observation.ObservationPack;
 import com.acttub.actingapi.integration.observation.SpeechAnalysis;
 import com.acttub.actingapi.integration.observation.SpeechFacts;
+import com.acttub.actingapi.platform.ledger.LeaseOwnershipException;
+import com.acttub.actingapi.support.LockWaits;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.assertj.core.api.SoftAssertions;
@@ -41,7 +42,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 분석 저장소({@code PostgresPracticeAnalysisStore})가 내는 결과·잠금·경합·문장 수를 실제 PostgreSQL 에서 고정한다. 자기 표
+ * 분석 저장소({@code PracticeAnalysisStore})가 내는 결과·잠금·경합·문장 수를 실제 PostgreSQL 에서 고정한다. 자기 표
  * ({@code analyses})만 쓰는 문장(분석 기록 넣기)을 네이티브 SQL 에서 HQL 로 옮길 때 네이티브 구현에서 먼저 통과시킨 이 테스트가
  * 그대로 통과해야 한다(apps/api/CONTRACT.md §5-9). 다른 기능의 표를 읽고 쓰는 문장은 네이티브로 남겨 문장 테스트에서만 본다.
  *
@@ -162,7 +163,7 @@ class AnalysisStoreIT {
             insertRecord(probe, committed.practice, "{\"other\": true}");
             Future<UUID> blocked = pool.submit(() -> store.complete(committed.id, committed.lease,
                     new AnalysisResult(pack(List.of()), false, 9_000), "model-a", now));
-            assertThat(awaitStatementWaitingOn("practices")).startsWith("select");
+            assertThat(LockWaits.await(jdbc, "practices")).startsWith("select");
             probe.commit();
             assertThat(blocked.get(20, TimeUnit.SECONDS)).isNotNull();
         } finally {
@@ -177,13 +178,88 @@ class AnalysisStoreIT {
             insertRecord(probe, rolledBack.practice, "{\"other\": true}");
             Future<UUID> blocked = pool.submit(() -> store.complete(rolledBack.id, rolledBack.lease,
                     new AnalysisResult(pack(List.of()), false, 9_000), "model-a", now));
-            awaitStatementWaitingOn("practices");
+            LockWaits.await(jdbc, "practices");
             probe.rollback();
             UUID id = blocked.get(20, TimeUnit.SECONDS);
             assertThat(jdbc.queryForObject("SELECT id FROM analyses WHERE practice_id=?", UUID.class, rolledBack.practice))
                     .isEqualTo(id);
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("이관이 계정 행을 쥐고 주인을 바꾸는 중이면 complete 는 거기서 기다렸다가 새 주인(회원)의 회차에 결과를 저장한다")
+    void aTransferThatFinishesFirstHandsTheResultToTheMember() throws Exception {
+        Running job = runningJob();
+        UUID member = user("active");
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection probe = probe()) {
+            execute(probe, "SELECT 1 FROM users WHERE id=? FOR UPDATE", job.owner);
+            Future<UUID> blocked = pool.submit(() -> store.complete(job.id, job.lease,
+                    new AnalysisResult(pack(List.of()), false, 9_000), "model-a", now));
+            assertThat(LockWaits.await(jdbc, "users")).contains("for update");
+            execute(probe, "UPDATE videos SET user_id=? WHERE id=?", member, job.video);
+            execute(probe, "UPDATE practices SET user_id=? WHERE id=?", member, job.practice);
+            execute(probe, "UPDATE ai_jobs SET user_id=? WHERE id=?", member, job.id);
+            execute(probe, "UPDATE users SET status='deactivated' WHERE id=?", job.owner);
+            probe.commit();
+            assertThat(blocked.get(20, TimeUnit.SECONDS)).isNotNull();
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(stageAndJob(job)).isEqualTo("conversing succeeded");
+    }
+
+    // ---- 실패 ----
+
+    @Test
+    @DisplayName("fail 과 sweepMaxAttempts 는 작업과 회차를 함께 닫는다. 한쪽을 쓰다 끊기거나 다른 워커의 작업이면 둘 다 그대로다")
+    void failureClosesTheJobAndThePracticeTogether() {
+        Running job = runningJob();
+        breakingBefore("update ai_jobs", () -> store.fail(job.id, job.lease, "timeout", "timeout", now));
+        assertThat(stageAndJob(job)).isEqualTo("analyzing running");
+        assertThatThrownBy(() -> store.fail(job.id, UUID.randomUUID(), "timeout", "timeout", now))
+                .isInstanceOf(LeaseOwnershipException.class);
+        assertThat(stageAndJob(job)).isEqualTo("analyzing running");
+        assertThat(store.fail(job.id, job.lease, "timeout", "timeout", now)).isTrue();
+        assertThat(stageAndJob(job)).isEqualTo("closed failed");
+        assertThat(store.fail(job.id, job.lease, "timeout", "timeout", now)).as("이미 닫힌 작업").isFalse();
+
+        Running exhausted = runningJob();
+        jdbc.update("UPDATE ai_jobs SET status='pending',lease_token=NULL,lease_expires_at=NULL,attempt_count=3 WHERE id=?",
+                exhausted.id);
+        breakingBefore("update practices", () -> store.sweepMaxAttempts(now));
+        assertThat(stageAndJob(exhausted)).isEqualTo("analyzing pending");
+        assertThat(store.sweepMaxAttempts(now)).isEqualTo(1);
+        assertThat(stageAndJob(exhausted)).isEqualTo("closed failed");
+    }
+
+    /** 그 문장을 보내기 직전에 끊는다. */
+    private static void breakingBefore(String statement, Runnable call) {
+        SqlRecorder.BEFORE.set(sql -> {
+            if (label(sql).equals(statement)) {
+                throw new IllegalStateException("cut off");
+            }
+        });
+        try {
+            assertThatThrownBy(call::run).hasStackTraceContaining("cut off");
+        } finally {
+            SqlRecorder.BEFORE.remove();
+        }
+    }
+
+    private String stageAndJob(Running job) {
+        return jdbc.queryForObject("SELECT p.stage || ' ' || j.status FROM ai_jobs j JOIN practices p ON p.id=j.target_id WHERE j.id=?",
+                String.class, job.id);
+    }
+
+    private static void execute(Connection probe, String sql, Object... values) throws SQLException {
+        try (PreparedStatement statement = probe.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) {
+                statement.setObject(i + 1, values[i]);
+            }
+            statement.execute();
         }
     }
 
@@ -206,18 +282,19 @@ class AnalysisStoreIT {
         soft.assertThat(statementsOf(() -> store.complete(pending, lease, new AnalysisResult(pack(List.of()), false, 9_000),
                 "model-a", now)))
                 .containsExactly(
+                        "select ai_jobs", "select users for update of ue1_0", "select ai_jobs",
                         "select ai_jobs for update of p",
                         "select ai_jobs for update of aje1_0",
                         "insert analyses on conflict",
                         "insert video_transcripts on conflict",
                         "update practices",
                         "update videos",
-                        "select ai_jobs",
                         "update ai_jobs");
         soft.assertThat(statementsOf(() -> store.complete(pending, lease, new AnalysisResult(pack(List.of()), false, 9_000),
                 "model-a", now)))
                 .as("작업이 이미 닫혔으면 기록을 넣지 않는다")
-                .containsExactly("select ai_jobs for update of p", "select ai_jobs for update of aje1_0");
+                .containsExactly("select ai_jobs", "select users for update of ue1_0", "select ai_jobs",
+                        "select ai_jobs for update of p", "select ai_jobs for update of aje1_0");
 
         UUID gone = user("active");
         UUID goneVideo = video(gone);
@@ -229,17 +306,17 @@ class AnalysisStoreIT {
         soft.assertThat(statementsOf(() -> store.complete(goneJob, goneLease, new AnalysisResult(pack(List.of()), false, 9_000),
                 "model-a", now)))
                 .as("탈퇴가 먼저면 작업만 닫는다")
-                .containsExactly("select ai_jobs for update of p", "select ai_jobs for update of aje1_0", "select ai_jobs",
-                        "update ai_jobs");
+                .containsExactly("select ai_jobs", "select users for update of ue1_0", "select ai_jobs",
+                        "select ai_jobs for update of p", "select ai_jobs for update of aje1_0", "update ai_jobs");
 
         UUID failing = pendingJob(owner, practice(owner, video(owner)));
         UUID failingLease = UUID.randomUUID();
         store.claimNext(failingLease, LEASE, now);
         soft.assertThat(statementsOf(() -> store.fail(failing, failingLease, "timeout", "timeout", now)))
-                .containsExactly("select ai_jobs", "update ai_jobs", "update practices");
+                .containsExactly("update practices", "update ai_jobs");
         soft.assertThat(statementsOf(() -> store.sweepMaxAttempts(now)))
                 .as("시한 지난 작업 닫기는 잠가 읽고, 닫을 것이 없으면 거기서 끝난다(SOMA-1172)")
-                .containsExactly("select ai_jobs", "update ai_jobs", "select ai_jobs for update of aje1_0");
+                .containsExactly("select ai_jobs for update of aje1_0");
         soft.assertAll();
     }
 
@@ -388,22 +465,5 @@ class AnalysisStoreIT {
             statement.setString(3, record);
             statement.execute();
         }
-    }
-
-    /** 그 표를 쓰는 문장이 잠금을 기다리면 그 문장을 소문자로 낸다. */
-    private String awaitStatementWaitingOn(String table) throws Exception {
-        Instant deadline = Instant.now().plusSeconds(10);
-        while (Instant.now().isBefore(deadline)) {
-            List<String> waiting = jdbc.queryForList("""
-                    SELECT query FROM pg_stat_activity
-                    WHERE datname=current_database() AND wait_event_type='Lock'
-                      AND query ILIKE ?
-                    """, String.class, "%" + table + "%");
-            if (!waiting.isEmpty()) {
-                return waiting.getFirst().strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
-            }
-            Thread.sleep(10);
-        }
-        throw new AssertionError("complete 가 잠금 뒤에서 기다리지 않았다");
     }
 }

@@ -9,20 +9,12 @@
  * 광고 식별자(IDFA·GAID)는 싣지 않는다. 귀속 결과 가운데 광고를 가리키는 이름만 옮긴다.
  *
  * ⚠️ 이 파일은 CI(`node --test tests/*.test.mjs`)에서 타입 스트리핑으로 그대로 import된다. 최상위에
- * react-native·expo·SDK 모듈을 import하지 않는다 — 저장소와 전송은 주입받는다(lib/signup-attribution-runtime.ts).
+ * react-native·expo·SDK 모듈을 import하지 않는다 — 저장소는 추적기를 만들 때 열고 전송은 호출자가 넘긴다(lib/signup-attribution-runtime.ts).
  */
+import type { Schema } from '@/lib/api/schema';
+import { createSignupTracker } from './signup-tracker.ts';
 
-export type SignupAttributionPayload = {
-  source: 'airbridge';
-  platform: 'ios' | 'android';
-  channel: string;
-  campaign?: string;
-  ad_group?: string;
-  ad_creative?: string;
-  content?: string;
-  term?: string;
-  sub_publisher?: string;
-};
+export type SignupAttributionPayload = Schema<'SignupAttributionRequest'>;
 
 export type SignupAttributionState = {
   /** 처음 받은 귀속 결과. 뒤에 다시 와도 바꾸지 않는다. */
@@ -122,11 +114,6 @@ export function shouldSendSignupAttribution(
   );
 }
 
-export type SignupAttributionStorage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-};
-
 /**
  * 어디서 빠지는지 보기 위한 진단 신호(SOMA-643). 광고 이름·계정 번호는 싣지 않는다 — 단계와 참·거짓, 실패 사유만.
  *
@@ -151,34 +138,19 @@ export type SignupAttributionDiagnostic =
  * 다시 보내도 소용없는 거절은 `send` 가 삼키고 끝내면 된다 — 그때도 보낸 것으로 적는다.
  */
 export function createSignupAttributionTracker(deps: {
-  storage: SignupAttributionStorage;
   send: (payload: SignupAttributionPayload) => Promise<void>;
   report?: (diagnostic: SignupAttributionDiagnostic) => void;
   onSendFailed?: () => void;
 }) {
-  let currentUserId: string | null = null;
-  let chain: Promise<void> = Promise.resolve();
-
+  const { serial, load, save, flush, accountResolved, retry } = createSignupTracker(
+    SIGNUP_ATTRIBUTION_STORAGE_KEY, parseSignupAttributionState, sendPending,
+  );
   function report(diagnostic: SignupAttributionDiagnostic): void {
     try {
       deps.report?.(diagnostic);
     } catch {
       // 진단은 흐름을 막지 않는다.
     }
-  }
-
-  function serial(task: () => Promise<void>): Promise<void> {
-    const next = chain.then(task).catch(() => undefined);
-    chain = next;
-    return next;
-  }
-
-  async function load(): Promise<SignupAttributionState> {
-    return parseSignupAttributionState(await deps.storage.getItem(SIGNUP_ATTRIBUTION_STORAGE_KEY));
-  }
-
-  async function save(state: SignupAttributionState): Promise<void> {
-    await deps.storage.setItem(SIGNUP_ATTRIBUTION_STORAGE_KEY, JSON.stringify(state));
   }
 
   async function update(
@@ -190,7 +162,7 @@ export function createSignupAttributionTracker(deps: {
     return after;
   }
 
-  async function flush(state: SignupAttributionState): Promise<void> {
+  async function sendPending(state: SignupAttributionState, currentUserId: string | null): Promise<void> {
     if (!shouldSendSignupAttribution(state, currentUserId) || !state.attribution) return;
     try {
       await deps.send(state.attribution);
@@ -221,23 +193,13 @@ export function createSignupAttributionTracker(deps: {
     /** 이 기기에서 가입(프로필 입력)을 마쳤다. */
     signedUp(userId: string): Promise<void> {
       return serial(async () => {
-        currentUserId = userId;
         const before = await load();
         if (!before.signupUserId) report({ stage: 'signed_up', has_attribution: before.attribution !== null });
         await flush(await update((state) => withSignup(state, userId)));
-      });
+      }, userId);
     },
-    /** 로그인한 계정을 확인했다(로그아웃이면 `null`). */
-    accountResolved(userId: string | null): Promise<void> {
-      return serial(async () => {
-        currentUserId = userId;
-        await flush(await load());
-      });
-    },
-    /** 보내지 못한 것이 있으면 지금 로그인한 계정으로 다시 보낸다. 보낼 것이 없으면 아무것도 안 한다. */
-    retry(): Promise<void> {
-      return serial(async () => flush(await load()));
-    },
+    accountResolved,
+    retry,
   };
 }
 

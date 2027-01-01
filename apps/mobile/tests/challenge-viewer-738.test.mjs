@@ -21,23 +21,13 @@ test('SOMA-738: 댓글 수는 쓰면 늘고 지우면 줄며 0 아래로 가지 
   assert.equal(commentCountAfter(0, 1), 1);
   assert.equal(commentCountAfter(1, -1), 0);
   assert.equal(commentCountAfter(0, -1), 0);
-  assert.match(read('components/challenge-comments-sheet.tsx'), /onCountChange\?\.\(1\)/);
-  assert.match(read('app/challenge-play.tsx'), /onCountChange=/);
 });
 
 test('SOMA-738: 뷰어는 챌린지 id 없이도 열리고, 불러오는 중·실패에도 닫기 버튼이 있다', () => {
   const play = read('app/challenge-play.tsx');
-  assert.match(play, /if \(!id && !entryId\) return;/);
   assert.match(play, /api\.getEntry\(entryId\)/);
   assert.match(play, /\{entries === null && \(/);
   assert.match(play, /\{!!error && \(\s*<StatusScreen[\s\S]*?onBack=/);
   assert.match(play, /challenges\.playFailTitle/);
   assert.match(play, /statusChange/);
-});
-
-test('SOMA-738: 프로필의 챌린지 수는 「이번 달 연습」의 챌린지 칸이다', () => {
-  // 프로필 탭은 「이번 달 연습」의 챌린지 칸으로 바뀌었다(SOMA-748). 이번 달 연습은 「연습 1회」 기준 하나로 세며
-  // 챌린지는 올린 참여작마다 1회다(SOMA-773, tests/practice-counted-773.test.mjs).
-  assert.match(read('app/(tabs)/profile.tsx'), /monthPracticeCounts\(/);
-  assert.match(read('lib/profile-month-stats.ts'), /countedPractices\(input\)/);
 });

@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.bgSoft,
     borderRadius: 16,
   },
-  questionBubble: { padding: space[4] },
+  questionBubble: { paddingTop: space[4], paddingBottom: space[4], paddingHorizontal: space[4] },
   title: { fontSize: 19, fontWeight: '700', lineHeight: 25, color: palette.text },
   questionTitle: type.headline,
   questionSmall: type.body2,

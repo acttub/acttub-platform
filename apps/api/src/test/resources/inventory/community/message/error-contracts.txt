@@ -1,0 +1,14 @@
+# 배우끼리 1:1 메시지(SOMA-1039).
+community.message.MessageService|400|cannot_message_self | 1 | community.message.MessageEndpointIT
+community.message.MessageService|404|post_not_found | 1 | community.message.MessageEndpointIT
+community.message.MessageService|404|user_not_found | 1 | community.message.MessageEndpointIT
+community.message.MessageRepository|400|invalid_cursor | 1 | community.message.MessageEndpointIT
+community.message.MessageRepository|403|account_deactivated | 2 | community.message.MessageEndpointIT
+community.message.MessageRepository|403|message_blocked | 1 | community.message.MessageEndpointIT
+community.message.MessageRepository|403|partner_unavailable | 1 | community.message.MessageEndpointIT
+community.message.MessageRepository|404|conversation_not_found | 1 | community.message.MessageEndpointIT
+community.message.MessageRepository|404|message_not_found | 1 | community.message.MessageEndpointIT
+community.message.MessageRepository|404|user_not_found | 1 | community.message.MessageEndpointIT
+community.message.MessageRepository|422|request_fingerprint_mismatch | 1 | community.message.MessageEndpointIT
+community.message.MessageRepository|429|daily_conversation_limit | 1 | community.message.MessageEndpointIT
+community.message.MessageRepository|429|daily_message_limit | 1 | community.message.MessageEndpointIT

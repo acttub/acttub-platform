@@ -14,8 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.account.profile.app.ProfileService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -58,7 +57,6 @@ class SignupAttributionIT {
     ObjectMapper mapper;
 
     private UUID member;
-    private UUID privacyDocument;
     private String bearer;
 
     @BeforeEach
@@ -69,11 +67,10 @@ class SignupAttributionIT {
                 INSERT INTO consent_documents(id,type,version,title,body,required,published_at)
                 VALUES (?,'terms','v1','약관','본문',true,?)
                 """, UUID.randomUUID(), publishedAt);
-        privacyDocument = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO consent_documents(id,type,version,title,body,required,published_at)
                 VALUES (?,'privacy','v1','개인정보 수집·이용','본문',true,?)
-                """, privacyDocument, publishedAt);
+                """, UUID.randomUUID(), publishedAt);
         member = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", member);
         jdbc.update("INSERT INTO user_identities(id,user_id,provider,provider_uid) VALUES (?,?,'google',?)",
@@ -121,109 +118,21 @@ class SignupAttributionIT {
     }
 
     @Test
-    @DisplayName("웹 게스트는 현재 privacy 동의 뒤 프로필 없이 저장하고, 앱 회원 경로는 계속 member_only다")
-    void webGuestRequiresCurrentPrivacyButNotAProfile() throws Exception {
-        UUID guest = guest(false);
-        String guestBearer = "Bearer " + jwt.issueAccessToken(guest).value();
+    @DisplayName("게스트는 유입 광고를 적을 수 없다")
+    void guestsAreRefused() throws Exception {
+        UUID guest = UUID.randomUUID();
+        jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", guest);
+        jdbc.update("INSERT INTO user_identities(id,user_id,provider,provider_uid) VALUES (?,?,'guest',?)",
+                UUID.randomUUID(), guest, "guest-" + guest);
+        bearer = "Bearer " + jwt.issueAccessToken(guest).value();
 
-        MockHttpServletResponse beforeConsent = recordWeb("""
-                {"channel":"instagram","medium":"paid_social"}
-                """, guestBearer);
-        assertThat(beforeConsent.getStatus()).isEqualTo(403);
-        assertThat(LenientJson.asText(mapper.readTree(beforeConsent.getContentAsString()).path("detail")))
-                .isEqualTo("consent_required");
-
-        grantPrivacy(guest);
-        assertThat(recordWeb("""
-                {"channel":"  instagram  ","medium":"  paid_social  ","campaign":"   ",
-                 "content":"reel_1","term":null}
-                """, guestBearer).getStatus()).isEqualTo(204);
-
-        assertThat(jdbc.queryForMap("""
-                SELECT source,platform,channel,medium,campaign,content,term
-                FROM user_signup_attributions WHERE user_id=?
-                """, guest))
-                .containsEntry("source", "web_utm")
-                .containsEntry("platform", "web")
-                .containsEntry("channel", "instagram")
-                .containsEntry("medium", "paid_social")
-                .containsEntry("campaign", null)
-                .containsEntry("content", "reel_1")
-                .containsEntry("term", null);
-
-        assertThat(mvc.perform(put("/v2/me/signup-attribution")
-                        .header("Authorization", guestBearer)
-                        .header("X-Acttub-Client", "app/0.1.2")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"source":"airbridge","platform":"ios","channel":"unattributed"}
-                                """))
-                .andReturn().getResponse().getStatus()).isEqualTo(403);
-    }
-
-    @Test
-    @DisplayName("privacy 새 판이 발행되면 옛 동의로 웹 유입을 저장할 수 없다")
-    void webAttributionRequiresTheCurrentPrivacyVersion() throws Exception {
-        UUID guest = guest(true);
-        String guestBearer = "Bearer " + jwt.issueAccessToken(guest).value();
-        jdbc.update("""
-                INSERT INTO consent_documents(id,type,version,title,body,required,published_at)
-                VALUES (?,'privacy','v2','개인정보 수집·이용','새 본문',true,?)
-                """, UUID.randomUUID(), OffsetDateTime.of(2026, 10, 2, 0, 0, 0, 0, ZoneOffset.UTC));
-
-        MockHttpServletResponse response = recordWeb("{\"channel\":\"instagram\"}", guestBearer);
+        MockHttpServletResponse response = record("""
+                {"source":"airbridge","platform":"ios","channel":"unattributed"}
+                """);
 
         assertThat(response.getStatus()).isEqualTo(403);
         assertThat(LenientJson.asText(mapper.readTree(response.getContentAsString()).path("detail")))
-                .isEqualTo("consent_required");
-        assertThat(count(guest)).isZero();
-    }
-
-    @Test
-    @DisplayName("웹 UTM은 최초 안전 토큰만 남고 재시도·다른 값은 바꾸지 않는다")
-    void firstSafeWebAttributionWins() throws Exception {
-        UUID guest = guest(true);
-        String guestBearer = "Bearer " + jwt.issueAccessToken(guest).value();
-
-        assertThat(recordWeb("""
-                {"channel":"instagram","medium":"paid_social","campaign":"actor_launch"}
-                """, guestBearer).getStatus()).isEqualTo(204);
-        assertThat(recordWeb("""
-                {"channel":"google","medium":"cpc","campaign":"later"}
-                """, guestBearer).getStatus()).isEqualTo(204);
-
-        assertThat(jdbc.queryForMap("""
-                SELECT source,platform,channel,medium,campaign,recorded_via
-                FROM user_signup_attributions WHERE user_id=?
-                """, guest))
-                .containsEntry("recorded_via", "web")
-                .containsEntry("source", "web_utm")
-                .containsEntry("platform", "web")
-                .containsEntry("channel", "instagram")
-                .containsEntry("medium", "paid_social")
-                .containsEntry("campaign", "actor_launch");
-    }
-
-    @Test
-    @DisplayName("웹 UTM의 공백 필수값·과도 길이·URL·개인식별 모양·모르는 키는 422다")
-    void unsafeWebValuesAreRejected() throws Exception {
-        UUID guest = guest(true);
-        String guestBearer = "Bearer " + jwt.issueAccessToken(guest).value();
-
-        assertThat(recordWeb("{\"channel\":\"   \"}", guestBearer).getStatus()).isEqualTo(422);
-        assertThat(recordWeb("""
-                {"channel":"instagram","campaign":"%s"}
-                """.formatted("a".repeat(65)), guestBearer).getStatus()).isEqualTo(422);
-        assertThat(recordWeb("""
-                {"channel":"https://example.com/path"}
-                """, guestBearer).getStatus()).isEqualTo(422);
-        assertThat(recordWeb("""
-                {"channel":"person@example.com"}
-                """, guestBearer).getStatus()).isEqualTo(422);
-        assertThat(recordWeb("""
-                {"channel":"instagram","source":"web_utm"}
-                """, guestBearer).getStatus()).isEqualTo(422);
-
+                .isEqualTo("member_only");
         assertThat(count(guest)).isZero();
     }
 
@@ -318,32 +227,6 @@ class SignupAttributionIT {
     private static String md5(String value) throws Exception {
         return HexFormat.of().formatHex(
                 MessageDigest.getInstance("MD5").digest(value.getBytes(StandardCharsets.UTF_8)));
-    }
-
-    private UUID guest(boolean privacyGranted) {
-        UUID guest = UUID.randomUUID();
-        jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", guest);
-        jdbc.update("INSERT INTO user_identities(id,user_id,provider,provider_uid) VALUES (?,?,'guest',?)",
-                UUID.randomUUID(), guest, "guest-" + guest);
-        if (privacyGranted) {
-            grantPrivacy(guest);
-        }
-        return guest;
-    }
-
-    private void grantPrivacy(UUID userId) {
-        jdbc.update("""
-                INSERT INTO user_consents(id,user_id,document_id,action,occurred_at)
-                VALUES (?,?,?,'granted',now())
-                """, UUID.randomUUID(), userId, privacyDocument);
-    }
-
-    private MockHttpServletResponse recordWeb(String body, String authorization) throws Exception {
-        return mvc.perform(put("/v2/me/web-attribution")
-                        .header("Authorization", authorization)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andReturn().getResponse();
     }
 
     private MockHttpServletResponse record(String body) throws Exception {

@@ -45,7 +45,7 @@ test('practice.coach: 예시 답 버튼은 입력만 준비한다 — 누르는 
 test('practice.note: 지난 노트는 새 노트 계약을 읽고 확인을 강제하던 옛 카피가 없다', () => {
   const detail = read('app/report-detail.tsx');
 
-  assert.match(detail, /readOptionalPracticeNote\(api\.getPracticeNote/);
+  assert.match(detail, /readOptionalPracticeNote\(screenApi\.getPracticeNote/);
   // 본문 칸은 공용 컴포넌트가 noteSections 로 그린다.
   assert.match(detail, /<NoteSections note=\{note\} \/>/);
   assert.match(read('components/note-sections.tsx'), /noteSections\(note\)/);
@@ -54,13 +54,11 @@ test('practice.note: 지난 노트는 새 노트 계약을 읽고 확인을 강�
 });
 
 test('practice.library: 기록은 묶음을 읽고 숨김은 묶음 전체이며 대본 리딩은 섞지 않는다', () => {
-  const history = read('app/(tabs)/history.tsx');
+  const history = read('app/history.tsx');
 
-  assert.match(history, /api\.listPracticeGroups/);
+  assert.match(history, /screenApi\.listPracticeGroups/);
   assert.match(history, /groupTitle/);
   assert.match(history, /filterGroups/);
-  assert.match(history, /patchPracticeGroup\(group\.root_id, \{ hidden: true \}\)/);
-  assert.match(history, /t\('history\.hideNotice'\)/);
   // 기록은 AI 코치와 한 연습만이다 — 리딩 기록은 대본 탭에서 본다(SOMA-494).
   assert.doesNotMatch(history, /readingHistoryRows|listSessions/);
 });
@@ -76,7 +74,7 @@ test('practice.library: 홈은 한국 시간 연속일과 이번 주 요일 점�
 test('practice.library: 묶음 상세는 회차 흐름과 「대화 이어 가기」·「다음 테이크 찍기」 중 하나를 보여 준다', () => {
   const group = read('app/practice-group.tsx');
 
-  assert.match(group, /api\.getPracticeGroup/);
+  assert.match(group, /screenApi\.getPracticeGroup/);
   assert.match(group, /roundSummary/);
   assert.match(group, /continueActionFor\(group\)/);
   assert.match(group, /continueActionLabel\(/);
@@ -85,14 +83,8 @@ test('practice.library: 묶음 상세는 회차 흐름과 「대화 이어 가�
 });
 
 // 한줄평·이탈 설문은 SOMA-494에서 걷고 앱 평가 요청으로 바꿨다 — 코치 화면은 나갈 때 붙잡지 않는다.
-test('액티는 나갈 때 설문을 띄우지 않고, 일지를 마치면 앱 평가를 묻는다', () => {
+test('액티는 나갈 때 설문을 띄우지 않는다', () => {
   assert.doesNotMatch(read('app/coach.tsx'), /useExitReview|exitReview/);
-  assert.match(read('app/journal.tsx'), /rating\.after\(\{ kind: 'coach', practiceId \}/);
-  assert.match(read('app/reading/play.tsx'), /askRating\(\{ kind: 'reading' \}\)/);
   assert.doesNotMatch(read('app/(tabs)/index.tsx'), /feedbackNudge|useFeedbackSheet/);
   assert.match(read('app/settings.tsx'), /openStoreReviewPage/);
-});
-
-test('practice.feedback: 밀린 접수는 게이트를 지난 뒤 다시 보낸다', () => {
-  assert.match(read('lib/auth.tsx'), /flushPracticeFeedback/);
 });

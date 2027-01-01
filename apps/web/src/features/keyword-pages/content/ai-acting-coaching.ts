@@ -6,14 +6,14 @@ export const AI_ACTING_COACHING: KeywordPageContent = {
   path: "/ai-acting-coaching",
   title: "AI 연기 코칭 — 연기 영상 올리면 질문으로 돌아오는 연기 연습",
   description:
-    "AI 연기 코칭이 무엇인지, 혼자 하는 연기 연습에 어떻게 쓰는지 정리했어요. Acttub은 연기 영상에서 확인한 관찰을 근거로 한 번에 하나씩 질문하고, 답을 모아 연습 노트로 남겨요. iOS·Android·웹 무료.",
+    "AI 연기 코칭이 무엇인지, 혼자 하는 연기 연습에 어떻게 쓰는지 정리했어요. Acttub은 연기 영상에서 확인한 관찰을 근거로 한 번에 하나씩 질문하고, 답을 모아 연습 노트로 남겨요. iPhone과 Android 앱에서 쓸 수 있어요.",
   eyebrow: "AI 연기 코칭",
   h1: "AI 연기 코칭, 영상을 올리면 질문으로 돌아와요",
   lead: [
     "연기 연습에서 제일 어려운 건 연습 자체보다 그다음이에요. 찍어 둔 영상을 다시 봐도 무엇을 봐야 할지 모르겠고, 봐 줄 사람은 다음 수업 때나 만날 수 있어요.",
     "AI 연기 코칭은 그 빈자리를 메우는 도구예요. 이 글에서는 AI 연기 코칭이 어떤 것들을 가리키는지, Acttub은 그중 어떤 방식인지, 입시·오디션·취미 연습에 어떻게 쓰면 좋은지 차례로 정리했어요.",
   ],
-  updatedAt: "2026-09-17",
+  updatedAt: "2026-12-25",
   sections: [
     {
       id: "what-is",
@@ -187,7 +187,7 @@ export const AI_ACTING_COACHING: KeywordPageContent = {
           kind: "ul",
           items: [
             "사람 코치 — 같은 공간에서 몸과 에너지를 직접 보고, 시범을 보이고, 상대역이 되어 줘요. 배우의 오랜 버릇과 성장 방향을 길게 봐 줘요. 대신 시간과 비용이 들고, 만날 수 있는 횟수가 정해져 있어요.",
-            "AI 연기 코칭 — 연습한 그 자리에서, 몇 번이든 쓸 수 있어요. 영상의 특정 순간을 짚어 질문하는 일을 꾸준히 해 줘요. 대신 현장의 공기나 상대 배우와의 호흡까지 읽지는 못해요.",
+            "AI 연기 코칭 — 연습한 그 자리에서 바로 쓸 수 있어요. 영상의 특정 순간을 짚어 질문하는 일을 꾸준히 해 줘요. 대신 현장의 공기나 상대 배우와의 호흡까지 읽지는 못해요.",
           ],
         },
         {
@@ -217,7 +217,7 @@ export const AI_ACTING_COACHING: KeywordPageContent = {
     {
       question: "AI 연기 코칭은 무료인가요?",
       answer:
-        "네. Acttub은 iOS 앱, Android 앱, 웹 모두 무료로 쓸 수 있어요. 웹은 로그인 없이 바로 써 볼 수 있고, 웹에서 한 연습은 코드 하나로 앱 계정에 옮겨 이어 갈 수 있어요.",
+        "무료로 시작할 수 있어요. Acttub 앱은 카드 등록 없이 매일 무료로 연습할 수 있고, 하루 무료 횟수를 넘겨 쓰려면 Pro 구독이 있어요. 무료와 Pro의 차이는 요금 안내에 정리해 두었어요.",
     },
     {
       question: "어떤 영상을 올리면 되나요?",
@@ -237,7 +237,7 @@ export const AI_ACTING_COACHING: KeywordPageContent = {
     {
       question: "사람 연기 코치나 연기 학원을 대신할 수 있나요?",
       answer:
-        "대신하지는 못해요. 같은 공간에서 몸을 보고 시범을 보이는 일은 사람 코치의 몫이에요. AI 연기 코칭은 연습한 그 자리에서 몇 번이든 질문을 받을 수 있다는 점이 다르고, 둘을 함께 쓸 때 가장 좋아요.",
+        "대신하지는 못해요. 같은 공간에서 몸을 보고 시범을 보이는 일은 사람 코치의 몫이에요. AI 연기 코칭은 연습한 그 자리에서 바로 질문을 받을 수 있다는 점이 다르고, 둘을 함께 쓸 때 가장 좋아요.",
     },
     {
       question: "질문에는 어떻게 답하나요?",
@@ -259,6 +259,7 @@ export const AI_ACTING_COACHING: KeywordPageContent = {
     { href: "/acting-coaching", label: "연기 코칭을 받는 다섯 가지 방법" },
     { href: "/blog/reviewing-your-acting-video", label: "내 연기 영상 다시 보는 법" },
     { href: "/blog/monologue-practice", label: "독백 연습 혼자 하는 법" },
+    { href: "/pricing", label: "Acttub 요금 안내" },
     { href: "/app", label: "Acttub 앱 다운로드" },
     { href: "/terms", label: "안전 약속" },
   ],

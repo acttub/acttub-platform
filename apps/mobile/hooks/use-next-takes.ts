@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { journalNext, readOptionalJournal } from '@/lib/practice/journal';
 import { noteNextTake } from '@/lib/practice/note';
+import { useSeenOnce } from '@/hooks/use-seen-once';
 
 /**
  * 노트 회차들의 「다음에 해 볼 것」(다음 테이크 문장)을 불러온다. 목록 응답에는 이 문장이 없어 노트를 따로 읽는다.
@@ -14,8 +15,10 @@ export function useNextTakes(practiceIds: readonly (string | null | undefined)[]
   const [takes, setTakes] = useState<Record<string, string | null>>({});
   const key = [...new Set(practiceIds.filter((id): id is string => !!id))].join('|');
 
+  const seen = useSeenOnce();
+
   useEffect(() => {
-    if (!key) return;
+    if (!seen || !key) return;
     let cancelled = false;
     for (const id of key.split('|')) {
       const journal = readOptionalJournal(api.getPracticeJournal, id).catch(() => null);
@@ -32,7 +35,7 @@ export function useNextTakes(practiceIds: readonly (string | null | undefined)[]
     return () => {
       cancelled = true;
     };
-  }, [key]);
+  }, [seen, key]);
 
   return takes;
 }

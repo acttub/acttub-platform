@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/ui/buttons';
 import { palette } from '@/constants/palette';
-import { radius, space, type } from '@/constants/tokens';
+import { pill, radius, space, type } from '@/constants/tokens';
 import { practiceModeLabel, type PartnerRecruitment } from '@/lib/community';
 import { translate as t } from '@/lib/i18n';
 
@@ -28,9 +28,7 @@ export function PartnerRecruitCard({
   return (
     <View style={styles.card}>
       <View style={styles.head}>
-        <Text style={[styles.badge, open ? styles.badgeOpen : styles.badgeClosed]}>
-          {open ? t('community.recruitOpen') : t('community.recruitClosed')}
-        </Text>
+        <RecruitBadge status={recruitment.status} />
         <Text style={styles.headTitle}>{t('communityPost.recruitTitle')}</Text>
       </View>
       <Row label={t('communityPost.recruitRoles')} value={recruitment.roles} />
@@ -69,11 +67,7 @@ function Row({ label, value }: { label: string; value: string }) {
 /** 목록 행의 모집 상태 알약(모집 중·마감). */
 export function RecruitBadge({ status }: { status: string }) {
   const open = status === 'open';
-  return (
-    <Text style={[styles.badge, open ? styles.badgeOpen : styles.badgeClosed]}>
-      {open ? t('community.recruitOpen') : t('community.recruitClosed')}
-    </Text>
-  );
+  return <Text style={open ? styles.badgeOpen : styles.badgeClosed}>{t(open ? 'community.recruitOpen' : 'community.recruitClosed')}</Text>;
 }
 
 const styles = StyleSheet.create({
@@ -84,14 +78,6 @@ const styles = StyleSheet.create({
   rowLabel: { ...type.body2, color: palette.textSub, width: 84 },
   rowValue: { ...type.body2, color: palette.text, flex: 1 },
   closedLine: { ...type.body2, color: palette.textSub },
-  badge: {
-    ...type.micro,
-    alignSelf: 'flex-start',
-    borderRadius: radius.xs,
-    overflow: 'hidden',
-    paddingHorizontal: space[1.5],
-    paddingVertical: 2,
-  },
-  badgeOpen: { color: palette.blueDeep, backgroundColor: palette.blueSoft },
-  badgeClosed: { color: palette.textSub, backgroundColor: palette.border },
+  badgeOpen: { ...pill, alignSelf: 'flex-start', color: palette.blueDeep, backgroundColor: palette.blueSoft },
+  badgeClosed: { ...pill, alignSelf: 'flex-start', color: palette.textSub, backgroundColor: palette.border },
 });

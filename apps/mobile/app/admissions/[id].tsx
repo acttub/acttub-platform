@@ -1,30 +1,23 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import {
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { boardStyles } from '@/components/announcement-styles';
 import { AdSlot } from '@/components/ad-slot';
-import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
+import { AdmissionsError, AdmissionsScreen } from '@/components/admissions-board';
+import { useLoad } from '@/hooks/use-load';
+import { useRenderSnapshot } from '@/hooks/use-render-snapshot';
 import { SkeletonDetail } from '@/components/ui/skeleton';
 import { StatusScreen } from '@/components/ui/status-screen';
 import { NoticeBand } from '@/components/ui/notice-band';
 import { weightBarColors } from '@/constants/chart-colors';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
-import { api } from '@/lib/api';
+import { screenApi } from '@/lib/screen-api';
 import {
   countdown,
   formatSeconds,
   groupTips,
   isOpen,
-  localDate,
   periodText,
   weightBars,
   DISCIPLINE_LABEL,
@@ -33,9 +26,10 @@ import {
   type AdmissionNotice,
   type AdmissionResource,
   type AdmissionTip,
-  type AdmissionsResponse,
   type AdmissionUniversity,
 } from '@/lib/admissions';
+import { kstDayKey } from '@/lib/kst';
+import { openExternal } from '@/lib/open-external';
 
 /**
  * 대학 한 곳의 입시 정보 전부. 목록에서 카드를 눌러 들어온다.
@@ -46,33 +40,15 @@ import {
 export default function UniversityDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [payload, setPayload] = useState<AdmissionsResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = () => {
-    if (!id) return;
-    setError(null);
-    api
-      .admissionsByUniversity(id)
-      .then(setPayload)
-      .catch(() => setError('입시 정보를 불러오지 못했어요'));
-  };
-  useEffect(load, [id]);
-
-  const university = payload?.universities[0] ?? null;
-  const today = localDate();
+  // 입시는 처음 열거나 직접 재시도할 때만 받는다. 다른 화면의 갱신으로 안내를 바꾸지 않는다.
+  const { data: payload, error, reload } = useLoad(id || null, screenApi.admissionsByUniversity);
+  const university = payload?.universities[0];
+  const today = useRenderSnapshot(kstDayKey);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <NavHeader
-        title={university?.name ?? '연기 입시 정보'}
-        left={<NavIconButton icon="chevron-left" label={'뒤로'} phLabel="admissions_back" onPress={() => router.back()} />}
-      />
-
-      {!payload && !error && (
-        <SkeletonDetail lines={6} />
-      )}
-      {error && <StatusScreen title={error} body={'인터넷 연결을 확인해 주세요.'} primary={{ label: '다시 시도', onPress: load }} />}
+    <AdmissionsScreen title={university?.name}>
+      {!payload && !error && <SkeletonDetail lines={6} />}
+      {!!error && <AdmissionsError retry={reload} />}
       {payload && !university && (
         <StatusScreen kind="empty" title="해당 대학을 찾을 수 없어요" primary={{ label: '목록으로', onPress: () => router.back() }} />
       )}
@@ -106,24 +82,32 @@ export default function UniversityDetailScreen() {
           </Text>
         </ScrollView>
       )}
-    </SafeAreaView>
+    </AdmissionsScreen>
   );
 }
 
 function UniversityHeader({ university }: { university: AdmissionUniversity }) {
   return (
     <View style={styles.uniHead}>
-      <View style={styles.row}>
+      <View style={boardStyles.row}>
         <Text style={styles.uniName}>{university.name}</Text>
         {university.campus && <Text style={styles.tag}>{university.campus}</Text>}
         {university.type === 'college' && <Text style={styles.tag}>전문대</Text>}
       </View>
-      <View style={styles.row}>
+      <View style={boardStyles.row}>
         {university.region && <Text style={styles.region}>{university.region}</Text>}
-        <Pressable onPress={() => void Linking.openURL(university.admission_url)}>
+        <Pressable onPress={() => void openExternal(university.admission_url)}>
           <Text style={styles.link}>입학처 원문 ↗</Text>
         </Pressable>
       </View>
+    </View>
+  );
+}
+
+function Track({ children }: { children: React.ReactNode }) {
+  return (
+    <View style={styles.track}>
+      <Text style={styles.trackText}>{children}</Text>
     </View>
   );
 }
@@ -136,12 +120,8 @@ function NoticeCard({ notice, today }: { notice: AdmissionNotice; today: string 
 
   return (
     <View style={styles.card}>
-      <View style={styles.row}>
-        {notice.track && (
-          <View style={styles.track}>
-            <Text style={styles.trackText}>{notice.track}</Text>
-          </View>
-        )}
+      <View style={boardStyles.row}>
+        {notice.track && <Track>{notice.track}</Track>}
         {notice.discipline && (
           <Text style={styles.tag}>{DISCIPLINE_LABEL[notice.discipline] ?? notice.discipline}</Text>
         )}
@@ -182,27 +162,8 @@ function NoticeCard({ notice, today }: { notice: AdmissionNotice; today: string 
       <Block label="제출서류" value={notice.documents} />
       <Block label="수능 최저" value={notice.csat_minimum} />
 
-      {notice.designated_works.length > 0 && (
-        <View>
-          <Text style={styles.blockLabel}>지정 작품</Text>
-          {notice.designated_works.map((work) => (
-            <Text key={work} style={styles.blockValue}>
-              · {work}
-            </Text>
-          ))}
-        </View>
-      )}
-
-      {notice.essay_questions.length > 0 && (
-        <View>
-          <Text style={styles.blockLabel}>제출 문항</Text>
-          {notice.essay_questions.map((question, index) => (
-            <Text key={question} style={styles.blockValue}>
-              {index + 1}. {question}
-            </Text>
-          ))}
-        </View>
-      )}
+      <Block label="지정 작품" value={notice.designated_works} />
+      <Block label="제출 문항" value={notice.essay_questions} numbered />
 
       {results.length > 0 && (
         <View style={styles.resultBox}>
@@ -222,7 +183,7 @@ function NoticeCard({ notice, today }: { notice: AdmissionNotice; today: string 
       {notice.note && <Text style={styles.dimSmall}>{notice.note}</Text>}
 
       {notice.source_url && (
-        <Pressable onPress={() => void Linking.openURL(notice.source_url as string)}>
+        <Pressable onPress={() => void openExternal(notice.source_url)}>
           <Text style={styles.link}>원문 공고 보기 ↗</Text>
         </Pressable>
       )}
@@ -277,16 +238,12 @@ function Stages({ notice }: { notice: AdmissionNotice }) {
       <Text style={styles.blockLabel}>단계별 전형</Text>
       {stages.map((stage) => (
         <View key={stage.order} style={styles.stage}>
-          <View style={styles.row}>
+          <View style={boardStyles.row}>
             <View style={styles.stageNo}>
               <Text style={styles.stageNoText}>{stage.order}단계</Text>
             </View>
             <Text style={styles.stageName}>{stage.name}</Text>
-            {stage.multiple && (
-              <View style={styles.track}>
-                <Text style={styles.trackText}>{stage.multiple}</Text>
-              </View>
-            )}
+            {stage.multiple && <Track>{stage.multiple}</Track>}
             {typeof stage.weight === 'number' && (
               <Text style={styles.stageWeight}>
                 {stage.weight === 0 ? '성적 미반영' : `반영 ${stage.weight}%`}
@@ -313,7 +270,7 @@ function PracticalItems({ notice }: { notice: AdmissionNotice }) {
       <Text style={styles.blockLabel}>실기 종목</Text>
       {notice.practical_items.map((item, index) => (
         <View key={`${item.category}-${index}`} style={styles.item}>
-          <View style={styles.row}>
+          <View style={boardStyles.row}>
             <Text style={styles.itemName}>{PRACTICAL_LABEL[item.category] ?? item.category}</Text>
             {item.label && <Text style={styles.itemLabel}>{item.label}</Text>}
             {item.required === false && <Text style={styles.tag}>선택</Text>}
@@ -354,11 +311,9 @@ function TipList({ tips }: { tips: AdmissionTip[] }) {
           {group.items.map((tip, index) => (
             <View key={`${group.category}-${index}`} style={styles.tip}>
               <Text style={styles.tipText}>{tip.text}</Text>
-              <View style={styles.row}>
+              <View style={boardStyles.row}>
                 {typeof tip.corroborations === 'number' && tip.corroborations > 1 && (
-                  <View style={styles.track}>
-                    <Text style={styles.trackText}>후기 {tip.corroborations}건</Text>
-                  </View>
+                  <Track>후기 {tip.corroborations}건</Track>
                 )}
                 {/* 배지는 '누가 썼나'다. 올라와 있는 곳은 host로 따로 밝힌다. */}
                 <Text style={styles.tag}>
@@ -366,7 +321,7 @@ function TipList({ tips }: { tips: AdmissionTip[] }) {
                 </Text>
                 {tip.host && <Text style={styles.tipHost}>{tip.host}</Text>}
                 {tip.source_url && (
-                  <Pressable onPress={() => void Linking.openURL(tip.source_url as string)}>
+                  <Pressable onPress={() => void openExternal(tip.source_url)}>
                     <Text style={styles.tipLink}>출처 ↗</Text>
                   </Pressable>
                 )}
@@ -390,10 +345,11 @@ function ResourceList({ resources }: { resources: AdmissionResource[] }) {
       </Text>
       {resources.map((resource) => (
         <Pressable
+          ph-label="admission_resource"
           key={resource.url}
           style={styles.resource}
-          onPress={() => void Linking.openURL(resource.url)}>
-          <View style={styles.row}>
+          onPress={() => void openExternal(resource.url)}>
+          <View style={boardStyles.row}>
             <View
               style={[
                 styles.badge,
@@ -430,41 +386,31 @@ function Field({ label, value }: { label: string; value?: string | null }) {
   );
 }
 
-function Block({ label, value }: { label: string; value?: string | null }) {
-  if (!value) return null;
+function Block({ label, value, numbered }: { label: string; value?: string | string[] | null; numbered?: boolean }) {
+  if (!value?.length) return null;
   return (
     <View>
       <Text style={styles.blockLabel}>{label}</Text>
-      <Text style={styles.blockValue}>{value}</Text>
+      {Array.isArray(value) ? (
+        value.map((line, index) => (
+          <Text key={line} style={styles.blockValue}>
+            {numbered && index + 1}{numbered ? '. ' : '· '}{line}
+          </Text>
+        ))
+      ) : (
+        <Text style={styles.blockValue}>{value}</Text>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space[1.5], flexWrap: 'wrap' },
   list: { paddingHorizontal: space.gutter, paddingTop: space[2], paddingBottom: space[10], gap: space[4] },
   uniHead: { gap: space[2] },
   uniName: { ...type.title1, color: palette.text },
   region: { ...type.captionBold, color: palette.textMeta },
-  tag: {
-    paddingHorizontal: space[2],
-    ...type.micro,
-    height: 20,
-    lineHeight: 20,
-    borderRadius: radius.full,
-    overflow: 'hidden',
-    backgroundColor: palette.bgSoft,
-    color: palette.textSub,
-  },
-  card: {
-    padding: space[5],
-    borderRadius: radius.lg,
-    backgroundColor: palette.bg,
-    borderWidth: 1,
-    borderColor: palette.border,
-    gap: space[3],
-  },
+  tag: { ...boardStyles.tag, paddingHorizontal: space[2] },
+  card: { ...boardStyles.card, padding: space[5], gap: space[3] },
   track: {
     paddingHorizontal: space[2],
     height: 20,
@@ -518,7 +464,7 @@ const styles = StyleSheet.create({
   tipText: { ...type.caption, color: palette.text },
   tipLink: { ...type.body2Bold, color: palette.blueDeep },
   tipHost: { ...type.micro, color: palette.textMeta },
-  resource: { padding: space[4], borderRadius: radius.lg, backgroundColor: palette.bg, borderWidth: 1, borderColor: palette.border, gap: space[2] },
+  resource: { ...boardStyles.card, padding: space[4], gap: space[2] },
   badge: {
     paddingHorizontal: space[1.5],
     height: 20,

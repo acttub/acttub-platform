@@ -151,21 +151,23 @@ class AccountProvidersIT {
     }
 
     @Test
-    @DisplayName("account.login: 구글로 만든 계정과 같은 @naver.com 주소로 네이버 로그인 — 같은 계정이고 신원 행이 하나 더 생긴다")
-    void accountLogin_naverOwnAddressJoinsTheAccountWithTheSameEmail() throws Exception {
-        String userId = signUp("google", "g-1|actor@naver.com|verified");
+    @DisplayName("account.login: 네이버의 이메일은 @naver.com 이어도 검증된 것으로 보지 않는다 — 기존 계정과 겹치면 409, 가입하면 비어 있다")
+    void accountLogin_naverEmailIsNeverTreatedAsVerified() throws Exception {
+        signUp("google", "g-1|actor@naver.com|verified");
 
-        JsonNode joined = login("naver", "n-1|Actor@Naver.com");
+        var conflict = perform("naver", "n-1|Actor@Naver.com");
 
-        assertThat(joined.path("result").stringValue(null)).isEqualTo("signed_in");
-        assertThat(joined.path("user").path("id").stringValue(null)).isEqualTo(userId);
-        assertThat(count("users")).isEqualTo(1);
-        assertThat(jdbc.queryForList("SELECT provider FROM user_identities ORDER BY provider", String.class))
-                .containsExactly("google", "naver");
-        assertThat(secrets.decrypt(jdbc.queryForObject(
-                "SELECT naver_token_encrypted FROM user_identities WHERE provider='naver'", String.class)))
-                .as("붙인 신원에도 연동 해제에 쓸 토큰을 맡아 둔다")
-                .isEqualTo("naver-refresh:n-1|Actor@Naver.com");
+        assertThat(conflict.getStatus()).isEqualTo(409);
+        assertThat(mapper.readTree(conflict.getContentAsString()).path("providers"))
+                .extracting(textNode -> textNode.stringValue(null)).containsExactly("google");
+        assertThat(jdbc.queryForList("SELECT provider FROM user_identities", String.class)).containsExactly("google");
+
+        JsonNode created = signup(login("naver", "n-2|free@naver.com").path("signup_token").stringValue(null));
+        assertThat(created.path("user").path("email").isNull()).isTrue();
+
+        login("naver", "n-2|other@naver.com");
+        assertThat(jdbc.queryForList("SELECT email FROM users WHERE email IS NOT NULL", String.class))
+                .as("다시 로그인해도 채우지 않는다").containsExactly("actor@naver.com");
     }
 
     @Test

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { useScriptSave } from '@/components/reading/use-save';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { DialogCard, DialogModal } from '@/components/ui/dialog';
 import { TextField } from '@/components/ui/text-field';
@@ -20,24 +21,15 @@ export function MonologueNameDialog({
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { busy, error: failed, save } = useScriptSave(() => true);
 
   if (!target) return null;
   const next = name.trim();
 
-  const save = async () => {
-    setBusy(true);
-    setFailed(false);
-    try {
-      await updateScriptMeta(target.scriptId, { characters: [{ id: target.characterId, name: next }] });
-      onClose();
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const submit = () => save(async () => {
+    await updateScriptMeta(target.scriptId, { characters: [{ id: target.characterId, name: next }] });
+    onClose();
+  });
 
   return (
     // 이름을 받으려는 창이라 바깥을 눌러 닫지 않는다. 안드로이드 뒤로 가기로 닫으면 임시 이름 그대로 둔다.
@@ -57,7 +49,7 @@ export function MonologueNameDialog({
             disabled={!next}
             loading={busy}
             loadingLabel={t('loadingText.saving')}
-            onPress={() => void save()}
+            onPress={() => void submit()}
           />
         </View>
       </DialogCard>

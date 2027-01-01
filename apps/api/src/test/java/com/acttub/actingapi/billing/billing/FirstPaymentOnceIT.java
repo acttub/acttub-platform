@@ -3,7 +3,7 @@ package com.acttub.actingapi.billing.billing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.acttub.actingapi.billing.billing.app.SubscriptionService.Result;
+import com.acttub.actingapi.billing.billing.CheckoutService.Result;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -85,6 +85,24 @@ class FirstPaymentOnceIT extends WebBillingInterleaving {
             soft.assertThat(refunds).as("재확인의 %d번째 저장소 호출 앞", k).isEmpty();
         }
         soft.assertAll();
+    }
+
+    @Test
+    @DisplayName("카드 등록 창을 연 뒤 스토어 구독이 시작됐으면 카드를 저장하지도 결제하지도 않고, 스토어 구독 줄을 그대로 둔다")
+    void storeSubscriptionStartedAfterOpeningTheCheckoutIsKept() {
+        String c1 = open("subscribe");
+        Instant end = clock.instant().plus(Duration.ofDays(30));
+        before.put("saveCard", () -> assertThat(realRepository.saveStore(user, new StoreState(BillingRules.PROVIDER_APPLE,
+                "acttub_pro_monthly", "txn-1", BillingRules.Status.ACTIVE, clock.instant(), end, null), clock.instant()))
+                .isEqualTo(BillingRepository.StoreSave.SAVED));
+
+        assertThat(complete(c1)).isEqualTo(Result.FAILED);
+
+        assertThat(toss.calls).isEmpty();
+        assertThat(jdbc.queryForMap("SELECT provider, status, billing_key, store_transaction_id FROM billing_subscriptions"))
+                .containsEntry("provider", "apple").containsEntry("status", "active").containsEntry("billing_key", null)
+                .containsEntry("store_transaction_id", "txn-1");
+        assertThat(service.view(user).pro()).isTrue();
     }
 
     @Test

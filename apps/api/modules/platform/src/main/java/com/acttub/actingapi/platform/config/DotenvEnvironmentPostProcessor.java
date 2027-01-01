@@ -76,7 +76,8 @@ public class DotenvEnvironmentPostProcessor implements EnvironmentPostProcessor,
 
     /**
      * {@code KEY=VALUE} 를 읽는다. 파이썬 {@code python-dotenv} 가 같은 파일을 읽으므로 그쪽이
-     * 받아들이는 형태만 다룬다 — 주석, 빈 줄, {@code export} 접두, 값을 감싼 따옴표.
+     * 받아들이는 형태만 다룬다 — 주석, 빈 줄, {@code export} 접두, 값을 감싼 따옴표. 값이 빈 키는 서버의 환경변수와 같은 규칙으로
+     * 버린다({@link BlankEnvironmentPostProcessor}).
      */
     static Map<String, Object> parse(List<String> lines) {
         Map<String, Object> values = new LinkedHashMap<>();
@@ -97,7 +98,7 @@ public class DotenvEnvironmentPostProcessor implements EnvironmentPostProcessor,
             String value = unquote(line.substring(eq + 1).strip());
             values.put(key, value);
         }
-        return values;
+        return BlankEnvironmentPostProcessor.withoutBlanks(values);
     }
 
     private static String unquote(String value) {

@@ -258,7 +258,18 @@
     "practice days" : {
       "status" : 200,
       "body" : {
-        "days" : [ "2026-08-10", "2026-08-20" ]
+        "days" : [ "2026-08-10", "2026-08-20" ],
+        "counts" : [ {
+          "day" : "2026-08-10",
+          "coaching" : 1,
+          "reading" : 0,
+          "challenge" : 0
+        }, {
+          "day" : "2026-08-20",
+          "coaching" : 1,
+          "reading" : 0,
+          "challenge" : 0
+        } ]
       }
     },
     "memory" : {

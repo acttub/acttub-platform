@@ -5,6 +5,8 @@ import { test } from "node:test";
 
 const appRoot = path.resolve(import.meta.dirname, "..");
 const sourceRoot = path.join(appRoot, "src");
+// 앱과 함께 쓰는 규칙도 웹 화면에 그대로 나온다(종목 이름, 배지 글).
+const sharedRoot = path.join(appRoot, "../../packages/shared/src");
 const generatedSchemaPath = path.join("src", "lib", "api", "v2-schema.d.ts");
 const publicLlmsPath = path.join("public", "llms.txt");
 
@@ -111,6 +113,7 @@ function readSource(relativePath) {
 function collectProductCopyFiles() {
   return [
     ...collectFiles(sourceRoot),
+    ...collectFiles(sharedRoot),
     ...(existsSync(path.join(appRoot, publicLlmsPath)) ? [publicLlmsPath] : []),
   ];
 }

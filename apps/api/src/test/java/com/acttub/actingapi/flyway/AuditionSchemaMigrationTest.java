@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.content.audition.domain.AuditionRules;
+import com.acttub.actingapi.content.audition.AuditionRules;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
@@ -19,7 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 오디션 공고 표(V36, app.audition)의 값 CHECK 가 domain 의 {@link AuditionRules} 목록과 같은 선을 긋는지 본다 —
+ * 오디션 공고 표(V36, app.audition)의 값 CHECK가 {@link AuditionRules}의 목록과 일치하는지 본다 —
  * Java enum 이 없어 {@code ValueCheckCatalogIT} 의 표 밖이기 때문이다.
  */
 class AuditionSchemaMigrationTest {

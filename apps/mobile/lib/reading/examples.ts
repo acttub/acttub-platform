@@ -5,22 +5,7 @@
  */
 import { dialogueCount, localSamples, samplePreview } from './sample.ts';
 
-export type ExamplePreviewLine = { speaker: string | null; text: string };
-
-/** GET /v2/reading/examples 응답. */
-export type ReadingExampleListResponse = {
-  examples: {
-    id: string;
-    title: string;
-    summary: string;
-    dialogue_count: number;
-    characters: string[];
-    preview: ExamplePreviewLine[];
-  }[];
-};
-
-/** POST /v2/reading/examples/{id}/start 응답. 처음 복사면 created=true(201), 이미 복사해 둔 게 있으면 false(200). */
-export type ReadingExampleStart = { script_id: string; created: boolean };
+type ExamplePreviewLine = { speaker: string | null; text: string };
 
 export type ExampleEntry = {
   id: string;
@@ -31,8 +16,7 @@ export type ExampleEntry = {
   preview: ExamplePreviewLine[];
 };
 
-export type ExampleSource = 'server' | 'local';
-export type ExampleList = { source: ExampleSource; examples: ExampleEntry[] };
+export type ExampleList = { source: 'server' | 'local'; examples: ExampleEntry[] };
 
 const PREVIEW_MAX = 5;
 

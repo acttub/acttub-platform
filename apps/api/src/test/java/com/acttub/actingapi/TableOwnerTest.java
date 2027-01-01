@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,25 +15,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import com.acttub.actingapi.support.FeatureInventory;
+import com.acttub.actingapi.support.JavaInventory;
 import com.acttub.actingapi.support.MainSources;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
  * 테이블마다 주인이 하나이고, 주인이 아닌 기능의 SQL·JPQL·Schema Entity 에는 그 테이블이 나오지 않는다
  * (docs/ARCHITECTURE.md 「테이블 주인」).
  *
- * <p>표는 문서에만 있고 이 테스트가 그 문서를 읽는다. 지금 어긋난 곳은 두 목록에 나뉘어 있다(ADR-040).
- *
- * <ul>
- *   <li>쓰기 예외 목록({@code table-owner-write-exceptions.txt}): 주인이 아닌 기능이 그 테이블에 <b>쓰는</b> 곳. 비었고 줄을 더하지
- *       않는다({@link #WRITE_EXCEPTION_CEILING}).</li>
- *   <li>읽기 전용 목록({@code table-owner-read-only.txt}): 주인이 아닌 기능이 그 테이블을 <b>읽기만</b> 하는 곳. 줄을 더하지
- *       않는다. 0 으로 줄일 대상은 아니다.</li>
- * </ul>
- *
- * <p>줄은 (파일, 테이블) 하나다. 그 파일에 그 테이블을 쓰는 문장이 하나라도 있으면 쓰기 예외 목록의 줄이다 — 같은 파일이 그
- * 테이블을 읽기도 해도 그렇다. 쓰는 문장을 주인에게 옮기고 읽는 문장만 남으면 그 줄을 읽기 전용 목록으로 옮긴다. 읽기 전용
- * 목록에 새로 생길 수 있는 줄은 이렇게 내려온 줄뿐이라, 두 목록을 합친 줄 수는 늘지 않는다({@link #EXCEPTION_CEILING}).
+ * <p>주인은 문서에만 둔다. 남의 표에 쓰는 예외는 없다. 읽기만 하는 곳은 기능별 {@code table-owner-read-only.txt}에
+ * (파일, 테이블) 한 쌍을 한 줄로 적는다. 그 기능에서 없앤 예외를 다른 기능이 이어받지 않도록 상한도 나눠 둔다.
  *
  * <p>쓰는 문장: 그 테이블이 {@code INSERT INTO}·{@code UPDATE}·{@code DELETE FROM} 의 대상인 SQL·JPQL. 잠금만 잡는 조회
  * ({@code SELECT … FOR UPDATE})와 {@code INSERT … SELECT}·{@code UPDATE … FROM}·{@code DELETE … USING} 이 읽는 쪽 테이블은
@@ -47,6 +39,7 @@ import org.junit.jupiter.api.Test;
  * 변수로 붙이는 SQL({@code "DELETE FROM " + table})을 위해, DB 를 다루는 파일에서는 통째로 표 이름인 리터럴도 센다 —
  * {@code @Table(name = "users")} 도 여기서 잡힌다.
  */
+@Tag("docs")
 class TableOwnerTest {
 
     /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. */
@@ -54,23 +47,9 @@ class TableOwnerTest {
 
     private static final Path FINGERPRINT = Path.of("src/test/resources/baseline-schema-fingerprint.txt");
 
-    private static final Path WRITE_EXCEPTIONS = Path.of("src/test/resources/table-owner-write-exceptions.txt");
-
-    private static final Path READ_ONLY = Path.of("src/test/resources/table-owner-read-only.txt");
-
-
     private static final Path RESOURCES = Path.of("src/main/resources");
 
-    /**
-     * 두 목록을 합친 줄 수. 줄을 더하면 실패한다. 어긋난 곳을 고쳐 줄을 뺐으면 이 수도 같이 내린다. 쓰기 예외 목록의 줄을 읽기
-     * 전용 목록으로 옮길 때는 그대로다.
-     *
-     * <p>늘려야 할 것 같으면 먼저 주인의 {@code app} 층에 Port 를 두거나 주인을 다시 정한다.
-     */
-    private static final int EXCEPTION_CEILING = 178;
-
-    /** 쓰기 예외 목록의 줄 수. 0 이 됐다. 늘리지 않는다 — 남의 테이블에 쓰는 문장은 주인의 app 층 Port 로 옮긴다. */
-    private static final int WRITE_EXCEPTION_CEILING = 0;
+    private static final String READ_ONLY = "table-owner-read-only.txt";
 
     /** 주인은 {@code <모듈>/<기능>}·{@code platform/<조각>}이거나, 실행 모듈의 최상위 패키지 하나({@code operation})다. */
     private static final Pattern OWNER_ROW = Pattern.compile("^\\| `([a-z]+(?:/[a-z]+)?)` \\| (.+) \\|$");
@@ -91,11 +70,6 @@ class TableOwnerTest {
 
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
-    private static final Pattern TABLE_ANNOTATION = Pattern.compile("@Table\\s*\\(\\s*name\\s*=\\s*\"(\\w+)\"");
-
-    /** 표 이름을 변수로 붙이는 SQL 을 쓸 수 있는 파일. 이런 파일에서만 통째로 표 이름인 리터럴을 센다. */
-    private static final Pattern TOUCHES_DATABASE = Pattern.compile("EntityManager|@Table|@Query");
-
     @Test
     void everyTableHasExactlyOneOwner() throws IOException {
         Map<String, String> owners = owners();
@@ -109,21 +83,8 @@ class TableOwnerTest {
 
     @Test
     void onlyTheOwnerWritesItsTable() throws IOException {
-        Set<String> writes = violations().writes();
-        Set<String> allowed = lines(WRITE_EXCEPTIONS);
-
-        Set<String> added = new TreeSet<>(writes);
-        added.removeAll(allowed);
-        assertThat(added)
-                .as("주인이 아닌 기능이 테이블에 쓴다(줄 모양: <파일> <테이블>). 남의 테이블에 쓰는 문장은 더하지 않는다(ADR-040). "
-                        + "주인의 app 층에 Port 를 두고 주인이 쓰게 한다. 주인은 docs/ARCHITECTURE.md 「테이블 주인」에 있다")
-                .isEmpty();
-
-        Set<String> fixed = new TreeSet<>(allowed);
-        fixed.removeAll(writes);
-        assertThat(fixed)
-                .as("더는 쓰지 않는 줄이다. table-owner-write-exceptions.txt 에서 빼고 WRITE_EXCEPTION_CEILING 을 내린다. "
-                        + "그 파일이 그 테이블을 아직 읽으면 table-owner-read-only.txt 로 옮기고, 아니면 EXCEPTION_CEILING 도 내린다")
+        assertThat(violations().writes())
+                .as("주인이 아닌 기능이 테이블에 쓴다. 주인의 창구를 통해 주인이 쓰게 한다(ADR-040, ARCHITECTURE의 테이블 주인)")
                 .isEmpty();
     }
 
@@ -132,43 +93,30 @@ class TableOwnerTest {
         Violations violations = violations();
         Set<String> reads = new TreeSet<>(violations.all());
         reads.removeAll(violations.writes());
-        Set<String> allowed = lines(READ_ONLY);
-
-        Set<String> added = new TreeSet<>(reads);
-        added.removeAll(allowed);
-        assertThat(added)
-                .as("주인이 아닌 기능이 테이블을 읽는다(줄 모양: <파일> <테이블>). 읽기 전용 목록에 줄을 더하지 않는다 — 주인의 "
-                        + "app 층을 보세요. 쓰기 예외 목록에서 쓰는 문장만 빠진 줄이면 table-owner-read-only.txt 로 옮긴다")
-                .isEmpty();
-
-        Set<String> fixed = new TreeSet<>(allowed);
-        fixed.removeAll(reads);
-        assertThat(fixed)
-                .as("더는 읽기만 하는 줄이 아니다. 고쳤으면 table-owner-read-only.txt 에서 빼고 EXCEPTION_CEILING 을 내린다. "
-                        + "쓰는 문장이 생긴 줄이면 그 쓰기를 주인에게 옮긴다")
-                .isEmpty();
+        Set<String> allowed = new TreeSet<>();
+        Map<String, String> readers = new TreeMap<>();
+        FeatureInventory.read(READ_ONLY).forEach((feature, lines) -> {
+            for (String row : lines.stream().skip(1).toList()) {
+                String file = row.split(" ", 2)[0];
+                assertThat(readers.computeIfAbsent(file, TableOwnerTest::moduleOf))
+                        .as("%s 를 읽는 기능의 목록에 둔다", row).isEqualTo(feature);
+                assertThat(allowed.add(row)).as("%s 에 같은 줄이 두 번 있다. %s", feature, row).isTrue();
+            }
+        });
+        assertThat(reads.stream().filter(row -> !allowed.contains(row)))
+                .as("남의 표를 읽는 곳이 늘었다. 주인의 창구를 쓴다").isEmpty();
+        assertThat(allowed.stream().filter(row -> !reads.contains(row)))
+                .as("더는 읽지 않는 표를 해당 기능의 %s와 상한에서 뺀다", READ_ONLY).isEmpty();
     }
 
     @Test
-    void exceptionListsOnlyShrink() throws IOException {
-        Set<String> writes = lines(WRITE_EXCEPTIONS);
-        Set<String> reads = lines(READ_ONLY);
-        assertThat(writes).as("한 줄은 두 목록 가운데 한 곳에만 있다").doesNotContainAnyElementsOf(reads);
-
-        assertThat(writes.size())
-                .as("쓰기 예외 목록에 줄을 더하지 않는다. 주인의 app 층에 Port 를 두고 주인이 쓰게 한다")
-                .isLessThanOrEqualTo(WRITE_EXCEPTION_CEILING);
-        assertThat(writes.size())
-                .as("쓰기 예외 목록에서 줄을 뺐으면 WRITE_EXCEPTION_CEILING 도 %d 로 내린다", writes.size())
-                .isEqualTo(WRITE_EXCEPTION_CEILING);
-
-        int total = writes.size() + reads.size();
-        assertThat(total)
-                .as("두 목록에 줄을 더하지 않는다. 읽기 전용 목록에는 쓰기 예외 목록에서 내려온 줄만 생긴다")
-                .isLessThanOrEqualTo(EXCEPTION_CEILING);
-        assertThat(total)
-                .as("목록에서 줄을 뺐으면 EXCEPTION_CEILING 도 %d 로 내린다", total)
-                .isEqualTo(EXCEPTION_CEILING);
+    void readOnlyLimitsMatchEachFeature() {
+        FeatureInventory.read(READ_ONLY).forEach((feature, lines) -> {
+            assertThat(lines).as("%s의 읽기 예외를 모두 없앴으면 목록을 지운다", feature).hasSizeGreaterThan(1);
+            assertThat(lines.getFirst())
+                    .as("%s의 읽기 예외는 늘리지 않는다. 줄었으면 첫 줄의 상한도 내린다", feature)
+                    .isEqualTo("상한 " + (lines.size() - 1));
+        });
     }
 
     @Test
@@ -227,6 +175,7 @@ class TableOwnerTest {
     @Test
     void readsJavaStringLiteralsWithoutComments() {
         String code = """
+                class Sample {
                 // "FROM comment_line"
                 /* "FROM comment_block" */
                 String a = "FROM users";
@@ -235,8 +184,11 @@ class TableOwnerTest {
                         \""";
                 char c = '"';
                 String d = "escaped \\" quote";
+                }
                 """;
-        assertThat(literals(code)).containsExactly("FROM users", "        SELECT 1 FROM videos\n        ",
+        assertThat(JavaInventory.sample("class Sample { String sql = \"DELETE FROM \" + \"users\"; }").literals())
+                .containsExactly("DELETE FROM ", "users");
+        assertThat(JavaInventory.sample(code).literals()).containsExactly("FROM users", "        SELECT 1 FROM videos\n        ",
                 "escaped \\\" quote");
     }
 
@@ -251,14 +203,14 @@ class TableOwnerTest {
         assertThat(references.get("operation/ExternalOperationOwnership.java").written())
                 .contains("external_operations", "ai_jobs");
         // FROM a, b
-        assertThat(references.get("coaching/memory/adapter/db/PostgresActorMemoryStore.java").all()).contains("users");
+        assertThat(references.get("coaching/memory/ActorMemoryJpaRepository.java").all()).contains("users");
         // JPQL 의 엔티티 이름과 Schema Entity 의 @Table. Schema Entity 는 쓰는 길을 열므로 쓰기로 센다.
-        assertThat(references.get("account/auth/adapter/db/UserJpaRepository.java").all())
+        assertThat(references.get("account/auth/UserJpaRepository.java").all())
                 .contains("users", "user_identities");
-        assertThat(references.get("account/auth/schema/UserEntity.java").all()).containsExactly("users");
-        assertThat(references.get("account/auth/schema/UserEntity.java").written()).containsExactly("users");
+        assertThat(references.get("account/auth/UserEntity.java").all()).containsExactly("users");
+        assertThat(references.get("account/auth/UserEntity.java").written()).containsExactly("users");
         // JPQL 로 쓰는 문장과 읽기만 하는 파일
-        assertThat(references.get("account/auth/adapter/db/PostgresAccountDeactivation.java").written()).containsExactly("users");
+        assertThat(references.get("account/auth/PostgresAccountDeactivation.java").written()).containsExactly("users");
         assertThat(references.get("resources/admin/ops-core.sql").written()).as("운영 지표는 읽기만 한다").isEmpty();
         // resources 의 SQL 파일
         assertThat(references.get("resources/admin/ops-core.sql").all()).contains("users", "summaries");
@@ -275,31 +227,27 @@ class TableOwnerTest {
     /** 파일 → 그 파일이 건드리는 테이블. 파일은 {@code src/main/java/com/acttub/actingapi} 또는 {@code src/main} 아래 경로다. */
     private static Map<String, Touched> references() throws IOException {
         Set<String> tables = tables();
-        Map<String, String> code = new TreeMap<>();
-        for (Map.Entry<String, Path> file : MainSources.appFiles().entrySet()) {
-            code.put(file.getKey(), Files.readString(file.getValue(), StandardCharsets.UTF_8));
-        }
+        Map<String, JavaInventory> code = new TreeMap<>();
+        MainSources.appFiles().forEach((file, path) -> code.put(file, JavaInventory.of(path)));
         Map<String, String> entities = new TreeMap<>();
-        code.forEach((file, text) -> {
-            Matcher table = TABLE_ANNOTATION.matcher(text);
-            if (text.contains("@Entity") && table.find()) {
-                entities.put(Path.of(file).getFileName().toString().replace(".java", ""), table.group(1));
+        code.forEach((file, source) -> {
+            if (source.entity() && source.table() != null) {
+                entities.put(Path.of(file).getFileName().toString().replace(".java", ""), source.table());
             }
         });
 
         Map<String, Touched> references = new TreeMap<>();
-        code.forEach((file, text) -> {
+        code.forEach((file, source) -> {
             Set<String> found = new TreeSet<>();
             Set<String> written = new TreeSet<>();
-            boolean touchesDatabase = TOUCHES_DATABASE.matcher(text).find();
-            List<String> literals = literals(text);
+            List<String> literals = source.literals();
             // 통째로 표 이름인 리터럴이 어느 문장에 붙는지는 알 수 없다. 쓰는 길이 이 파일에 있으면 쓰기로 센다.
-            boolean namesMayBeWritten = text.contains("@Entity")
+            boolean namesMayBeWritten = source.entity()
                     || literals.stream().anyMatch(literal -> DYNAMIC_WRITE.matcher(literal).find());
             for (String literal : literals) {
                 found.addAll(tablesIn(literal, tables, entities));
                 written.addAll(writtenIn(literal, tables, entities));
-                if (touchesDatabase && tables.contains(literal)) {
+                if (source.database() && tables.contains(literal)) {
                     found.add(literal);
                     if (namesMayBeWritten) {
                         written.add(literal);
@@ -344,7 +292,7 @@ class TableOwnerTest {
     }
 
     /**
-     * {@code content/admin/adapter/db/X.java} → {@code content/admin}, {@code resources/admin/ops-core.sql} → {@code content/admin},
+     * {@code content/admin/X.java} → {@code content/admin}, {@code resources/admin/ops-core.sql} → {@code content/admin},
      * {@code operation/PostgresAiJobLedger.java} → {@code operation}.
      */
     private static String moduleOf(String file) {
@@ -441,47 +389,13 @@ class TableOwnerTest {
         return at;
     }
 
-    /** 주석을 건너뛰고 문자열 리터럴(텍스트 블록 포함)의 내용을 차례로 모은다. 이스케이프는 풀지 않는다. */
-    static List<String> literals(String code) {
-        List<String> literals = new ArrayList<>();
-        int at = 0;
-        while (at < code.length()) {
-            if (code.startsWith("//", at)) {
-                int end = code.indexOf('\n', at);
-                at = end < 0 ? code.length() : end;
-            } else if (code.startsWith("/*", at)) {
-                at = code.indexOf("*/", at + 2) + 2;
-            } else if (code.startsWith("\"\"\"", at)) {
-                int end = at + 3;
-                while (!code.startsWith("\"\"\"", end) || code.charAt(end - 1) == '\\') {
-                    end++;
-                }
-                literals.add(code.substring(code.indexOf('\n', at) + 1, end));
-                at = end + 3;
-            } else if (code.charAt(at) == '"' || code.charAt(at) == '\'') {
-                char quote = code.charAt(at);
-                int end = at + 1;
-                while (code.charAt(end) != quote) {
-                    end += code.charAt(end) == '\\' ? 2 : 1;
-                }
-                if (quote == '"') {
-                    literals.add(code.substring(at + 1, end));
-                }
-                at = end + 1;
-            } else {
-                at++;
-            }
-        }
-        return literals;
-    }
-
     /** docs/ARCHITECTURE.md 「테이블 주인」 표: 테이블 → 주인. 한 테이블이 두 번 나오면 실패한다. */
     private static Map<String, String> owners() throws IOException {
         Map<String, String> owners = new TreeMap<>();
         boolean inSection = false;
         for (String line : Files.readAllLines(ARCHITECTURE, StandardCharsets.UTF_8)) {
             if (line.startsWith("#")) {
-                inSection = line.equals("### 테이블 주인");
+                inSection = line.equals("## 테이블 주인");
                 continue;
             }
             Matcher row = OWNER_ROW.matcher(line);
@@ -507,16 +421,5 @@ class TableOwnerTest {
             }
         }
         return tables;
-    }
-
-    /** 목록 파일의 줄. 빈 줄과 {@code #} 로 시작하는 줄은 건너뛴다. */
-    private static Set<String> lines(Path list) throws IOException {
-        List<String> lines = Files.readAllLines(list, StandardCharsets.UTF_8).stream()
-                .map(String::strip)
-                .filter(line -> !line.isEmpty() && !line.startsWith("#"))
-                .toList();
-        Set<String> unique = new TreeSet<>(lines);
-        assertThat(unique).as("%s 에 같은 줄이 두 번 있다", list.getFileName()).hasSize(lines.size());
-        return unique;
     }
 }

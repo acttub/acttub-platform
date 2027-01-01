@@ -13,78 +13,65 @@ async function tolerate(step: Step): Promise<void> {
   }
 }
 
-export type SignOutDependencies = {
+/** 앞 단계가 실패해도 순서대로 시도하고, 기기 세션을 비울 때 생긴 오류만 호출자에게 돌려준다. */
+async function endSession(steps: Step[], clearLocalSession: Step): Promise<void> {
+  try {
+    for (const step of steps) await tolerate(step);
+  } finally {
+    await clearLocalSession();
+  }
+}
+
+type SessionCleanup = {
+  /** 제공자 SDK의 세션을 정리한다(애플은 없다). */
+  providerLogout: Step;
+  /** 저녁 리마인드 알람을 전부 취소한다. 다시 로그인하면 다시 맞춘다. */
+  cancelReminders: Step;
+  /** 기기의 토큰과 계정 캐시를 지운다. 마지막 로그인 제공자 기억은 로그아웃 때 남긴다. */
+  clearLocalSession: Step;
+};
+
+export type SignOutDependencies = SessionCleanup & {
   /** ① 이 폰의 푸시 토큰을 서버에서 지운다. 실패한 삭제를 적어 두는 것은 push-token-lifecycle 의 몫. */
   deletePushToken: Step;
   /** ② 이 기기의 리프레시 토큰을 폐기한다. */
   serverLogout: Step;
-  /** ③ 제공자 SDK 의 세션을 정리한다(애플은 없다). */
-  providerLogout: Step;
-  /** 저녁 리마인드 알람을 전부 취소한다. 다시 로그인하면 다시 맞춘다. */
-  cancelReminders: Step;
-  /** ④ 기기의 토큰과 계정 캐시를 지운다. 마지막 로그인 제공자 기억은 남긴다. */
-  clearLocalSession: Step;
 };
 
 /**
  * 로그아웃. 순서는 푸시 토큰 삭제 → 리프레시 폐기 → 제공자 세션 정리 → 기기 토큰 삭제다.
  * 앞 단계가 실패해도(네트워크·5xx·401) 뒤 단계는 간다 — 비행기 모드에서도 로그아웃된다.
  */
-export async function signOutBestEffort({
-  deletePushToken,
-  serverLogout,
-  providerLogout,
-  cancelReminders,
-  clearLocalSession,
-}: SignOutDependencies): Promise<void> {
-  try {
-    await tolerate(deletePushToken);
-    await tolerate(serverLogout);
-    await tolerate(providerLogout);
-    await tolerate(cancelReminders);
-  } finally {
-    await clearLocalSession();
-  }
+export function signOutBestEffort(steps: SignOutDependencies): Promise<void> {
+  return endSession(
+    [steps.deletePushToken, steps.serverLogout, steps.providerLogout, steps.cancelReminders],
+    steps.clearLocalSession,
+  );
 }
 
 /**
  * 계정이 서버에서 사라진 뒤 이 기기를 비우는 단계. 탈퇴, 다른 기기에서 한 탈퇴(403
  * account_deactivated), 가입 게이트의 만 14세 미만 닫힘이 같은 한 벌을 쓴다.
  */
-export type ClosedAccountDependencies = {
+export type ClosedAccountDependencies = SessionCleanup & {
   /** 서버가 푸시 토큰을 전부 지웠다. 기기의 기록만 버린다. */
   forgetPushToken: Step;
-  cancelReminders: Step;
   /** 이 기기에 저장된 계정 자료(캐시, 파일, 메모리 상태)를 전부 지운다. */
   wipeLocalData: Step;
   /** 마지막 로그인 제공자 기억은 로그아웃에는 남기지만, 계정이 사라질 때는 지운다. */
   forgetLastProvider: Step;
-  providerLogout: Step;
-  /** 기기의 토큰을 지운다. 서버 로그아웃은 부르지 않는다 — refresh 는 서버가 이미 전부 끊었다. */
-  clearLocalSession: Step;
 };
 
 /**
  * 닫힌 계정의 기기 비우기. 계정은 이미 사라졌으므로 하나가 실패해도 계속 간다 — 여기서 멈추면
  * 지워진 계정으로 로그인된 화면에 남는다. 알람은 예약 id 가 기기 자료와 함께 지워지기 전에 취소한다.
  */
-export async function wipeClosedAccount({
-  forgetPushToken,
-  cancelReminders,
-  wipeLocalData,
-  forgetLastProvider,
-  providerLogout,
-  clearLocalSession,
-}: ClosedAccountDependencies): Promise<void> {
-  try {
-    await tolerate(forgetPushToken);
-    await tolerate(cancelReminders);
-    await tolerate(wipeLocalData);
-    await tolerate(forgetLastProvider);
-    await tolerate(providerLogout);
-  } finally {
-    await clearLocalSession();
-  }
+export function wipeClosedAccount(steps: ClosedAccountDependencies): Promise<void> {
+  // 서버 로그아웃은 부르지 않는다 — refresh 는 서버가 이미 전부 끊었다.
+  return endSession(
+    [steps.forgetPushToken, steps.cancelReminders, steps.wipeLocalData, steps.forgetLastProvider, steps.providerLogout],
+    steps.clearLocalSession,
+  );
 }
 
 export type WithdrawDependencies = ClosedAccountDependencies & {

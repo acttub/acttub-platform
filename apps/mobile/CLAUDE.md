@@ -7,8 +7,8 @@
    「의도된 차이」는 하나로 맞추지 않습니다. Pen MCP를 쓸 수 없으면 [DESIGN.md](DESIGN.md)를 읽습니다.
 3. 그 밖의 작업 갈래에 맞는 정본을 읽습니다.
    - **네이티브 설정·플러그인** → `app.json`, `app.config.js`, `plugins/*`(`ios/`·`android/`는 prebuild 산출물)
-   - **EAS 빌드·제출·Firebase 파일** → `eas.json`, `.easignore`, `app.config.js`. 빌드에 들어가는 파일은 `.gitignore`가
-     아니라 `.easignore`와 평가된 `app.config.js`가 정합니다.
+   - **EAS 빌드·제출·Firebase 파일** → `eas.json`, `app.config.js`. 빌드에 올라가는 파일은 `.gitignore`가 정하고,
+     Firebase 설정 파일은 거기서 빠지므로 EAS 환경 변수로 넣습니다.
    - **연습 화면 대응** → [PRACTICE-FLOW.md](docs/PRACTICE-FLOW.md)의 화면 표
 
 ## 개발·검증
@@ -18,6 +18,8 @@
 - 타입 검사는 `npm run typecheck`로 합니다. typedRoutes 타입(`.expo/types`)을 현재 라우트로 다시 만든 뒤
   `tsc`를 돌리며 CI `mobile` 잡도 같은 명령을 씁니다. `tsc`만 돌리면 `.expo/types`가 없을 때 라우트 검사가
   오류 없이 꺼지고, 오래된 `.expo/` 산출물은 실재 라우트를 오류로 냅니다.
+- 입시·오디션·동의 문서 해석·한국 날짜 규칙은 웹과 함께 쓰는 `packages/shared`에 있고, `lib/`의 같은 이름 파일이 다시
+  내보냅니다. 앱 폴더 밖이라 `metro.config.js`의 `watchFolders`로 읽습니다.
 - PostHog(화면 녹화·탭 기록)는 development build에서 꺼져 있으므로 preview-prod 빌드로 확인합니다.
 
 ## 네이티브·EAS
@@ -31,7 +33,7 @@
   재시도는 공용 요청 계층에 둡니다.
 - 자격증명은 `expo-secure-store`에, 그 밖에 기기에 남길 값은 AsyncStorage에 둡니다.
 - API 요청·응답 타입은 `apps/api/spec/openapi.json`에서 만든 `lib/api/v2-schema.d.ts`에서 가져오고 새로 손으로 쓰지 않습니다.
-  이 파일은 `npm run generate:v2-schema`로만 갱신합니다.
+  이 파일은 커밋하지 않고 `npm run typecheck`가 앞에서 만듭니다. 편집기에서만 필요하면 `npm run generate:v2-schema`를 돌립니다.
 
 ## 완료 기준
 

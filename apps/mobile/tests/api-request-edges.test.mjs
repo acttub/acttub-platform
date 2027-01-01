@@ -340,6 +340,12 @@ test('friendlyError: 연습 노트 계약을 모르는 옛 앱은 업데이트 �
   assert.equal(friendlyError(418, { message: 'teapot' }), '요청을 처리하지 못했어요. (오류 418)');
 });
 
+test('friendlyError: 파일 확인이 밀린 503 은 무엇이 밀렸는지, 나머지 503 은 서버가 불안정하다고 말한다', () => {
+  assert.equal(friendlyError(503, { detail: 'photo_check_busy' }), '사진 확인이 밀려 있어요. 잠시 뒤 다시 올려 주세요.');
+  assert.equal(friendlyError(503, { detail: 'video_check_busy' }), '영상 확인이 밀려 있어요. 올린 영상은 그대로니 잠시 뒤 다시 시도해 주세요.');
+  assert.equal(friendlyError(503, { detail: 'unavailable' }), '서버가 잠시 불안정해요. 잠시 후 다시 시도해 주세요.');
+});
+
 test('갱신 응답이 오기 전에 다른 갱신이 refresh 토큰을 이미 돌렸으면 저장하지 않고 새 토큰으로 재시도한다', async () => {
   const auth = session();
   const { client, calls } = makeClient({

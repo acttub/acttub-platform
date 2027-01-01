@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adsOffFor, resetAdsOffForTest, subscribeAdsOff, turnOffAdsFor } from '../lib/ads-off.ts';
+import { adsOffFor, subscribeAdsOff, turnOffAdsFor } from '../lib/ads-off.ts';
 
 test('Pro 가 된 계정을 한 번만 알리고, 빈 계정은 무시한다', () => {
-  resetAdsOffForTest();
   let calls = 0;
   const off = subscribeAdsOff(() => (calls += 1));
   turnOffAdsFor(null);

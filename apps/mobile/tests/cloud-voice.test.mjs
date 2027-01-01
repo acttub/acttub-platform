@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  shouldSkipCloudVoiceForLine,
   shouldStopCloudVoiceForSession,
   shouldUseCloudVoice,
 } from '../lib/reading/cloud-voice.ts';
@@ -17,10 +18,20 @@ test('고품질 목소리는 설정·가용성·동의·일일 잔여량이 모�
   assert.equal(shouldUseCloudVoice({ enabled: true, status: { ...status, daily_used: 300 } }), false);
 });
 
-test('429와 503은 남은 회차 클라우드 요청을 막고 다른 실패는 해당 줄만 폴백한다', () => {
-  assert.equal(shouldStopCloudVoiceForSession({ status: 429 }), true);
-  assert.equal(shouldStopCloudVoiceForSession({ status: 503 }), true);
-  assert.equal(shouldStopCloudVoiceForSession({ status: 500 }), false);
+test('한도(429)와 쓸 수 없는 회차(503)만 남은 줄까지 막고, 엔진이 못 만든 줄과 거절한 줄은 그 줄만 다시 묻지 않는다', () => {
+  const cases = [
+    [{ status: 429, code: 'cloud_voice_daily_limit' }, { stop: true, skip: false }],
+    [{ status: 503, code: 'cloud_voice_unavailable' }, { stop: true, skip: false }],
+    [{ status: 503, code: 'cloud_voice_temporarily_unavailable' }, { stop: false, skip: true }],
+    [{ status: 400, code: 'invalid_voice_request' }, { stop: false, skip: true }],
+    // 배포 중 앞단이 내는 503처럼 코드가 없는 실패와 네트워크 실패는 다음에 다시 묻는다.
+    [{ status: 503 }, { stop: false, skip: false }],
+    [{ status: 500 }, { stop: false, skip: false }],
+    [new Error('offline'), { stop: false, skip: false }],
+  ];
+  for (const [error, want] of cases) {
+    assert.deepEqual({ stop: shouldStopCloudVoiceForSession(error), skip: shouldSkipCloudVoiceForLine(error) }, want, JSON.stringify(error));
+  }
 });
 
 test('클라우드와 기기 음성 캐시 키는 같은 대사여도 섞이지 않는다', () => {

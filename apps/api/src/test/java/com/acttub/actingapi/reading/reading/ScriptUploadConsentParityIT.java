@@ -7,8 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.consent.app.ReadingConsents;
-import com.acttub.actingapi.reading.reading.app.ScriptUploadRepository;
+import com.acttub.actingapi.account.consent.ReadingConsents;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,7 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * 대본 리딩의 AI 처리 동의는 두 곳에서 읽는다: consent 의 {@link ReadingConsents}(나누기 접수, 고품질 목소리)와, 대본 올리기가 자기
- * 문장 안에서 행마다 읽는 식(실패 원본을 보관하는가, {@code PostgresScriptUploadRepository#recordFailure}). 두 곳이 같은 규칙으로
+ * 문장 안에서 행마다 읽는 식(실패 원본을 보관하는가, {@code ScriptUploadJpaRepository#recordFailure}). 두 곳이 같은 규칙으로
  * 답하는지와 Port 가 보내는 문장 수를 실제 PostgreSQL 에서 본다. 화면 쪽 결과는 {@code ReadingImportIT}·{@code CloudVoiceIT} 가 본다.
  */
 class ScriptUploadConsentParityIT extends ReadingRepositoryFixture {
@@ -25,7 +24,7 @@ class ScriptUploadConsentParityIT extends ReadingRepositoryFixture {
     ReadingConsents consents;
 
     @Autowired
-    ScriptUploadRepository uploads;
+    ScriptUploads uploads;
 
     @BeforeEach
     void noDocuments() {

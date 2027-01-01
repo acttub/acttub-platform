@@ -1,0 +1,6 @@
+billing/billing/BillingAdminReader.java 2 남김: 운영 화면의 구독자·Pro 부여 목록이 다른 기능의 표(auth 의 users, profile 의 user_profiles)를 조인해 읽는다. 그 기능들에 이 조회를 내주는 Port 가 없고, 남의 엔티티를 쓰면 §5-1 주인 규칙을 어긴다
+billing/billing/BillingPaymentJpaRepository.java 2 남김: 재확인과 환불 알림 대상 결제를 FOR UPDATE SKIP LOCKED로 집고 같은 문장에서 갱신해 RETURNING으로 받는다
+billing/billing/BillingProGrantJpaRepository.java 1 남김: Pro 한 달 넣기(grantMonth)는 같은 사람의 남은 기간 끝(max(ends_at))을 같은 문장에서 읽어 시작을 정하는 INSERT … SELECT 이고 끝은 interval '1 month' 로 더한다. 먼저 읽고 넣으면 문장이 하나 늘고 읽기와 넣기가 다른 스냅숏이 된다
+billing/billing/BillingSubscriptionJpaRepository.java 1 남김: 갱신할 구독을 SKIP LOCKED로 집으며 고친다. HQL은 하위 조회 안에서 잠그지 못한다
+billing/billing/BillingSubscriptionJpaRepository.java 1 남김: 활성 회원만 스토어 구독을 넣는다. users를 읽는 INSERT … SELECT … ON CONFLICT DO UPDATE를 HQL이 풀지 못한다
+billing/billing/BillingSubscriptionJpaRepository.java 2 남김: 메일 수신자 이름과 주소를 다른 기능의 users·user_profiles에서 읽는다

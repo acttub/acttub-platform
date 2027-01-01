@@ -16,12 +16,14 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,14 +37,15 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.support.OpenApiSnapshot;
 import com.acttub.actingapi.support.SqlRecorder;
 
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
     "ADMIN_OPS_TOKEN=admin-secret",
     "ADMIN_OPS_EXCLUDE_EMAILS=team@acttub.com",
-    // 저장소의 진짜 자문위원 목록 대신 advisor@example.com 하나만 든 시험 목록을 쓴다.
-    "ADMIN_ADVISORS_RESOURCE=/admin/test-advisors.txt",
+    // advisor@example.com 이 든 시험 목록을 쓴다.
+    "acttub.advisors.folder=/admin/advisor-files",
     SqlRecorder.PROPERTY
 })
 @AutoConfigureMockMvc
@@ -276,6 +279,33 @@ class AdminEndpointIT {
     }
 
     @Test
+    void purgedVideosHaveNoPlaybackUrlInAnyConversation() throws Exception {
+        assertThat(authorized("/v2/admin/sessions", 200).path("sessions").valueStream()
+                .filter(session -> !session.path("video_url").isNull())).isNotEmpty();
+
+        jdbc.update("UPDATE videos SET purged_at=?", NOW);
+
+        assertThat(authorized("/v2/admin/sessions", 200).path("sessions")).isNotEmpty()
+                .allSatisfy(session -> assertThat(session.path("video_url").isNull()).isTrue());
+    }
+
+    /** 세션 화면이 자문위원 이름표를 붙일 때 쓰는 표. 대화가 없는 자문위원도 있고, 가명과 목록의 해시 말고는 싣지 않는다. */
+    @Test
+    void advisorActorsMapPseudonymsToAdvisorHashesOnly() throws Exception {
+        insertUser(ADVISOR_USER, "Advisor@Example.com", NOW.minusHours(3));
+        String actor = md5(ADVISOR_USER.toString()).substring(0, 8);
+        var result = mvc.perform(get("/v2/admin/advisor-actors")
+                .header("Authorization", "Bearer admin-secret")).andReturn().getResponse();
+        assertThat(result.getStatus()).isEqualTo(200);
+        assertThat(result.getHeader("Cache-Control")).isEqualTo("private, no-store");
+        assertThat(mapper.readTree(result.getContentAsString())).isEqualTo(mapper.readTree("""
+                {"actors":[{"actor":"%s",
+                            "advisor_hash":"11d6d7223550b8edd504d86e14a4db458c8356ba1a5fceab66f5d2e387470d71"}]}
+                """.formatted(actor)));
+        assertThat(mvc.perform(get("/v2/admin/advisor-actors")).andReturn().getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
     void idsPickOlderSessionsOutsideTheRecentWindowAndKeepTheTeamExcluded() throws Exception {
         UUID oldest = insertCoach(insertPractice(REAL_USER, "old.mp4", "pending", NOW.minusDays(30)), NOW.minusDays(30));
         for (int index = 0; index < 3; index++) {
@@ -292,6 +322,9 @@ class AdminEndpointIT {
         picked.path("sessions").forEach(session -> pickedIds.add(session.path("coach_session_id").stringValue(null)));
         assertThat(pickedIds).containsExactlyInAnyOrder(oldest.toString(), realFinalCoach.toString());
         assertThat(picked.toString()).doesNotContain("Team@Acttub.com", TEAM_USER.toString());
+
+        JsonNode withoutActor = authorized("/v2/admin/sessions?exclude_actors=" + md5(REAL_USER.toString()).substring(0, 8), 200);
+        assertThat(withoutActor.path("sessions")).as("가명으로 뺀 배우의 세션은 나오지 않는다").isEmpty();
 
         JsonNode invalid = authorized("/v2/admin/sessions?ids=nope", 422);
         assertThat(invalid.at("/detail/0/type").stringValue(null)).isEqualTo("uuid_parsing");
@@ -1582,7 +1615,7 @@ class AdminEndpointIT {
                     id,challenge_id,user_id,video_id,visibility,status,request_id,request_fingerprint,created_at
                 ) VALUES (?, ?, ?, ?, 'private', 'visible', ?, ?, ?)
                 """, deletedEntry, challenge, uploaderId, deletedChallengeVideo, UUID.randomUUID(), "h".repeat(64), NOW.minusMinutes(14));
-        // 앱 코드와 같은 소프트 삭제 모양(PostgresEntryRepository#delete): video_id 를 NULL 로 되돌린다.
+        // 앱 코드와 같은 소프트 삭제 모양(EntryRepository#delete): video_id 를 NULL 로 되돌린다.
         jdbc.update("UPDATE challenge_entries SET status='deleted',caption=NULL,video_id=NULL,deleted_at=? WHERE id=?",
                 NOW.minusMinutes(13), deletedEntry);
 
@@ -2121,59 +2154,44 @@ class AdminEndpointIT {
     }
 
     /**
-     * 관리자 경로는 <b>커밋된 스펙에 없다</b> — 조건부 빈이라 토큰 없이 뜨는 기본 컨텍스트의
-     * springdoc 출력에 나오지 않고, 그래서 {@code OpenApiSnapshotIT} 도 여기를 못 본다.
-     * 관리자를 켠 이 컨텍스트가 스펙에 <b>정확히 무엇을 더하는지</b>는 여기서만 센다.
+     * 관리자 경로는 공개 문서({@code spec/openapi.json})에 없다 — 조건부 빈이라 토큰 없이 뜨는 {@code OpenApiSnapshotIT} 는
+     * 보지 못한다. 토큰을 켠 서버가 더하는 경로는 모두 {@code /v2/admin} 이고, 그 모양은 내부 문서에 고정한다.
      */
     @Test
-    void adminProfileAddsExactlyItsConditionalInventoryAndKeepsIntegerLimitSchema()
-            throws Exception {
+    void adminPathsMatchTheInternalDocument() throws Exception {
         JsonNode actual = json(mvc.perform(get("/v3/api-docs")), 200);
-        JsonNode committed = mapper.readTree(Path.of("spec/openapi.json").toFile());
-        Set<String> added = new HashSet<>();
-        actual.path("paths").propertyNames().iterator().forEachRemaining(path -> {
-            if (!committed.path("paths").has(path)) {
-                added.add(path);
+        JsonNode published = mapper.readTree(Path.of("spec/openapi.json").toFile()).path("paths");
+        ObjectNode paths = mapper.createObjectNode();
+        actual.path("paths").properties().forEach(entry -> {
+            if (!published.has(entry.getKey())) {
+                assertThat(entry.getKey()).startsWith("/v2/admin/");
+                paths.set(entry.getKey(), entry.getValue());
             }
         });
-        assertThat(added).containsExactlyInAnyOrder("/v2/admin/sessions", "/v2/admin/advisor-sessions",
-                "/v2/admin/actor-names",
-                "/v2/admin/ops-core",
-                "/v2/admin/feedback",
-                "/v2/admin/challenges", "/v2/admin/challenges/{id}/moderation",
-                "/v2/admin/reports", "/v2/admin/reports/{id}",
-                "/v2/admin/challenge-videos", "/v2/admin/challenge-videos/{id}/playback",
-                "/v2/admin/challenge-comments",
-                "/v2/admin/upload-only-videos/{id}/playback",
-                "/v2/admin/reading-sessions", "/v2/admin/reading-sessions/{id}",
-                "/v2/admin/reading-recordings/{id}/playback",
-                // 앱 공지 포스터(app.poster)의 운영 경로도 같은 토큰 조건을 진다.
-                "/v2/admin/posters", "/v2/admin/posters/{id}", "/v2/admin/poster-images",
-                // 앱 광고(app.ads)의 운영 경로도 같은 토큰 조건을 진다.
-                "/v2/admin/ads", "/v2/admin/ads/{id}", "/v2/admin/ads/{id}/stats", "/v2/admin/ad-images", "/v2/admin/ad-settings",
-                // 웹 문의하기(app.support-inquiry)의 운영 조회·닫기도 같은 토큰 조건을 진다.
-                "/v2/admin/support/inquiries", "/v2/admin/support/inquiries/{id}",
-                // 웹 블로그(app.blog)의 운영 경로도 같은 토큰 조건을 진다.
-                "/v2/admin/blog/posts", "/v2/admin/blog/posts/{id}", "/v2/admin/blog-images",
-                // ops 구독 화면(SOMA-963)도 같은 토큰 조건을 진다.
-                "/v2/admin/subscribers",
-                // 애플 팀 이전(SOMA-1245)의 두 작업도 같은 토큰 조건을 진다.
-                "/v2/admin/apple-transfer/transfer-subs", "/v2/admin/apple-transfer/new-subs");
-        assertThat(actual.at("/paths/~1v2~1admin~1sessions/get/parameters/0/schema/type").stringValue(null)).isEqualTo("integer");
-        assertThat(LenientJson.intValue(actual.at("/paths/~1v2~1admin~1sessions/get/parameters/0/schema/default"))).isEqualTo(20);
-        assertThat(LenientJson.intValue(actual.at("/paths/~1v2~1admin~1feedback/get/parameters/0/schema/maximum"))).isEqualTo(100);
-        assertThat(actual.at("/paths/~1v2~1admin~1feedback/get/responses/200/content/application~1json/schema/$ref").stringValue(null)).isEqualTo("#/components/schemas/AdminFeedbackPage");
-        assertThat(LenientJson.intValue(actual.at("/paths/~1v2~1admin~1challenges/get/parameters/0/schema/maximum"))).isEqualTo(100);
-        assertThat(actual.at("/paths/~1v2~1admin~1challenges/get/responses/200/content/application~1json/schema/$ref").stringValue(null)).isEqualTo("#/components/schemas/AdminChallengePage");
-        assertThat(LenientJson.intValue(actual.at("/paths/~1v2~1admin~1challenge-videos/get/parameters/0/schema/maximum"))).isEqualTo(100);
-        assertThat(actual.at("/paths/~1v2~1admin~1challenge-videos/get/responses/200/content/application~1json/schema/$ref").stringValue(null)).isEqualTo("#/components/schemas/AdminChallengeVideoPage");
-        assertThat(actual.at("/paths/~1v2~1admin~1challenge-videos~1{id}~1playback/get/responses/200/content/application~1json/schema/$ref").stringValue(null)).isEqualTo("#/components/schemas/AdminChallengePlayback");
-        assertThat(actual.at("/paths/~1v2~1admin~1upload-only-videos~1{id}~1playback/get/responses/200/content/application~1json/schema/$ref").stringValue(null)).isEqualTo("#/components/schemas/AdminUploadPlayback");
-        assertThat(LenientJson.intValue(actual.at("/paths/~1v2~1admin~1reading-sessions/get/parameters/0/schema/default"))).isEqualTo(50);
-        assertThat(LenientJson.intValue(actual.at("/paths/~1v2~1admin~1reading-sessions/get/parameters/0/schema/maximum"))).isEqualTo(100);
-        assertThat(actual.at("/paths/~1v2~1admin~1reading-sessions/get/responses/200/content/application~1json/schema/$ref").stringValue(null)).isEqualTo("#/components/schemas/AdminReadingSessionPage");
-        assertThat(actual.at("/paths/~1v2~1admin~1reading-sessions~1{id}/get/responses/200/content/application~1json/schema/$ref").stringValue(null)).isEqualTo("#/components/schemas/AdminReadingSessionDetail");
-        assertThat(actual.at("/paths/~1v2~1admin~1reading-recordings~1{id}~1playback/get/responses/200/content/application~1json/schema/$ref").stringValue(null)).isEqualTo("#/components/schemas/AdminReadingPlayback");
+        ObjectNode schemas = mapper.createObjectNode();
+        collectSchemas(actual, paths, schemas);
+        ObjectNode internal = mapper.createObjectNode();
+        internal.set("paths", paths);
+        internal.putObject("components").set("schemas", schemas);
+        OpenApiSnapshot.assertMatches(Path.of("spec/openapi-internal.json"), internal);
+    }
+
+    /** {@code value} 가 가리키는 스키마를 이름순으로 모은다. */
+    private static void collectSchemas(JsonNode document, JsonNode value, ObjectNode found) {
+        Set<String> names = new TreeSet<>();
+        collectNames(document, value, names);
+        names.forEach(name -> found.set(name, document.at("/components/schemas/" + name)));
+    }
+
+    private static void collectNames(JsonNode document, JsonNode value, Set<String> names) {
+        String ref = value.path("$ref").stringValue("");
+        if (ref.startsWith("#/components/schemas/")) {
+            String name = ref.substring("#/components/schemas/".length());
+            if (names.add(name)) {
+                collectNames(document, document.at("/components/schemas/" + name), names);
+            }
+        }
+        value.forEach(child -> collectNames(document, child, names));
     }
 
     /** 관리자 422 본문은 pydantic 모양이 곧 계약이라 바이트 그대로 고정한다(키 순서·ctx 유무 포함). */

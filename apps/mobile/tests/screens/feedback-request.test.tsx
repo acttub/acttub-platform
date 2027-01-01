@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import FeedbackRequestScreen from '@/app/feedback-request';
 import { api } from '@/lib/api';
@@ -10,6 +10,8 @@ jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
 }));
+const mockNavigation = { setOptions: jest.fn() };
+jest.mock('expo-router/react-navigation', () => ({ useNavigation: () => mockNavigation, usePreventRemove: jest.fn() }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/api', () => ({
   api: { getVideo: jest.fn(), createFeedbackRequest: jest.fn() },
@@ -21,6 +23,13 @@ jest.mock('@/components/practice-video-modal', () => ({
 
 const getVideo = api.getVideo as jest.Mock;
 const create = api.createFeedbackRequest as jest.Mock;
+/** 지금 화면이 나가기를 막고 있는가와, 막혔을 때 불리는 콜백(뒤로 버튼·안드로이드 뒤로 키가 같은 길로 온다). */
+const preventRemove = () => (jest.requireMock('expo-router/react-navigation').usePreventRemove as jest.Mock).mock.lastCall as [boolean, (event: { repeat: () => void }) => void];
+const leave = async () => {
+  const repeat = jest.fn();
+  await act(async () => preventRemove()[1]({ repeat }));
+  return repeat;
+};
 const submit = () => screen.getByRole('button', { name: '피드백 요청 올리기' });
 
 beforeEach(() => {
@@ -48,7 +57,7 @@ test('영상·질문 미리보기와 공개 안내를 보여 주고, 안내를 �
   expect(create).not.toHaveBeenCalled();
 
   await fireEvent.press(submit());
-  await waitFor(() => expect(create).toHaveBeenCalledWith({ video_id: 'v1', question: '첫 대사가 빨라 보이나요?' }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith({ video_id: 'v1', question: '첫 대사가 빨라 보이나요?', request_id: expect.any(String) }));
   expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/community-post', params: { id: 'p9' } });
 });
 
@@ -58,6 +67,22 @@ test('취소하면 아무것도 올리지 않고 돌아간다', async () => {
   await fireEvent.press(screen.getByRole('button', { name: '취소' }));
   expect(mockRouter.back).toHaveBeenCalled();
   expect(create).not.toHaveBeenCalled();
+});
+
+test('쓰던 질문이 있으면 나가기 전에 버릴지 묻고, 올린 뒤에는 묻지 않는다', async () => {
+  create.mockResolvedValue({ post_id: 'p9' });
+  await render(<FeedbackRequestScreen />);
+  await screen.findByText('연습 영상 1개');
+  expect(preventRemove()[0]).toBe(false);
+  await fireEvent.changeText(screen.getByLabelText('궁금한 점'), '첫 대사가 빨라 보이나요?');
+  expect(preventRemove()[0]).toBe(true);
+  expect(await leave()).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getAllByRole('button', { name: '취소' }).at(-1)!);
+
+  await fireEvent.press(screen.getByRole('checkbox', { name: '얼굴과 목소리가 공개되는 것을 확인했어요' }));
+  await fireEvent.press(submit());
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalled());
+  expect(await leave()).toHaveBeenCalledTimes(1);
 });
 
 test('연락처가 든 질문은 질문 칸에 이유를 보이고, 영상이 파기됐으면 올릴 수 없다', async () => {

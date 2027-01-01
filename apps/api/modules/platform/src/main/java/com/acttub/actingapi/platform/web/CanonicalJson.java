@@ -17,11 +17,10 @@ import org.springframework.stereotype.Component;
  * 나머지가 그 도메인을 통해 인코딩 규칙을 빌려 오게 된다.
  */
 @Component
-public class CanonicalJson {
-    private final ObjectMapper mapper;
-
-    public CanonicalJson(ObjectMapper mapper) {
-        this.mapper = mapper;
+public record CanonicalJson(ObjectMapper mapper) {
+    /** 요청 지문 — {@link #bytes} 의 SHA-256(16진수 64자). 저장된 값과 견주므로 바꾸지 않는다. */
+    public String fingerprint(Object value) {
+        return Hashing.sha256Hex(bytes(value));
     }
 
     public byte[] bytes(Object value) {

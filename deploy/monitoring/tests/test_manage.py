@@ -84,21 +84,30 @@ class ReleaseTest(unittest.TestCase):
                     "networks": {env + "_scrape": {"name": "acttub-" + env + "_scrape"} for env in selected},
                     "volumes": {env + "_backup_state": {"name": "acttub-" + env + "_backup_state"} for env in selected}}
 
+        collectors = ("prometheus", "node", "db-health", "backup-exporter", "smartctl")
+        healthy = "".join(name + " running healthy\n" for name in collectors)
         for release, selected in [(dev, ("dev",)), (both, ("dev", "prod")), (dev, ("dev",))]:
-            with patch.object(manage, "check", return_value=model(selected)), patch.object(manage, "run") as run:
+            with patch.object(manage, "check", return_value=model(selected)), patch.object(manage, "run", return_value=healthy) as run:
                 manage.apply(args, release)
             commands = [call.args[0] for call in run.call_args_list]
             expected = []
             for env in selected:
                 expected += [["docker", "network", "inspect", "acttub-" + env + "_scrape"],
                              ["docker", "volume", "inspect", "acttub-" + env + "_backup_state"]]
-            self.assertEqual(commands[:-1], expected)
-            self.assertEqual(commands[-1], manage.compose(release, "up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "120",
-                                                          "prometheus", "node", "db-health", "backup-exporter", "smartctl"))
+            self.assertEqual(commands[:-2], expected)
+            self.assertEqual(commands[-2], manage.compose(release, "up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "120",
+                                                          *collectors))
+            self.assertIn("ps", commands[-1])
             self.assertEqual((self.state / "current").read_text().strip(), release.name)
         self.assertEqual((self.state / "previous").read_text().strip(), "both")
         next_dev = self.release("next-dev")
-        for failure_call in (1, 2, 3):
+        # Compose can return 0 while a service is still starting or gone; the release must not become current.
+        for output in (healthy.replace("node running healthy", "node running starting"), healthy.replace("node running healthy\n", "")):
+            with patch.object(manage, "check", return_value=model(("dev",))), patch.object(manage, "run", return_value=output):
+                with self.assertRaisesRegex(manage.ConfigError, "not healthy after apply: node$"):
+                    manage.apply(args, next_dev)
+            self.assertEqual((self.state / "current").read_text().strip(), "dev")
+        for failure_call in (1, 2, 3, 4):
             calls = 0
 
             def fail_command(*_args, **_kwargs):

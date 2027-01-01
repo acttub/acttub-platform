@@ -94,7 +94,7 @@ registerHooks({
 });
 const assets = await import('../lib/reading/tts/assets.ts');
 
-const HF = 'https://huggingface.co/Supertone/supertonic-3/resolve/main';
+const HF = 'https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323';
 const DIR16 = 'file:///doc/supertonic-fp16';
 const FP16 = {
   'duration_predictor.graph.onnx': 248_870,
@@ -167,7 +167,6 @@ function installUnpacked() {
 }
 
 test('fp16 묶음은 구조 파일과 fp16 가중치를 합쳐 약 200MB 다', () => {
-  assert.equal(assets.variantBytes('fp16'), 199_693_097);
   assert.equal(assets.modelDownloadBytes('fp16'), 199_693_097);
 });
 
@@ -196,7 +195,8 @@ test('서버 임시 주소로 8개를 받고, 가중치를 fp32 로 풀어 두�
   assert.equal(s.sourceCalls, 1);
   assert.deepEqual(s.downloads.map((d) => d.url).sort(), Object.keys(FP16).map(signed).sort());
   assert.ok(phases.includes('download'));
-  assert.ok(phases.includes('load'), '풀기는 「불러오는 중」으로 보인다');
+  assert.ok(phases.includes('unpack'));
+  assert.equal(phases.includes('load'), false, '푸는 동안 끈 앱을 불러오다 꺼진 것으로 세지 않게 다른 단계로 알린다');
   for (const base of BASES) {
     assert.equal(s.files.has(`${DIR16}/${base}.weights.f16`), false, `${base} fp16 은 지운다`);
     const f32 = s.files.get(`${DIR16}/${base}.weights.f32`);
@@ -226,29 +226,32 @@ test('풀다 만 fp32 는 버리지 않고 이어서, 풀어 둔 모델의 fp16 
   assert.deepEqual(s.downloads.map((d) => d.url), [signed('vocoder.graph.onnx')]);
 });
 
-test('서버가 묶음을 못 주면(옛 서버·미설정·네트워크) 원본 fp32 를 받는다', async () => {
-  assets.setVoiceModelSource(source(async () => { throw new Error('503 voice_model_unavailable'); }));
-  s.serve = (call, onWrite) => {
-    onWrite({ totalBytesWritten: 1 });
-    const sizes = { 'duration_predictor.onnx': 3_700_147, 'text_encoder.onnx': 36_416_150, 'vector_estimator.onnx': 256_534_781, 'vocoder.onnx': 101_424_195 };
-    s.files.set(call.fileUri, { size: sizes[call.url.split('/').pop()], text: '' });
-    return Promise.resolve({ status: 200 });
-  };
-  const result = await assets.downloadAssets('fp16', 'M1');
-  assert.ok(s.downloads.every((d) => d.url.startsWith(`${HF}/onnx/`)));
-  assert.equal(result.modelPaths.vocoder, 'file:///doc/supertonic-fp32/vocoder.onnx');
+/** 서버가 묶음이 없다고 답한 뒤 — 바로 두 배 큰 원본을 받지 않고, 원본 크기로 다시 물을 수 있게 멈춘다. */
+async function switchesToOriginal(impl) {
+  assets.setVoiceModelSource(source(impl));
+  assert.equal(assets.activeVariant(), 'fp16');
+  await assert.rejects(assets.downloadAssets('fp16', 'M1'));
+  assert.deepEqual(s.downloads, []);
+  assert.equal(assets.activeVariant(), 'fp32');
+  assert.equal(assets.missingModelBytes(assets.activeVariant()), 398_075_273);
+}
+
+test('서버에 묶음이 없으면(위치 미설정·옛 서버) 원본 fp32 로 바꾼다', async () => {
+  await switchesToOriginal(async () => { throw Object.assign(new Error('unavailable'), { status: 503, code: 'voice_model_unavailable' }); });
+  await switchesToOriginal(async () => { throw Object.assign(new Error('not found'), { status: 404 }); });
 });
 
-test('서버 목록에 파일이 빠져 있으면 원본 fp32 로 받는다', async () => {
-  assets.setVoiceModelSource(source(async () => ({ ...model(), files: model().files.slice(0, 7) })));
-  s.serve = (call, onWrite) => {
-    onWrite({ totalBytesWritten: 1 });
-    const sizes = { 'duration_predictor.onnx': 3_700_147, 'text_encoder.onnx': 36_416_150, 'vector_estimator.onnx': 256_534_781, 'vocoder.onnx': 101_424_195 };
-    s.files.set(call.fileUri, { size: sizes[call.url.split('/').pop()], text: '' });
-    return Promise.resolve({ status: 200 });
-  };
-  const result = await assets.downloadAssets('fp16', 'M1');
-  assert.equal(result.modelPaths.vocoder, 'file:///doc/supertonic-fp32/vocoder.onnx');
+test('서버 목록에 파일이 빠져 있으면 원본 fp32 로 바꾼다', async () => {
+  await switchesToOriginal(async () => ({ ...model(), files: model().files.slice(0, 7) }));
+});
+
+test('잠깐 끊기거나 서버가 잠깐 멈춘 것은 네트워크 오류다 — 두 배 큰 원본으로 가지 않는다', async () => {
+  for (const error of [new Error('Network request failed'), Object.assign(new Error('bad gateway'), { status: 503 })]) {
+    assets.setVoiceModelSource(source(async () => { throw error; }));
+    await assert.rejects(assets.downloadAssets('fp16', 'M1'), (e) => e.kind === 'network');
+    assert.equal(assets.activeVariant(), 'fp16');
+    assert.deepEqual(s.downloads, []);
+  }
 });
 
 test('받을 양과 풀 자리(fp16 두 배)가 모자라면 저장 공간 오류다', async () => {
@@ -279,4 +282,22 @@ test('남은 받을 양: fp16 묶음은 처음엔 약 200MB, 다 풀어 두면 0
   assert.equal(assets.missingModelBytes('fp16'), 0);
   s.files.delete(`${DIR16}/vocoder.graph.onnx`);
   assert.equal(assets.missingModelBytes('fp16'), FP16['vocoder.graph.onnx']);
+});
+
+test('구조 파일만 없을 때도 그 모델의 두 주소가 필요하며, 빈 주소도 누락이다', async () => {
+  installUnpacked();
+  s.files.delete(`${DIR16}/vocoder.graph.onnx`);
+  await switchesToOriginal(async () => ({ ...model(), files: model().files.slice(0, -1) }));
+  const broken = model();
+  broken.files.find((f) => f.name === 'vocoder.graph.onnx').url = '';
+  await switchesToOriginal(async () => broken);
+});
+
+test('목록 모양이 잘못되면 네트워크 오류로 멈추고 기기 묶음을 바꾸지 않는다', async () => {
+  for (const reply of [() => ({}), () => { throw new Error('offline'); }]) {
+    assets.setVoiceModelSource(reply);
+    await assert.rejects(assets.downloadAssets('fp16', 'M1'), (e) => e.kind === 'network');
+    assert.equal(assets.activeVariant(), 'fp16');
+    assert.deepEqual(s.downloads, []);
+  }
 });

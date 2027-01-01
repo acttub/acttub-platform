@@ -96,9 +96,10 @@ class HardwareCollectorTest(unittest.TestCase):
         model = manage.validate(release)
         self.assertNotIn("smartctl", model["services"])
         args = SimpleNamespace(state_dir=self.state, without_pdc=True, command="apply")
-        with patch.object(manage, "check", return_value=model), patch.object(manage, "run") as run:
+        running = "prometheus running healthy\nnode running\ndb-health running healthy\nbackup-exporter running healthy\n"
+        with patch.object(manage, "check", return_value=model), patch.object(manage, "run", return_value=running) as run:
             manage.apply(args, release)
-        self.assertNotIn("smartctl", run.call_args_list[-1].args[0])
+        self.assertNotIn("smartctl", run.call_args_list[-2].args[0])
         up = [{"metric": {"job": job, "environment": env}, "value": [0, "1"]}
               for job, env in [("api", "dev"), ("db-health", ""), ("backup", ""), ("node", "shared"), ("prometheus", "shared")]]
 

@@ -2,7 +2,7 @@ package com.acttub.actingapi.platform.web;
 
 /**
  * 인터셉터 실행 순서. <b>등록은 각 기능 패키지가 하되 순서는 여기서만 정한다</b> — 등록이
- * 흩어진 뒤에도 순서를 한자리에서 읽을 수 있어야 하기 때문이다 (ADR-016).
+ * 흩어진 뒤에도 순서를 한자리에서 읽을 수 있어야 하기 때문이다.
  */
 public final class InterceptorOrder {
 

@@ -6,9 +6,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -205,6 +206,17 @@ class ChallengeValidationIT {
         response(post("/v2/me/notifications/read").content("{\"all_before\":{\"created_at\":\"2026-10-01T00:00:00Z\",\"id\":\""
                 + UUID.randomUUID() + "\"}}"), bearer, 204);
         assertThat(LenientJson.asLong(response(get("/v2/me/notifications/unread-count"), bearer, 200).path("count"))).isZero();
+    }
+
+    @Test void markingReadTakesUpToAHundredGroupKeysOfTwoHundredCharacters() throws Exception {
+        String longest = "가".repeat(200);
+        response(readRequest(java.util.Collections.nCopies(100, longest)), bearer, 204);
+        response(readRequest(java.util.Collections.nCopies(101, "a")), bearer, 422);
+        response(readRequest(List.of(longest + "가")), bearer, 422);
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder readRequest(List<String> groupKeys) {
+        return post("/v2/me/notifications/read").content("{\"group_keys\":[\"" + String.join("\",\"", groupKeys) + "\"]}");
     }
 
     @Test void adminReportsPageFiftyAtATimeWithACursorForTheirStatus() throws Exception {

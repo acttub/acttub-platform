@@ -20,12 +20,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.account.portfolio.app.PortfolioService;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.account.portfolio.PortfolioService;
 import com.acttub.actingapi.operation.AccountCleanup;
-import com.acttub.actingapi.account.profile.app.ProfileRepository;
-import com.acttub.actingapi.account.profile.app.ProfileService;
-import com.acttub.actingapi.account.profile.domain.Profile;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
@@ -86,7 +83,7 @@ class AccountWritesAndPhotoCleanupIT {
     AccountCleanup cleanup;
 
     @Autowired
-    ProfileRepository profiles;
+    ProfileEdits profiles;
 
     @Autowired
     ProfileService profileService;
@@ -237,15 +234,41 @@ class AccountWritesAndPhotoCleanupIT {
         String current = uploadProfilePhoto();
 
         assertThat(storage.objects).containsKeys(old, current);
-        assertThat(count("account_cleanup_operations")).isEqualTo(1);
+        assertThat(count("account_cleanup_operations")).as("다시 시도할 것과, 주소가 죽은 뒤 한 번 더 지울 것").isEqualTo(2);
         assertThat(failures.contexts()).anyMatch(context -> context.startsWith("AccountCleanup.object_delete"));
 
         storage.failing.add(current);
         assertThat(authorized(delete("/v2/me/photo")).getStatus()).isEqualTo(204);
-        assertThat(count("account_cleanup_operations")).isEqualTo(2);
+        assertThat(count("account_cleanup_operations")).isEqualTo(4);
 
         storage.failing.clear();
-        clock.advance(Duration.ofMinutes(6));
+        clock.advance(Duration.ofMinutes(31));
+        cleanup.runDue();
+
+        assertThat(storage.objects).isEmpty();
+        assertThat(count("account_cleanup_operations")).isZero();
+    }
+
+    @Test
+    @DisplayName("사진을 지우거나 탈퇴하면 바로 지우고, 올리기 주소가 죽은 뒤 한 번 더 지운다 — 그 사이 다시 올라온 객체도 남지 않는다")
+    void aPhotoUploadedAgainAfterTheDeletionIsDeletedOnceItsAddressExpires() throws Exception {
+        String profile = uploadProfilePhoto();
+        String photoId = json(authorized(photoUpload("/v2/portfolio/photos")), 201).path("photo_id").stringValue(null);
+        String portfolio = jdbc.queryForObject("SELECT object_key FROM portfolio_photos", String.class);
+        storage.objects.put(portfolio, 1_000L);
+        json(authorized(post("/v2/portfolio/photos/{id}/complete", photoId)), 200);
+        assertThat(authorized(delete("/v2/me/photo")).getStatus()).isEqualTo(204);
+        assertThat(authorized(delete("/v2/portfolio/photos/{id}", photoId)).getStatus()).isEqualTo(204);
+        String kept = uploadProfilePhoto();
+        json(authorized(photoUpload("/v2/portfolio/photos")), 201);
+        String pending = jdbc.queryForObject("SELECT object_key FROM portfolio_photos", String.class);
+        storage.put(pending);
+        assertThat(storage.objects).as("바로 지운다").containsOnlyKeys(kept, pending);
+
+        assertThat(authorized(delete("/v2/me")).getStatus()).isEqualTo(200);
+        assertThat(storage.objects).as("탈퇴도 바로 지운다").isEmpty();
+        storage.put(profile, portfolio, kept, pending);
+        clock.advance(Duration.ofMinutes(31));
         cleanup.runDue();
 
         assertThat(storage.objects).isEmpty();
@@ -267,11 +290,11 @@ class AccountWritesAndPhotoCleanupIT {
         assertThat(deleted.getStatus()).as(deleted.getContentAsString()).isEqualTo(204);
         assertThat(count("portfolio_photos")).isZero();
         assertThat(storage.objects).containsKey(objectKey);
-        assertThat(jdbc.queryForObject("SELECT kind FROM account_cleanup_operations", String.class))
-                .isEqualTo("object_delete");
+        assertThat(jdbc.queryForList("SELECT DISTINCT kind FROM account_cleanup_operations", String.class))
+                .containsExactly("object_delete");
 
         storage.failing.clear();
-        clock.advance(Duration.ofMinutes(6));
+        clock.advance(Duration.ofMinutes(31));
         cleanup.runDue();
 
         assertThat(storage.objects).isEmpty();

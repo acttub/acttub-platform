@@ -6,6 +6,7 @@
  * 글자로 짐작하고, 짐작할 수 없으면 지금처럼 앱 표시 언어로 읽는다.
  */
 import { currentLanguage } from '../i18n.ts';
+import { replaceBracketed } from './bracketed.ts';
 
 /** 받아쓰기·기기 음성에 넘길 지역 코드. 아랍어는 iOS·Android 모두 받는 사우디(ar-SA)로 둔다. */
 const LOCALES: Record<string, string> = {
@@ -21,7 +22,7 @@ const known = (lang: string | null | undefined): lang is string => !!lang && Obj
 
 /** 글자로 짐작한 말. 한글·아랍·가나·그리스·키릴 문자가 가장 많은 쪽을 고른다. 로마자만 있으면 모른다(null). */
 export function guessLanguage(text: string): string | null {
-  const body = (text ?? '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
+  const body = replaceBracketed(text ?? '', ' ', { '(': ')', '[': ']' });
   const counts: Record<string, number> = { ko: 0, ar: 0, ja: 0, el: 0, ru: 0 };
   for (const ch of body) {
     if (/\p{Script=Hangul}/u.test(ch)) counts.ko += 1;

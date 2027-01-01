@@ -1,9 +1,10 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Platform } from 'react-native';
 
 import { createAirbridgeDeviceTracker } from '@/lib/airbridge-device';
 import { logEvent } from '@/lib/analytics';
 import { ApiError, api } from '@/lib/api';
+import { deviceStorage } from '@/lib/device-storage';
+import { optionalSdk } from '@/lib/optional-sdk';
 import {
   SIGNUP_ATTRIBUTION_STORAGE_KEY,
   createSignupAttributionTracker,
@@ -24,17 +25,18 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** 같은 실행 안에서 잠시 뒤 다시 보낸다(15초·1분·3분, 세 번까지). 그 뒤는 앱이 앞으로 올 때·다음 실행 때. */
 function scheduleRetry(): void {
+  // 유입 광고와 기기 ID 가 함께 실패해도 한 번으로 센다.
+  if (retryTimer) return;
   const delay = signupAttributionRetryDelayMs(failedAttempts);
+  if (delay === null) return;
   failedAttempts += 1;
-  if (delay === null || retryTimer) return;
   retryTimer = setTimeout(() => {
     retryTimer = null;
-    void tracker.retry();
+    retrySignup();
   }, delay);
 }
 
 const tracker = createSignupAttributionTracker({
-  storage: AsyncStorage,
   report: (diagnostic) => {
     // 어디서 빠지는지 PostHog·Firebase 로 센다(SOMA-643). 광고 이름·계정 번호는 싣지 않는다.
     logEvent('signup_attribution', signupAttributionEventParams(diagnostic, Platform.OS));
@@ -55,23 +57,10 @@ const tracker = createSignupAttributionTracker({
   },
 });
 
-type AirbridgeModule = {
-  Airbridge: {
-    fetchDeviceUUID(onSuccess: (deviceUUID: string) => void, onFailure?: (error: Error) => void): Promise<boolean>;
-    setOnAttributionReceived(onReceived: (attribution: Record<string, string>) => void): void;
-    setUserID(id: string): void;
-    clearUser(): void;
-    trackEvent(category: string): void;
-  };
-  AirbridgeCategory: { SIGN_UP: string };
-};
+type AirbridgeModule = typeof import('airbridge-react-native-sdk');
 
-function withAirbridge(use: (module: AirbridgeModule) => void): void {
-  try {
-    use(require('airbridge-react-native-sdk') as AirbridgeModule);
-  } catch {
-    // 네이티브 모듈 없음(Expo Go·웹) — no-op
-  }
+function withAirbridge<T>(run: (module: AirbridgeModule) => T): T | null {
+  return optionalSdk(() => run(require('airbridge-react-native-sdk') as AirbridgeModule));
 }
 
 /**
@@ -79,21 +68,16 @@ function withAirbridge(use: (module: AirbridgeModule) => void): void {
  * 기기 ID 는 저장하지 않고 보낼 때마다 SDK 에서 읽는다. 네이티브 모듈이 없으면 못 읽은 것으로 세고 끝난다.
  */
 const deviceTracker = createAirbridgeDeviceTracker({
-  storage: AsyncStorage,
   platform: Platform.OS,
+  onSendFailed: scheduleRetry,
   fetchDevice: () =>
     new Promise<string | null>((resolve) => {
       // SDK 콜백이 안 오면 직렬 큐가 멈추므로 10초 뒤 못 읽은 것으로 끝낸다.
       setTimeout(() => resolve(null), 10_000);
-      try {
-        const { Airbridge } = require('airbridge-react-native-sdk') as AirbridgeModule;
-        Airbridge.fetchDeviceUUID(
-          (uuid) => resolve(uuid),
-          () => resolve(null),
-        ).catch(() => resolve(null));
-      } catch {
-        resolve(null); // 네이티브 모듈 없음(Expo Go·웹)
-      }
+      const request = withAirbridge(({ Airbridge }) =>
+        Airbridge.fetchDeviceUUID(resolve, () => resolve(null)).catch(() => resolve(null)),
+      );
+      if (request === null) resolve(null); // 네이티브 모듈 없음(Expo Go·웹)
     }),
   send: async (payload) => {
     try {
@@ -106,6 +90,11 @@ const deviceTracker = createAirbridgeDeviceTracker({
   },
 });
 
+function retrySignup(): void {
+  void tracker.retry();
+  void deviceTracker.retry();
+}
+
 let listening = false;
 
 /**
@@ -116,10 +105,7 @@ export function startSignupAttributionListener(): void {
   if (listening) return;
   listening = true;
   AppState.addEventListener('change', (next) => {
-    if (next === 'active') {
-      void tracker.retry();
-      void deviceTracker.retry();
-    }
+    if (next === 'active') retrySignup();
   });
   withAirbridge(({ Airbridge }) => {
     Airbridge.setOnAttributionReceived((attribution) => {
@@ -158,7 +144,7 @@ export function identifySignupAttributionAccount(userId: string | null): void {
  */
 export async function readAttributedChannel(): Promise<string | null> {
   try {
-    const state = parseSignupAttributionState(await AsyncStorage.getItem(SIGNUP_ATTRIBUTION_STORAGE_KEY));
+    const state = parseSignupAttributionState(await deviceStorage().getItem(SIGNUP_ATTRIBUTION_STORAGE_KEY));
     return state.attribution?.channel ?? null;
   } catch {
     return null;

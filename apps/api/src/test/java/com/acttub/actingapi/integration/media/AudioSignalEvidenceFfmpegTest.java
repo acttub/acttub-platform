@@ -6,12 +6,16 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.BufferedReader;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** 실제 ffmpeg 로 소리 있음·완전한 무음·읽을 수 없는 파일을 가르고, 측정 줄이 어긋난 경우를 더 본다. */
 class AudioSignalEvidenceFfmpegTest {
@@ -52,8 +56,43 @@ class AudioSignalEvidenceFfmpegTest {
         java.util.Arrays.fill(bytes, media, bytes.length, (byte) 0xFF);
         Files.write(video, bytes);
 
-        assertThat(new VideoRecordChunks().hasAudio(video)).isTrue();
+        assertThat(new VideoProbe().hasAudio(video)).isTrue();
         assertThat(evidence.hasSignal(video)).isFalse();
+    }
+
+    /** 소리 묶음의 자리를 ffprobe 로 찾아 그 묶음만 망가뜨린다. 구간은 앞에서부터 센 백분율이다. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"가운데 한 묶음, 50, 50, true", "앞 10%, 0, 10, true", "끝 10%, 90, 100, true", "앞 절반, 0, 50, true",
+            "앞 90%, 0, 90, true", "전부, 0, 100, false"})
+    void onlyFullyBrokenSoundIsTreatedAsNoSound(String name, int from, int to, boolean audible) throws Exception {
+        Path tone = audio("tone.m4a", "sine=frequency=440:duration=4");
+        breakPackets(tone, from, to);
+
+        assertThat(evidence.hasSignal(tone)).isEqualTo(audible);
+    }
+
+    @Test
+    void digitalSilenceWithABrokenPacketIsStillSilence() throws Exception {
+        Path silence = audio("silence.m4a", "anullsrc=r=44100:cl=mono:d=4");
+        breakPackets(silence, 50, 50);
+
+        assertThat(evidence.hasSignal(silence)).isFalse();
+    }
+
+    private static void breakPackets(Path file, int from, int to) throws Exception {
+        Process probe = new ProcessBuilder("ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+                "packet=pos,size", "-of", "csv=p=0", file.toString()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        List<String> packets = new String(probe.getInputStream().readAllBytes(), StandardCharsets.UTF_8).lines().toList();
+        assertThat(probe.waitFor()).isZero();
+        assertThat(packets).hasSizeGreaterThan(100);
+        byte[] bytes = Files.readAllBytes(file);
+        int first = packets.size() * from / 100;
+        for (String packet : packets.subList(first, Math.max(first + 1, packets.size() * to / 100))) {
+            String[] sizeAndPosition = packet.split(",");
+            int position = Integer.parseInt(sizeAndPosition[1]);
+            Arrays.fill(bytes, position, position + Integer.parseInt(sizeAndPosition[0]), (byte) 0xFF);
+        }
+        Files.write(file, bytes);
     }
 
     @Test

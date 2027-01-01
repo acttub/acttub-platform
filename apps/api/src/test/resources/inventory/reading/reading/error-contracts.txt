@@ -1,0 +1,99 @@
+reading.reading.ScriptImportService|403|free_script_limit | 1 | reading.reading.FreeScriptLimitTest
+reading.reading.ScriptService|403|free_script_limit | 1 | reading.reading.FreeScriptLimitTest
+# 대본 리딩(reading.script). 규칙에 걸린 422 는 사유 코드 하나다.
+reading.reading.ScriptCocreateService|403|account_deactivated | 1 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptService|403|account_deactivated | 1 | reading.reading.ReadingScriptIT
+reading.reading.ScriptService|404|script_not_found | 1 | reading.reading.ReadingScriptIT
+reading.reading.ScriptService|404|line_not_found | 1 | reading.reading.ReadingScriptIT
+reading.reading.ScriptService|422|invalid_characters | 1 | reading.reading.ReadingScriptIT
+reading.reading.ScriptService|422|empty_range | 1 | reading.reading.ReadingScriptIT
+reading.reading.ScriptService|422|invalid_line | 1 | reading.reading.ReadingScriptIT
+reading.reading.ScriptService|422|no_characters | 1 | reading.reading.ReadingScriptIT
+reading.reading.ScriptService|422|request_fingerprint_mismatch | 1 | reading.reading.ReadingScriptIT
+reading.reading.ScriptService|422|script_limit | 1 | reading.reading.ReadingScriptIT
+reading.reading.ScriptService|422|script_too_long | 1 | reading.reading.ReadingScriptIT
+# 대본 나누기 요청(reading.script 「나누기 작업」).
+reading.reading.ScriptImportService|403|account_deactivated | 1 | reading.reading.ReadingImportIT
+reading.reading.ScriptImportService|403|script_split_consent_required | 1 | reading.reading.ReadingImportIT
+reading.reading.ScriptImportService|404|import_not_found | 1 | reading.reading.ReadingImportIT
+reading.reading.ScriptImportService|422|request_fingerprint_mismatch | 1 | reading.reading.ReadingImportIT
+reading.reading.ScriptImportService|422|script_limit | 1 | reading.reading.ReadingImportIT
+reading.reading.ScriptImportService|422|script_too_long | 1 | reading.reading.ReadingImportIT
+reading.reading.ScriptImportService|429|script_split_daily_limit | 1 | reading.reading.ReadingImportIT
+reading.reading.ScriptImportService|429|script_upload_busy | 1 | reading.reading.ScriptImportServiceTest
+# 대본 원본 파일(reading.script 「원본 파일」). not_ready 는 읽기(덜 올라옴)와 나누기(안 읽음) 두 자리다.
+reading.reading.ScriptUploadService|403|account_deactivated | 1 | reading.reading.ScriptUploadServiceTest
+reading.reading.ScriptUploadService|403|script_split_consent_required | 1 | reading.reading.ReadingUploadIT
+reading.reading.ScriptUploadService|404|script_upload_not_found | 1 | reading.reading.ReadingUploadIT
+reading.reading.ScriptUploadService|422|script_file_too_large | 1 | reading.reading.ReadingUploadIT
+reading.reading.ScriptUploadService|422|script_file_unreadable | 3 | reading.reading.ReadingUploadIT
+reading.reading.ScriptUploadService|422|script_too_long | 2 | reading.reading.ReadingUploadIT
+reading.reading.ScriptUploadService|422|script_upload_not_ready | 2 | reading.reading.ReadingUploadIT
+reading.reading.ScriptUploadService|422|script_upload_used | 1 | reading.reading.ReadingUploadIT
+reading.reading.ScriptUploadService|429|script_split_daily_limit | 1 | reading.reading.ScriptUploadServiceTest
+# 읽기 자리를 못 얻음. 인터럽트로 기다림이 끊긴 것도 같은 응답이다.
+reading.reading.ScriptUploadService|429|script_upload_busy | 1 | reading.reading.ScriptUploadServiceTest
+# 리딩 회차(reading.cast · reading.session). script_not_found 는 시작과 목록 두 자리다.
+reading.reading.SessionService|404|script_not_found | 2 | reading.reading.ReadingSessionIT
+reading.reading.SessionService|404|session_not_found | 1 | reading.reading.ReadingSessionIT
+reading.reading.SessionService|409|session_closed | 1 | reading.reading.ReadingSessionIT
+reading.reading.SessionService|422|empty_range | 1 | reading.reading.ReadingSessionIT
+reading.reading.SessionService|422|invalid_characters | 1 | reading.reading.ReadingSessionIT
+reading.reading.SessionService|422|invalid_line | 1 | reading.reading.ReadingSessionIT
+reading.reading.SessionService|422|request_fingerprint_mismatch | 1 | reading.reading.ReadingSessionIT
+reading.reading.SessionService|422|session_limit | 1 | reading.reading.ReadingSessionIT
+# 리딩 발음 보고서(SOMA-606, 실험·허용 사용자만). 404 는 꺼짐·허용 밖과 내 회차가 아님 둘이다.
+reading.reading.PronunciationReportService|404|pronunciation_not_available | 1 | reading.reading.PronunciationReportServiceTest
+reading.reading.PronunciationReportService|404|session_not_found | 1 | reading.reading.PronunciationReportServiceTest
+# 리딩 회차 평가(reading.session, SOMA-661). 노트 평가와 같은 모양이고 404 는 회차 조회와 같다.
+reading.reading.SessionRatingService|404|session_not_found | 1 | reading.reading.ReadingSessionRatingIT
+reading.reading.SessionRatingService|422|comment_too_long | 1 | reading.reading.ReadingSessionRatingIT
+reading.reading.SessionRatingService|422|request_fingerprint_mismatch | 1 | reading.reading.ReadingSessionRatingIT
+reading.reading.SessionRatingService|403|account_deactivated | 1 | 제외: 노트 평가와 같은 자리다 — 게이트가 먼저 같은 403 을 내고, 평가에는 바깥 호출이 없다.
+# 암기 표시(reading.memorization).
+reading.reading.MemorizationService|404|line_not_found | 1 | reading.reading.ReadingMemorizationIT
+reading.reading.MemorizationService|404|script_not_found | 1 | reading.reading.ReadingMemorizationIT
+reading.reading.MemorizationService|422|invalid_line | 1 | reading.reading.ReadingMemorizationIT
+# 리딩 녹음(reading.recording). 변환 실패는 5xx 팩토리(unexpected)로 만든다.
+reading.reading.RecordingService|404|recording_not_found | 1 | reading.reading.ReadingRecordingIT
+reading.reading.RecordingService|404|session_not_found | 1 | reading.reading.ReadingRecordingIT
+reading.reading.RecordingService|422|invalid_line | 1 | reading.reading.ReadingRecordingIT
+reading.reading.RecordingService|422|recording_empty | 1 | reading.reading.ReadingRecordingIT
+reading.reading.RecordingService|422|recording_quota | 1 | reading.reading.ReadingRecordingIT
+reading.reading.RecordingService|422|recording_too_long | 1 | reading.reading.ReadingRecordingIT
+reading.reading.RecordingService|503|audio_conversion_failed | 1 | reading.reading.ReadingRecordingIT
+# 예시 대본 고르기(reading.script 「예시 대본」, V61). 없는 id 와 꺼진 id 가 같은 404 다.
+reading.reading.ReadingExampleService|404|reading_example_not_found | 1 | reading.reading.ReadingExampleIT
+reading.reading.ReadingExampleService|404|reading_example_audio_not_found | 1 | reading.reading.ReadingExampleIT
+# 찍을 대사 같이 만들기(reading.cocreate, SOMA-721). 모델 실패와 검사 불통과는 같은 502 다.
+# 늦게 끝난 요청 — 그사이 같은 요청이 다시 와 줄이 지워졌거나 다른 수정이 표시를 새로 켜 저장소의 조건부 UPDATE 가 0행일 때다.
+reading.reading.ScriptCocreations|409|sample_script_in_progress | 1 | reading.reading.ScriptCocreateRepositoryIT
+reading.reading.ScriptCocreations|409|sample_script_version_conflict | 1 | reading.reading.ScriptCocreateRepositoryIT
+reading.reading.ScriptCocreateService|404|sample_script_not_found | 2 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|409|sample_script_busy | 3 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|409|sample_script_in_progress | 2 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|409|sample_script_saved | 2 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|409|sample_script_version_conflict | 1 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|422|sample_script_invalid_options | 2 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|422|sample_script_no_change | 1 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|422|sample_script_version_not_found | 1 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|429|free_sample_script_daily_limit | 1 | reading.reading.ScriptCocreateServiceTest
+# 만든 수를 다 썼을 때와, 실패한 수를 다 쓴 만들기·고치기다.
+reading.reading.ScriptCocreateService|429|sample_script_daily_limit | 3 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|429|sample_script_revision_limit | 1 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|502|sample_script_failed | 2 | reading.reading.ScriptCocreateServiceTest
+reading.reading.ScriptCocreateService|502|sample_script_revision_failed | 2 | reading.reading.ScriptCocreateServiceTest
+# 리딩 녹음 코치(reading.recording-coach, 실험). 모델 실패와 빈 답은 같은 503 이다.
+reading.reading.ReadingVoiceController|404|session_not_found | 1 | reading.reading.ReadingVoiceCoachingIT
+# 고품질 목소리. 이 회차에서 못 쓰는 것과 이 줄만 못 만든 것은 503 코드가 다르다.
+reading.reading.CloudVoiceService|400|invalid_voice_request | 1 | reading.reading.CloudVoiceServiceTest
+reading.reading.CloudVoiceService|403|cloud_voice_consent_required | 1 | reading.reading.CloudVoiceServiceTest
+reading.reading.CloudVoiceService|409|cloud_voice_too_far_ahead | 1 | reading.reading.CloudVoiceServiceTest
+reading.reading.CloudVoiceService|429|cloud_voice_daily_limit | 1 | reading.reading.CloudVoiceServiceTest
+reading.reading.CloudVoiceService|429|cloud_voice_monthly_limit | 2 | reading.reading.CloudVoiceServiceTest
+reading.reading.CloudVoiceService|503|cloud_voice_temporarily_unavailable | 1 | reading.reading.CloudVoiceServiceTest
+reading.reading.CloudVoiceService|503|cloud_voice_unavailable | 1 | reading.reading.CloudVoiceServiceTest
+reading.reading.VoiceController|403|member_only | 1 | reading.reading.CloudVoiceIT
+reading.reading.VoiceSampleController|404|voice_sample_not_found | 1 | reading.reading.VoiceSampleIT
+# 리딩 기기 목소리 모델(fp16 묶음) 주소. 위치 설정·스토리지가 없으면 503 이고 앱은 원본 fp32 를 받는다.
+reading.reading.VoiceModelService|503|voice_model_unavailable | 1 | reading.reading.VoiceModelServiceTest

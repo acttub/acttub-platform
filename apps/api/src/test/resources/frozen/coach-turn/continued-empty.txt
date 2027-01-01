@@ -1,0 +1,183 @@
+
+## 차례 1 (스트리밍 요청)
+배우 말: (없음, 첫 응답)
+
+### 모델 호출
+[1] delete · main
+  영상: files/main-1 gemini://main-1 video/mp4 소리 트랙 true
+[2] inspect · main
+  파일: 임시 파일 «original video bytes»
+  ← InputInspection[hasAudioTrack=true, fullBlack=false, hasAudioSignal=true]
+[3] ready · main
+  영상: files/main-1 gemini://main-1 video/mp4 소리 트랙 true
+  ← true
+[4] reply · main
+  생각 최소: false
+  영상: files/main-1 gemini://main-1 video/mp4 소리 트랙 true
+  기록:
+    (비었음)
+  지시문:
+    |## 배우에 대해 지금까지 알고 있는 것
+    |지난 연습에서 정리된 참고 사항이다. **영상 근거가 아니다** — 이걸로 이번 영상의 장면을 말하지 않는다. 배우가 지난번에 한 말이므로 그대로 읊지 않는다.
+    |이번 영상의 주제에 직접 도움이 될 때만 참고한다. 지난 목표 확인이나 과제 실행 확인을 의무 질문으로 만들지 않는다. 지난 기록을 이번 장면의 목표·의도로 확정하지 않는다.
+    |
+    |### 이 장면에서 지금까지
+    |- 1차: 말끝 — 제안: 끝을 늦춘다
+    |
+    |### 같은 연습에서 지난번에 나눈 이야기
+    |배우: 끝을 늦춰 볼게
+    |
+    |⟪practiceLoop(ko) sha256:fd822b7a1a7673e5⟫
+    |
+    |[예시 답 칸]
+    |배우에게 질문으로 끝나는 말을 했으면, 응답 맨 끝(다른 칸을 다 쓴 뒤)에 숨은 칸 <보기>를 하나 더 쓴다. 이 칸은 위의 "그 밖에는 쓰지 않는다"는 형식 규칙의 예외다.
+    |- 안에는 배우가 방금 그 질문에 바로 골라 보낼 수 있는 예시 답을 1~2개, 한 줄에 하나씩 쓴다.
+    |- 배우가 할 말투로, 배우에게 하는 말과 같은 언어로, 20자 안쪽 한 문장으로 쓴다. 한국어면 "~요"로 끝나는 존댓말로 쓴다.
+    |- 두 개를 쓰면 서로 다른 방향의 답으로 쓴다. 질문이 두 쪽 중 고르게 했으면 그 두 쪽을 배우 말로 쓴다.
+    |- 정답을 정해 주는 말이 아니라 배우가 할 법한 답이다. 코치 말에 없던 새 지적이나 방법을 넣지 않는다.
+    |- 따옴표, 영상 시간, "잘 모르겠어요", "직접 쓰기"는 쓰지 않는다(앱이 따로 둔다).
+    |- 질문하지 않은 말(정리, 마무리, 연기 영상이 아니라는 말)에는 <보기>를 쓰지 않는다.
+    |- 반드시 </보기>로 닫는다.
+    |예:
+    |<보기>
+    |헤어지자고 한 남자친구한테요
+    |저를 오해한 엄마한테요
+    |</보기>
+    |
+    |
+    |⟪direct-video/practice-loop-continue.txt⟫
+    |
+    |### 지난 회차 요약
+    |- 1차: 말끝 — 제안: 끝을 늦춘다
+    |
+    |### 지난 회차 마지막 대화
+    |배우: 끝을 늦춰 볼게
+  ← «»
+[5] reply · main
+  생각 최소: false
+  영상: files/main-1 gemini://main-1 video/mp4 소리 트랙 true
+  기록:
+    (비었음)
+  지시문:
+    |## 배우에 대해 지금까지 알고 있는 것
+    |지난 연습에서 정리된 참고 사항이다. **영상 근거가 아니다** — 이걸로 이번 영상의 장면을 말하지 않는다. 배우가 지난번에 한 말이므로 그대로 읊지 않는다.
+    |이번 영상의 주제에 직접 도움이 될 때만 참고한다. 지난 목표 확인이나 과제 실행 확인을 의무 질문으로 만들지 않는다. 지난 기록을 이번 장면의 목표·의도로 확정하지 않는다.
+    |
+    |### 이 장면에서 지금까지
+    |- 1차: 말끝 — 제안: 끝을 늦춘다
+    |
+    |### 같은 연습에서 지난번에 나눈 이야기
+    |배우: 끝을 늦춰 볼게
+    |
+    |⟪practiceLoop(ko) sha256:fd822b7a1a7673e5⟫
+    |
+    |[예시 답 칸]
+    |배우에게 질문으로 끝나는 말을 했으면, 응답 맨 끝(다른 칸을 다 쓴 뒤)에 숨은 칸 <보기>를 하나 더 쓴다. 이 칸은 위의 "그 밖에는 쓰지 않는다"는 형식 규칙의 예외다.
+    |- 안에는 배우가 방금 그 질문에 바로 골라 보낼 수 있는 예시 답을 1~2개, 한 줄에 하나씩 쓴다.
+    |- 배우가 할 말투로, 배우에게 하는 말과 같은 언어로, 20자 안쪽 한 문장으로 쓴다. 한국어면 "~요"로 끝나는 존댓말로 쓴다.
+    |- 두 개를 쓰면 서로 다른 방향의 답으로 쓴다. 질문이 두 쪽 중 고르게 했으면 그 두 쪽을 배우 말로 쓴다.
+    |- 정답을 정해 주는 말이 아니라 배우가 할 법한 답이다. 코치 말에 없던 새 지적이나 방법을 넣지 않는다.
+    |- 따옴표, 영상 시간, "잘 모르겠어요", "직접 쓰기"는 쓰지 않는다(앱이 따로 둔다).
+    |- 질문하지 않은 말(정리, 마무리, 연기 영상이 아니라는 말)에는 <보기>를 쓰지 않는다.
+    |- 반드시 </보기>로 닫는다.
+    |예:
+    |<보기>
+    |헤어지자고 한 남자친구한테요
+    |저를 오해한 엄마한테요
+    |</보기>
+    |
+  ← «<설계>⏎영상: 연기⏎관찰 근거: 영상과 음성⏎대사 확인: 확인됨⏎확인된 대사: "가지 마", "됐어"⏎말 거는 대상: 떠나는 연인⏎인물: 혼자 선 척 붙잡히길 바란다⏎근본 문제: 2 목적성이 안 보인다⏎버릇: 말끝을 길게 끈다⏎왜 이 배우의 문제인가: 붙잡는 말이 부탁처럼 들린다⏎버릇이 가리는 것: 붙잡고 싶은 마음⏎다른 쪽 살아 있는 곳: "됐어"에서 눈을 피한다⏎확인할 대사: 가지 마⏎이번 목표: 붙잡는 말이 상대에게 가게 한다⏎다음 테이크: 반대로: "가지 마"를 짧게 끊어 본다⏎첫 질문 모양: 2⏎</설계>⏎<코치>⏎이 장면에서 인물은 상대한테서 결국 뭘 얻어 내고 싶었어요?⏎</코치>⏎<보기>⏎붙잡고 싶었어요⏎떠나게 두고 싶었어요⏎</보기>»
+[6] reply · main
+  생각 최소: false
+  영상: files/main-1 gemini://main-1 video/mp4 소리 트랙 true
+  기록:
+    (비었음)
+  지시문:
+    |이 영상에서 사람이 실제로 소리 내어 말한 대사를 들린 그대로 받아 적는다.
+    |처음부터 끝까지 또렷하게 알아들은 말을 한 줄에 한 문장씩, 들린 순서대로 모두 쓴다. 최대 서른 줄이다.
+    |뜻을 풀거나, 고치거나, 이어질 말을 짐작해 채우지 않는다. 화면의 글자는 적지 않는다.
+    |말소리가 없거나 알아듣지 못했으면 "없음" 한 줄만 쓴다.
+    |그 밖에는 한 글자도 쓰지 않는다.
+    |
+  ← «1. 가지 마, 제발 여기 있어 줘»
+[7] upload · main
+  파일: 임시 파일 «original video bytes»
+  형식: video/mp4
+  검사: InputInspection[hasAudioTrack=true, fullBlack=false, hasAudioSignal=true]
+  이름표: null
+  ← files/main-1 gemini://main-1 video/mp4 소리 트랙 true
+
+### 흘려보낸 글
+
+### 관측 기록
+- COACH_TURN · gemini-3-flash-preview · 실패 없음
+  회차·배우: 00000000-0000-4000-8000-000000000002 · 00000000-0000-4000-8000-000000000003
+  토큰: LlmTokens[input=3600, output=180, total=3780, cachedInput=1200, inputCharacters=null, inputUtf8Bytes=null] · 비용: null
+  프롬프트: coach.practice-loop
+    |⟪direct-video/practice-loop.txt⟫
+  metadata:
+    broken_retry=false
+    candidates_tokens=-1
+    classify_ms=(시간)
+    coach_model_arm=a
+    empty_retry=false
+    layer1_arm=off
+    layer1_used=false
+    layer1_wait=false
+    light_retry=false
+    model_fallback=false
+    polish_calls=0
+    reply_ms=(시간)
+    route=practice_loop
+    route_fallback=false
+    shorten_calls=0
+    shorten_ms=(시간)
+    stream=false
+    thoughts_tokens=-1
+    timestamp_retry=false
+    timestamp_stripped=false
+    transport=gemini_direct_video
+    video_budget_omitted=false
+    video_budget_tokens=2520
+    video_ms=(시간)
+    video_omitted=false
+    video_reused=false
+    warm_wait_ms=(시간)
+  입력:
+    |⟪호출 5 지시문⟫
+    |[]
+  출력:
+    |⟪호출 5 답⟫
+
+### 실패 보고
+(없음)
+
+### 로그
+- INFO coach turn timing practice={} first={} arm={} stream={} video_reused={} total_ms={} classify_ms={} video_ms={} warm_wait_ms={} reply_ms={} shorten_calls={} empty_retry={} video_omitted={} thinking={} thoughts_tokens={} candidates_tokens={}
+
+### 결과
+응답 상태: continue
+대화 상태: open · 닫힌 사유:  · 판: 1
+코치 말:
+  |이 장면에서 인물은 상대한테서 결국 뭘 얻어 내고 싶었어요?
+저장 상태:
+  |{
+  |  "revision" : 1,
+  |  "layer1" : {
+  |    "arm" : "off"
+  |  },
+  |  "practice_loop" : {
+  |    "coach_model" : "a",
+  |    "flow" : "a",
+  |    "heard_lines" : [ "가지 마, 제발 여기 있어 줘" ],
+  |    "design" : "영상: 연기\n관찰 근거: 영상과 음성\n대사 확인: 확인됨\n확인된 대사: \"가지 마\", \"됐어\"\n말 거는 대상: 떠나는 연인\n인물: 혼자 선 척 붙잡히길 바란다\n근본 문제: 2 목적성이 안 보인다\n버릇: 말끝을 길게 끈다\n왜 이 배우의 문제인가: 붙잡는 말이 부탁처럼 들린다\n버릇이 가리는 것: 붙잡고 싶은 마음\n다른 쪽 살아 있는 곳: \"됐어\"에서 눈을 피한다\n확인할 대사: 가지 마\n이번 목표: 붙잡는 말이 상대에게 가게 한다\n다음 테이크: 반대로: \"가지 마\"를 짧게 끊어 본다\n첫 질문 모양: 2",
+  |    "statuses" : [ "" ]
+  |  },
+  |  "pro_memory" : {
+  |    "pro" : false,
+  |    "block" : ""
+  |  },
+  |  "answer_examples" : [ "붙잡고 싶었어요", "떠나게 두고 싶었어요" ]
+  |}
+화면의 목적 칸: null
+화면의 예시 답: [붙잡고 싶었어요, 떠나게 두고 싶었어요]

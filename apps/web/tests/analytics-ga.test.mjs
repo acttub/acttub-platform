@@ -6,7 +6,6 @@ import "./ts-module-loader.mjs";
 const {
   isMeasuredHost,
   startAnalytics,
-  toDurationBucket,
   toTrackedLocation,
   toTrackedPath,
   toTrackedQuery,
@@ -37,6 +36,14 @@ test("주소에서 쿼리와 해시를 떼고 경로만 남긴다", () => {
   assert.equal(toTrackedPath("/practice/history?session=a&next=/home"), "/practice/history");
   assert.equal(toTrackedPath("/terms#privacy"), "/terms");
   assert.equal(toTrackedPath("/login?next=/home#top"), "/login");
+});
+
+test("공개 포트폴리오의 이름과 경로의 식별자는 가리고 화면의 자리는 남긴다", () => {
+  const id = "1f0c8a2e-0000-4aaa-bbbb-cccccccccccc";
+  assert.equal(toTrackedPath("/p/kim-actor?x=1"), "/p/<slug>");
+  assert.equal(toTrackedPath(`/e/${id}`), "/e/<id>");
+  assert.equal(toTrackedLocation("https://acttub.com", "/p/kim-actor", "?utm_source=a&x=1"), "https://acttub.com/p/<slug>?utm_source=a");
+  assert.equal(toTrackedReferrer("https://acttub.com/p/kim-actor?x=1", "https://acttub.com"), "https://acttub.com/p/<slug>");
 });
 
 test("경로만 들어오면 그대로 두고, 앞의 슬래시는 보정한다", () => {
@@ -187,23 +194,3 @@ test("referrer가 없거나 주소가 아니면 빈 문자열", () => {
 // 켠다. 새 판이 나오면 그 행이 미결정으로 돌아가 다음 조회에서 꺼진다. 그 규칙은
 // tests/analytics-consent.test.mjs 의 "계측 I-6" 항목들이, 다른 탭과 동의 시트의 배선은
 // tests/analytics-cross-tab.test.mjs 와 tests/consent-sheet-host.test.mjs 가 돌려 본다.
-
-// 영상 길이를 원본 그대로 보내면 특정 연습을 짚어낼 수 있는 값이 된다. 구간 경계가
-// 밀리면 조용히 원본에 가까운 값이 나가므로 경계값을 못박아 둔다.
-test("영상 길이를 구간으로 뭉갠다", () => {
-  assert.equal(toDurationBucket(0), "<30s");
-  assert.equal(toDurationBucket(29_999), "<30s");
-  assert.equal(toDurationBucket(30_000), "30-60s");
-  assert.equal(toDurationBucket(59_999), "30-60s");
-  assert.equal(toDurationBucket(60_000), "60-180s");
-  assert.equal(toDurationBucket(179_999), "60-180s");
-  assert.equal(toDurationBucket(180_000), "180s+");
-  assert.equal(toDurationBucket(3_600_000), "180s+");
-});
-
-// 길이를 못 읽은 영상이 0초로 둔갑하면 "30초 미만"이 부풀어 실제와 다른 그림이 된다.
-test("길이를 못 읽으면 구간 대신 unknown 이다", () => {
-  assert.equal(toDurationBucket(Number.NaN), "unknown");
-  assert.equal(toDurationBucket(Number.POSITIVE_INFINITY), "unknown");
-  assert.equal(toDurationBucket(-1), "unknown");
-});

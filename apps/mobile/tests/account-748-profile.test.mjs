@@ -1,46 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { inMonth, monthPracticeCounts, profileTabCards } from '../lib/profile-month-stats.ts';
+import { monthPracticeCounts, profileTabCards } from '../lib/profile-month-stats.ts';
 
-const NOW = new Date(2026, 9, 19, 12, 0, 0); // 2026-10-19 로컬
+const NOW = new Date('2026-10-19T12:00:00+09:00');
 
-test('inMonth: 기기 시각 기준 이번 달만 참이다', () => {
-  assert.equal(inMonth(new Date(2026, 9, 1, 0, 0, 1).toISOString(), NOW), true);
-  assert.equal(inMonth(new Date(2026, 8, 30, 23, 59).toISOString(), NOW), false);
-  assert.equal(inMonth(new Date(2025, 9, 10).toISOString(), NOW), false);
-  assert.equal(inMonth('엉터리', NOW), false);
-  assert.equal(inMonth(null, NOW), false);
-});
-
-test('monthPracticeCounts: 연습 1회 기준(SOMA-773)으로 이번 달 것만 센다 — 노트 생긴 코칭 회차·끝낸 리딩 회차·참여작마다 1회', () => {
-  const note = { id: 'n', title: null, kind: 'focus' };
-  const groups = [
-    { practices: [{ created_at: new Date(2026, 9, 3).toISOString(), note }, { created_at: new Date(2026, 8, 3).toISOString(), note }] },
-    { practices: [{ created_at: new Date(2026, 9, 18).toISOString(), note }, { created_at: new Date(2026, 9, 18).toISOString(), note: null }] },
+test('monthPracticeCounts: 서버가 센 날 가운데 이번 달(한국 시간) 것만 종류별로 더한다', () => {
+  const days = [
+    { day: '2025-10-05', coaching: 9, reading: 9, challenge: 9 },
+    { day: '2026-09-30', coaching: 1, reading: 0, challenge: 0 },
+    { day: '2026-10-01', coaching: 1, reading: 1, challenge: 0 },
+    { day: '2026-10-18', coaching: 1, reading: 0, challenge: 2 },
   ];
-  const sessions = [
-    { status: 'completed', started_at: new Date(2026, 9, 2).toISOString() },
-    { status: 'in_progress', started_at: new Date(2026, 9, 3).toISOString() },
-    { status: 'completed', started_at: new Date(2026, 7, 2).toISOString() },
-  ];
-  const entries = [
-    { created_at: new Date(2026, 9, 5).toISOString(), challenge: { id: 'x' } },
-    { created_at: new Date(2026, 9, 6).toISOString(), challenge: { id: 'x' } },
-    { created_at: new Date(2026, 8, 6).toISOString(), challenge: { id: 'y' } },
-  ];
-  assert.deepEqual(monthPracticeCounts({ groups, readingSessions: sessions, entries }, NOW), {
-    coaching: 2,
-    reading: 1,
-    challenge: 2,
-    total: 5,
-  });
-  assert.deepEqual(monthPracticeCounts({ groups: [], readingSessions: [], entries: [] }, NOW), {
-    coaching: 0,
-    reading: 0,
-    challenge: 0,
-    total: 0,
-  });
+  assert.deepEqual(monthPracticeCounts(days, NOW), { coaching: 2, reading: 1, challenge: 2, total: 5 });
+  // 한국은 이미 11월 1일이다.
+  assert.equal(monthPracticeCounts(days, new Date('2026-10-31T15:00:00Z')).total, 0);
+  assert.deepEqual(monthPracticeCounts([], NOW), { coaching: 0, reading: 0, challenge: 0, total: 0 });
 });
 
 test('profileTabCards: 연습 기록 카드는 마지막 연습이 최근인 묶음부터, 숨긴 묶음은 뺀다', () => {

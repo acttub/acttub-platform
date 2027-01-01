@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppDialog } from '@/components/app-dialog';
 import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
+import { useLoad } from '@/hooks/use-load';
 import { api } from '@/lib/api';
 import { logEvent } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth';
@@ -21,17 +22,13 @@ import {
   visibleLoginProviders,
   type LoginProvider,
 } from '@/lib/login-flow';
+import { optionalSdk } from '@/lib/optional-sdk';
 import { supportedProviders } from '@/lib/provider-sdk';
 import { SkeletonBlock, SkeletonGroup } from '@/components/ui/skeleton';
 
 // 애플 로고는 SF Symbols의 공식 심볼(apple.logo)을 쓴다. 네이티브 모듈이 없는 옛 dev client에서도
 // 화면이 뜨도록 가드해서 로드하고, 없으면 시스템 폰트의 애플 글리프로 대체한다.
-let SymbolView: typeof import('expo-symbols').SymbolView | null = null;
-try {
-  SymbolView = (require('expo-symbols') as typeof import('expo-symbols')).SymbolView;
-} catch {
-  SymbolView = null;
-}
+const SymbolView = optionalSdk(() => (require('expo-symbols') as typeof import('expo-symbols')).SymbolView);
 
 // 구글 로그인 버튼 라이트 테마 규격 색(브랜드 가이드).
 const GOOGLE_BORDER = '#DADCE0';
@@ -43,10 +40,10 @@ const NAVER_GREEN = '#03C75A';
 // 넓은 로그인 버튼 높이 — 버튼 토큰(48)보다 크게(디자인 시스템 「의도된 차이」).
 const WIDE_HEIGHT = 62;
 
-type ProviderList =
-  | { status: 'loading' }
-  | { status: 'error' }
-  | { status: 'ready'; providers: LoginProvider[] };
+async function loadProviders() {
+  const [{ providers: enabled }, supported] = await Promise.all([api.authProviders(), supportedProviders()]);
+  return visibleLoginProviders({ enabled, supported, platform: Platform.OS });
+}
 
 /**
  * A0 로그인 — 스플래시(흰 배경 + 중앙 로고) 톤을 이어받은 첫 화면.
@@ -57,32 +54,11 @@ type ProviderList =
  */
 export default function LoginScreen() {
   const { signInWith, loginNotice, clearLoginNotice } = useAuth();
-  const [list, setList] = useState<ProviderList>({ status: 'loading' });
-  const [lastProvider, setLastProvider] = useState<LoginProvider | null>(null);
+  const { data, error, reload, setData } = useLoad('providers', loadProviders);
+  const { data: lastProvider } = useLoad('lastProvider', lastProviderStore.read);
   const [busy, setBusy] = useState<LoginProvider | null>(null);
   const [failed, setFailed] = useState(false);
   const { confirm, alert, dialog } = useAppDialog();
-
-  const loadProviders = useCallback(async () => {
-    setList({ status: 'loading' });
-    try {
-      const [{ providers: enabled }, supported] = await Promise.all([
-        api.authProviders(),
-        supportedProviders(),
-      ]);
-      setList({
-        status: 'ready',
-        providers: visibleLoginProviders({ enabled, supported, platform: Platform.OS }),
-      });
-    } catch {
-      setList({ status: 'error' });
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadProviders();
-    void lastProviderStore.read().then(setLastProvider);
-  }, [loadProviders]);
 
   const run = useCallback(
     async (provider: LoginProvider) => {
@@ -97,12 +73,14 @@ export default function LoginScreen() {
         setFailed(true);
         recordHandledError(err);
         // 꺼 둔 제공자(400)였을 수 있다. 목록을 다시 받아 버튼을 새로 그린다.
-        if ((err as { code?: string })?.code === 'unsupported_provider') void loadProviders();
-      } finally {
-        setBusy(null);
+        if ((err as { code?: string })?.code === 'unsupported_provider') {
+          setData(() => null);
+          void reload();
+        }
       }
+      setBusy(null);
     },
-    [clearLoginNotice, loadProviders, signInWith],
+    [clearLoginNotice, reload, setData, signInWith],
   );
 
   // 이메일 겹침은 로그인·가입 제출 어느 쪽에서 와도 이 화면 위 팝업으로 묻는다.
@@ -128,72 +106,49 @@ export default function LoginScreen() {
     })();
   }, [alert, clearLoginNotice, confirm, conflictProvider, run]);
 
-  const providers = list.status === 'ready' ? list.providers : [];
+  const providers = data ?? [];
   const highlighted = highlightedProvider(providers, lastProvider);
 
   // pen S3.4 · S3.10 — 제공자가 둘 이하면 넓은 버튼을 쌓고, 셋 이상이면 큰 버튼 하나(최근에 쓴 것, 없으면 Google)
   // 아래에 「다른 방법으로 계속하기」 줄과 지름 56 동그라미를 둔다.
-  const renderLogo = (provider: LoginProvider, size: 'wide' | 'circle') => (
-    <>
-      {provider === 'google' && (
-        // 구글이 배포하는 공식 로고 에셋(GoogleSignIn SDK). 직접 그리면 심사에서 막힌다.
-        <Image
-          source={require('@/assets/images/google-logo.png')}
-          style={size === 'wide' ? styles.googleLogoWide : styles.googleLogo}
-          contentFit="contain"
-        />
-      )}
-      {provider === 'apple' &&
-        (SymbolView ? (
-          <SymbolView name="apple.logo" tintColor={palette.onAccent} size={size === 'wide' ? 22 : 24} />
-        ) : (
-          <Text style={styles.appleGlyph}></Text>
-        ))}
-      {/* 카카오·네이버 공식 로그인 리소스(카카오 디벨로퍼스 심볼, 네이버 로그인 BI 아이콘)를 그대로 쓴다. */}
-      {provider === 'kakao' && (
-        <Image source={require('@/assets/images/kakao-symbol.png')} style={size === 'wide' ? styles.kakaoLogoWide : styles.kakaoLogo} contentFit="contain" />
-      )}
-      {provider === 'naver' && (
-        <Image source={require('@/assets/images/naver-login-icon.png')} style={size === 'wide' ? styles.naverLogoWide : styles.naverLogo} contentFit="contain" />
-      )}
-    </>
-  );
-  const renderWide = (provider: LoginProvider) => {
+  const renderLogo = (provider: LoginProvider, size: 'wide' | 'circle') => {
+    if (provider === 'apple') {
+      return SymbolView ? (
+        <SymbolView name="apple.logo" tintColor={palette.onAccent} size={size === 'wide' ? 22 : 24} />
+      ) : (
+        <Text style={styles.appleGlyph} />
+      );
+    }
+    const logo = BUTTON_LOOK[provider];
+    return <Image source={logo.source()} style={logo[size]} contentFit="contain" />;
+  };
+
+  const renderProvider = (provider: LoginProvider, size: 'wide' | 'circle') => {
     const label = t(`login.${provider}`);
     const isLast = highlighted === provider;
     const look = BUTTON_LOOK[provider];
+    const button = (
+      <Pressable
+        key={provider}
+        style={({ pressed }) => [styles[size], look.button, pressed && styles.pressed, busy !== null && styles.dim]}
+        onPress={() => void run(provider)}
+        disabled={busy !== null}
+        accessibilityRole="button"
+        accessibilityLabel={isLast ? t('login.lastUsedA11y', { label }) : label}>
+        {renderLogo(provider, size)}
+        {size === 'wide' && <Text style={[styles.wideLabel, look.text]}>{label}</Text>}
+      </Pressable>
+    );
+    if (size === 'circle') return button;
     return (
       <View key={provider}>
-        <Pressable
-          style={({ pressed }) => [styles.wide, look.button, pressed && styles.pressed, busy !== null && styles.dim]}
-          onPress={() => void run(provider)}
-          disabled={busy !== null}
-          accessibilityRole="button"
-          accessibilityLabel={isLast ? t('login.lastUsedA11y', { label }) : label}>
-          {renderLogo(provider, 'wide')}
-          <Text style={[styles.wideLabel, look.text]}>{label}</Text>
-        </Pressable>
+        {button}
         {isLast && (
           <View style={styles.recentBadge} pointerEvents="none">
             <Text style={styles.recentBadgeText}>{t('login.lastUsed')}</Text>
           </View>
         )}
       </View>
-    );
-  };
-  const renderCircle = (provider: LoginProvider) => {
-    const label = t(`login.${provider}`);
-    const look = BUTTON_LOOK[provider];
-    return (
-      <Pressable
-        key={provider}
-        style={({ pressed }) => [styles.circle, look.button, pressed && styles.pressed, busy !== null && styles.dim]}
-        onPress={() => void run(provider)}
-        disabled={busy !== null}
-        accessibilityRole="button"
-        accessibilityLabel={label}>
-        {renderLogo(provider, 'circle')}
-      </Pressable>
     );
   };
   const primary: LoginProvider | null =
@@ -222,28 +177,28 @@ export default function LoginScreen() {
         )}
         {failed && <InlineErrorLine message={t('login.failed')} />}
 
-        {list.status === 'loading' ? (
+        {!data && !error ? (
           <SkeletonGroup style={styles.wideStack}>
             <SkeletonBlock height={WIDE_HEIGHT} radius={radius.lg} />
             <SkeletonBlock height={WIDE_HEIGHT} radius={radius.lg} />
           </SkeletonGroup>
-        ) : list.status === 'error' ? (
-          <InlineError message={t('login.providersFail')} onRetry={() => void loadProviders()} />
+        ) : error ? (
+          <InlineError message={t('login.providersFail')} onRetry={() => void reload()} />
         ) : providers.length === 0 ? (
           <Text style={styles.empty}>{t('login.providersEmpty')}</Text>
         ) : (
           <View style={styles.providerBox}>
             {primary === null ? (
-              <View style={styles.wideStack}>{providers.map(renderWide)}</View>
+              <View style={styles.wideStack}>{providers.map((p) => renderProvider(p, 'wide'))}</View>
             ) : (
               <>
-                {renderWide(primary)}
+                {renderProvider(primary, 'wide')}
                 <View style={styles.divider}>
                   <View style={styles.dividerLine} />
                   <Text style={styles.dividerText}>{t('login.otherMethods')}</Text>
                   <View style={styles.dividerLine} />
                 </View>
-                <View style={styles.circleRow}>{providers.filter((p) => p !== primary).map(renderCircle)}</View>
+                <View style={styles.circleRow}>{providers.filter((p) => p !== primary).map((p) => renderProvider(p, 'circle'))}</View>
               </>
             )}
           </View>
@@ -306,28 +261,31 @@ const styles = StyleSheet.create({
 });
 
 /** 제공자별 버튼 모양. 각 브랜드 가이드의 규격 색을 지킨다. */
-const BUTTON_LOOK: Record<
-  LoginProvider,
-  { button: object; text: object; spinner: string }
-> = {
+// GoogleSignIn SDK·카카오 디벨로퍼스·네이버 로그인 공식 로고를 그대로 쓴다. 실제로 그리는 것만 불러온다.
+const BUTTON_LOOK = {
   google: {
+    source: () => require('@/assets/images/google-logo.png'),
+    wide: styles.googleLogoWide,
+    circle: styles.googleLogo,
     button: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: GOOGLE_BORDER },
     text: { color: GOOGLE_TEXT },
-    spinner: GOOGLE_TEXT,
   },
   apple: {
     button: { backgroundColor: '#000000' },
     text: { color: '#FFFFFF' },
-    spinner: '#FFFFFF',
   },
   kakao: {
+    source: () => require('@/assets/images/kakao-symbol.png'),
+    wide: styles.kakaoLogoWide,
+    circle: styles.kakaoLogo,
     button: { backgroundColor: KAKAO_YELLOW },
     text: { color: KAKAO_TEXT },
-    spinner: KAKAO_TEXT,
   },
   naver: {
+    source: () => require('@/assets/images/naver-login-icon.png'),
+    wide: styles.naverLogoWide,
+    circle: styles.naverLogo,
     button: { backgroundColor: NAVER_GREEN },
     text: { color: '#FFFFFF' },
-    spinner: '#FFFFFF',
   },
 };

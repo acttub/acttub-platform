@@ -1,7 +1,6 @@
 package com.acttub.actingapi.platform.observability;
 
 import java.net.URI;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -40,6 +39,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriUtils;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /**
@@ -212,17 +212,17 @@ public class LangfuseTelemetry implements LlmTelemetry {
 
     // --- 보관 기간 (SOMA-1160) ------------------------------------------------
 
-    /** 지우기 API 가 한 요청에 받는 기록 수의 최대. 무료 요금제는 지우기 요청이 하루 50번이라 한 회차에 한 번만 보낸다. */
+    /** 지우기 API 가 한 요청에 받는 기록 수의 최대. 무료 요금제는 지우기 요청이 하루 50번이라 이만큼 모아서 보낸다. */
     static final int DELETE_LIMIT = 1_000;
 
     /** 관찰 목록 한 쪽의 최대 크기. */
     private static final int OBSERVATION_PAGE = 1_000;
 
-    /** 한 회차에 읽는 쪽 수 상한. 읽기 API 는 분당 30번이다. 하루 관찰은 천 건 안팎이라 한두 쪽이면 된다. */
-    static final int MAX_OBSERVATION_PAGES = 10;
-
     /**
-     * {@code cutoff} 전에 시작한 관찰이 있는 기록을 지우고, 지우라고 보낸 기록 수를 낸다. 꺼져 있으면 아무것도 하지 않는다.
+     * {@code cutoff} 전에 시작한 관찰이 있는 기록을 모두 지우고, 지우라고 보낸 기록 수를 낸다. 꺼져 있으면 아무것도 하지 않는다.
+     *
+     * <p>관찰 목록을 끝까지 읽으면서 기록이 {@link #DELETE_LIMIT}개 모일 때마다 지운다. 몇 쪽에서 멈추면 한 사람이 만든 많은 기록이
+     * 다른 회원의 원문 기록을 보관 기한 뒤로 밀어낸다. 읽기 API 가 분당 30번이라 쪽 사이에 {@code betweenPages} 를 부른다.
      *
      * <p>지울 기록 id 는 Langfuse 의 관찰 목록(v2)에서 얻는다. 우리 DB 로 만들지 않는 까닭은 기록 id 가 연습 세션·나누기 작업처럼
      * 여러 표의 id 이고, 탈퇴나 연습 삭제로 그 행이 지워지면 id 를 다시 얻을 수 없어서다. 무엇이 남아 있는지는 Langfuse 만 안다.
@@ -231,43 +231,51 @@ public class LangfuseTelemetry implements LlmTelemetry {
      * <p>환경으로 거르지 않는다. dev·운영이 한 프로젝트라 어느 서버든 하나만 돌아도 보관 기간이 지켜진다. 두 서버가 같은 기록을 지워도
      * 결과는 같다.
      *
-     * <p>계량 기록은 하루치 관찰이 기록 하나에 모여, 관찰 목록에서 찾으면 그 관찰들이 읽기 상한을 먹고 원문 기록을 못 찾게 한다. 그래서
-     * 이 서버 환경의 계량 기록은 id 를 계산해 있는지만 묻고, 28일 창에 들어오기 하루 전({@code cutoff} 다음 날짜)에 같은 요청의 앞자리에
+     * <p>계량 기록은 하루치 관찰이 기록 하나에 모여, 관찰 목록에서 찾으면 기록 하나 때문에 여러 쪽을 읽는다. 그래서 이 서버 환경의 계량 기록은 id 를 계산해 있는지만 묻고, 28일 창에 들어오기 하루 전({@code cutoff} 다음 날짜)에 같은 요청의 앞자리에
      * 넣어 지운다. 묻다 실패하거나 없는 날은 빼고 가며, 그 기록은 다음 날 관찰 목록에서 찾힌다.
      *
-     * @throws RuntimeException 읽기나 지우기가 실패하면. 다음 회차가 남은 것을 다시 읽어 지운다.
+     * @throws RuntimeException 읽기나 지우기가 실패하면(하루 지우기 횟수를 다 쓴 것 포함). 다음 회차가 남은 것을 다시 읽어 지운다.
      */
-    public int deleteTracesStartedBefore(Instant cutoff) {
+    int deleteTracesStartedBefore(Instant cutoff, Runnable betweenPages) {
         if (!enabled) {
             return 0;
         }
-        // 계량 기록을 앞에 둔다. 원문 기록이 상한을 채워도 계량 기록은 이 날에만 id 로 찾으므로 빠지면 다음 날 관찰 목록을 덮는다.
-        Set<String> traceIds = new LinkedHashSet<>(meterTracesDueBy(cutoff.plus(Duration.ofDays(1))));
-        int meters = traceIds.size();
+        Set<String> found = new LinkedHashSet<>(meterTracesDueBy(cutoff.plus(Duration.ofDays(1))));
+        List<String> waiting = new ArrayList<>(found);
+        int deleted = 0;
         String cursor = null;
-        for (int page = 0; page < MAX_OBSERVATION_PAGES && traceIds.size() - meters < DELETE_LIMIT; page++) {
+        do {
+            if (cursor != null) {
+                betweenPages.run();
+            }
             JsonNode body = observationsStartedBefore(cutoff, cursor);
             body.path("data").forEach(observation -> {
-                JsonNode traceId = observation.path("traceId");
-                if (traceId.isString() && !traceId.stringValue().isEmpty()) {
-                    traceIds.add(traceId.stringValue());
+                String traceId = observation.path("traceId").asString("");
+                if (!traceId.isEmpty() && found.add(traceId)) {
+                    waiting.add(traceId);
                 }
             });
-            JsonNode next = body.path("meta").path("cursor");
-            cursor = next.isString() && !next.stringValue().isEmpty() ? next.stringValue() : null;
-            if (cursor == null) {
-                break;
+            String next = body.path("meta").path("cursor").asString("");
+            if (next.equals(cursor)) {
+                throw new IllegalStateException("Langfuse 관찰 목록이 같은 쪽을 되풀이한다");
             }
+            cursor = next.isEmpty() ? null : next;
+            while (waiting.size() >= DELETE_LIMIT || (cursor == null && !waiting.isEmpty())) {
+                List<String> batch = waiting.subList(0, Math.min(DELETE_LIMIT, waiting.size()));
+                deleteTraces(batch);
+                deleted += batch.size();
+                batch.clear();
+            }
+        } while (cursor != null);
+        if (deleted > 0) {
+            LOG.info("{} 전에 시작한 Langfuse 기록 {}건을 지우라고 보냈다", cutoff, deleted);
         }
-        List<String> batch = traceIds.stream().limit(DELETE_LIMIT).toList();
-        if (cursor != null || traceIds.size() > DELETE_LIMIT) {
-            LOG.warn("지울 Langfuse 기록이 한 회차 상한보다 많다. {}건만 지우고 나머지는 다음 회차에 지운다", batch.size());
-        }
-        if (batch.isEmpty()) {
-            return 0;
-        }
+        return deleted;
+    }
+
+    private void deleteTraces(List<String> traceIds) {
         ObjectNode request = mapper.createObjectNode();
-        batch.forEach(request.putArray("traceIds")::add);
+        traceIds.forEach(request.putArray("traceIds")::add);
         client.method(HttpMethod.DELETE)
                 .uri(URI.create(host + "/api/public/traces"))
                 .header("Authorization", authorization)
@@ -275,8 +283,6 @@ public class LangfuseTelemetry implements LlmTelemetry {
                 .body(mapper.writeValueAsString(request))
                 .retrieve()
                 .toBodilessEntity();
-        LOG.info("{} 전에 시작한 Langfuse 기록 {}건을 지우라고 보냈다", cutoff, batch.size());
-        return batch.size();
     }
 
     /** {@code day} 날짜(UTC)의 이 환경 계량 기록 가운데 Langfuse 에 있는 것의 id. 응답의 기록 id 가 물은 것과 같을 때만 있다고 본다. */
@@ -307,8 +313,8 @@ public class LangfuseTelemetry implements LlmTelemetry {
     /** 관찰의 id·기록 id 만 읽는다({@code fields=core}). 입력·출력은 받지 않는다. */
     private JsonNode observationsStartedBefore(Instant cutoff, String cursor) {
         String query = "?fields=core&limit=" + OBSERVATION_PAGE
-                + "&toStartTime=" + encodePathSegment(cutoff.toString())
-                + (cursor == null ? "" : "&cursor=" + encodePathSegment(cursor));
+                + "&toStartTime=" + UriUtils.encode(cutoff.toString(), StandardCharsets.UTF_8)
+                + (cursor == null ? "" : "&cursor=" + UriUtils.encode(cursor, StandardCharsets.UTF_8));
         String body = client.get()
                 .uri(URI.create(host + "/api/public/v2/observations" + query))
                 .header("Authorization", authorization)
@@ -370,8 +376,8 @@ public class LangfuseTelemetry implements LlmTelemetry {
     private JsonNode currentPrompt(String name, String label) throws Exception {
         try {
             String body = client.get()
-                    .uri(URI.create(host + "/api/public/v2/prompts/" + encodePathSegment(name)
-                            + "?label=" + encodePathSegment(label)))
+                    .uri(URI.create(host + "/api/public/v2/prompts/" + UriUtils.encode(name, StandardCharsets.UTF_8)
+                            + "?label=" + UriUtils.encode(label, StandardCharsets.UTF_8)))
                     .header("Authorization", authorization)
                     .retrieve()
                     .body(String.class);
@@ -379,11 +385,6 @@ public class LangfuseTelemetry implements LlmTelemetry {
         } catch (HttpClientErrorException.NotFound missing) {
             return null;
         }
-    }
-
-    /** 이름의 {@code +} 같은 문자가 경로를 깨지 않게 한다. 공백은 {@code %20} 으로. */
-    private static String encodePathSegment(String raw) {
-        return URLEncoder.encode(raw, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     private static String sha256(String text) {
@@ -587,26 +588,7 @@ public class LangfuseTelemetry implements LlmTelemetry {
     }
 
     private static RestClient defaultClient() {
-        return RestClients.builder().requestFactory(timeoutFactory()).build();
-    }
-
-    private static org.springframework.http.client.ClientHttpRequestFactory timeoutFactory() {
-        var factory = new org.springframework.http.client.JdkClientHttpRequestFactory(httpClient());
-        factory.setReadTimeout(TIMEOUT);
-        return factory;
-    }
-
-    /**
-     * HTTP/1.1 로 고정한다. JDK 의 기본값은 HTTP/2 라서 {@code http://} 주소에는 업그레이드
-     * 헤더(h2c)를 붙이는데, Langfuse 웹(Next.js)은 그것을 받으면 응답 없이 연결을 닫는다 —
-     * 로그에는 "header parser received no bytes" 로만 남는다(2026-09-13 홈서버 Langfuse). Cloud 의
-     * {@code https://} 주소에서는 이 문제가 없지만 기록 몇 건을 보내는 데 HTTP/2 로 얻을 것도 없어 그대로 둔다.
-     */
-    static java.net.http.HttpClient httpClient() {
-        return java.net.http.HttpClient.newBuilder()
-                .version(java.net.http.HttpClient.Version.HTTP_1_1)
-                .connectTimeout(TIMEOUT)
-                .build();
+        return RestClients.builder(TIMEOUT, TIMEOUT).build();
     }
 
     /**

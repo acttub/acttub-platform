@@ -5,11 +5,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
+import com.acttub.actingapi.support.RateLimitWindow;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -114,6 +116,7 @@ class SupportInquiryIT {
     @Test
     @DisplayName("같은 IP 는 10분에 5건까지 — 6번째는 429, 다른 IP 는 영향이 없다")
     void ipRateLimit() throws Exception {
+        RateLimitWindow.awaitRoom(Duration.ofSeconds(10), Duration.ofMinutes(10));
         String address = ip();
         for (int i = 0; i < 5; i++) {
             send(inquiry("other", "a@b.co", "한도 안의 문의 본문 " + i), null, address, 201);

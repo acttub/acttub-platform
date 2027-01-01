@@ -1,0 +1,1 @@
+coaching/analysis/AnalysisJpaRepository.java 3 남김: 분석하려는 회차의 주인과 입력을 읽고 완료할 때 회차를 잠근다. 작업(ai_jobs)·회차(practices)·보관함 영상과 예약(videos·upload_intents)을 한 문장으로 읽고 FOR UPDATE OF p로 회차만 잠근다.

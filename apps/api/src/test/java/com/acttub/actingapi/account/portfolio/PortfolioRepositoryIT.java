@@ -26,10 +26,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import com.acttub.actingapi.account.portfolio.app.PortfolioRepository;
-import com.acttub.actingapi.account.portfolio.app.PortfolioRepository.PendingPhoto;
-import com.acttub.actingapi.account.portfolio.app.PortfolioRepository.PhotoSlot;
-import com.acttub.actingapi.account.portfolio.domain.Portfolio;
+import com.acttub.actingapi.account.portfolio.PostgresPortfolioRepository.PendingPhoto;
+import com.acttub.actingapi.account.portfolio.PostgresPortfolioRepository.PhotoSlot;
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
@@ -70,7 +68,7 @@ class PortfolioRepositoryIT {
     JdbcTemplate jdbc;
 
     @Autowired
-    PortfolioRepository portfolios;
+    PostgresPortfolioRepository portfolios;
 
     @Autowired
     PlatformTransactionManager transactionManager;
@@ -168,7 +166,7 @@ class PortfolioRepositoryIT {
                     () -> portfolios.orderPhotos(owner, List.of(id(3))),
                     () -> portfolios.share(owner, true, "slug-closed"));
             for (Runnable write : writes) {
-                assertThatThrownBy(write::run).isInstanceOf(PortfolioRepository.OwnerNotActive.class);
+                assertThatThrownBy(write::run).isInstanceOf(PostgresPortfolioRepository.OwnerNotActive.class);
             }
         }
         assertThat(count("portfolios")).as("없는 계정의 행을 만들지 않는다").isEqualTo(1);
@@ -370,7 +368,7 @@ class PortfolioRepositoryIT {
     }
 
     @Test
-    @DisplayName("deletePhoto: 행을 지우고 객체 삭제를 장부에 올린다 — 끝난 사진은 바로, 올리는 중이던 사진은 주소의 시한 뒤에. 없거나 남의 것이면 null 이고 그대로다")
+    @DisplayName("deletePhoto: 행을 지우고 객체 삭제를 장부에 올린다 — 지금 한 번, 올리기 주소가 살아 있으면 그 시한 뒤에 한 번 더. 없거나 남의 것이면 null 이고 그대로다")
     void deletePhotoSchedulesTheObjectAfterItsAddressDies() throws Exception {
         UUID owner = member();
         UUID other = member();
@@ -387,14 +385,12 @@ class PortfolioRepositoryIT {
             assertThat(scheduledKeys(operation)).containsExactly(key(id(1)));
             assertThat(nextAttempt(operation)).isEqualTo(now);
         });
-        assertThat(pending).singleElement().satisfies(operation -> {
-            assertThat(scheduledKeys(operation)).containsExactly(key(id(2)));
-            assertThat(nextAttempt(operation)).isEqualTo(now.plusSeconds(600));
-        });
+        assertThat(pending).allSatisfy(operation -> assertThat(scheduledKeys(operation)).containsExactly(key(id(2))))
+                .extracting(this::nextAttempt).containsExactly(now, now.plusSeconds(600));
         assertThat(portfolios.deletePhoto(owner, id(1), now)).isNull();
         assertThat(portfolios.deletePhoto(owner, id(3), now)).isNull();
         assertThat(jdbc.queryForList("SELECT id FROM portfolio_photos", UUID.class)).containsExactly(id(3));
-        assertThat(count("account_cleanup_operations")).isEqualTo(2);
+        assertThat(count("account_cleanup_operations")).isEqualTo(3);
     }
 
     @Test
@@ -838,7 +834,7 @@ class PortfolioRepositoryIT {
                 .containsExactly(usersLock, create, portfolioLock, "select portfolio_photos", "update portfolio_photos");
         assertThat(statementsOf(() -> portfolios.deletePhoto(owner, id(3), now)))
                 .containsExactly("select portfolio_photos for update", "delete portfolio_photos",
-                        "insert account_cleanup_operations");
+                        "insert account_cleanup_operations", "insert account_cleanup_operations");
         assertThat(statementsOf(() -> portfolios.deletePhoto(owner, id(3), now)))
                 .containsExactly("select portfolio_photos for update");
         assertThat(statementsOf(() -> portfolios.deleteCredit(owner, credit))).containsExactly("delete portfolio_credits");

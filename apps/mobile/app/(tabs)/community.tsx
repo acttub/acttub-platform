@@ -13,7 +13,6 @@ import { NavHeader } from '@/components/ui/nav-header';
 import { useTabBarSpace } from '@/components/ui/tab-bar';
 import { palette } from '@/constants/palette';
 import { logEvent } from '@/lib/analytics';
-import { markBoardSeen } from '@/lib/community-seen';
 import { translate as t } from '@/lib/i18n';
 
 /**
@@ -67,9 +66,6 @@ export default function CommunityScreen() {
         <CommunityBoard
           bottomSpace={tabBarSpace}
           onWrite={() => router.push('/community-new')}
-          onSeen={(latest) => {
-            if (latest) void markBoardSeen(latest);
-          }}
         />
       </View>
       {opened.has('auditions') && (

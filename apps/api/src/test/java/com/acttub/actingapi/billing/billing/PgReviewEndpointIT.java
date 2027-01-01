@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 
-import com.acttub.actingapi.billing.billing.app.PgReviewGateway;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -47,6 +47,13 @@ class PgReviewEndpointIT {
 
     @MockitoBean
     PgReviewGateway gateway;
+
+    @Test
+    void hiddenResultUsesTheKeysReadByTheReviewPage(@Autowired ObjectMapper mapper) {
+        var result = mapper.valueToTree(PgReviewResult.approved("order-1", "2026-10-20T09:00:00+09:00"));
+        assertThat(result.propertyNames()).containsExactlyInAnyOrder(
+                "status", "testOnly", "amount", "orderId", "approvedAt", "message");
+    }
 
     @Test
     void reviewFlowWorksWithoutAppAuthAndMasksTooLongPasswords() throws Exception {

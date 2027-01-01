@@ -3,9 +3,9 @@ package com.acttub.actingapi.operation;
 import java.util.EnumSet;
 import java.util.Set;
 
-import com.acttub.actingapi.coaching.practice.app.ErasedPracticeGroup;
-import com.acttub.actingapi.coaching.practice.app.PracticeGroupErasurePart;
-import com.acttub.actingapi.coaching.practice.app.PracticeGroupErasureStep;
+import com.acttub.actingapi.coaching.practice.ErasedPracticeGroup;
+import com.acttub.actingapi.coaching.practice.PracticeGroupErasurePart;
+import com.acttub.actingapi.coaching.practice.PracticeGroupErasureStep;
 import org.springframework.stereotype.Repository;
 
 /**

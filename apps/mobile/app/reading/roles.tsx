@@ -3,6 +3,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 
+import { runTask } from '@/lib/run-task';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { ReadingNoScript } from '@/components/reading/no-script';
@@ -10,9 +11,11 @@ import { AnchoredMenu, MENU_ITEM_HEIGHT, MENU_PAD, MenuItem, pt, type MenuAnchor
 import { PrimaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { useAppDialog } from '@/components/app-dialog';
-import { API_BASE_URL, api } from '@/lib/api';
-import { loadCloudVoiceEnabled, shouldUseCloudVoice } from '@/lib/reading/cloud-voice';
-import { getCurrent, updateScriptMeta } from '@/lib/reading/store';
+import { useLoad } from '@/hooks/use-load';
+import { holdReadingVoice, useLateGenders } from '@/hooks/use-late-genders';
+import { API_BASE_URL } from '@/lib/api';
+import { voiceEngineFor } from '@/lib/reading/voice-engine';
+import { getCurrent, updateScriptMeta, type SavedScript } from '@/lib/reading/store';
 import * as engine from '@/lib/reading/tts/engine';
 import { activeVariant, assetsPresent } from '@/lib/reading/tts/assets';
 import { exampleLineUri, loadExampleAudio } from '@/lib/reading/example-audio-runtime';
@@ -27,7 +30,7 @@ import {
   type VoiceGender,
   type VoicePreset,
 } from '@/lib/reading/voices';
-import { lastVoiceSet, sampleUri, slotOf, slotsOf, voiceLabel, voiceSetFor, type VoiceEngine } from '@/lib/reading/voice-set';
+import { lastVoiceSet, sampleUri, slotOf, slotsOf, voiceLabel, voiceSetFor } from '@/lib/reading/voice-set';
 import type { ScriptCharacter } from '@/lib/reading/types';
 import { translate as t } from '@/lib/i18n';
 
@@ -43,7 +46,7 @@ export default function ReadingRoles() {
   const router = useRouter();
   const { alert, dialog } = useAppDialog();
   const fromNew = useLocalSearchParams<{ from?: string }>().from === 'new';
-  const script = getCurrent();
+  const [script, setScript] = useState(getCurrent);
   const characters = script?.characters ?? NO_CHARACTERS;
   /** 이 화면에서 고친 값만(배역 id → 프리셋, null=자동). [저장] 전에는 대본에 없다. */
   const [chosen, setChosen] = useState<Record<string, string | null>>({});
@@ -52,52 +55,52 @@ export default function ReadingRoles() {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   // 대본 전체·배역 수정에서 이름·말하는 배역을 고치고 돌아오면 현재 대본을 다시 그린다(SOMA-1203).
-  const [, setFocusTick] = useState(0);
-  useFocusEffect(useCallback(() => setFocusTick((n) => n + 1), []));
+  useFocusEffect(useCallback(() => setScript(getCurrent()), []));
+  /** 성별이 들어와 자동 목소리가 바뀐다. 이미 고른 배역은 들은 목소리로 고정하고 나머지만 바꿔 보인다. */
+  const onGenders = useCallback(
+    (fresh: SavedScript) => {
+      setChosen((was) => {
+        const heard = shownVoices(characters, was);
+        return Object.fromEntries(Object.keys(was).map((id) => [id, heard[id] ?? was[id]]));
+      });
+      setScript(fresh);
+    },
+    [characters],
+  );
+  // 메뉴를 연 동안은 기다린다. 고르려는 사이에 남녀 목록이 뒤바뀌지 않게.
+  useLateGenders(script, fromNew && !menu, onGenders);
   /**
    * 미리 듣기 차례 번호. 멈춤·다른 미리 듣기·저장·화면 닫기마다 올린다 — 샘플·모델을 기다리는 동안 멈췄으면
    * 기다림이 끝나도 틀지 않는다(engine.play 는 앞선 stop 을 모른다).
    */
   const previewRun = useRef(0);
-  const [voiceEngine] = useState(() =>
-    Promise.all([loadCloudVoiceEnabled(), api.getCloudVoiceStatus(script ? { scriptId: script.id } : undefined).catch(() => null)])
-      .then(([enabled, status]): VoiceEngine => (shouldUseCloudVoice({ enabled, status }) ? 'cloud' : 'device'))
-      .catch((): VoiceEngine => 'device'),
-  );
-  const [voiceSet, setVoiceSet] = useState(lastVoiceSet);
-  useEffect(() => {
-    let alive = true;
-    void voiceEngine.then((e) => {
-      if (alive) setVoiceSet(voiceSetFor(e));
-    });
-    return () => {
-      alive = false;
-    };
-  }, [voiceEngine]);
-
-  // 상대역 목소리를 미리 준비한다 — 받아 둔 모델은 메모리에 올리고(첫 미리 듣기·실행 화면이 기다리지 않게), 없으면 Wi-Fi 에서만 받는다. 화면을 막지 않고 실패도 알리지 않는다.
-  // 예시에서 온 대본(sample)은 미리 만든 음성으로 읽을 수 있어 받지 않는다(example-audio). 서버 답을 기다리면 받기와 엇갈려 입력 경로로 정한다.
+  const [voiceEngine] = useState(() => voiceEngineFor(script?.id));
+  const [initialVoices] = useState(lastVoiceSet);
+  const { data: voices } = useLoad(voiceEngine, (choice) => choice.then(voiceSetFor));
+  const voiceSet = voices ?? initialVoices;
+  const stopPreview = useCallback(() => {
+    previewRun.current += 1;
+    engine.stop();
+  }, []);
   const fromSample = script?.source === 'sample';
   useEffect(() => {
-    if (!fromSample) void engine.prepareInBackground();
-    const run = previewRun;
+    const release = holdReadingVoice(fromSample, () => voiceEngine);
     return () => {
-      run.current += 1;
-      engine.stop();
+      stopPreview();
+      release();
     };
-  }, [fromSample]);
+  }, [fromSample, voiceEngine, stopPreview]);
 
   // 앱을 내리면 미리 듣기를 멈춘다 — 리딩처럼 화면 밖에서는 소리를 내지 않는다(SOMA-670).
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') {
-        previewRun.current += 1;
-        engine.stop();
+        stopPreview();
         setPreviewing(null);
       }
     });
     return () => sub.remove();
-  }, []);
+  }, [stopPreview]);
 
   const effective = useMemo(
     () => characters.map((c) => (c.id in chosen ? { ...c, voice_preset: chosen[c.id] } : c)),
@@ -107,38 +110,6 @@ export default function ReadingRoles() {
 
   if (!script) return <ReadingNoScript />;
 
-  const stopPreview = () => {
-    previewRun.current += 1;
-    engine.stop();
-  };
-
-  const preview = async (characterId: string, preset: VoicePreset) => {
-    stopPreview();
-    const run = previewRun.current;
-    const current = () => run === previewRun.current;
-    setPreviewing(characterId);
-    try {
-      const heardOn = await voiceEngine;
-      if (heardOn === 'device' && (engine.isReady() || assetsPresent(activeVariant(), 'M1'))) {
-        await engine.ensureReady(() => {});
-        if (current()) await engine.preview(preset);
-      } else {
-        const example = heardOn === 'device' && fromSample ? await exampleSampleUri(characterId, preset) : null;
-        const sample = slotOf(voiceSetFor(heardOn), preset)?.sample_url;
-        const uri = example ?? (sample ? sampleUri(sample, API_BASE_URL) : null);
-        if (uri) {
-          if (current()) await engine.play(uri);
-        } else if (current()) {
-          void alert({ title: t('reading.voicePreviewFailedTitle'), message: t('reading.voicePreviewNotReady') });
-        }
-      }
-    } catch {
-      if (current()) void alert({ title: t('reading.voicePreviewFailedTitle'), message: t('reading.voicePreviewNotReady') });
-    } finally {
-      if (current()) setPreviewing(null);
-    }
-  };
-
   /** 예시 음성으로 미리 듣기 — 그 배역의 예시 목소리와 같은 프리셋일 때 첫 대사 음성 파일. 아니면 null. */
   const exampleSampleUri = async (characterId: string, preset: VoicePreset): Promise<string | null> => {
     const name = characters.find((c) => c.id === characterId)?.name;
@@ -147,6 +118,32 @@ export default function ReadingRoles() {
     const index = script.lines.findIndex((l, i) => l.type === 'dialogue' && l.role === name && audio.lines.has(script.lineIds[i]));
     if (index < 0) return null;
     return exampleLineUri(audio, script.lineIds[index]).catch(() => null);
+  };
+
+  const preview = async (characterId: string, preset: VoicePreset) => {
+    stopPreview();
+    const run = previewRun.current;
+    const current = () => run === previewRun.current;
+    setPreviewing(characterId);
+    const fail = () => {
+      if (current()) void alert({ title: t('reading.voicePreviewFailedTitle'), message: t('reading.voicePreviewNotReady') });
+    };
+    const playPreview = async () => {
+      const heardOn = await voiceEngine;
+      if (heardOn === 'device' && (engine.isReady() || assetsPresent(activeVariant()))) {
+        await engine.ensureReady(() => {});
+        if (current()) await engine.preview(preset);
+      } else {
+        const example = heardOn === 'device' && fromSample ? await exampleSampleUri(characterId, preset) : null;
+        const sample = slotOf(voiceSetFor(heardOn), preset)?.sample_url;
+        const uri = example ?? (sample ? sampleUri(sample, API_BASE_URL) : null);
+        if (!uri) return fail();
+        if (current()) await engine.play(uri);
+      }
+    };
+    await runTask(playPreview, fail, () => {
+      if (current()) setPreviewing(null);
+    });
   };
 
   const togglePreview = (characterId: string) => {
@@ -179,23 +176,21 @@ export default function ReadingRoles() {
     const changes = voiceChanges(characters, chosen);
     if (changes.length > 0) {
       setSaving(true);
-      try {
-        await updateScriptMeta(script.id, { characters: changes });
-      } catch {
-        savingRef.current = false;
-        void alert({ title: t('reading.voiceSaveFailedTitle'), message: t('reading.voiceSaveFailed') });
-        return;
-      } finally {
-        setSaving(false);
-      }
+      const saved = await runTask(
+        async () => {
+          await updateScriptMeta(script.id, { characters: changes });
+        },
+        () => {
+          savingRef.current = false;
+          void alert({ title: t('reading.voiceSaveFailedTitle'), message: t('reading.voiceSaveFailed') });
+        },
+        () => setSaving(false),
+      );
+      if (!saved) return;
     }
-    if (!fromNew) {
-      router.back();
-      return;
-    }
-    router.replace('/reading/detail');
+    if (fromNew) router.replace('/reading/detail');
+    else router.back();
   };
-
 
   const menuFor = menu ? effective.find((c) => c.id === menu.characterId) : undefined;
   const menuVoice = menuFor ? assigned[menuFor.id] : undefined;

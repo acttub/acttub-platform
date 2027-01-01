@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.acttub.actingapi.support.MainSources;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
  * 하나가 표에 있어야 한다. 이름이 여럿이면 모두 켜져야 뜨므로 하나만 꺼도 멈춘다. 표의 스위치는 모두 그런 클래스의 것이어야 한다.
  * 표에 두지 않는 클래스는 {@code scheduled-switch-exceptions.txt} 에 까닭과 만료일을 적는다.
  */
+@Tag("docs")
 class ScheduledSwitchDocTest {
 
     /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. */

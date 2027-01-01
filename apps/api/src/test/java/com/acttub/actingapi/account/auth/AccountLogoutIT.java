@@ -7,7 +7,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.AuthService;
 import com.acttub.actingapi.support.AccountFixtures;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +39,7 @@ class AccountLogoutIT {
     ObjectMapper mapper;
 
     @Autowired
-    AuthService auth;
+    SessionTokens sessions;
 
     private UUID member;
 
@@ -58,8 +57,8 @@ class AccountLogoutIT {
     @Test
     @DisplayName("account.logout: 폰 두 대에 로그인하고 한 대에서 로그아웃 — 그 기기의 refresh_tokens 행에 revoked_at 이 있고 다른 기기 행은 그대로다. 다른 폰은 토큰 갱신도 된다")
     void accountLogout_endsOnlyThisDevicesSession() throws Exception {
-        AuthService.TokenPair phone = auth.issueTokens(member, "phone");
-        AuthService.TokenPair tablet = auth.issueTokens(member, "tablet");
+        SessionTokens.TokenPair phone = sessions.issue(member, "phone");
+        SessionTokens.TokenPair tablet = sessions.issue(member, "tablet");
 
         var response = logout(phone.accessToken(), phone.refreshToken());
 
@@ -80,23 +79,37 @@ class AccountLogoutIT {
     @Test
     @DisplayName("account.logout: 같은 리프레시 토큰으로 로그아웃을 두 번 — 둘 다 204. 모르는 토큰과 위조된 토큰도 같은 204 다")
     void accountLogout_isIdempotent() throws Exception {
-        AuthService.TokenPair phone = auth.issueTokens(member, "phone");
+        SessionTokens.TokenPair phone = sessions.issue(member, "phone");
 
         assertThat(logout(phone.accessToken(), phone.refreshToken()).getStatus()).isEqualTo(204);
         assertThat(logout(phone.accessToken(), phone.refreshToken()).getStatus()).isEqualTo(204);
         assertThat(logout(phone.accessToken(), "not-a-token").getStatus()).isEqualTo(204);
 
-        AuthService.TokenPair gone = auth.issueTokens(member, "gone");
+        SessionTokens.TokenPair gone = sessions.issue(member, "gone");
         jdbc.update("DELETE FROM refresh_tokens WHERE device_info='gone'");
         assertThat(logout(phone.accessToken(), gone.refreshToken()).getStatus()).isEqualTo(204);
+    }
+
+    @Test
+    @DisplayName("account.logout: 액세스 토큰이 만료돼 갱신한 뒤 바뀌기 전 리프레시 토큰으로 로그아웃 — 204 이고 새로 받은 토큰이 폐기된다")
+    void accountLogout_withATokenAlreadyRefreshedEndsTheSession() throws Exception {
+        SessionTokens.TokenPair phone = sessions.issue(member, "phone");
+        SessionTokens.TokenPair tablet = sessions.issue(member, "tablet");
+        var refreshed = mapper.readTree(refresh(phone.refreshToken()).getContentAsString());
+
+        var response = logout(refreshed.path("access_token").stringValue(null), phone.refreshToken());
+
+        assertThat(response.getStatus()).isEqualTo(204);
+        assertThat(refresh(refreshed.path("refresh_token").stringValue(null)).getStatus()).isEqualTo(401);
+        assertThat(refresh(tablet.refreshToken()).getStatus()).as("다른 기기는 영향이 없다").isEqualTo(200);
     }
 
     @Test
     @DisplayName("account.logout: 남의 리프레시 토큰으로 로그아웃 — 204 이고 그 토큰은 폐기되지 않았다")
     void accountLogout_someoneElsesTokenIsLeftAlone() throws Exception {
         UUID other = user();
-        AuthService.TokenPair mine = auth.issueTokens(member, "mine");
-        AuthService.TokenPair theirs = auth.issueTokens(other, "theirs");
+        SessionTokens.TokenPair mine = sessions.issue(member, "mine");
+        SessionTokens.TokenPair theirs = sessions.issue(other, "theirs");
 
         var response = logout(mine.accessToken(), theirs.refreshToken());
 
@@ -110,7 +123,7 @@ class AccountLogoutIT {
     @DisplayName("account.logout: 동의를 아직 결정하지 않은 상태에서 로그아웃 — 204 다(게이트 밖)")
     void accountLogout_isOutsideTheGate() throws Exception {
         UUID undecided = user();
-        AuthService.TokenPair tokens = auth.issueTokens(undecided, "phone");
+        SessionTokens.TokenPair tokens = sessions.issue(undecided, "phone");
 
         assertThat(logout(tokens.accessToken(), tokens.refreshToken()).getStatus()).isEqualTo(204);
         assertThat(jdbc.queryForObject(
@@ -120,7 +133,7 @@ class AccountLogoutIT {
     @Test
     @DisplayName("account.logout: 본문에 리프레시 토큰이 없으면 422 배열이고, 액세스 토큰이 없으면 401 이다")
     void accountLogout_stillNeedsTheBodyAndTheAccessToken() throws Exception {
-        AuthService.TokenPair phone = auth.issueTokens(member, "phone");
+        SessionTokens.TokenPair phone = sessions.issue(member, "phone");
 
         var noBody = mvc.perform(post("/v2/auth/logout")
                         .header("Authorization", "Bearer " + phone.accessToken())

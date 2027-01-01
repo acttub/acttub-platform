@@ -1,11 +1,10 @@
 import Feather from '@expo/vector-icons/Feather';
-import { Stack, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { Fragment, useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { NavBackButton, NavHeader } from '@/components/app-header';
+import { Screen } from '@/components/ui/screen';
 import { ProBadge } from '@/components/pro-ui';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
@@ -18,20 +17,12 @@ import { useStorePurchase } from '@/hooks/use-store-purchase';
 import { billingClosed, manageView, REFUND_URL, type BillingMe, type ManageTone } from '@/lib/billing';
 import { translate as t } from '@/lib/i18n';
 
-const TONE_BG: Record<ManageTone, string> = {
-  free: palette.bgSoft,
-  canceled: palette.bgSoft,
-  pro: palette.blueSoft,
-  grant: palette.blueSoft,
-  problem: palette.dangerSoft,
-};
-
-const EYEBROW_COLOR: Record<ManageTone, string> = {
-  free: palette.textMeta,
-  canceled: palette.textMeta,
-  pro: palette.textMeta,
-  grant: palette.blueDeep,
-  problem: palette.textSub,
+const TONES: Record<ManageTone, { background: string; eyebrow: string }> = {
+  free: { background: palette.bgSoft, eyebrow: palette.textMeta },
+  canceled: { background: palette.bgSoft, eyebrow: palette.textMeta },
+  pro: { background: palette.blueSoft, eyebrow: palette.textMeta },
+  grant: { background: palette.blueSoft, eyebrow: palette.blueDeep },
+  problem: { background: palette.dangerSoft, eyebrow: palette.textSub },
 };
 
 /**
@@ -59,9 +50,7 @@ export default function ProManageScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader title={t('pro.manageTitle')} left={<NavBackButton onPress={() => router.back()} />} />
+    <Screen title={t('pro.manageTitle')} edges={['top']}>
       {!view ? (
         <SkeletonGroup style={styles.body}>
           <SkeletonBlock height={104} radius={radius.lg} />
@@ -69,9 +58,9 @@ export default function ProManageScreen() {
       ) : (
         <>
           <ScrollView contentContainerStyle={styles.body}>
-            <View style={[styles.status, { backgroundColor: TONE_BG[view.tone] }]}>
+            <View style={[styles.status, { backgroundColor: TONES[view.tone].background }]}>
               {view.badge && <ProBadge />}
-              {view.eyebrow && <Text style={[styles.eyebrow, { color: EYEBROW_COLOR[view.tone] }]}>{view.eyebrow}</Text>}
+              {view.eyebrow && <Text style={[styles.eyebrow, { color: TONES[view.tone].eyebrow }]}>{view.eyebrow}</Text>}
               <Text style={styles.title}>{view.title}</Text>
               <Text style={styles.meta}>{view.meta}</Text>
             </View>
@@ -103,12 +92,11 @@ export default function ProManageScreen() {
           )}
         </>
       )}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { paddingHorizontal: space.gutter, paddingTop: space[3], paddingBottom: space[6], gap: space[3] },
   status: { borderRadius: radius.lg, padding: space[5], gap: space[1] },
   eyebrow: type.captionBold,

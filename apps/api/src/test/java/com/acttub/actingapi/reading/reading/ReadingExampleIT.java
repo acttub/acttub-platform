@@ -15,15 +15,14 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.domain.SampleScript;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.integration.llm.GeneratedText;
 import com.acttub.actingapi.integration.llm.GenerationOptions;
 import com.acttub.actingapi.integration.llm.TextGenerator;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
+import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.support.AccountFixtures;
-import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,7 +40,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.support.MutableClock;
 
 /**
  * reading.script 「예시 대본」의 서버 목록과 복사(V61 {@code reading_examples})를 HTTP·실제 Postgres 로 본다. 모델은 부르면 기록만

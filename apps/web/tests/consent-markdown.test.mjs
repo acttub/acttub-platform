@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react } from "./mount-probe.mjs";
+import { react } from "./dom-setup.mjs";
 
 const { cleanup, render, screen, within } = await import("@testing-library/react");
 const { ConsentMarkdown } = await import("../src/features/consent/consent-markdown.tsx");

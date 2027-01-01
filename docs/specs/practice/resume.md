@@ -15,7 +15,7 @@
 ## 입력·출력
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
-| `POST /v2/practices/{practice_id}/continue` | `X-Request-Id`, `X-Acttub-Contract`, 필수 `request_id`, 선택 `video_id`(없으면 이어받을 회차의 영상)·`scene`·`blockage` (`PracticeContinueRequest`) | `Practice` 201(같은 root_id, 다음 ordinal) | `practice_in_progress` 409, `video_not_ready` 422, `request_fingerprint_mismatch` 422, `guest_daily_analysis_limit` 429, `free_daily_coaching_limit` 429, `practice_not_found` 404 |
+| `POST /v2/practices/{practice_id}/continue` | `X-Request-Id`, 필수 `request_id`, 선택 `video_id`(없으면 이어받을 회차의 영상)·`scene`·`blockage`·`face_mosaic`·`purge_video_after_coaching`([practice.start](start.md#규칙제약)) (`PracticeContinueRequest`) | `Practice` 201(같은 root_id, 다음 ordinal) | `practice_in_progress` 409, `video_not_ready` 422, `request_fingerprint_mismatch` 422, `guest_daily_analysis_limit` 429, `free_daily_coaching_limit` 429, `practice_not_found` 404 |
 
 진행 중 회차 id는 묶음 조회(`GET /v2/practices`, practice.library)의 `in_progress_practice_id`로 얻는다. 서버는 `video_id`를 빼면
 이어받을 회차의 영상을 쓰는 동작을 그대로 두지만, 앱은 늘 고른 `video_id`를 싣는다.

@@ -4,19 +4,21 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
-import com.acttub.actingapi.account.auth.app.ProviderDisconnectCleanup;
-import com.acttub.actingapi.billing.billing.app.RevenueCatCustomerCleanup;
-import com.acttub.actingapi.community.community.app.CommunityImageCleanup;
-import com.acttub.actingapi.account.portfolio.app.PortfolioPhotoCleanup;
-import com.acttub.actingapi.account.profile.app.AccountCleanupLedger;
-import com.acttub.actingapi.reading.reading.app.ReadingRecordingCleanup;
-import com.acttub.actingapi.reading.reading.app.ScriptFileCleanup;
-import com.acttub.actingapi.library.video.app.VideoObjectCleanup;
+import com.acttub.actingapi.account.auth.ProviderDisconnectCleanup;
+import com.acttub.actingapi.account.portfolio.PortfolioPhotoCleanup;
+import com.acttub.actingapi.account.profile.AccountCleanupLedger;
+import com.acttub.actingapi.billing.billing.RevenueCatCustomerCleanup;
+import com.acttub.actingapi.community.community.CommunityImageCleanup;
+import com.acttub.actingapi.library.video.VideoObjectCleanup;
 import com.acttub.actingapi.platform.schema.AccountCleanupKind;
 import com.acttub.actingapi.platform.security.AccountSecrets;
+import com.acttub.actingapi.reading.reading.ReadingRecordingCleanup;
+import com.acttub.actingapi.reading.reading.ScriptFileCleanup;
 import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -38,16 +40,25 @@ class PostgresObjectCleanupLedger
     private final EntityManager entityManager;
     private final AccountSecrets secrets;
     private final AccountCleanup cleanup;
+    private final Executor background;
 
-    PostgresObjectCleanupLedger(EntityManager entityManager, AccountSecrets secrets, AccountCleanup cleanup) {
+    PostgresObjectCleanupLedger(EntityManager entityManager, AccountSecrets secrets, AccountCleanup cleanup,
+            @Qualifier("cleanupBackground") Executor background) {
         this.entityManager = entityManager;
         this.secrets = secrets;
         this.cleanup = cleanup;
+        this.background = background;
     }
 
     @Override
     public UUID schedule(UUID userId, List<String> objectKeys, Instant now, Instant notBefore) {
         return enqueue(userId, "object_delete", secrets.encrypt(json(objectKeys)), now, notBefore);
+    }
+
+    /** 포트폴리오와 게시판 사진이 같은 것을 쓴다. */
+    @Override
+    public List<UUID> scheduleTwice(UUID userId, List<String> objectKeys, Instant now, Instant addressExpiresAt) {
+        return AccountCleanupLedger.super.scheduleTwice(userId, objectKeys, now, addressExpiresAt);
     }
 
     /** 리딩 녹음 객체. 올리기 주소가 없는 객체라(서버 경유 저장) 바로 지워도 된다. */
@@ -62,14 +73,26 @@ class PostgresObjectCleanupLedger
         return schedule(userId, objectKeys, now, notBefore);
     }
 
+    /** 집을 때 시도 횟수가 오르므로 0인 것은 아직 아무도 지우지 않았다. */
     @Override
-    public void attemptObjectDelete(List<UUID> operationIds) {
-        cleanup.attempt(operationIds);
+    public boolean cancelObjectDelete(UUID operationId) {
+        return entityManager.createQuery(
+                        "delete from AccountCleanupOperationEntity o where o.id = :id and o.attemptCount = 0")
+                .setParameter("id", operationId)
+                .executeUpdate() == 1;
     }
 
     @Override
+    public void attemptObjectDelete(List<UUID> operationIds) {
+        attempt(operationIds);
+    }
+
+    /** 바깥 저장소를 기다리지 않는다. 서버가 그사이 꺼져도 장부에 남아 다음 차례({@link #runDue})가 지운다. */
+    @Override
     public void attempt(List<UUID> operationIds) {
-        cleanup.attempt(operationIds);
+        if (!operationIds.isEmpty()) {
+            background.execute(() -> cleanup.attempt(operationIds));
+        }
     }
 
     @Override

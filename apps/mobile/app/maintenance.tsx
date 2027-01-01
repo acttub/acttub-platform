@@ -18,11 +18,7 @@ export default function MaintenanceScreen() {
 
   const recheck = useCallback(async () => {
     setChecking(true);
-    try {
-      await recheckMaintenance();
-    } finally {
-      setChecking(false);
-    }
+    await recheckMaintenance().finally(() => setChecking(false));
   }, [recheckMaintenance]);
 
   useEffect(() => {

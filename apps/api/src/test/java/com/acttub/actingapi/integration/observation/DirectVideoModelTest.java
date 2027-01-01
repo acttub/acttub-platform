@@ -9,15 +9,14 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-/** 스트리밍·비교·검사를 하지 못하는 구현이 받는 기본 동작. */
+/** 스트리밍·비교·검사·이름표 찾기를 하지 못하는 구현이 받는 기본 동작. */
 class DirectVideoModelTest {
     private static final DirectVideoModel.Video VIDEO = new DirectVideoModel.Video("files/a", "uri", "video/mp4");
 
-    private static DirectVideoModel model(String reply, List<String> uploads) {
+    private static DirectVideoModel model(String reply) {
         return new DirectVideoModel() {
             @Override
-            public Video upload(Path path, String mimeType) {
-                uploads.add(path + " " + mimeType);
+            public Video upload(Path path, String mimeType, InputInspection inspection, String label) {
                 return VIDEO;
             }
 
@@ -51,8 +50,8 @@ class DirectVideoModelTest {
     void streamingFallsBackToTheWholeReplyAsOnePiece() {
         List<String> pieces = new ArrayList<>();
 
-        String whole = model("한 번에 온 답", new ArrayList<>()).replyStream(VIDEO, List.of(), "지침", pieces::add);
-        String empty = model("", new ArrayList<>()).replyStream(VIDEO, List.of(), "지침", pieces::add);
+        String whole = model("한 번에 온 답").replyStream(VIDEO, List.of(), "지침", pieces::add);
+        String empty = model("").replyStream(VIDEO, List.of(), "지침", pieces::add);
 
         assertThat(whole).isEqualTo("한 번에 온 답");
         assertThat(empty).isEmpty();
@@ -60,33 +59,22 @@ class DirectVideoModelTest {
     }
 
     @Test
-    void inspectionIsUnknownAndUploadWithAnInspectionIsAPlainUpload() {
-        List<String> uploads = new ArrayList<>();
-        DirectVideoModel model = model("답", uploads);
+    void inspectionIsUnknownAndNoLabeledFileIsFound() {
+        DirectVideoModel model = model("답");
 
         DirectVideoModel.InputInspection inspection = model.inspect(Path.of("take.mp4"));
 
         assertThat(inspection).isEqualTo(new DirectVideoModel.InputInspection(null, null, null));
         assertThat(inspection.emptyInput()).isFalse();
         assertThat(inspection.unusableAudio()).isFalse();
-        assertThat(model.upload(Path.of("take.mp4"), "video/mp4", inspection)).isEqualTo(VIDEO);
-        assertThat(uploads).containsExactly("take.mp4 video/mp4");
+        assertThat(model.labeled("acttub-coach:")).isEmpty();
     }
 
     @Test
     void comparingVideosIsUnsupportedByDefault() {
-        assertThatThrownBy(() -> model("답", new ArrayList<>()).compare(List.of(VIDEO), List.of("1차"), "지침"))
+        assertThatThrownBy(() -> model("답").compare(List.of(VIDEO), List.of("1차"), "지침"))
                 .isInstanceOf(UnsupportedOperationException.class)
                 .hasMessage("multi-video comparison is not supported");
     }
 
-    @Test void labeledUploadFallsBackToThePlainUploadAndListsNothing() {
-        List<String> uploads = new ArrayList<>();
-        var plain = model("답", uploads);
-        assertThat(plain.upload(Path.of("a.mp4"), "video/mp4", null, "acttub-coach:prod:p:x")).isEqualTo(VIDEO);
-        assertThat(plain.upload(Path.of("b.mp4"), "video/mp4", new DirectVideoModel.InputInspection(true, null, true), "label"))
-                .isEqualTo(VIDEO);
-        assertThat(uploads).containsExactly("a.mp4 video/mp4", "b.mp4 video/mp4");
-        assertThat(plain.labeled("acttub-coach:")).isEmpty();
-    }
 }

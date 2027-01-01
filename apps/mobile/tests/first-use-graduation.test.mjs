@@ -40,10 +40,10 @@ test('계정을 모르면 남기지 않고, 저장소를 못 쓰면 졸업 안 �
 });
 
 test('기기 졸업 표시가 있으면 서버 기록이 비어도 첫 사용자가 아니다', () => {
-  const base = { loaded: true, groupsFailed: false, groups: [], scripts: [], practicedDays: 0 };
+  const base = { loaded: true, partial: false, groups: [], scripts: [], practicedDays: 0 };
   assert.equal(firstTimeStateFrom(base), 'first');
   assert.equal(firstTimeStateFrom({ ...base, graduated: true }), 'practiced');
-  assert.equal(firstTimeStateFrom({ ...base, groupsFailed: true, graduated: true }), 'practiced');
+  assert.equal(firstTimeStateFrom({ ...base, partial: true, graduated: true }), 'practiced');
   assert.equal(firstTimeStateFrom({ ...base, loaded: false, graduated: true }), 'unknown');
 });
 

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+
 import { isMemberSession, memberName, subscribeAuthChange } from "@/lib/auth/token-store";
+import { useBrowserValue } from "@/lib/react/use-browser-value";
 
 /**
  * 상단 메뉴의 계정 자리. 회원이면 「<이름> 님」(내 계정으로), 아니면 「로그인」.
@@ -10,17 +11,17 @@ import { isMemberSession, memberName, subscribeAuthChange } from "@/lib/auth/tok
  * (memberClassName 으로 숨김 여부를 정한다).
  */
 export function AccountLink({ className, memberClassName }: { className?: string; memberClassName?: string }) {
-  const member = useSyncExternalStore(subscribeAuthChange, isMemberSession, () => false);
-  const name = useSyncExternalStore(subscribeAuthChange, memberName, () => "");
+  const member = useBrowserValue(isMemberSession, subscribeAuthChange);
+  const name = useBrowserValue(memberName, subscribeAuthChange);
   if (member) {
     return (
-      <Link href="/account" className={memberClassName ?? className}>
+      <Link href="/account" prefetch={false} className={memberClassName ?? className}>
         {name ? `${name} 님` : "내 계정"}
       </Link>
     );
   }
   return (
-    <Link href="/login" className={className}>
+    <Link href="/login" prefetch={false} className={className}>
       로그인
     </Link>
   );

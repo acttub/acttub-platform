@@ -5,11 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Set;
 import java.util.UUID;
 
-import com.acttub.actingapi.coaching.practice.app.PracticeOwners;
-import com.acttub.actingapi.coaching.practice.app.PracticesFromReading;
-import com.acttub.actingapi.reading.reading.app.ReadingVoiceMaterials;
-import com.acttub.actingapi.reading.reading.app.ReadingVoiceMaterials.Material;
-import com.acttub.actingapi.reading.reading.domain.ReadingVoiceMaterial;
+import com.acttub.actingapi.coaching.practice.PracticeOwners;
+import com.acttub.actingapi.coaching.practice.PracticesFromReading;
+import com.acttub.actingapi.reading.reading.ReadingVoiceMaterials.Material;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

@@ -1,0 +1,8 @@
+reading/reading/LineMemorizationJpaRepository.java 1 남김: 줄을 조인해 종류를 읽으면서 대본 행만 잠그는 조회(lockScript 의 FOR UPDATE OF s). HQL 은 select 절에 나온 표(줄)를 잠그고(for update of 줄 별칭), 줄을 select 절 서브쿼리로 읽으면 Hibernate 7.4.15 의 잠금 절 생성이 AssertionError 다
+reading/reading/ReadingAccountJpaRepository.java 1 남김: 탈퇴와 3년 파기에서 녹음을 지우며 같은 문장으로 객체 키를 돌려받는다(DELETE … RETURNING).
+reading/reading/ReadingRecordingJpaRepository.java 4 남김: 줄마다 마지막 녹음을 고르는 DISTINCT ON은 HQL에 없다. 대본 행 잠금이 새 녹음을 막지 못해 지우면서 객체 키를 돌려받는다(DELETE … RETURNING). 집은 뒤의 녹음 읽기(transcriptionTarget)와 전사 채우기(fill)는 한 문장 안에서 다른 기능(auth)의 users 로 주인이 활성인지 본다. 읽고 나서 쓰는 두 문장으로 풀면 받아쓰는 사이의 탈퇴를 놓친다
+reading/reading/ReadingSessionJpaRepository.java 3 남김: 줄을 지울 때 조인한 회차 행만 잠그는 FOR UPDATE OF rs와 jsonb 안쪽을 고치는 연산이 필요하다. 진행 저장의 SET LOCAL synchronous_commit = off 는 HQL 에 없는 문장이다(SOMA-701 의 디스크 확정 대기 줄이기). set_config 함수로 바꾸면 다른 문장이 된다
+reading/reading/ReadingVoiceCacheJpaRepository.java 1 남김: 저장 기록과 줄 수 차감(recordSuccess)은 두 표의 INSERT 를 한 문장으로 묶은 CTE 다
+reading/reading/ScriptCharacterJpaRepository.java 1 남김: 배역 이름을 맞바꿀 때 유일성 검사를 커밋까지 미룬다(SET CONSTRAINTS … DEFERRED).
+reading/reading/ScriptImportJpaRepository.java 2 남김: 다른 기능의 표를 자기 표와 한 문장에서 읽는다. 상태 읽기(status)는 operation 의 ai_jobs 를, 성별을 물을 재료 읽기(activeScript)는 auth 의 users 를 script_imports 와 조인한다
+reading/reading/ScriptUploadJpaRepository.java 4 남김: 탈퇴와 대본 삭제는 원본을 지우는 문장에서 객체 키와 업로드 시한을 받아야 한다(DELETE … RETURNING). 실패 남기기(recordFailure)는 UPDATE 한 문장 안에서 다른 기능(consent)의 동의 결정을 읽어 보관 시한을 정한다. 미연결 정리(sweepUnlinked)는 SKIP LOCKED 로 고른 행을 DELETE … RETURNING 하는 CTE 이고 동의를 함께 읽는다

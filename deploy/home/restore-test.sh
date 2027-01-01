@@ -40,7 +40,9 @@ volumes:
 YAML
 compose up -d --wait db api >/dev/null
 sql() { local db="$1"; shift; compose exec -T db psql -X -q -v ON_ERROR_STOP=1 -At -F "$(printf '\t')" -U acttub -d "$db" "$@"; }
-restore() { (cd "$WORK" && "$HOME_DIR/restore-db.sh" "$@"); }
+# GitHub 러너는 SIGPIPE 를 무시한 채 셸을 띄운다. SSH 로 뜬 셸처럼 기본값으로 되돌려 부른다(deploy-test.sh 와 같다).
+PIPE_DEFAULT='import os, signal, sys; signal.signal(signal.SIGPIPE, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])'
+restore() { (cd "$WORK" && python3 -c "$PIPE_DEFAULT" "$HOME_DIR/restore-db.sh" "$@"); }
 manifest() { "$HOME_DIR/restore-db.sh" --manifest-sql | sql "$1"; }
 sql postgres -c 'create database source'
 sql source <<'SQL'
@@ -48,6 +50,8 @@ create table flyway_schema_history (installed_rank int primary key, version text
 insert into flyway_schema_history values (1, '1');
 create table users (id int primary key);
 insert into users values (1);
+create table refresh_tokens (id int primary key, revoked_at timestamptz);
+insert into refresh_tokens values (1, null), (2, '2026-09-01 09:00+09');
 create table sample (id int primary key, note text, happened_at timestamptz, payload jsonb);
 insert into sample values (1, 'private-first', '2026-09-06 09:00+09', '{"b":2,"a":1}'), (2, null, null, null);
 create sequence sample_seq start 42;
@@ -104,15 +108,19 @@ unchanged_after_failure
 printf '✔ 데이터가 같아도 스키마 차이를 거부\n'
 sql source -c 'drop index changed_schema'
 manifest source | diff "$WORK/source.tsv" - >/dev/null || fail '물리 UPDATE 뒤 같은 값을 다르게 읽었다'
-restore "$WORK/source.dump" --expect "$WORK/counts.tsv" --expect-manifest "$WORK/source.tsv" --keep-old > "$WORK/restore.log" 2>&1 \
+restore "$WORK/source.dump" --expect "$WORK/counts.tsv" --expect-manifest "$WORK/source.tsv" --keep-sessions --keep-old > "$WORK/restore.log" 2>&1 \
   || { cat "$WORK/restore.log"; fail '동일한 덤프 복원을 거부했다'; }
 restore --manifest | diff "$WORK/source.tsv" - >/dev/null || fail '복원 후 데이터가 달라졌다'
 [ "$(sql acttub_old -c 'select id from original_marker')" = 7 ] || fail '--keep-old가 원래 DB를 보존하지 않았다'
 if restore "$WORK/source.dump" > "$WORK/retry.log" 2>&1; then fail 'acttub_old를 남겨 둔 재복원을 받아들였다'; fi
-printf '✔ 동일한 덤프 복원 성공, --keep-old 원본 보존, 재복원 거부\n'
+printf '✔ 동일한 덤프 복원 성공, --keep-sessions 로그인 보존, --keep-old 원본 보존, 재복원 거부\n'
 sql postgres -c 'drop database acttub_old with (force)'
 out="$(restore "$WORK/source.dump" --expect-manifest "$WORK/source.tsv")"
 [ "$(sql postgres -c "select count(*) from pg_database where datname = 'acttub_old'")" = 0 ] || fail '기존 CLI의 old 정리가 바뀌었다'
+[ "$(sql acttub -c 'select count(*) from refresh_tokens where revoked_at is null')" = 0 ] || fail '덤프의 로그인이 되살아났다'
+[ "$(sql acttub -c "select revoked_at = '2026-09-01 09:00+09' from refresh_tokens where id = 2")" = t ] || fail '이미 끊긴 로그인의 시각을 바꿨다'
+grep -q '1개를 끊었다' <<< "$out" || { printf '%s\n' "$out"; fail '끊은 로그인 수를 알리지 않았다'; }
+printf '✔ 복원하면 덤프에 살아 있던 로그인만 끊는다\n'
 grep -q 'acttub_ro 역할이 없어' <<< "$out" || { printf '%s\n' "$out"; fail '읽기 계정이 없을 때 건너뛴다고 알리지 않았다'; }
 printf '✔ 기존 CLI 성공 후 old 정리 유지, 읽기 계정이 없으면 알리고 넘어간다\n'
 
@@ -135,6 +143,31 @@ restore --manifest | diff "$WORK/before-rollback.tsv" - >/dev/null || fail 'swap
 [ "$(sql postgres -c "select count(*) from pg_database where datname = 'acttub_old'")" = 0 ] || fail 'rollback이 old 이름을 남겼다'
 [ "$(compose ps --format '{{.Health}}' api)" = healthy ] || fail 'rollback 후 api를 복구하지 않았다'
 printf '✔ swap 후 Flyway 판정 실패 시 원본 DB로 복구\n'
+
+# Compose가 아직 starting인 api를 두고 성공으로 끝나도(SOMA-1397) 복원을 받아들이지 않는다. api의 상태를 묻는 inspect만 바꿔 답한다.
+printf 'Schema public is up to date\n' > "$WORK/flyway-log"
+mkdir "$WORK/bin"
+cat > "$WORK/bin/docker" <<MOCK
+#!/usr/bin/env bash
+if [ "\$1" = inspect ] && [[ "\$3" == *Health* ]] && [[ "\$("$(command -v docker)" inspect -f '{{.Name}}' "\$4")" == *-api-* ]]; then echo starting; exit; fi
+exec "$(command -v docker)" "\$@"
+MOCK
+chmod +x "$WORK/bin/docker"
+if out="$(PATH="$WORK/bin:$PATH" restore "$WORK/source.dump" 2>&1)"; then fail 'starting인 api를 복원 성공으로 받아들였다'; fi
+grep -q '✗ 복원된 DB 로 api 가' <<< "$out" || { printf '%s\n' "$out"; fail 'api 상태 외 이유로 실패했다'; }
+restore --manifest | diff "$WORK/before-rollback.tsv" - >/dev/null || fail 'api가 starting인 실패가 원본을 복구하지 않았다'
+printf '✔ compose가 성공으로 끝나도 api가 healthy가 아니면 원본 DB로 복구\n'
+
+# 이름을 바꾼 뒤 SSH가 끊겨도(출력을 받는 쪽이 닫힘) 원본 DB와 api가 돌아온다.
+set +e
+restore "$WORK/source.dump" 2>&1 | sed '/^▶ 바꿔치기/q' >/dev/null
+status="${PIPESTATUS[0]}"
+set -e
+[ "$status" = 141 ] || fail "출력이 끊긴 복원의 종료 코드가 141이 아니다: $status"
+[ "$(sql postgres -c "select count(*) from pg_database where datname in ('acttub_old', 'acttub_restore')")" = 0 ] || { cat "$WORK/disconnected.log"; fail '연결이 끊긴 복원이 임시 DB를 남겼다'; }
+restore --manifest | diff "$WORK/before-rollback.tsv" - >/dev/null || fail '연결이 끊긴 복원이 원본을 복구하지 않았다'
+compose up -d --wait api >/dev/null || fail '연결이 끊긴 복원 뒤 api가 healthy가 되지 않았다'
+printf '✔ 이름을 바꾼 뒤 연결이 끊겨도 원본 DB와 api 복구\n'
 
 # 일부 권한/RLS로 보이지 않는 행을 전체 DB로 오인하지 않는다.
 sql source <<'SQL'
@@ -159,3 +192,22 @@ printf '✔ PostgreSQL 식별자 잘림을 실행 전에 거부\n'
 printf 'POSTGRES_USER="acttub"\nPOSTGRES_DB='\''acttub'\''\n' >> "$WORK/.env"
 restore --counts >/dev/null || fail 'Compose의 단순 인용 DB 설정을 읽지 못했다'
 printf '✔ 작은따옴표·큰따옴표 DB 설정 지원\n'
+
+# 백업 뒤에 탈퇴한 회원과 꺼진 링크만 고른다. 옮긴 게스트는 빼고, 견줄 수 없는 옛 DB 로는 아무것도 고르지 않는다.
+accounts() { # <DB> <회원 1 상태> <게스트 2 상태> <회원 1 의 공유>
+  sql "$1" -c "drop table if exists users, user_identities, portfolios; create table users (id int, status text); create table user_identities (user_id int, provider text); create table portfolios (user_id int, share_enabled boolean); insert into users values (1, '$2'), (2, '$3'), (3, 'active'); insert into user_identities values (1, 'google'), (2, 'guest'), (3, 'kakao'); insert into portfolios values (1, $4), (3, true)"
+}
+accounts acttub active active true
+if out="$(restore --reclose 2>&1)"; then fail '옛 DB가 없는데 견줬다'; fi
+grep -q '✗ acttub_old 가 없다' <<< "$out" || { printf '%s\n' "$out"; fail '옛 DB 외 이유로 실패했다'; }
+sql postgres -c 'create database acttub_old'
+if out="$(restore --reclose --apply 2>&1)"; then fail '표가 없는 옛 DB로 견줬다'; fi
+accounts acttub_old deactivated deactivated false
+sql acttub_old -c 'create table kept as select * from users; delete from users'
+if out="$(restore --reclose --apply 2>&1)"; then fail '계정이 없는 옛 DB로 견줬다'; fi
+grep -q '살아 있는 계정이 하나도 없다' <<< "$out" || { printf '%s\n' "$out"; fail '빈 옛 DB 외 이유로 실패했다'; }
+sql acttub_old -c 'insert into users select * from kept'
+out="$(restore --reclose)"
+[ "$out" = "$(printf '백업 뒤에 탈퇴한 회원 1명, 꺼진 공유 링크 1개\n  탈퇴 1')" ] || { printf '%s\n' "$out"; fail '다시 닫을 것을 잘못 골랐다'; }
+[ "$(sql acttub -c 'select count(*) from portfolios where share_enabled')" = 2 ] || fail '--apply 없이 링크를 껐다'
+printf '✔ 백업 뒤에 탈퇴한 회원과 꺼진 링크만 고르고, 견줄 수 없는 옛 DB는 거부\n'

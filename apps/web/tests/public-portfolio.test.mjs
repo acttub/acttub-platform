@@ -183,7 +183,7 @@ test("결정 I-8: slug 없이 /p 만 열어도 서버에 묻지 않고 같은 �
 });
 
 // 잠깐의 문제는 없는 페이지로 꾸미지 않는다. loadPortfolioPage 는 그 실패를 그대로 던지고,
-// 화면 문구는 useResource 가 errorMessage 로 만든다 — 실패를 알리는 길이 하나다.
+// 화면 문구는 errorMessage 로 만든다 — 실패를 알리는 길이 하나다.
 test("account.portfolio: 한 IP 에서 1분에 61번째 공개 조회(429)·서버 오류·끊긴 연결은 없는 페이지로 꾸미지 않고 다시 시도하게 한다", async () => {
   async function shown() {
     try {

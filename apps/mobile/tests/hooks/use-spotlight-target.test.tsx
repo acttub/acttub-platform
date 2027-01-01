@@ -73,3 +73,19 @@ test('가이드가 열릴 때 다시 재고, 연달아 재면 앞 프레임을 �
   await view.unmount();
   expect(cancelled).toEqual([1, 3]);
 });
+
+test('같은 자리의 이름이 바뀌면 지난 이름과 측정을 지우고 바뀐 이름으로만 다시 잰다', async () => {
+  const view = await render(<Host id="home.first" />);
+  attachMeasure();
+  await act(async () => target.onLayout());
+  await runFrames();
+  expect(targetRect('home.first')).toEqual({ x: 10, y: 20, width: 100, height: 40 });
+
+  await view.rerender(<Host id="home.next" />);
+  attachMeasure();
+  measured = [15, 30, 90, 50];
+  await act(async () => remeasureTargets());
+  await runFrames();
+  expect(targetRect('home.first')).toBeNull();
+  expect(targetRect('home.next')).toEqual({ x: 15, y: 30, width: 90, height: 50 });
+});

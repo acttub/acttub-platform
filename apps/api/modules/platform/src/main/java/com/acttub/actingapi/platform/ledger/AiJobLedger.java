@@ -8,7 +8,7 @@ import java.util.UUID;
 
 /**
  * 비동기 AI 요청의 장부({@code ai_jobs}, V14) — 종류는 {@code AiJobKind} 의 넷이다(영상 분석·기억 갱신·챌린지 리포트·대본
- * 나누기). 설문 전송·정리 장부는 AI 요청이 아니라 여기 들지 않는다.
+ * 배역의 성별 묻기). 설문 전송·정리 장부는 AI 요청이 아니라 여기 들지 않는다.
  *
  * <p><b>lease 규칙은 {@code external_operations} 와 같다</b>(CONTRACT §5-7, 고정 계약):
  *
@@ -68,11 +68,9 @@ public interface AiJobLedger {
      */
     String lockStatus(UUID jobId);
 
-    /** 시도를 다 쓴 그 종류의 대기 작업 id. {@link #sweepMaxAttempts} 가 닫을 작업이다. */
-    List<UUID> exhaustedPending(String kind);
-
     /**
-     * 대기 중인 작업 하나를 선점한다. 집을 게 없으면 {@code null}.
+     * 대기 중인 작업 하나를 선점한다. 집을 게 없으면 {@code null}. 같은 종류를 최근에 적게 맡긴 사람의 것이 먼저이고, 그 안에서는
+     * 먼저 온 순서다. 실패해 되돌아온 작업은 되돌아온 때에 온 것으로 본다 — 한 사람이 줄을 차지하지 못한다.
      *
      * @param kind {@code AiJobKind} 의 값
      */
@@ -82,7 +80,7 @@ public interface AiJobLedger {
 
     /**
      * @param reclaimExpired 참이면 lease 가 지난 {@code running} 작업도 다시 집는다 — 집은 워커가 죽었을 때 그 작업이 영원히
-     *        돌고 있는 것으로 남지 않게. 완료가 멱등인 종류(대본 나누기·영상 분석)만 켠다. 시도 수는 선점마다 하나 오른다
+     *        돌고 있는 것으로 남지 않게. 완료가 멱등인 종류(배역 성별 묻기·영상 분석)만 켠다. 시도 수는 선점마다 하나 오른다
      */
     Claimed claimNext(String kind, UUID leaseToken, Duration lease, Instant now, boolean reclaimExpired);
 
@@ -125,17 +123,11 @@ public interface AiJobLedger {
     void release(UUID jobId, UUID leaseToken, String reason, Instant now);
 
     /**
-     * 시도 횟수를 소진한 작업을 실패로 쓸어 담는다.
-     *
-     * @return 쓸어 담은 수
-     */
-    int sweepMaxAttempts(Instant now);
-
-    /**
-     * lease 가 지났고 시도 횟수를 소진한 {@code running} 작업을 실패로 닫는다(사유 {@code max_attempts}) — 다시 집히지 않는
-     * 작업이 영원히 돌고 있는 것으로 보이지 않게. {@link #claimNext(String, UUID, Duration, Instant, boolean)} 의 짝이다.
+     * 시도 횟수를 다 써서 다시 집히지 않을 그 종류의 작업을 실패로 닫는다 — 대기 중이거나, 집은 채 lease 가 지난 것이다. 마지막에
+     * 남은 사유를 지키고 없으면 {@code max_attempts} 를 적는다. {@link #claimNext(String, UUID, Duration, Instant, boolean)} 의
+     * 짝이다. 작업에 딸린 행은 부르는 쪽이 <b>같은 트랜잭션에서</b> 돌려받은 id 로 닫는다.
      *
      * @return 닫은 작업의 id
      */
-    List<UUID> failExpired(String kind, Instant now);
+    List<UUID> failExhausted(String kind, Instant now);
 }

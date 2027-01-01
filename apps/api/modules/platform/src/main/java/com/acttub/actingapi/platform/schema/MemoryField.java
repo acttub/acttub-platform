@@ -1,7 +1,5 @@
 package com.acttub.actingapi.platform.schema;
 
-import jakarta.persistence.Converter;
-
 /**
  * {@code actor_memories.field} 의 값 — 배우 기억의 네 항목 (practice.memory).
  *
@@ -41,12 +39,5 @@ public enum MemoryField implements PgEnum {
     @Override
     public String dbValue() {
         return dbValue;
-    }
-
-    @Converter(autoApply = false)
-    public static class JpaConverter extends PgEnumConverter<MemoryField> {
-        public JpaConverter() {
-            super(MemoryField.class);
-        }
     }
 }

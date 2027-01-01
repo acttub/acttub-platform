@@ -3,7 +3,8 @@ import test from 'node:test';
 
 import { ApiError } from '../lib/api-request.ts';
 import { api, httpResponses, id } from './helpers/practice-api.mjs';
-import { createLastProviderStore } from '../lib/last-provider.ts';
+import { memoryStorage } from './helpers/stub-modules.mjs';
+import { lastProviderStore } from '../lib/last-provider.ts';
 import {
   highlightedProvider,
   emailConflictDialog,
@@ -68,56 +69,48 @@ test('account.login: 마지막에 쓴 제공자가 버튼으로 나와 있을 �
   assert.equal(highlightedProvider(['google', 'kakao'], null), null);
 });
 
-function memoryStorage(initial = {}) {
-  const items = new Map(Object.entries(initial));
-  return {
-    items,
-    getItem: async (key) => items.get(key) ?? null,
-    setItem: async (key, value) => void items.set(key, value),
-    removeItem: async (key) => void items.delete(key),
-  };
-}
+// 기기 저장소만 바꿔 끼운다. 저장 키와 값을 검사하는 로직은 앱의 것을 쓴다.
+let storage;
+globalThis.require = (name) => {
+  assert.equal(name, '@react-native-async-storage/async-storage');
+  return { default: storage };
+};
 
 test('account.login: 카카오로 로그인한 뒤 앱을 다시 열면 마지막 제공자가 카카오다', async () => {
-  const storage = memoryStorage();
-  await createLastProviderStore(storage).remember('kakao');
+  storage = memoryStorage();
+  await lastProviderStore.remember('kakao');
+  assert.equal(storage.values.get('device.lastLoginProvider'), 'kakao');
 
-  // 앱을 다시 연 것처럼 같은 저장소로 새 store를 만든다.
-  assert.equal(await createLastProviderStore(storage).read(), 'kakao');
+  const reopened = await import('../lib/last-provider.ts?reopened');
+  assert.equal(await reopened.lastProviderStore.read(), 'kakao');
 });
 
 test('account.login: 마지막 제공자 기억은 계정 자료를 쓸어 내는 acttub. 접두사 밖에 둔다', async () => {
-  const storage = memoryStorage();
-  await createLastProviderStore(storage).remember('naver');
+  storage = memoryStorage();
+  await lastProviderStore.remember('naver');
 
-  assert.equal(storage.items.size, 1);
-  for (const key of storage.items.keys()) {
+  assert.equal(storage.values.size, 1);
+  for (const key of storage.values.keys()) {
     assert.equal(key.startsWith('acttub.'), false, `${key}는 로그아웃 때 쓸려 나갈 수 있다`);
   }
 });
 
 test('account.login: 저장소를 못 읽거나 모르는 값이면 강조 없이 시작하고, 잊으면 사라진다', async () => {
-  const broken = {
-    getItem: async () => {
-      throw new Error('storage down');
-    },
-    setItem: async () => {
-      throw new Error('storage down');
-    },
-    removeItem: async () => {},
-  };
-  assert.equal(await createLastProviderStore(broken).read(), null);
-  await createLastProviderStore(broken).remember('google'); // 실패해도 로그인을 막지 않는다
+  const fail = async () => { throw new Error('storage down'); };
+  storage = { getItem: fail, setItem: fail, removeItem: fail };
+  assert.equal(await lastProviderStore.read(), null);
+  await lastProviderStore.remember('google'); // 실패해도 로그인을 막지 않는다
+  await lastProviderStore.forget();
 
-  const storage = memoryStorage();
-  const store = createLastProviderStore(storage);
-  await store.remember('google');
-  storage.items.set([...storage.items.keys()][0], 'facebook');
-  assert.equal(await store.read(), null);
+  storage = memoryStorage();
+  await lastProviderStore.remember('google');
+  storage.values.set('device.lastLoginProvider', 'facebook');
+  assert.equal(await lastProviderStore.read(), null);
 
-  await store.remember('apple');
-  await store.forget();
-  assert.equal(await store.read(), null);
+  await lastProviderStore.remember('apple');
+  await lastProviderStore.forget();
+  assert.equal(await lastProviderStore.read(), null);
+  assert.equal(storage.values.size, 0);
 });
 
 test('account.login: 구글·카카오는 ID 토큰을 싣고, 애플은 authorization code를 함께 싣는다', () => {

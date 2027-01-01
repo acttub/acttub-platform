@@ -1,6 +1,5 @@
 package com.acttub.actingapi.integration.observation;
 
-import com.acttub.actingapi.integration.media.GeminiVideoCompressor;
 import com.acttub.actingapi.integration.media.AudioExtractor;
 import com.acttub.actingapi.integration.llm.ApiKeys;
 import com.acttub.actingapi.platform.observability.FailureReporter;
@@ -25,34 +24,22 @@ import org.springframework.context.annotation.Primary;
 @Configuration(proxyBeanMethods = false)
 class GeminiConfiguration {
 
-    static final String DEFAULT_MODEL = "gemini-2.5-flash";
-
     /** 키 변수: 코칭(직접 영상 A/B·관찰·영상 기록·음성 전사)은 COACH, 리딩 음성은 TTS, 챌린지 비교는 CHALLENGE. */
+    static final String COACH_KEY = "GEMINI_COACH_API_KEY";
     static final String TTS_KEY = "GEMINI_TTS_API_KEY";
     static final String CHALLENGE_KEY = "GEMINI_CHALLENGE_API_KEY";
     static final String LEGACY_KEY = "GEMINI_API_KEY";
 
     /**
-     * 코칭 키는 GEMINI_COACH_API_KEY 가 먼저, 비면 옛 GEMINI_API_KEY(마이그레이션 대체). 둘 다 없으면 기동이 죽는다.
+     * 코칭 클라이언트. GEMINI_COACH_API_KEY → GEMINI_API_KEY. 둘 다 비면 기동을 멈춘다. @Primary 라 한정자 없는 주입은 이
+     * 클라이언트를 쓴다.
      */
-    @Bean
-    GeminiSettings geminiSettings(
-            @Value("${GEMINI_COACH_API_KEY:}") String coachKey,
-            @Value("${GEMINI_API_KEY:}") String legacyKey,
-            @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model) {
-        String apiKey = ApiKeys.firstNonBlank(coachKey, legacyKey);
-        if (apiKey.isBlank()) {
-            throw new IllegalStateException(
-                    "GEMINI_COACH_API_KEY or GEMINI_API_KEY not found. Set it in ../video-feedback/.env or the environment.");
-        }
-        return new GeminiSettings(apiKey, model);
-    }
-
-    /** 코칭 클라이언트. @Primary 라 한정자 없는 주입(기존 코드·테스트)은 코칭 키를 쓴다. */
     @Bean(destroyMethod = "close")
     @Primary
-    Client geminiClient(GeminiSettings settings) {
-        return Client.builder().apiKey(settings.apiKey()).build();
+    Client geminiClient(
+            @Value("${GEMINI_COACH_API_KEY:}") String coachKey,
+            @Value("${GEMINI_API_KEY:}") String legacyKey) {
+        return Client.builder().apiKey(requiredKey(COACH_KEY, coachKey, legacyKey)).build();
     }
 
     /**
@@ -92,17 +79,6 @@ class GeminiConfiguration {
         return new GoogleGenAiGateway(client);
     }
 
-    @Bean
-    ObservationAnalyzer observationAnalyzer(
-            GeminiGateway gateway,
-            ObjectMapper mapper,
-            GeminiSettings settings,
-            FailureReporter failureReporter,
-            LlmTelemetry telemetry) {
-        return new GeminiObservationAnalyzer(
-                gateway, mapper, settings.model(), failureReporter, telemetry);
-    }
-
     /** 코칭 1층 관찰(SOMA-815). 받아쓰기로 대사 덩어리를 정하고 관찰 모델이 덩어리마다 본 것을 적는다. */
     @Bean
     LayerOneObserver layerOneObserver(SpeechAnalyzer speechAnalyzer, GeminiGateway gateway,
@@ -112,16 +88,8 @@ class GeminiConfiguration {
     }
 
     @Bean
-    SpeechAnalyzer speechAnalyzer(
+    GeminiTranscriber speechAnalyzer(
             GeminiGateway gateway, FailureReporter failureReporter, LlmTelemetry telemetry) {
         return new GeminiTranscriber(new AudioExtractor(), gateway, failureReporter, telemetry);
     }
-
-    @Bean
-    GeminiVideoCompressor geminiVideoCompressor(FailureReporter failureReporter) {
-        return new GeminiVideoCompressor(failureReporter);
-    }
-}
-
-record GeminiSettings(String apiKey, String model) {
 }

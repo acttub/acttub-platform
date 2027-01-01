@@ -1,0 +1,6 @@
+content.blog.BlogController|429|rate limit exceeded | 1 | content.blog.BlogEndpointIT
+content.blog.BlogService|404|post_not_found | 2 | content.blog.BlogEndpointIT
+content.blog.BlogService|404|image_not_found | 1 | content.blog.BlogEndpointIT
+content.blog.BlogService|409|slug_taken | 2 | content.blog.BlogEndpointIT
+content.blog.BlogService|413|upload_too_large | 1 | content.blog.BlogEndpointIT
+content.blog.BlogService|415|unsupported_media_type | 1 | content.blog.BlogEndpointIT

@@ -8,7 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.acttub.actingapi.community.challenge.app.ChallengeRepository;
+import com.acttub.actingapi.community.challenge.ChallengeRepository;
 import com.acttub.actingapi.platform.config.JacksonConfig;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -69,7 +69,6 @@ class RequestFingerprintStabilityTest {
         actual.put("entry", fingerprint(entry));
         actual.put("comment", fingerprint(Arrays.asList("6f1c0c8e-0000-4000-8000-000000000003", TRICKY)));
         actual.put("report", fingerprint(Arrays.asList("entry", "6f1c0c8e-0000-4000-8000-000000000004", "spam", null)));
-        actual.put("ai_report", fingerprint(List.of("challenge_report", "6f1c0c8e-0000-4000-8000-000000000005")));
         actual.put("script_import", fingerprint(Map.of("kind", "script_import", "payload", importPayload)));
         actual.put("script_create", fingerprint(Map.of("kind", "script_create", "payload", createPayload)));
         actual.put("tree", fingerprint(mapper.readTree("{\"b\":[1.50,2,null],\"a\":\"😀\",\"c\":{\"z\":true,\"y\":1e3}}")));
@@ -84,7 +83,6 @@ class RequestFingerprintStabilityTest {
             Map.entry("entry", "d18ff48156725a1065f28b0efab6eb9788df5116e29bc912ad237825cbfdc4ff"),
             Map.entry("comment", "e9d8253feae06f03794752f0f61627c114552249894d16c75758b000be1a7243"),
             Map.entry("report", "cc3fbddc191ef70159a818db26d72ce42fa2f96095c2906ce33b151c0c4a142a"),
-            Map.entry("ai_report", "96befe5f58803e3a1a58ad7478776c377bae4e453b1f363dee3ec3d4a8df68e1"),
             Map.entry("script_import", "860dfa56c1e13eeee8e6fa52219fbe2dd206b5ee2e32836743f9044a1f14b866"),
             Map.entry("script_create", "41fbe2d55762e3e50d9beaec2065ec367e396bf93243681667202c698db40444"),
             Map.entry("tree", "cd35a47daddbae53e5eba15b6967399bcc15710120b6f429055759c2a78535a7"));

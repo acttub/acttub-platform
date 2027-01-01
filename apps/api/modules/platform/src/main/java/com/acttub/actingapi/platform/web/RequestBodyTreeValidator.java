@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import tools.jackson.core.JacksonException;
@@ -17,19 +18,13 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.stereotype.Component;
+import org.springframework.util.function.SingletonSupplier;
 
 /** DTO record 선언을 정본으로 삼아 Jackson 바인딩 전에 누적 가능한 검증을 수행한다. */
 @Component
-final class RequestBodyTreeValidator {
-    private final ObjectMapper mapper;
-    private final ApiErrorAdvice errors;
-
-    RequestBodyTreeValidator(ObjectMapper mapper, ApiErrorAdvice errors) {
-        this.mapper = mapper;
-        this.errors = errors;
-    }
-
+record RequestBodyTreeValidator(ObjectMapper mapper, ApiErrorAdvice errors) {
     List<Map<String, Object>> validate(Class<?> bodyType, JsonNode body) {
         if (!bodyType.isRecord() || !body.isObject()) {
             return List.of();
@@ -38,7 +33,9 @@ final class RequestBodyTreeValidator {
         List<Map<String, Object>> errors = new ArrayList<>();
         Set<String> knownFields = new HashSet<>();
         Set<String> credentials = credentialFields(bodyType);
-        Object wholeBody = credentials.isEmpty() ? input(body) : withoutCredentials(bodyType, body, credentials);
+        // 빠진 칸이 있을 때만 만든다. 본문 전체의 사본이라 멀쩡한 요청까지 두 벌을 들지 않는다.
+        Supplier<Object> wholeBody = SingletonSupplier.of(
+                () -> credentials.isEmpty() ? input(body) : withoutCredentials(bodyType, body, credentials));
         for (RecordComponent component : bodyType.getRecordComponents()) {
             String field = wireName(bodyType, component);
             knownFields.add(field);
@@ -57,15 +54,14 @@ final class RequestBodyTreeValidator {
             validateComponent(component, body, location, wholeBody, errors);
         }
         if (!ignoresUnknown(bodyType)) {
-            body.properties().forEach(entry -> {
-                if (!knownFields.contains(entry.getKey())) {
-                    errors.add(ApiErrorAdvice.validationError(
+            body.properties().stream()
+                    .filter(entry -> !knownFields.contains(entry.getKey()))
+                    .limit(Math.max(0, ApiErrorAdvice.MAX_ERRORS - errors.size()))
+                    .forEach(entry -> errors.add(ApiErrorAdvice.validationError(
                             "extra_forbidden",
                             List.of("body", entry.getKey()),
                             "Extra inputs are not permitted",
-                            credentials.isEmpty() ? input(entry.getValue()) : CredentialField.REDACTED));
-                }
-            });
+                            credentials.isEmpty() ? input(entry.getValue()) : CredentialField.REDACTED)));
         }
         return List.copyOf(errors);
     }
@@ -74,14 +70,14 @@ final class RequestBodyTreeValidator {
             RecordComponent component,
             JsonNode body,
             List<Object> location,
-            Object wholeBody,
+            Supplier<Object> wholeBody,
             List<Map<String, Object>> errors) {
         String field = (String) location.get(1);
         NotNull required = annotation(component, NotNull.class);
         if (!body.has(field)) {
             if (required != null) {
                 errors.add(ApiErrorAdvice.validationError(
-                        "missing", location, "Field required", wholeBody));
+                        "missing", location, "Field required", wholeBody.get()));
             }
             return;
         }
@@ -107,6 +103,12 @@ final class RequestBodyTreeValidator {
             validateString(schema, location, value.stringValue(null), errors);
         } else if (isScalar(component.getType())) {
             validateScalar(component, value, location, errors);
+        } else if (value.isArray()) {
+            // 상한을 넘은 목록은 여기서 끝낸다. 뒤의 Bean Validation 은 개수를 넘겨도 항목을 모두 검사한다.
+            Size size = annotation(component, Size.class);
+            if (size != null && value.size() > size.max()) {
+                errors.add(ApiErrorAdvice.tooLong(location, size.max(), input(value)));
+            }
         }
     }
 
@@ -171,15 +173,7 @@ final class RequestBodyTreeValidator {
             error.put("ctx", Map.of("min_length", minimum));
             errors.add(error);
         } else if (schema.maxLength() < Integer.MAX_VALUE && length > schema.maxLength()) {
-            int maximum = schema.maxLength();
-            Map<String, Object> error = ApiErrorAdvice.validationError(
-                    "string_too_long",
-                    location,
-                    "String should have at most " + maximum
-                            + (maximum == 1 ? " character" : " characters"),
-                    value);
-            error.put("ctx", Map.of("max_length", maximum));
-            errors.add(error);
+            errors.add(ApiErrorAdvice.tooLong(location, schema.maxLength(), value));
         }
     }
 

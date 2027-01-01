@@ -7,20 +7,15 @@
  * 대상이 탭(홈·연습 탭 리딩)이면 그 탭으로만 간다.
  */
 export type PushOpenRouter = {
-  replace: (href: string) => void;
+  dismissTo: (href: string) => void;
   push: (href: string) => void;
-  dismissAll?: () => void;
-  canDismiss?: () => boolean;
 };
 
 const TAB_TARGETS = new Set(['/(tabs)', '/practice?mode=reading', '/practice?mode=coaching']);
 
 export function openPushTarget(router: PushOpenRouter, target: string): void {
-  if (router.canDismiss?.()) router.dismissAll?.();
-  if (TAB_TARGETS.has(target)) {
-    router.replace(target);
-    return;
-  }
-  router.replace('/(tabs)');
+  // replace 로 가면 탭 화면이 한 벌 더 만들어져 홈까지 처음부터 다시 받는다. 이미 있는 탭으로 돌아간다.
+  if (TAB_TARGETS.has(target)) return router.dismissTo(target);
+  router.dismissTo('/(tabs)');
   router.push(target);
 }

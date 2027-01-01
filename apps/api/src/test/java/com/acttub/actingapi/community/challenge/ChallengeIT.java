@@ -7,7 +7,8 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.platform.web.CanonicalJson;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -67,6 +68,13 @@ class ChallengeIT {
         assertThat(Instant.parse(LenientJson.asText(created.path("starts_at")))).isEqualTo(NOW);
         assertThat(Instant.parse(LenientJson.asText(created.path("ends_at")))).isEqualTo(Instant.parse("2026-09-30T03:00:00Z"));
         assertThat(response(get("/v2/challenges/{id}", LenientJson.asText(created.path("id"))), 200)).isEqualTo(created);
+    }
+
+    @Test void challengeCreate_keepsExistingRequestFingerprints(@Autowired CanonicalJson canonical) {
+        var draft = new ChallengeRepository.Draft("line", "work", "role", "scene", 14);
+        assertThat(canonical.bytes(draft)).isEqualTo("""
+                {"line":"line","work":"work","character":"role","sceneNote":"scene","durationDays":14}"""
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     @Test void challengeCreate_replayPrecedesQuotaAndChangedBodiesAreRejected() throws Exception {
@@ -271,7 +279,9 @@ class ChallengeIT {
         assertThat(response(get("/v2/challenges").param("q", "니나"), 200).path("challenges").findValuesAsString("id"))
                 .containsExactly(challenge.toString());
         assertThat(response(get("/v2/challenges").param("q", "가려진"), 200).path("challenges")).isEmpty();
-        assertThat(response(get("/v2/challenges").param("q", "x"), 200)).isEqualTo(response(get("/v2/challenges"), 200));
+        assertThat(response(get("/v2/challenges").param("q", "니"), 200).path("challenges").findValuesAsString("id"))
+                .containsExactly(challenge.toString());
+        assertThat(response(get("/v2/challenges").param("q", " "), 200)).isEqualTo(response(get("/v2/challenges"), 200));
         jdbc.update("DELETE FROM user_blocks");
         jdbc.update("INSERT INTO user_blocks(id,blocker_id,blocked_id) VALUES (?,?,?)", UUID.randomUUID(), blocked, user);
         assertThat(response(get("/v2/challenges").param("q", "가려진"), 200).path("challenges")).isEmpty();

@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -18,10 +19,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.MutableClock;
+import com.acttub.actingapi.support.RateLimitWindow;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -257,7 +259,7 @@ class AccountPortfolioIT {
         assertThat(beginPhoto("video/mp4", 1000, 415))
                 .isEqualTo(mapper.readTree("{\"detail\":\"unsupported_media_type\"}"));
         assertThat(beginPhoto("image/heic", 10L * 1024 * 1024, 201).path("upload_url").stringValue(null))
-                .startsWith("https://storage.test/put/users/" + member + "/portfolio/");
+                .startsWith("https://storage.test/put/portfolio/").doesNotContain(member.toString());
         assertThat(count("portfolio_photos")).isEqualTo(1);
     }
 
@@ -281,6 +283,26 @@ class AccountPortfolioIT {
         assertThat(ids(done.path("photos"))).containsExactly(photoId);
         assertThat(ids(json(post("/v2/portfolio/photos/{id}/complete", photoId), 200).path("photos")))
                 .as("응답을 못 받은 앱이 다시 불러도 같은 결과다").containsExactly(photoId);
+    }
+
+    @Test
+    @DisplayName("account.portfolio: 사진 올리기를 마치면 촬영 위치와 기기가 지워지고, 사진으로 읽히지 않는 파일은 415 다")
+    void accountPortfolio_aFinishedPhotoHasNoLocation() throws Exception {
+        byte[] photo = storage.putPhoto("sample.heic", "heic");
+        String photoId = beginPhoto("image/heic", photo.length, 201).path("photo_id").stringValue(null);
+        String objectKey = jdbc.queryForObject("SELECT object_key FROM portfolio_photos", String.class);
+        storage.putPhoto(objectKey, "heic");
+        json(post("/v2/portfolio/photos/{id}/complete", photoId), 200);
+        assertThat(new String(storage.heads.get(objectKey), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain("FakeMake");
+        assertThat(storage.contentTypes).containsEntry(objectKey, "image/heic");
+
+        String broken = beginPhoto("image/jpeg", 4, 201).path("photo_id").stringValue(null);
+        String brokenKey = jdbc.queryForObject("SELECT object_key FROM portfolio_photos WHERE uploaded_at IS NULL", String.class);
+        storage.objects.put(brokenKey, 4L);
+        storage.heads.put(brokenKey, new byte[] {1, 2, 3, 4});
+        assertThat(json(post("/v2/portfolio/photos/{id}/complete", broken), 415))
+                .isEqualTo(mapper.readTree("{\"detail\":\"unsupported_media_type\"}"));
     }
 
     @Test
@@ -352,6 +374,7 @@ class AccountPortfolioIT {
     @Test
     @DisplayName("account.portfolio: 한 IP 에서 1분에 61번째 공개 조회 — 429")
     void accountPortfolio_publicViewsAreLimitedPerIp() throws Exception {
+        RateLimitWindow.awaitRoom(Duration.ofSeconds(20));
         String address = "10.10.0." + ADDRESSES.incrementAndGet();
         for (int view = 0; view < 60; view++) {
             assertThat(visitFrom(address, "no-such-slug").getStatus()).isEqualTo(404);

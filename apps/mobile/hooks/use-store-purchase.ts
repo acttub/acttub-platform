@@ -9,15 +9,18 @@
  * - 구독 관리: 스토어의 구독 관리 화면으로 보낸다.
  */
 import * as Application from 'expo-application';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform } from 'react-native';
-import type { PurchasesPackage } from 'react-native-purchases';
+import type { PurchasesOffering } from 'react-native-purchases';
 
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { turnOffAdsFor } from '@/lib/ads-off';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import type { BillingMe } from '@/lib/billing';
 import { translate as t } from '@/lib/i18n';
-import { identify, Purchases, revenueCatAvailable, storePlatform } from '@/lib/revenuecat';
+import { identify, Purchases, revenueCatAvailable } from '@/lib/revenuecat';
+import { runTask } from '@/lib/run-task';
 import {
   ANDROID_PACKAGE,
   confirmMessage,
@@ -26,33 +29,10 @@ import {
   yearlyDeal,
   purchaseCancelled,
   purchasePending,
-  STORE_PLANS,
   syncPurchase,
   type ConfirmResult,
   type StorePlan,
 } from '@/lib/store-billing';
-import type { BillingMe } from '@/lib/billing';
-
-export { storePlatform };
-
-export type StorePurchase = {
-  /** 이 기기에서 스토어 구매를 시작할 수 있는가(오퍼링과 가격을 불러왔다). */
-  available: boolean;
-  /** 스토어가 알려 준 월 구독 현지화 가격(예: ₩3,900). 불러오기 전에는 null. */
-  price: string | null;
-  /** 요금제별 현지화 가격(월·연). 오퍼링에 없거나 불러오기 전이면 null. */
-  prices: Record<StorePlan, string | null>;
-  /** 연 구독의 월 환산 가격·할인율(스토어 현지 통화). 모르면 null. */
-  deal: { perMonth: string | null; off: number | null; save: string | null };
-  busy: boolean;
-  /** 진행 중일 때 보일 짧은 상태 문구. */
-  status: string | null;
-  error: string | null;
-  /** 고른 요금제로 스토어 결제를 연다(기본 월). */
-  begin: (plan?: StorePlan) => void;
-  restore: () => void;
-  manage: () => void;
-};
 
 /** 서버에 RevenueCat 상태를 다시 읽어 달라고 한다(재시도 포함). */
 export function syncStore(expectPro: boolean): Promise<ConfirmResult> {
@@ -79,118 +59,91 @@ export async function openStoreSubscriptions(productId?: string): Promise<void> 
 type Options = {
   /** 켜져 있을 때만 스토어에 연결한다(서버가 앱 결제를 열었고 아직 Pro 가 아닐 때). */
   enabled: boolean;
-  /** 서버가 Pro 를 확인했을 때. */
+  /** 서버가 Pro 를 확인했을 때. 그사이 화면을 떠났으면 부르지 않는다. */
   onConfirmed: (me: BillingMe) => void;
   /** 결제(복원 제외)를 서버가 Pro 로 확인했을 때. onConfirmed 바로 앞에 한 번 부른다. */
   onPurchased?: (plan: StorePlan) => void;
 };
 
-export function useStorePurchase({ enabled, onConfirmed, onPurchased }: Options): StorePurchase {
+export function useStorePurchase({ enabled, onConfirmed, onPurchased }: Options) {
   const { user } = useAuth();
   const userId = user?.id ?? null;
-  const platform = storePlatform();
-  const ready = enabled && !!platform && !!userId && revenueCatAvailable();
-  const [prices, setPrices] = useState<Record<StorePlan, string | null>>({ monthly: null, yearly: null });
-  const [deal, setDeal] = useState<StorePurchase['deal']>({ perMonth: null, off: null, save: null });
-  const [busy, setBusy] = useState(false);
+  const ready = enabled && !!userId && revenueCatAvailable();
+  const [offering, setOffering] = useState<PurchasesOffering | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const packages = useRef<Record<StorePlan, PurchasesPackage | null>>({ monthly: null, yearly: null });
-  const confirmed = useRef(onConfirmed);
-  confirmed.current = onConfirmed;
-  const purchased = useRef(onPurchased);
-  purchased.current = onPurchased;
+  const latestRef = useLatestRef({ userId, onConfirmed, onPurchased });
   const running = useRef(false);
-  const buyer = useRef(userId);
-  buyer.current = userId;
-
-  const settle = useCallback((result: ConfirmResult) => {
-    running.current = false;
-    setBusy(false);
-    setStatus(null);
-    setError(confirmMessage(result));
-    if (result.outcome === 'confirmed' && result.me) {
-      if (result.me.pro) turnOffAdsFor(buyer.current);
-      confirmed.current(result.me);
-    }
-  }, []);
-
-  const fail = useCallback((message: string | null) => {
-    running.current = false;
-    setBusy(false);
-    setStatus(null);
-    setError(message);
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
   }, []);
 
   useEffect(() => {
-    if (!ready || !userId) return undefined;
+    if (!ready || !userId) return;
     let alive = true;
-    void (async () => {
-      try {
+    void runTask(
+      async () => {
         await identify(userId);
-        const offering = (await Purchases.getOfferings()).current;
-        if (!alive) return;
-        for (const plan of STORE_PLANS) packages.current[plan] = planPackage(offering, plan);
-        setPrices(planPrices(offering));
-        setDeal(yearlyDeal(offering));
-      } catch {
-        if (alive) setError(t('pro.errStore'));
-      }
-    })();
+        const { current } = await Purchases.getOfferings();
+        if (alive) setOffering(current);
+      },
+      () => { if (alive) setError(t('pro.errStore')); },
+    );
     return () => {
       alive = false;
     };
   }, [ready, userId]);
 
-  const begin = useCallback(
-    (plan: StorePlan = 'monthly') => {
-      const pkg = packages.current[plan];
-      if (!ready || !userId || running.current || !pkg) return;
-      running.current = true;
-      setBusy(true);
-      setError(null);
-      setStatus(t('pro.opening'));
-      void (async () => {
-        try {
-          await identify(userId);
-          await Purchases.purchasePackage(pkg);
-        } catch (e) {
-          if (purchaseCancelled(e)) fail(null);
-          else if (purchasePending(e)) fail(t('pro.errPending'));
-          else fail(t('pro.errStore'));
-          return;
-        }
-        setStatus(t('pro.confirming'));
-        const result = await syncStore(true);
-        if (result.outcome === 'confirmed' && result.me) purchased.current?.(plan);
-        settle(result);
-      })();
-    },
-    [ready, userId, settle, fail],
-  );
-
-  const restore = useCallback(() => {
+  // 복원은 상품을 고르지 않는다. 두 경로 모두 스토어 다음에 서버가 확인해야 끝난다.
+  const start = useCallback(async (plan: StorePlan | null) => {
     if (!ready || !userId || running.current) return;
+    const pkg = plan === null ? null : planPackage(offering, plan);
+    if (plan && !pkg) return;
     running.current = true;
-    setBusy(true);
     setError(null);
-    setStatus(t('pro.restoring'));
-    void (async () => {
-      try {
-        await identify(userId);
-        await Purchases.restorePurchases();
-      } catch {
-        fail(t('pro.errStore'));
-        return;
-      }
-      settle(await syncStore(false));
-    })();
-  }, [ready, userId, settle, fail]);
+    setStatus(t(plan ? 'pro.opening' : 'pro.restoring'));
+    const finish = (message: string | null) => {
+      running.current = false;
+      setStatus(null);
+      setError(message);
+    };
 
+    const ok = await runTask(
+      async () => {
+        await identify(userId);
+        if (pkg) await Purchases.purchasePackage(pkg);
+        else await Purchases.restorePurchases();
+      },
+      (reason) => {
+        if (plan && purchaseCancelled(reason)) finish(null);
+        else if (plan && purchasePending(reason)) finish(confirmMessage({ outcome: 'pending' }));
+        else finish(t('pro.errStore'));
+      },
+    );
+    if (!ok) return;
+    if (plan) setStatus(t('pro.confirming'));
+    const result = await syncStore(plan !== null);
+    const confirmed = result.outcome === 'confirmed' && result.me;
+    // 결제 자체는 화면을 떠나도 기록한다. 복원은 구매 수에 넣지 않는다.
+    if (confirmed && plan) latestRef.current.onPurchased?.(plan);
+    finish(confirmMessage(result));
+    if (!confirmed) return;
+    if (confirmed.pro) turnOffAdsFor(latestRef.current.userId);
+    if (onScreen.current) latestRef.current.onConfirmed(confirmed);
+  }, [ready, userId, offering, latestRef]);
+
+  const begin = useCallback((plan: StorePlan = 'monthly') => void start(plan), [start]);
+  const restore = useCallback(() => void start(null), [start]);
   const manage = useCallback(() => {
     void openStoreSubscriptions().catch(() => setError(t('pro.errStore')));
   }, []);
 
-  const available = ready && (prices.monthly !== null || prices.yearly !== null);
-  return { available, price: prices.monthly, prices, deal, busy, status, error, begin, restore, manage };
+  // 스토어가 준 한 상품 목록에서 가격과 연 구독 할인액을 함께 계산한다.
+  const prices = useMemo(() => planPrices(offering), [offering]);
+  const deal = useMemo(() => yearlyDeal(offering), [offering]);
+  return { prices, deal, busy: status !== null, status, error, begin, restore, manage };
 }

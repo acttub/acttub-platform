@@ -264,6 +264,25 @@ class AccountSchemaMigrationTest {
     }
 
     /** dev·운영(baseline 기록만)과 신규 환경 두 경로 모두 직전 릴리스의 자리(V6)에 세운다. */
+    @Test
+    @DisplayName("account.login: 대문자가 남은 이메일은 소문자가 되고, 바꾸면 다른 계정과 겹치는 이메일은 그대로다")
+    void leftoverUppercaseEmailsAreLoweredUnlessTheyCollide() throws Exception {
+        String url = PostgresContainerSupport.createDatabase("account_v131_emails");
+        Flyway.configure().dataSource(dataSource(url)).locations("classpath:db/migration").target("130").load().migrate();
+        var jdbc = new JdbcTemplate(dataSource(url));
+        for (String email : List.of("Actor@Example.test", "plain@example.test", "Twin@example.test", "twin@example.test")) {
+            jdbc.update("INSERT INTO users(id,status,email) VALUES (?,'active',?)", UUID.randomUUID(), email);
+        }
+        jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", UUID.randomUUID());
+
+        Flyway.configure().dataSource(dataSource(url)).locations("classpath:db/migration").target("131").load().migrate();
+
+        assertThat(jdbc.queryForList("SELECT email FROM users WHERE email IS NOT NULL", String.class))
+                .containsExactlyInAnyOrder(
+                        "actor@example.test", "plain@example.test", "Twin@example.test", "twin@example.test");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM users", Integer.class)).isEqualTo(5);
+    }
+
     private static String databaseAtV8(String name, boolean baselined) throws Exception {
         String url = PostgresContainerSupport.createDatabase(name + (baselined ? "_baselined" : "_fresh"));
         if (baselined) {

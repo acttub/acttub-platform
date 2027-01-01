@@ -69,11 +69,16 @@ class ClientAddressTest {
     }
 
     @Test
-    @DisplayName("account.guest: IPv6 방문자도 같은 규칙이고, 같은 주소의 다른 표기는 한 열쇠가 된다")
-    void ipv6VisitorsShareOneKeyPerAddress() {
+    @DisplayName("account.guest: IPv6 방문자는 앞 64비트가 같으면 한 열쇠다. 통신사가 가입자 한 명에게 그 아래를 통째로 주기 때문이다")
+    void ipv6VisitorsShareOneKeyPerSubscriber() {
         String compact = addresses.of(request(WEB_CONTAINER, "2001:db8::1"));
 
-        assertThat(compact).isEqualTo(addresses.of(request(WEB_CONTAINER, "2001:0DB8:0:0:0:0:0:1")));
+        assertThat(compact).isEqualTo("2001:db8:0:0::/64");
+        assertThat(addresses.of(request(WEB_CONTAINER, "2001:0DB8:0:0:0:0:0:1"))).as("다른 표기").isEqualTo(compact);
+        assertThat(addresses.of(request(WEB_CONTAINER, "2001:db8::ffff:ffff:ffff:ffff"))).as("뒷자리만 다른 주소").isEqualTo(compact);
+        assertThat(addresses.of(request("2001:db8::2"))).as("직접 연결한 상대").isEqualTo(compact);
+        assertThat(addresses.of(request(WEB_CONTAINER, "2001:db8:0:1::1"))).as("이웃 가입자").isNotEqualTo(compact);
+        assertThat(addresses.of(request(WEB_CONTAINER, "2001:db8:ffff:8000::1"))).isEqualTo("2001:db8:ffff:8000::/64");
         assertThat(addresses.of(request(WEB_CONTAINER, "::ffff:203.0.113.7"))).isEqualTo("203.0.113.7");
         assertThat(addresses.of(request("::1", "2001:db8::1"))).as("루프백·ULA 도 신뢰하는 홉이다").isEqualTo(compact);
         assertThat(addresses.of(request("fd00::5", "2001:db8::1"))).isEqualTo(compact);
@@ -117,6 +122,6 @@ class ClientAddressTest {
         assertTimeoutPreemptively(Duration.ofSeconds(2), () ->
                 assertThat(addresses.of(request(WEB_CONTAINER, hop))).isEqualTo(WEB_CONTAINER));
         assertThat(addresses.of(request(WEB_CONTAINER, "2001:0db8:0000:0000:0000:ffff:203.113.113.113")))
-                .as("45자는 아직 주소다").isEqualTo("2001:db8:0:0:0:ffff:cb71:7171");
+                .as("45자는 아직 주소다").isEqualTo("2001:db8:0:0::/64");
     }
 }

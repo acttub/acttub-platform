@@ -41,9 +41,9 @@ class OpenAiResponsesClientTest {
                 Map.entry("Authorization", "Bearer secret"),
                 Map.entry("Content-Type", "application/json"));
         assertThat(request.body().propertyNames().iterator()).toIterable()
-                .containsExactly("model", "instructions", "input");
+                .containsExactly("model", "instructions", "input", "store");
         assertThat(request.body()).isEqualTo(OBJECT_MAPPER.readTree("""
-                {"model":"gpt-6-luna","instructions":"시스템","input":"입력 문자열"}
+                {"model":"gpt-6-luna","instructions":"시스템","input":"입력 문자열","store":false}
                 """));
         assertThat(AiCallKind.OPENAI_DEFAULT.attemptTimeout()).isEqualTo(Duration.ofSeconds(120));
     }
@@ -120,7 +120,7 @@ class OpenAiResponsesClientTest {
 
         assertThatThrownBy(() -> client.generate("s", "p"))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("OpenAI 호출에는 OPENAI_COACH_API_KEY 또는 OPENAI_API_KEY 환경변수가 필요합니다.");
+                .hasMessage("OpenAI 호출에는 OPENAI_API_KEY 환경변수가 필요합니다.");
         assertThat(transport.requests).isEmpty();
     }
 

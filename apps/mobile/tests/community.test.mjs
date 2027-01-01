@@ -19,12 +19,14 @@ import {
   postAnonymousPreview,
   categoryChips,
   displayName,
+  boardListFailure,
+  commentSections,
+  postFailure,
   threadComments,
   EMPTY_COMPOSER,
   hasCommentText,
   withReplyTo,
   draftsFromPost,
-  hasNewSince,
   imageIdsOf,
   imagesState,
   isHiddenPost,
@@ -114,14 +116,6 @@ test('분류 칩 맨 앞에는 전체가 오고 서버 분류를 그대로 잇�
     { slug: 'question', name: '질문' },
     { slug: 'audition', name: '오디션 정보' },
   ]);
-});
-
-test('새 글 점은 최신 글이 마지막으로 본 시각보다 늦을 때만 켠다', () => {
-  assert.equal(hasNewSince(null, null), false);
-  assert.equal(hasNewSince('2026-11-02T01:00:00Z', null), true);
-  assert.equal(hasNewSince('2026-11-02T01:00:00Z', '2026-11-02T01:00:00Z'), false);
-  assert.equal(hasNewSince('2026-11-02T01:00:01Z', '2026-11-02T01:00:00Z'), true);
-  assert.equal(hasNewSince('bad', null), false);
 });
 
 test('올리기는 분류·내용이 있고(제목은 선택) 길이 안일 때만 켠다', () => {
@@ -228,6 +222,31 @@ test('threadComments: 답글을 상위 댓글 바로 아래 작성순으로 묶�
     ['a', false], ['a1', true], ['a2', true], ['b', false], ['b1', true], ['x1', true],
   ]);
   assert.deepEqual(threadComments([]), []);
+});
+
+test('commentSections: 받은 순서와 상관없이 작성순이고, 덜 받았을 때 내가 쓴 댓글과 그 답글만 따로 가른다', () => {
+  const c = (id, minute, parent) => ({ id, post_id: 'p', body: id, created_at: `2026-12-22T00:0${minute}:00Z`, parent_comment_id: parent ?? null });
+  const ids = (rows) => rows.map((r) => r.comment.id);
+  const all = [c('z', 9), c('b', 2), c('a', 1), c('z1', 9, 'z'), c('a1', 5, 'a'), c('b0', 2)];
+  const late = commentSections(all, [c('z', 9)], true);
+  assert.deepEqual([ids(late.rows), ids(late.late)], [['a', 'a1', 'b', 'b0'], ['z', 'z1']]);
+  const done = commentSections(all, [c('z', 9)], false);
+  assert.deepEqual([ids(done.rows), ids(done.late)], [['a', 'a1', 'b', 'b0', 'z', 'z1'], []]);
+  // 다시 받은 목록에 아직 없어도 다 받기 전까지는 보이고, 다 받았는데 없으면 지워진 것이다.
+  assert.deepEqual(ids(commentSections([c('a', 1)], [c('z', 9)], true).late), ['z']);
+  assert.deepEqual(ids(commentSections([c('a', 1)], [c('z', 9)], false).rows), ['a']);
+});
+
+test('postFailure·boardListFailure: 보여 준 것이 있으면 연결 끊김으로는 치우지 않는다', () => {
+  const http = (status, code) => Object.assign(new Error('x'), { status, code });
+  assert.equal(postFailure(null, false), null);
+  assert.equal(postFailure(new Error('offline'), false), 'error');
+  assert.equal(postFailure(new Error('offline'), true), null);
+  assert.equal(postFailure(http(404), true), 'gone');
+  assert.equal(postFailure(http(403, 'member_only'), true), 'member_only');
+  assert.equal(boardListFailure(new Error('offline'), true), null);
+  assert.equal(boardListFailure(new Error('offline'), false), 'other');
+  assert.equal(boardListFailure(http(403, 'member_only'), true), 'member_only');
 });
 
 test('withReplyTo: 답글에 답할 때만 @이름을 넣고, 바꾸거나 뺄 때 쓰던 글은 건드리지 않는다', () => {

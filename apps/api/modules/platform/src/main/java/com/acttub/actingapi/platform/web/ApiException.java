@@ -34,6 +34,13 @@ public class ApiException extends RuntimeException {
         this.failureKind = failureKind;
     }
 
+    /** 조건이 참이면 지정한 상태와 사유로 요청을 거절한다. */
+    public static void refuseIf(boolean refused, int status, String detail) {
+        if (refused) {
+            throw new ApiException(status, detail);
+        }
+    }
+
     public static ApiException external(int status, String detail, Throwable cause) {
         return serverFailure(status, detail, cause, FailureKind.EXTERNAL);
     }
@@ -58,7 +65,7 @@ public class ApiException extends RuntimeException {
      * 본문에 {@code detail} 말고 하나를 더 싣는다.
      *
      * <p>⚠ <b>오류 본문은 {@code detail} 하나가 원칙이고 예외는 둘뿐이다</b>(apps/api/CONTRACT.md
-     * §6) — 게이트의 {@code consent_required} 가 싣는 {@code pending_consents} 와 로그인의 이메일
+     * §6-2) — 게이트의 {@code consent_required} 가 싣는 {@code pending_consents} 와 로그인의 이메일
      * 겹침 409 가 싣는 {@code providers}. 셋째를 더하기 전에 계약부터 고친다.
      */
     public ApiException with(String field, Object value) {

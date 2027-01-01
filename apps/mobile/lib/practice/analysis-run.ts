@@ -1,30 +1,37 @@
+import { errorStatus, failures } from '../api-request.ts';
 import { translate } from '../i18n.ts';
 import type { AnalysisStatus, PracticeStatus } from './types.ts';
 
 /**
  * 분석 진행 화면(A10)의 상태 읽기(practice.analyze).
  *
- * 화면은 회차 상태를 4초마다 읽는다. 화면을 떠나면 조회만 멈추고 작업은 서버에서 계속 돈다 —
- * 돌아오면 기다리지 않고 서버 상태부터 읽는다. "그만두기"는 취소(작업을 failed/cancelled로
- * 끝내는 것)이고 연습을 숨기지 않는다(옛 "분석 포기 = 숨김"은 없앴다).
+ * 화면은 회차 상태를 들어오자마자 읽고, 분석 중이면 0.3초와 1초 뒤에, 그다음부터 4초마다 읽는다. 화면을 떠나면
+ * 조회만 멈추고 작업은 서버에서 계속 돈다 — 돌아오면 기다리지 않고 서버 상태부터 읽는다. "그만두기"는 취소(작업을
+ * failed/cancelled로 끝내는 것)이고 연습을 숨기지 않는다(옛 "분석 포기 = 숨김"은 없앴다).
  */
 export const PRACTICE_POLL_INTERVAL_MS = 4_000;
+
+/** 분석은 대개 회차를 만든 지 0.2초 안에 끝나 첫 조회와 엇갈린다. 「분석 중」을 받은 뒤 처음 두 번은 이만큼만 기다린다. */
+const FIRST_POLL_DELAYS_MS = [300, 1_000];
 
 /** 백그라운드에서 깨어난 직후 한두 번의 조회 실패는 정상이다. 연속 실패만 센다. */
 export const STATUS_POLL_MAX_FAILURES = 3;
 
-/** 통신 실패에 새 분석을 만들지 않는다. 취소·탈퇴는 다시 실행할 상태도 아니다. */
-export function analysisRecoveryAction(status: PracticeStatus | null): 'reload' | 'reanalyze' | 'none' {
+export type AnalysisRecovery = 'reload' | 'reanalyze' | 'new_video' | 'none';
+
+/** 통신 실패에 새 분석을 만들지 않는다. 취소·탈퇴는 다시 실행할 상태도 아니고, 형식 때문에 실패한 영상은 다시 해도 같다. */
+export function analysisRecoveryAction(status: PracticeStatus | null): AnalysisRecovery {
   const reason = status?.job?.failure_reason ?? status?.close_reason;
   if (reason === 'cancelled' || reason === 'account_deactivated') return 'none';
+  if (reason === 'unsupported_media') return 'new_video';
   return status?.job?.status === 'failed' || status?.close_reason === 'analysis_failed' ? 'reanalyze' : 'reload';
 }
 
 export type WatchOutcome =
   /** 분석이 끝났다. partial이어도 대화는 시작된다. */
   | { kind: 'ready'; analysis: AnalysisStatus | null }
-  /** 작업이 실패로 끝났다. 취소가 아니면 "다시 시도"로 새 작업을 만들 수 있다. */
-  | { kind: 'failed'; reason: string | null; retriable: boolean }
+  /** 작업이 실패로 끝났다. 무엇을 할 수 있는지는 analysisRecoveryAction 이 정한다. */
+  | { kind: 'failed'; reason: string | null }
   /** 화면을 떠났다. 작업은 그대로 돌고 있다. */
   | { kind: 'stopped' }
   /** 조회가 연속으로 실패했다. */
@@ -37,10 +44,6 @@ export type WatchDependencies = {
   intervalMs?: number;
 };
 
-function aborted(signal: AbortSignal | undefined): boolean {
-  return Boolean(signal?.aborted);
-}
-
 /**
  * 끝날 때까지(또는 화면을 떠날 때까지) 상태를 읽는다. 첫 조회는 기다리지 않는다 —
  * 들어오자마자, 그리고 돌아오자마자 서버 상태가 먼저다.
@@ -51,17 +54,19 @@ export async function watchAnalysis(
   dependencies: WatchDependencies,
 ): Promise<WatchOutcome> {
   const intervalMs = dependencies.intervalMs ?? PRACTICE_POLL_INTERVAL_MS;
+  const soon = [...FIRST_POLL_DELAYS_MS];
   let failures = 0;
   let first = true;
   for (;;) {
-    if (aborted(signal)) return { kind: 'stopped' };
+    if (signal?.aborted) return { kind: 'stopped' };
     if (!first) {
       try {
-        await dependencies.delay(intervalMs, signal);
+        // 조회가 실패한 뒤에는 짧게 묻지 않는다. 잠깐 끊긴 연결을 1초 만에 오류로 보게 된다.
+        await dependencies.delay((failures === 0 ? soon.shift() : undefined) ?? intervalMs, signal);
       } catch {
         return { kind: 'stopped' };
       }
-      if (aborted(signal)) return { kind: 'stopped' };
+      if (signal?.aborted) return { kind: 'stopped' };
     }
     first = false;
     let status: PracticeStatus;
@@ -69,12 +74,12 @@ export async function watchAnalysis(
       status = await dependencies.getStatus(practiceId, signal);
       failures = 0;
     } catch (error) {
-      if (aborted(signal)) return { kind: 'stopped' };
+      if (signal?.aborted) return { kind: 'stopped' };
       failures += 1;
       if (failures >= STATUS_POLL_MAX_FAILURES) return { kind: 'error', error };
       continue;
     }
-    if (aborted(signal)) return { kind: 'stopped' };
+    if (signal?.aborted) return { kind: 'stopped' };
     dependencies.onStatus?.(status);
     if (status.stage !== 'analyzing' && status.analysis_status) {
       return { kind: 'ready', analysis: status.analysis_status };
@@ -84,28 +89,23 @@ export async function watchAnalysis(
       return { kind: 'ready', analysis: null };
     }
     if (status.job?.status === 'failed' || status.stage === 'closed') {
-      const reason = status.job?.failure_reason ?? status.close_reason ?? null;
-      return { kind: 'failed', reason, retriable: reason !== 'cancelled' && reason !== 'account_deactivated' };
+      return { kind: 'failed', reason: status.job?.failure_reason ?? status.close_reason ?? null };
     }
   }
 }
 
-/** 실패 사유를 사람 말로. 모르는 사유는 일반 문구로 떨어진다. */
+const failureText = failures({
+  gemini_timeout: 'analysis.timeout',
+  gemini_parse_error: 'analysis.summarizeFail',
+  unsupported_media: 'analysis.badFormat',
+  cancelled: 'analysis.cancelled',
+  account_deactivated: 'analysis.deactivated',
+});
+
+/** 실패 사유(서버 이름 그대로)를 사람 말로. 모르는 사유는 일반 문구로 떨어진다. */
 export function analysisFailureMessage(reason: string | null): string {
-  switch (reason) {
-    case 'timeout':
-      return translate('analysis.timeout');
-    case 'parse':
-      return translate('analysis.summarizeFail');
-    case 'unsupported':
-      return translate('analysis.badFormat');
-    case 'cancelled':
-      return translate('analysis.cancelled');
-    case 'account_deactivated':
-      return translate('analysis.deactivated');
-    default:
-      return translate('analysis.failed');
-  }
+  const key = failureText({ code: reason });
+  return translate(key === 'other' ? 'analysis.failed' : key);
 }
 
 /** 못 본 구간이 있는 분석의 안내. 채우지 않았다는 것을 그대로 알린다. */
@@ -127,7 +127,7 @@ export async function cancelAnalysis(
     await cancel(practiceId);
     return 'cancelled';
   } catch (error) {
-    const status = error !== null && typeof error === 'object' ? (error as { status?: unknown }).status : null;
+    const status = errorStatus(error);
     if (status === 409 || status === 404) return 'already_done';
     throw error;
   }

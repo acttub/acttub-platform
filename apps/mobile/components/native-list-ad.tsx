@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Image, Platform, StyleSheet, Text, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
 import { palette } from '@/constants/palette';
-import { radius, space, type } from '@/constants/tokens';
+import { pill, radius, space, type } from '@/constants/tokens';
 import { nativeListAllowed, nativeUnitFor, type NativeListSlot } from '@/lib/ads';
 import { isAdMobReady, nonPersonalizedAdsOnly, subscribeAdMobReady } from '@/lib/ads-native';
 import { logEvent } from '@/lib/analytics';
@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 import { billingClosed } from '@/lib/billing';
 import { translate as t } from '@/lib/i18n';
 import { getFirstTimeState, subscribeFirstTimeState } from '@/lib/practice/first-time';
+import { useSeenOnce } from '@/hooks/use-seen-once';
 
 /**
  * 목록 사이 네이티브 광고(11/29) — 게시판 글 목록·배우들이 연 챌린지·오디션 목록의 8번째·16번째… 글 뒤.
@@ -64,7 +65,6 @@ export type NativeListAds = {
   ad: (ordinal: number) => NativeAdLike | null;
   request: (ordinal: number) => void;
   subscribe: (listener: () => void) => () => void;
-  version: () => number;
 };
 
 /** 화면 하나의 네이티브 광고 묶음. 화면을 떠나면 불러 둔 광고를 destroy 한다. */
@@ -73,7 +73,8 @@ export function useNativeListAds(slot: NativeListSlot): NativeListAds {
   const [billing, setBilling] = useState<'free' | 'pro' | 'unknown'>('unknown');
   const [module] = useState(() => (Platform.OS === 'web' ? null : loadNativeModule()));
   const unit = nativeUnitFor(Platform.OS === 'ios' ? 'ios' : 'android', API_URL);
-  const usable = !!module && !!unit;
+  const seen = useSeenOnce();
+  const usable = seen && !!module && !!unit;
 
   // 첫 사용자가 아니고 광고 모듈이 있을 때만 구독 상태를 묻는다. 결제 기능이 닫혀 있으면(404) 모두 무료다.
   useEffect(() => {
@@ -91,17 +92,15 @@ export function useNativeListAds(slot: NativeListSlot): NativeListAds {
   }, [usable, firstTime, billing]);
 
   const allowedNow = usable && nativeListAllowed({ firstTime, billing });
-  const state = useRef({ allowed: allowedNow, entries: new Map<number, Entry>(), listeners: new Set<() => void>(), version: 0, gone: false });
-  const notify = () => {
-    state.current.version += 1;
+  const state = useRef({ allowed: allowedNow, entries: new Map<number, Entry>(), listeners: new Set<() => void>(), gone: false });
+  const notify = useCallback(() => {
     state.current.listeners.forEach((listener) => listener());
-  };
+  }, []);
   useEffect(() => {
     if (state.current.allowed === allowedNow) return;
     state.current.allowed = allowedNow;
     notify();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowedNow]);
+  }, [allowedNow, notify]);
 
   const [ads] = useState<NativeListAds>(() => ({
     slot,
@@ -145,7 +144,6 @@ export function useNativeListAds(slot: NativeListSlot): NativeListAds {
         state.current.listeners.delete(listener);
       };
     },
-    version: () => state.current.version,
   }));
 
   useEffect(() => {
@@ -174,14 +172,15 @@ export function useNativeListAds(slot: NativeListSlot): NativeListAds {
  * 광고가 없으면(불러오는 중·실패·Pro) 아무것도 그리지 않는다.
  */
 export function NativeListAd({ ads, ordinal, style }: { ads: NativeListAds; ordinal: number; style?: StyleProp<ViewStyle> }) {
-  useSyncExternalStore(ads.subscribe, ads.version, ads.version);
+  // 광고 묶음은 같은 객체다. 컴파일러가 이전 결과를 계속 쓰지 않도록 허용 여부와 이 자리의 광고 자체를 구독한다.
+  const allowed = useSyncExternalStore(ads.subscribe, ads.allowed, ads.allowed);
+  const readAd = () => allowed ? ads.ad(ordinal) : null;
+  const ad = useSyncExternalStore(ads.subscribe, readAd, readAd);
   const ready = useSyncExternalStore(subscribeAdMobReady, isAdMobReady, isAdMobReady);
-  const allowed = ads.allowed();
   useEffect(() => {
     if (ready && allowed) ads.request(ordinal);
   }, [ads, ordinal, ready, allowed]);
 
-  const ad = allowed ? ads.ad(ordinal) : null;
   const module = ads.module;
   if (!ad || !module || !ad.headline) return null;
   const { NativeAdView, NativeAsset, NativeMediaView, NativeAssetType } = module;
@@ -238,15 +237,7 @@ const styles = StyleSheet.create({
   icon: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: palette.bgSoft },
   text: { flex: 1, minWidth: 0, gap: space[1] },
   top: { flexDirection: 'row', alignItems: 'center', gap: space[1.5] },
-  badge: {
-    ...type.micro,
-    color: palette.textSub,
-    backgroundColor: palette.bgSoft,
-    borderRadius: radius.xs,
-    overflow: 'hidden',
-    paddingHorizontal: space[1.5],
-    paddingVertical: 2,
-  },
+  badge: { ...pill, color: palette.textSub, backgroundColor: palette.bgSoft },
   advertiser: { ...type.micro, flexShrink: 1, color: palette.textMeta },
   headline: { ...type.body2Bold, color: palette.text },
   body: { ...type.caption, color: palette.textSub },

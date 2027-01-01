@@ -14,11 +14,6 @@ on:
   schedule:
     - cron: "0 18 * * *"
   workflow_dispatch:
-    inputs:
-      live_coach_eval:
-        description: 합성 장면으로 dev 모델을 평가합니다 (유료 실호출)
-        type: boolean
-        default: false
 
 # 같은 PR에 새 커밋이 올라오면 진행 중이던 오래된 실행은 취소.
 concurrency:
@@ -35,7 +30,7 @@ jobs:
     name: web (lint · typecheck · test · build)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
@@ -55,12 +50,12 @@ jobs:
         run: .github/scripts/ci-changes.sh
 
       # pnpm을 먼저 깔아야 setup-node의 cache:pnpm이 동작합니다.
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.changes.outputs.web == 'true'
         with:
           version: 11.1.2
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.changes.outputs.web == 'true'
         with:
           node-version: 24
@@ -70,16 +65,6 @@ jobs:
       - name: Install
         if: steps.changes.outputs.web == 'true'
         run: pnpm install --frozen-lockfile
-
-      # 커밋한 웹 API 타입이 apps/api/spec/openapi.json 의 생성 결과와 같은지 본다. 생성물은 build·typecheck 가 읽는다.
-      - name: 웹 API 타입
-        if: steps.changes.outputs.web == 'true'
-        run: |
-          pnpm --filter web generate:v2-schema
-          git diff --exit-code -- apps/web/src/lib/api/v2-schema.d.ts || {
-            echo "::error file=apps/web/src/lib/api/v2-schema.d.ts::apps/api/spec/openapi.json 의 생성 결과와 다르다. pnpm --filter web generate:v2-schema 로 다시 만들어 커밋한다(손으로 고치지 않는다)."
-            exit 1
-          }
 
       - name: Lint
         if: steps.changes.outputs.web == 'true'
@@ -111,27 +96,32 @@ jobs:
         if: steps.changes.outputs.web == 'true'
         run: pnpm --filter web test:e2e
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: steps.changes.outputs.web == 'true'
         with:
           name: coverage-web
           retention-days: 1
           path: apps/web/coverage/lcov.info
 
-  # 백엔드 테스트의 관문입니다. API 계약 테스트도 이 잡의 Gradle 테스트 안에서 돕니다.
-  api:
-    name: api (gradle test · Testcontainers)
+  # 백엔드 테스트를 러너 둘에서 나눠 돌립니다. API 계약 테스트도 이 안에서 돕니다. 무엇이 1·2 에 드는지는
+  # apps/api/build.gradle.kts 의 testHalf 가 정합니다. 필수 검사는 둘을 모으는 아래 api 잡입니다.
+  api_test:
+    name: api-test ${{ matrix.half }}/2
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     defaults:
       run:
         working-directory: apps/api
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
-      # apps/api 가 바뀌지 않은 dev PR 은 테스트를 건너뜁니다(SOMA-552). 잡은 초록으로 끝나야
-      # required check 가 옵니다. main 으로 가는 PR·매일 schedule·수동 실행은 항상 돕니다.
+      # apps/api 가 바뀌지 않은 dev PR 은 테스트를 건너뜁니다(SOMA-552). 테스트가 읽는 문서만 바뀌었으면(api_docs)
+      # 2 에서 그 테스트만 돌립니다. main 으로 가는 PR·매일 schedule·수동 실행은 항상 전부 돕니다.
       - name: 변경 범위 판정
         id: changes
         working-directory: ${{ github.workspace }}
@@ -141,30 +131,10 @@ jobs:
         run: .github/scripts/ci-changes.sh
 
       - uses: ./.github/actions/setup-java-gradle
-        if: steps.changes.outputs.api == 'true'
+        if: steps.changes.outputs.api == 'true' || (steps.changes.outputs.api_docs == 'true' && matrix.half == 2)
 
-      - name: ffmpeg·ffprobe 캐시
+      - uses: ./.github/actions/setup-ffmpeg
         if: steps.changes.outputs.api == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/ffmpeg
-          key: &ffmpeg-image mwader/static-ffmpeg:6.1.1@sha256:a44cd22b260c527f54e99517186a209b805d0a2319e0886d356e840f62a72132
-
-      - name: ffmpeg·ffprobe 준비
-        if: steps.changes.outputs.api == 'true'
-        env:
-          IMAGE: *ffmpeg-image
-        run: |
-          if [ ! -x ~/ffmpeg/ffprobe ]; then
-            id=$(docker create "$IMAGE")
-            mkdir -p ~/ffmpeg
-            docker cp "$id:/ffmpeg" ~/ffmpeg/ffmpeg
-            docker cp "$id:/ffprobe" ~/ffmpeg/ffprobe
-            docker rm "$id"
-          fi
-          echo "$HOME/ffmpeg" >> "$GITHUB_PATH"
-          ~/ffmpeg/ffmpeg -version
-          ~/ffmpeg/ffprobe -version
 
       # Test 단계 시간은 러너 CPU에 따라 515~923초로 퍼집니다(SOMA-1215). 실행끼리 견줄 수 있게 CPU를 남깁니다.
       - name: 러너 CPU
@@ -176,29 +146,57 @@ jobs:
       # 러너에 Docker가 기본 탑재돼 있고, DOCKER_API_VERSION은 build.gradle.kts가 채웁니다.
       - name: Test
         if: steps.changes.outputs.api == 'true'
-        run: ./gradlew test jacocoTestReport --no-daemon
+        run: ./gradlew test jacocoTestReport -PtestHalf=${{ matrix.half }} --no-daemon
 
-      - uses: actions/upload-artifact@v4
+      - name: Test (저장소 문서를 읽는 것만)
+        if: steps.changes.outputs.api != 'true' && steps.changes.outputs.api_docs == 'true' && matrix.half == 2
+        run: ./gradlew test -PtestTag=docs --no-daemon
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: steps.changes.outputs.api == 'true'
         with:
-          name: coverage-api
+          name: coverage-api-${{ matrix.half }}
           retention-days: 1
           path: apps/api/build/reports/jacoco/test/jacocoTestReport.xml
 
+      # sonar 잡이 다시 컴파일하지 않게 넘깁니다. 두 러너의 결과가 같아 하나만 올립니다.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.changes.outputs.api == 'true' && matrix.half == 2
+        with:
+          name: api-classes
+          retention-days: 1
+          path: |
+            apps/api/build/classes
+            apps/api/modules/*/build/classes
+
       # 성공한 실행에서도 클래스·메서드별 시간과 Spring 기동 로그를 볼 수 있게 JUnit XML 을 남깁니다(SOMA-1215).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && steps.changes.outputs.api == 'true'
         with:
-          name: api-test-results
+          name: api-test-results-${{ matrix.half }}
           retention-days: 3
           path: apps/api/build/test-results/test/*.xml
 
       - name: Upload test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: api-test-report
+          name: api-test-report-${{ matrix.half }}
           path: apps/api/build/reports/tests/test
+
+  # 두 묶음의 결과를 필수 검사 하나로 모읍니다. 앞 잡이 실패해도 돌아야 합니다 — 건너뛴 잡은 필수 검사에서 통과로 셉니다.
+  api:
+    name: api (gradle test · Testcontainers)
+    needs: api_test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: 두 묶음이 모두 통과했는지
+        env:
+          RESULT: ${{ needs.api_test.result }}
+        run: |
+          echo "api-test: $RESULT"
+          [ "$RESULT" = success ]
 
   # 배포 산출물 검증입니다. api 잡의 Gradle 테스트와 동시에 돌도록 따로 뗐습니다(SOMA-552).
   # 모니터링·복원 검증은 smoke-monitoring·smoke-restore 잡으로 나눠 동시에 돕니다(SOMA-1079).
@@ -207,7 +205,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # pull_request 의 체크아웃은 base 위의 merge commit 이라 HEAD^1 이 base 입니다 — 2커밋이면 변경 파일을 셉니다.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
@@ -221,7 +219,7 @@ jobs:
         run: .github/scripts/ci-changes.sh
 
       # apps/pron 의 규칙 테스트(모델 없이 돈다). 파이썬 버전은 apps/pron/Dockerfile 의 FROM 과 같게 둔다.
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: steps.changes.outputs.pron == 'true'
         with:
           python-version: "3.12"
@@ -231,6 +229,10 @@ jobs:
       - name: Install pron
         if: steps.changes.outputs.pron == 'true'
         run: pip install -r apps/pron/requirements.txt pytest==9.2.0
+
+      # 녹음 형식을 바꾸는 시험이 ffmpeg 를 부른다(apps/pron/Dockerfile 도 ffmpeg 를 깐다).
+      - uses: ./.github/actions/setup-ffmpeg
+        if: steps.changes.outputs.pron == 'true'
 
       - name: pron 테스트
         if: steps.changes.outputs.pron == 'true'
@@ -249,6 +251,7 @@ jobs:
           .github/scripts/doc-refs-test.sh
           .github/scripts/grafana-drift-notify-test.sh
           .github/scripts/repo-rules-test.sh
+          .github/scripts/claude-review-input-test.sh
           .github/scripts/jira-status-test.sh
           deploy/guard-test.sh
           deploy/home/deploy-test.sh
@@ -280,7 +283,7 @@ jobs:
     name: smoke-monitoring (collectors · grafana · scrape)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
@@ -327,7 +330,7 @@ jobs:
     name: smoke-restore (restore · backup)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
@@ -352,7 +355,7 @@ jobs:
     name: ops (test · build · smoke)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
@@ -373,12 +376,12 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: .github/scripts/ci-changes.sh
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.changes.outputs.ops == 'true'
         with:
           version: 11.1.2
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.changes.outputs.ops == 'true'
         with:
           node-version: 24
@@ -387,6 +390,10 @@ jobs:
       - name: Install
         if: steps.changes.outputs.ops == 'true'
         run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        if: steps.changes.outputs.ops == 'true'
+        run: pnpm --filter ops check
 
       - name: Test
         if: steps.changes.outputs.ops == 'true'
@@ -417,7 +424,7 @@ jobs:
       run:
         working-directory: apps/mobile
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
@@ -429,7 +436,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: .github/scripts/ci-changes.sh
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.changes.outputs.mobile == 'true'
         with:
           node-version: 24
@@ -439,17 +446,6 @@ jobs:
       - name: Install
         if: steps.changes.outputs.mobile == 'true'
         run: npm ci
-
-      # git diff 는 추적하지 않는 파일을 보지 않는다. 생성 파일을 지운 채 올린 PR 도 잡도록 add -N 으로 다시 생긴 파일도 차이에 넣는다.
-      - name: 앱 API 타입
-        if: steps.changes.outputs.mobile == 'true'
-        run: |
-          npm run generate:v2-schema
-          git add --intent-to-add lib/api/v2-schema.d.ts
-          git diff --exit-code -- lib/api/v2-schema.d.ts || {
-            echo "::error file=apps/mobile/lib/api/v2-schema.d.ts::apps/api/spec/openapi.json 의 생성 결과와 다르다. apps/mobile 에서 npm run generate:v2-schema 로 다시 만들어 커밋한다(손으로 고치지 않는다)."
-            exit 1
-          }
 
       # 화면·lib·테스트 전체를 tsc 로 본다. typedRoutes 타입(.expo/types)은 gitignore 라 클린 체크아웃에 없고,
       # 없으면 라우트 문자열 검사가 오류 없이 꺼진다. 그래서 expo customize 로 dev server 없이 먼저 만든다.
@@ -472,7 +468,7 @@ jobs:
         if: steps.changes.outputs.mobile == 'true'
         run: npx --yes --package @google/design.md@0.5.0 designmd lint DESIGN.md
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: steps.changes.outputs.mobile == 'true'
         with:
           name: coverage-mobile
@@ -498,28 +494,39 @@ jobs:
         run: echo "SONAR_TOKEN 이 없어 스캔을 건너뜁니다."
 
       # 새 코드 판정과 blame 에 전체 이력이 필요합니다.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.SONAR_TOKEN != ''
         with:
           fetch-depth: 0
 
-      # Java 분석은 컴파일된 클래스와 그 클래스가 쓰는 jar 가 있어야 타입을 풉니다. api 테스트를 건너뛴 PR 에서도 스캔하려고 여기서 컴파일합니다.
+      # Java 분석은 컴파일된 클래스와 그 클래스가 쓰는 jar 가 있어야 타입을 풉니다. 클래스는 api_test 가 만든 것을 받고,
+      # api 테스트를 건너뛴 PR 처럼 받을 것이 없을 때만 여기서 컴파일합니다(pattern 으로 받으면 없어도 실패하지 않습니다).
       - uses: ./.github/actions/setup-java-gradle
         if: env.SONAR_TOKEN != ''
 
-      - name: Compile api
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: env.SONAR_TOKEN != ''
+        with:
+          pattern: api-classes
+          merge-multiple: true
+          path: apps/api
+
+      - name: api 클래스와 라이브러리
         if: env.SONAR_TOKEN != ''
         working-directory: apps/api
-        run: ./gradlew classes testClasses sonarLibraries --no-daemon
+        run: |
+          tasks=(sonarLibraries)
+          [ -d build/classes/java/test ] || tasks+=(classes testClasses)
+          ./gradlew "${tasks[@]}" --no-daemon
 
       # JS·TS 분석도 web·mobile 의존성이 깔려 있어야 tsconfig 의 extends 와 라이브러리 타입을 풀고,
       # 타입에 기대는 규칙(처리 안 한 Promise 등)을 돌립니다. web·mobile 잡과 같은 lockfile 로 설치합니다.
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: env.SONAR_TOKEN != ''
         with:
           version: 11.1.2
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.SONAR_TOKEN != ''
         with:
           node-version: 24
@@ -539,7 +546,7 @@ jobs:
           path: apps/mobile/node_modules
           key: mobile-node-modules-${{ runner.os }}-${{ hashFiles('apps/mobile/package-lock.json', 'apps/mobile/patches/**') }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.SONAR_TOKEN != '' && steps.mobile-modules.outputs.cache-hit != 'true'
         with:
           node-version: 24
@@ -551,8 +558,15 @@ jobs:
         working-directory: apps/mobile
         run: npm ci
 
+      # API 타입은 커밋하지 않는다. 없으면 응답 타입이 모두 any 가 되어 타입에 기대는 규칙이 약해진다.
+      - name: API 타입
+        if: env.SONAR_TOKEN != ''
+        run: |
+          pnpm --filter web generate:v2-schema
+          npm --prefix apps/mobile run generate:v2-schema
+
       # 단계를 건너뛴 web·api·mobile 잡은 커버리지 파일을 올리지 않습니다. Sonar 는 PR 에서 바뀐 줄만 보므로 괜찮습니다.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: env.SONAR_TOKEN != ''
         with:
           pattern: coverage-*
@@ -566,14 +580,14 @@ jobs:
           mkdir -p coverage-reports
           for app in web mobile; do
             for f in "coverage-reports/coverage-$app"/*lcov.info; do
-              [ -f "$f" ] && sed -i "s#^SF:#SF:apps/$app/#" "$f"
+              [ -f "$f" ] && sed -i -e "s#^SF:#SF:apps/$app/#" -e 's#^SF:apps/[a-z]*/\.\./\.\./#SF:#' "$f"
             done
           done
           find coverage-reports -type f
 
       # jdkHome 이 없으면 Sonar 는 스캐너가 싣고 온 JRE 로 JDK 타입을 풉니다. 거기에는 api 시험이 쓰는
       # com.sun.source(jdk.compiler 모듈)가 없어서, 위에서 컴파일에 쓴 JDK 25 를 넘깁니다.
-      - uses: SonarSource/sonarqube-scan-action@v8
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         if: env.SONAR_TOKEN != ''
         with:
           args: >-
@@ -588,6 +602,8 @@ jobs:
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Slack 통지
         env:
           WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEV_CHECK }}
@@ -595,40 +611,8 @@ jobs:
           RESULTS: web=${{ needs.web.result }} api=${{ needs.api.result }} smoke=${{ needs.smoke.result }} smoke-monitoring=${{ needs.smoke_monitoring.result }} smoke-restore=${{ needs.smoke_restore.result }} mobile=${{ needs.mobile.result }} ops=${{ needs.ops.result }} sonar=${{ needs.sonar.result }}
         run: |
           set -euo pipefail
-          if [ -z "$WEBHOOK" ]; then
-            echo "SLACK_WEBHOOK_DEV_CHECK 미설정 — 통지를 건너뜁니다."
-            exit 0
-          fi
           text=":rotating_light: *dev 매일 전체 검증 실패* — ${RESULTS}"$'\n'"<${RUN_URL}|실행 로그> · \`${GITHUB_SHA:0:7}\`"
-          jq -n --arg t "$text" '{attachments:[{color:"danger", text:$t, mrkdwn_in:["text"]}]}' \
-            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$WEBHOOK"
-
-  coach_eval:
-    name: 합성 대화·노트 · 실제 dev 모델
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.live_coach_eval }}
-    environment: dev
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-java-gradle
-      - uses: tailscale/github-action@v4
-        with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:ci
-          ping: insung-server
-      - name: Evaluate synthetic conversations
-        run: python3 .github/scripts/run-coach-eval.py
-      - name: Save synthetic evaluation results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: coach-synthetic-eval
-          retention-days: 7
-          path: |
-            apps/api/build/note-continuity-eval
-            apps/api/build/reports/tests/test
+          .github/scripts/slack-post.sh danger <<< "$text"
 
   # 코치 프롬프트(apps/api/src/main/resources/coaching/**)가 바뀐 PR 에서 평가 장면이 읽는 프롬프트가 달라졌는지 보고,
   # 달라진 장면만 바꾸기 전·후 프롬프트로 불러 견준 결과를 PR 댓글·잡 요약에 남깁니다(SOMA-1318).
@@ -638,13 +622,13 @@ jobs:
     name: coach-eval (프롬프트 변경 PR 의 코치 응답 평가)
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    # 최대 36회를 차례로 부른다. 답 하나는 보통 4~10초이고 가끔 90초(호출 제한 시간)까지 멈춘다.
+    # 최대 32회를 차례로 부른다. 답 하나는 보통 4~10초이고 가끔 90초(호출 제한 시간)까지 멈춘다.
     timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
 
@@ -716,7 +700,7 @@ jobs:
 
       - name: 평가 원자료 저장
         if: steps.scope.outputs.prompts == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coach-eval-results
           retention-days: 7

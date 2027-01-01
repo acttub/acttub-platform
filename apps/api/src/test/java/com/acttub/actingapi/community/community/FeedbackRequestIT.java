@@ -8,8 +8,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.library.video.app.VideoStorage;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.library.video.VideoStorage;
 import com.acttub.actingapi.support.AccountFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -215,7 +215,7 @@ class FeedbackRequestIT {
     private void retention(UUID user, boolean granted) {
         assertThat(jdbc.update("""
                 INSERT INTO user_consents(id,user_id,document_id,action,occurred_at)
-                SELECT ?,?,id,?,now()+interval '1 second' FROM consent_documents WHERE type='retention' ORDER BY published_at DESC,id DESC LIMIT 1
+                SELECT ?,?,id,?,now()+interval '1 second' FROM consent_documents WHERE type='retention' AND locale='ko' ORDER BY published_at DESC,id DESC LIMIT 1
                 """, UUID.randomUUID(), user, granted ? "granted" : "declined")).isEqualTo(1);
     }
 

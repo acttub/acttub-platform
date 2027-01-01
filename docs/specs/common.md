@@ -12,6 +12,7 @@
 
 로그인한 사람이 필수·선택 동의를 모두 결정하고 프로필 필수 항목을 다 채워야 통과하는 문이
 게이트다. 순서는 동의 → 프로필이고, 요청마다 DB 상태로 판정하며 토큰을 갱신해도 열리지 않는다.
+현재 동의 문서의 목록만 서버가 30초 동안 기억한다. 새로 낸 문서는 배포 때 떠 있던 서버에서 그만큼 늦게 막힌다.
 요청의 판정 순서는 426 → 토큰(401) → 계정 상태(403 `account_deactivated`) → 분당 한도(429, 계정마다 분당 180회) → 동의
 (403 `consent_required`) → 프로필(403 `profile_required`)이다.
 
@@ -19,13 +20,13 @@
 
 | 단계 | 경로 |
 |---|---|
-| 게이트 밖 | 로그인·가입 제출·게스트 시작·토큰 갱신·로그아웃·제공자 목록(`/v2/auth/**`), 동의 문서 조회와 제출(`/v2/consents/**`), 내 정보 조회와 탈퇴(`GET`·`DELETE /v2/me`), 푸시 토큰 삭제(`DELETE /v2/push-tokens` — 로그인 없이 받는다, account.notification), 푸시 열림 기록(`POST /v2/push-opens` — 동의가 남은 회원도 남긴다, 로그인한 회원만, account.notification), 공개 입시 정보(`/v2/admissions/**`), 오디션 공고 목록(`GET /v2/auditions`, app.audition), 공개 조회(`GET /v2/public/**` — 포트폴리오 공유 account.portfolio, 참여작 공유 challenge, 상대역 목소리 샘플 reading.cast), 운영 경로(`/v2/admin/**`) |
+| 게이트 밖 | 로그인·가입 제출·게스트 시작·토큰 갱신·로그아웃·제공자 목록(`/v2/auth/**`), 동의 문서 조회와 제출(`/v2/consents/**`), 내 정보 조회와 탈퇴(`GET`·`DELETE /v2/me`), 만 14세 미만 가입 중 계정의 파기(`POST /v2/me/under-14`, account.profile), 푸시 토큰 삭제(`DELETE /v2/push-tokens` — 로그인 없이 받는다, account.notification), 푸시 열림 기록(`POST /v2/push-opens` — 동의가 남은 회원도 남긴다, 로그인한 회원만, account.notification), 공개 입시 정보(`/v2/admissions/**`), 오디션 공고 목록(`GET /v2/auditions`, app.audition), 공개 조회(`GET /v2/public/**` — 포트폴리오 공유 account.portfolio, 참여작 공유 challenge, 상대역 목소리 샘플 reading.cast) |
+| 운영자 | 운영 경로(`/v2/admin/**`) — 앱 계정이 아니라 운영 토큰을 본다. 틀리면 본문을 읽기 전에 401 `Unauthorized`. 틀린 토큰은 한 주소에서 분당 60번까지이고, 넘으면 그 1분 동안 맞는 토큰도 429 `rate limit exceeded` |
 | 게스트 전용 | 이관 코드 받기(`/v2/guest/**`) — 필요한 동의 문서가 없다. 회원이 부르면 403 `guest_only` (account.guest) |
 | 동의까지만 | 프로필 저장(`PUT /v2/me/profile`) — 개인정보를 받기 전에 수집 동의가 끝나 있어야 하고, 프로필이 빈 사람이 채우는 자리다 (account.profile) |
-| 개인정보 동의만 | 웹 유입 최초 기록(`PUT /v2/me/web-attribution`) — 회원·게스트 모두 인증과 현재 개인정보 수집·이용 동의가 필요하고 프로필은 보지 않는다. 앱 `PUT /v2/me/signup-attribution`·`PUT /v2/me/airbridge-device`(SOMA-643, 서버 재조회용 기기 ID 임시 보관)와 가입 직후 유입 경로 자기 응답 `PUT /v2/me/discovery`(SOMA-649)는 기존 회원 전용 보호 기능을 유지한다. |
 | 동의 + 프로필 | 그 밖의 모든 `/v2`. 보호 기능이며 게이트를 통과하기 전에는 쓸 수 없다 |
 
-- 개인정보 동의만 보는 웹 유입 경로를 제외하면 위 표는 회원의 규칙이다. 게스트의 규칙은 아래 문단과 account.guest에 있다.
+- 위 표는 회원의 규칙이다. 게스트의 규칙은 아래 문단과 account.guest에 있다.
 - 토큰 없이 여는 공개 조회(동의 문서·고지, 입시 정보, 제공자 목록, `GET /v2/public/**`), 게스트 시작
   (`POST /v2/auth/guest`), 푸시 토큰 삭제(`DELETE /v2/push-tokens`), 제공자가 부르는 연결 끊기 알림은 `Authorization`
   헤더가 와도 검증하지 않는다. 만료된 토큰을 전역으로 붙이는 클라이언트가
@@ -38,12 +39,28 @@
 회원과 웹 게스트의 게이트는 의도적으로 다르다. 게스트의 게이트(기능별 문서, 프로필 면제, `member_only`)는
 [account.guest](account/guest.md#규칙제약)가 정본이다.
 
+### 바깥 링크
+
+앱 밖의 링크(`actingapp://…`)로는 참여작(`entry/<id>`, [challenge.react](challenge/react.md#규칙제약)), 초대 코드(`invite?code=`,
+[account.invite](account/invite.md#규칙제약)), 옛 분석 화면(`analyzing?practiceId=`, [practice.analyze](practice/analyze.md#규칙제약))만 연다. 그 밖의 주소는
+홈을 연다. 화면이 받기로 한 인자만 넘기고 나머지는 버린다. 푸시를 눌러 여는 화면은 이 규칙 밖이다([account.notification](account/notification.md#규칙제약)).
+
 ### 오류 응답
 
 - 오류 본문의 모양(사유 코드 하나, 422의 두 모양, 형제 필드를 싣는 오류)은 [CONTRACT §6-2](../../apps/api/CONTRACT.md#6-2-오류-계약은-대부분-openapijson-에-없다)가 정본이다.
 - 없는 것과 남의 것은 같은 404다. 존재 여부를 알려 주지 않는다.
-- 배우가 쓴 글에 읽을 수 없는 글자(허용 범위 밖 문자, 겹겹이 쌓은 결합 기호, 줄바꿈·탭이 아닌 제어 문자)가 있으면 400
-  `unreadable_text`다. 대본처럼 여러 문자가 정상으로 들어오는 곳은 쌓기와 제어 문자만 막는다. 허용 범위는 `InputCharset`이 정한다.
+- 배우가 쓴 글에 읽을 수 없는 글자(허용 범위 밖 문자, 겹겹이 쌓은 결합 기호, 줄바꿈·탭이 아닌 제어 문자)가 있거나 빈칸으로 그려지는
+  한글 채움 글자뿐이면 400 `unreadable_text`다. 대본처럼 여러 문자가 정상으로 들어오는 곳은 쌓기와 제어 문자만 막는다. 허용 범위는 `InputCharset`이 정한다.
+
+- 파일 올리기(multipart)가 아닌 요청의 본문은 4MB까지다. 넘으면 413 `upload_too_large`다.
+  보낸 쪽을 모르는 채로 푸는 게이트 밖 경로는 256KB, 제공자가 부르는 연결 끊기 알림은 16KB까지이고 답은 같다.
+- JSON 본문의 목록 하나는 항목 15,000개, 본문 전체는 토큰(괄호·이름·값) 150,000개까지이고 넘으면 같은 413이다. 푼 JSON은 받은
+  글자의 수십 배라 바이트 한도만으로는 요청 하나가 서버의 메모리를 다 쓴다. 두 수는 가장 큰 대본(줄 10,000개, 배역 1,000개)보다 넉넉하다.
+- 모양이 틀린 422 배열은 앞에서부터 100개만 싣는다. 개수 한도가 따로 있는 목록이 그 한도를 넘으면 항목은 검사하지 않고 개수가 넘었다는
+  오류 하나만 싣는다.
+- 글자 수 한도는 유니코드 코드 포인트로 센다. 이모지처럼 두 자리로 저장되는 글자도 한 글자다.
+- JSON 본문은 UTF-8이다. BOM이 붙었거나 다른 인코딩이면 422 배열로 거절한다.
+- 주소(IP)마다 세는 한도는 IPv6이면 앞 64비트가 같은 주소를 한 방문자로 센다. 통신사가 가입자 한 명에게 그 아래 주소를 통째로 주기 때문이다.
 
 ### 요청 재전송
 
@@ -82,9 +99,16 @@
   스토어 판의 x.y.0 으로 올린다.
   - 마이너 이상이 바뀔 때만 오른다(1.1.x → 1.2.0). 패치(1.2.0 → 1.2.1)는 강제하지 않는다. 플랫폼마다 따로 움직인다.
   - 내리지 않고, 스토어 판을 모르면(키 없음·응답 이상) 바꾸지 않는다. 올리면 Slack #사용자-문의에 알린다.
+  - 한 플랫폼의 스토어를 하루 넘게 못 읽으면 External Failure 로 한 번 보고한다. 키를 주지 않은 플랫폼은 보고하지 않는다.
   - 처음 켜면 지금 스토어 판의 x.y.0 까지 올라간다(예: App Store 1.1.2 → iOS 1.1.0 미만이 업데이트 화면).
   - 끄기: `MIN_VERSION_AUTO_RAISE` 를 지우고 다시 배포하면 환경변수 값만 쓴다. 급하면 DB 에서
     `UPDATE app_min_versions SET minimum=NULL, updated_at=now() WHERE platform='ios'` — 1분 안에 반영된다.
+
+### 동시 요청 한도
+
+앞단 nginx(`deploy/home/proxy/nginx.conf`)는 한 방문자의 동시 요청이 150개를 넘으면 API와 웹에 넘기지 않고
+직접 답한다. 상태는 429, 본문의 `detail`은 `too_many_connections`다. 426·토큰 판정보다 먼저라 로그인하지 않은 요청도 받는다. 계정이 아니라 방문자 IP로 세고
+(IPv6는 /64 묶음), 위의 분당 한도와 따로 센다.
 
 ### 점검
 
@@ -150,21 +174,21 @@
 
 ### 공통 상태
 
-ai_jobs.status — 연습·챌린지·리딩이 함께 쓰는 비동기 AI 작업 장부(AI Job). 종류는 `AiJobKind`(analyze·memory_update·challenge_report·script_split)이고,
-종류마다 무엇을 하고 어떤 실패가 즉시 끝나는지는 그 기능 파일(practice.analyze, practice.memory, challenge.ai-report, reading.script)이 적는다. 각 기능의
+ai_jobs.status — 연습·챌린지·리딩이 함께 쓰는 비동기 AI 작업 장부(AI Job). 종류는 `AiJobKind`(analyze·memory_update·script_split, 지운 AI 리포트의 옛 작업 challenge_report)이고,
+종류마다 무엇을 하고 어떤 실패가 즉시 끝나는지는 그 기능 파일(practice.analyze, practice.memory, reading.script)이 적는다. 각 기능의
 「상태」 절에는 이 표를 쓴다는 사실과 자기 전이만 적는다.
 
 | 상태 | 들어오는 전이(조건) | 일으키는 기능 |
 |---|---|---|
-| pending | 작업 생성(분석 시작·이어하기·재시도, 대화 종료 뒤 기억 갱신 예약, AI 리포트 요청, 대본 나누기 요청), running에서 일시 실패로 놓기, 분석·기억 갱신·대본 나누기는 서버가 멈출 때도 놓기(사유 shutdown, 시도 수 유지) | practice.start, practice.resume, practice.analyze, practice.memory, challenge.ai-report, reading.script |
-| running | pending 선점(시도 수 +1, lease_token·만료 시각). 시도 수가 3 미만일 때만 | practice.analyze, practice.memory, challenge.ai-report, reading.script |
-| succeeded | running에서 완료. lease_token이 그대로일 때 | practice.analyze, practice.memory, challenge.ai-report, reading.script |
-| failed | running에서 즉시 실패(사유는 종류별), 3회 소진 뒤 정리(앞서 놓을 때 적힌 사유를 유지하고, 없을 때만 max_attempts), 취소(cancelled — 분석 그만두기·참여작 삭제), 연습 삭제(practice_deleted), 탈퇴(account_deactivated), 기억 세대 불일치(memory_epoch_stale) | practice.analyze, practice.memory, practice.library, challenge.entry, challenge.ai-report, reading.script, account.withdraw |
+| pending | 작업 생성(분석 시작·이어하기·재시도, 대화 종료 뒤 기억 갱신 예약, 대본 저장 뒤 배역 성별 묻기), running에서 일시 실패로 놓기, 분석·기억 갱신·성별 묻기는 서버가 멈출 때도 놓기(사유 shutdown, 시도 수 유지), 같은 배우의 연습이 지워지면 돌던 기억 갱신을 놓기(시도 수 유지) | practice.start, practice.resume, practice.analyze, practice.memory, practice.library, reading.script |
+| running | pending 선점(시도 수 +1, lease_token·만료 시각). 시도 수가 3 미만일 때만 | practice.analyze, practice.memory, reading.script |
+| succeeded | running에서 완료. lease_token이 그대로일 때 | practice.analyze, practice.memory, reading.script |
+| failed | running에서 즉시 실패(사유는 종류별), 3회 소진 뒤 정리(앞서 놓을 때 적힌 사유를 유지하고, 없을 때만 max_attempts), 취소(cancelled — 분석 그만두기·참여작 삭제), 연습 삭제(practice_deleted), 탈퇴(account_deactivated), 기억 세대 불일치(memory_epoch_stale) | practice.analyze, practice.memory, practice.library, challenge.entry, reading.script, account.withdraw |
 
 - 불변 조건: (user_id, request_id)당 작업 하나(`uq_ai_jobs_user_request`). 완료·실패·놓기는 lease_token이 그대로일 때만 통하고,
   바뀌었으면 저장 전체를 되돌린다. 만료가 지나도 토큰이 그대로면 완료를 받는다. 놓기는 시도 수를 되돌리지 않는다(최대 3회).
-- 선점은 pending과, 집은 워커가 죽어 lease가 지난 running을 집는다(네 종류 모두). 시도를 다 쓴 채 lease가 지나면 각 기능의 정리가
-  failed/max_attempts로 닫는다. 분석은 회차를 closed/analysis_failed로, AI 리포트는 리포트를 failed로 함께 닫는다.
+- 선점은 pending과, 집은 워커가 죽어 lease가 지난 running을 집는다(세 종류 모두). 시도를 다 쓴 채 lease가 지나면 각 기능의 정리가
+  failed/max_attempts로 닫는다. 분석은 회차를 closed/analysis_failed로 함께 닫는다.
 - 끝 상태: succeeded·failed. 재시도는 같은 행을 되살리지 않고 새 작업을 만든다.
 
 옛 연습 흐름의 호환 원장 `external_operations`의 상태 전이(만료된 running의 회수 포함)는
@@ -191,7 +215,7 @@ ai_jobs.status — 연습·챌린지·리딩이 함께 쓰는 비동기 AI 작�
 0.1.0에서 하지 않는 것.
 
 - 계정 정지·운영 차단. 0.1.0에는 신고·운영 숨김·사람 차단(user_blocks, ADR-032)만 있다.
-- 챌린지의 댓글 좋아요·답글, 사용자당 하루 한 번 조회수(entry_views), 랭킹 캐시 컬럼, 오늘의 챌린지·
+- 챌린지의 댓글 좋아요·답글, 랭킹 캐시 컬럼, 오늘의 챌린지·
   순위 변동·새 참여 푸시, 사용자 개설의 사전 검토, 여러 챌린지를 섞는 전체 피드.
 
 ## 열린 질문

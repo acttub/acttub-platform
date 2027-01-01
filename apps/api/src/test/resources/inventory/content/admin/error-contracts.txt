@@ -1,0 +1,5 @@
+content.admin.AdminService|404|challenge_video_not_found | 1 | content.admin.AdminEndpointIT
+content.admin.AdminService|404|reading_session_not_found | 1 | content.admin.AdminEndpointIT
+content.admin.AdminService|404|reading_recording_not_found | 1 | content.admin.AdminEndpointIT
+content.admin.AdminService|404|upload_video_not_found | 1 | content.admin.AdminEndpointIT
+content.admin.AdminService|503|playback_unavailable | 1 | content.admin.AdminEndpointIT

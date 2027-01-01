@@ -30,7 +30,6 @@ function snapshot({
   coreOk = true,
   includeRows = true,
   dailyActive = [],
-  jira = false,
   extraCore = {},
   funnelCounts = { all: 16, d7: 6, allApp: 10, d7App: 4, allWeb: 6, d7Web: 2 },
 }: {
@@ -40,7 +39,6 @@ function snapshot({
   coreOk?: boolean
   includeRows?: boolean
   dailyActive?: any[]
-  jira?: boolean
   extraCore?: Record<string, any>
   funnelCounts?: { all: number; d7: number; allApp: number; d7App: number; allWeb: number; d7Web: number }
 } = {}) {
@@ -61,24 +59,6 @@ function snapshot({
     generated_at: '2026-09-24T04:05:00+09:00',
     sections: {
       core: { ok: coreOk, data: core },
-      ...(jira ? {
-        jira: {
-          ok: true,
-          data: {
-            board_url: 'https://jira.example/board',
-            active_sprints: [{
-              name: 'S14',
-              goal: 'DAU: 10 / WAU: 100 / 총 세션수: 20',
-              start_date: '2026-09-18T00:00:00Z',
-              end_date: '2026-09-30T00:00:00Z',
-              total: 3,
-              done: 1,
-              incomplete: 2,
-              board: [],
-            }],
-          },
-        },
-      } : {}),
     },
   }
 }
@@ -94,8 +74,6 @@ describe('deriveUnifiedOverview availability', () => {
     expect(result.reason).toContain('activity_rows')
     expect(result).toMatchObject({
       trend: null,
-      sprint: null,
-      burnup: null,
       cohorts: null,
       nextWeek: null,
       actors: [],
@@ -123,7 +101,7 @@ describe('deriveUnifiedOverview availability', () => {
 
     expect(result.available).toBe(false)
     expect(result.reason).toBe('activity_rows[1] 형식이 잘못됐다')
-    expect(result).toMatchObject({ trend: null, sprint: null, burnup: null, cohorts: null, nextWeek: null, actors: [], headline: null })
+    expect(result).toMatchObject({ trend: null, cohorts: null, nextWeek: null, actors: [], headline: null })
     expect(result.funnels.all).toEqual([])
   })
 })
@@ -174,27 +152,24 @@ describe('통합 이력 정규화와 사용자 목록', () => {
     const same = result.actors.find((actor) => actor.actor === '배우 same')!
     expect(same).toMatchObject({ sessions: 3, lifetime: 3, featureCounts: { coaching: 1, reading: 1, challenge: 1 } })
     expect(same.last).toMatchObject({
-      practiceSessionId: 'challenge:h1',
       feature: 'challenge',
       featureLabel: '챌린지',
-      href: '/ops/challenges',
+      links: [{ text: '자세히', href: '/ops/challenges' }],
       status: '공개',
       coach: 'good',
     })
 
     const coach = result.actors.find((actor) => actor.actor === '배우 coach')!
     expect(coach.last).toMatchObject({
-      practiceSessionId: 'coaching:c2',
-      coachSessionId: 'coach-2',
       turns: 6,
       status: '코치가 마무리',
       feature: 'coaching',
       featureLabel: '코칭',
-      href: '/ops/sessions?session=coach-2',
+      links: [{ text: '대화', href: '/ops/sessions?session=coach-2' }, { text: '원문', href: '/ops/langfuse/c2' }],
     })
 
     const reading = result.actors.find((actor) => actor.actor === '배우 reading')!
-    expect(reading.last).toMatchObject({ status: '완료', feature: 'reading', href: '/ops/reading' })
+    expect(reading.last).toMatchObject({ status: '완료', feature: 'reading', links: [{ text: '자세히', href: '/ops/reading' }] })
     expect(rawRows).toHaveLength(8)
     expect(original).toMatchObject({ nth: 99, total: 99, practice_session_id: 'c1' })
   })
@@ -205,9 +180,7 @@ describe('통합 이력 정규화와 사용자 목록', () => {
     ] }), 'day')
 
     expect(result.actors[0].last).toMatchObject({
-      practiceSessionId: 'coaching:practice-raw-1',
-      coachSessionId: null,
-      href: '/ops/langfuse/practice-raw-1',
+      links: [{ text: '원문', href: '/ops/langfuse/practice-raw-1' }],
     })
   })
 
@@ -245,7 +218,7 @@ describe('통합 이력 정규화와 사용자 목록', () => {
     expect(last['challenge-deleted']).toMatchObject({ status: '삭제됨', coach: 'info' })
   })
 
-  it('전체 통합 순서의 nth/total이 lifetime과 코호트 repeat에 반영된다', () => {
+  it('세 기능을 함께 쓴 배우는 표와 리텐션에서 한 명이다', () => {
     const result = deriveUnifiedOverview(snapshot({ rows: [
       activity({ activity_id: 'coaching:1', actor: '배우 mix', created_at: '2026-09-20T01:00:00Z' }),
       activity({ activity_id: 'reading:2', feature: 'reading', actor: '배우 mix', created_at: '2026-09-20T02:00:00Z' }),
@@ -253,7 +226,7 @@ describe('통합 이력 정규화와 사용자 목록', () => {
     ] }), 'day')
 
     expect(result.actors[0]).toMatchObject({ sessions: 3, lifetime: 3 })
-    expect(result.cohorts?.totals).toMatchObject({ practiced: 1, repeat: 1 })
+    expect(result.cohorts).toMatchObject({ totals: { size: 1, returned: 1 } })
   })
 })
 
@@ -365,7 +338,7 @@ describe('기존 개요 파생 함수 재사용', () => {
     expect(result.trend?.current).toMatchObject({ from: '2026-09-01', to: '2026-09-23', practiced: 1 })
   })
 
-  it('원본 코칭 sessions·daily_active 사용량 값이 있어도 추이·스프린트·번업은 통합 sessions만 쓴다', () => {
+  it('원본 코칭 sessions·daily_active 사용량 값이 있어도 추이는 통합 sessions만 쓴다', () => {
     const legacySessions = Array.from({ length: 20 }, (_, index) => ({
       practice_session_id: `legacy-${index}`,
       created_at: '2026-09-23T01:00:00Z',
@@ -379,7 +352,6 @@ describe('기존 개요 파생 함수 재사용', () => {
       status: 'analyzed',
     }))
     const result = deriveUnifiedOverview(snapshot({
-      jira: true,
       sessions: legacySessions,
       dailyActive: [{
         date: '2026-09-23', signups_real: 2, signups_app_real: 1,
@@ -394,8 +366,6 @@ describe('기존 개요 파생 함수 재사용', () => {
     }), 'day')
 
     expect(result.trend?.current).toMatchObject({ sessions: 1, practiced: 1, repeat: 0, signups: 2 })
-    expect(result.sprint?.goals.find((goal) => goal.key === 'sessions')?.value).toBe(3)
-    expect(result.burnup?.days.find((day) => day.date === '2026-09-23')?.actual).toBe(3)
   })
 
   it('서로 다른 기능을 쓴 같은 배우를 코호트에서 한 명으로 세고 +1주 복귀를 집계한다', () => {
@@ -403,13 +373,13 @@ describe('기존 개요 파생 함수 재사용', () => {
       activity({ activity_id: 'coaching:a0', actor: '배우 a', created_at: '2026-09-08T03:00:00Z', signup_at: '2026-09-01T00:00:00Z' }),
       activity({ activity_id: 'reading:a1', feature: 'reading', actor: '배우 a', created_at: '2026-09-15T03:00:00Z', signup_at: '2026-09-01T00:00:00Z' }),
       activity({ activity_id: 'challenge:b0', feature: 'challenge', actor: '배우 b', created_at: '2026-09-09T03:00:00Z', signup_at: '2026-09-02T00:00:00Z' }),
-    ] }), 'week', [{ date: '2026-09-10', sha: 'x', title: '통합', pr: 41 }])
+    ] }), 'week')
 
-    const first = result.cohorts?.cohorts[0]
-    expect(first).toMatchObject({ week: '2026-09-07', practiced: 2, repeat: 1 })
-    expect(first?.cells.map((cell) => cell.count)).toEqual([2, 1, 0])
-    expect(first?.prompts).toHaveLength(1)
-    expect(result.cohorts?.totals.practiced).toBe(2)
+    if (result.cohorts?.status !== 'ready') throw new Error('ready 여야 한다')
+    const first = result.cohorts.cohorts[0]
+    expect(first).toMatchObject({ start: '2026-09-07', size: 2 })
+    expect(first.cells.map((cell) => cell.count)).toEqual([2, 1, 0])
+    expect(result.cohorts.totals.size).toBe(2)
     expect(result.nextWeek).toEqual({ count: 1, base: 2, pct: 50 })
   })
 })
@@ -436,4 +406,10 @@ describe('과거 추이 탐색', () => {
       expect(trend.history.at(-1)).toEqual(trend.current)
     }
   })
+})
+
+it('이번 주 배우는 사람 단위로 묶는다', () => {
+  const { actors } = deriveUnifiedOverview(snapshot({ rows: [activity({ actor: 'a' }), activity({ actor: 'a', created_at: '2026-09-23T05:00:00Z' }), activity({ actor: 'b' })] }), 'day')
+  expect(actors).toHaveLength(2)
+  expect(actors.find((actor) => actor.actor === 'a')?.sessions).toBe(2)
 })

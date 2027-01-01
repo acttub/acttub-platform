@@ -7,10 +7,10 @@ import { getStoredUser, hasGuestSession } from "@/lib/auth/token-store";
 // 동의 현황이 정한다(analytics-consent.ts).
 const AGE_CONFIRMED_KEY = "acttub.guest.age_confirmed";
 
-function localStorage(): Storage | null {
-  if (typeof window === "undefined") return null;
+/** 저장소에 닿지 못하면 null 이다. 그때는 다음 시트에서 다시 묻는다 — 안전한 쪽이다. */
+function withStorage<T>(work: (storage: Storage) => T): T | null {
   try {
-    return window.localStorage;
+    return work(window.localStorage);
   } catch {
     return null;
   }
@@ -27,27 +27,14 @@ function currentGuestId(): string | null {
  */
 export function needsAgeConfirmation(): boolean {
   const guestId = currentGuestId();
-  try {
-    return !guestId || localStorage()?.getItem(AGE_CONFIRMED_KEY) !== guestId;
-  } catch {
-    return true;
-  }
+  return !guestId || withStorage((storage) => storage.getItem(AGE_CONFIRMED_KEY)) !== guestId;
 }
 
 export function markAgeConfirmed(): void {
   const guestId = currentGuestId();
-  if (!guestId) return;
-  try {
-    localStorage()?.setItem(AGE_CONFIRMED_KEY, guestId);
-  } catch {
-    // 저장소가 없으면 다음 시트에서 다시 묻는다 — 안전한 쪽이다.
-  }
+  if (guestId) withStorage((storage) => storage.setItem(AGE_CONFIRMED_KEY, guestId));
 }
 
 export function clearAgeConfirmed(): void {
-  try {
-    localStorage()?.removeItem(AGE_CONFIRMED_KEY);
-  } catch {
-    // 이미 비어 있는 것과 같다.
-  }
+  withStorage((storage) => storage.removeItem(AGE_CONFIRMED_KEY));
 }

@@ -4,8 +4,8 @@ import { test } from "node:test";
 
 import "./ts-module-loader.mjs";
 
-// 셸/CI에 NEXT_PUBLIC_SITE_URL이 설정돼 있어도 기본값 검증이 결정적이어야 한다.
-delete process.env.NEXT_PUBLIC_SITE_URL;
+// 빌드가 정한 주소. 아래 시험은 이 주소로 만든 결과를 본다.
+process.env.NEXT_PUBLIC_SITE_URL = "https://example.com/";
 
 const {
   buildAdmissionsIndexMetadata,
@@ -30,7 +30,7 @@ const description =
   "AI 연기 코칭 앱 Acttub(액터브). 내 연기 영상을 올리면 장면 맥락에서 확인한 단서가 질문으로 돌아와요. 질문으로 연기 장면을 다시 생각하는 연기 연습 도구예요.";
 
 test("사이트 URL은 기본값과 정상 http(s) 주소를 origin으로 정규화한다", () => {
-  assert.equal(resolveSiteUrl(), "https://acttub.com");
+  assert.equal(resolveSiteUrl(), "https://example.com");
   assert.equal(resolveSiteUrl("https://example.com"), "https://example.com");
   assert.equal(resolveSiteUrl("https://example.com/"), "https://example.com");
   assert.equal(resolveSiteUrl("http://localhost:8055"), "http://localhost:8055");
@@ -49,10 +49,12 @@ test("사이트 URL은 빈 값, 공백, 비정상 scheme을 기본값으로 대�
   for (const raw of ["", "   ", "ftp://example.com", "not a url"]) {
     assert.equal(resolveSiteUrl(raw), "https://acttub.com");
   }
+  delete process.env.NEXT_PUBLIC_SITE_URL;
+  assert.equal(resolveSiteUrl(), "https://acttub.com");
 });
 
 test("루트 metadata는 공통 title과 소셜 정보를 담되 URL 신호를 담지 않는다", () => {
-  const metadata = buildRootMetadata("https://example.com/");
+  const metadata = buildRootMetadata();
 
   assert.equal(metadata.metadataBase.href, "https://example.com/");
   assert.deepEqual(metadata.title, {
@@ -79,7 +81,6 @@ test("루트 metadata는 공통 title과 소셜 정보를 담되 URL 신호를 �
 test("키워드 metadata는 canonical과 Article 공유 정보를 본문에서 만든다", () => {
   const metadata = buildKeywordPageMetadata(
     AI_ACTING_COACHING,
-    "https://example.com/",
   );
 
   assert.equal(metadata.title, AI_ACTING_COACHING.title);
@@ -96,7 +97,7 @@ test("키워드 metadata는 canonical과 Article 공유 정보를 본문에서 �
 });
 
 test("앱 다운로드 metadata는 무엇을 하는 앱인지와 무료임을 검색 결과에 보인다", () => {
-  const metadata = buildAppDownloadMetadata("https://example.com/");
+  const metadata = buildAppDownloadMetadata();
 
   // 루트 템플릿이 " | Acttub"을 붙인다 — 여기서 브랜드 영문명을 반복하지 않는다.
   assert.equal(metadata.title, "AI 연기 코칭 앱 액터브 — iOS·Android 무료");
@@ -107,7 +108,7 @@ test("앱 다운로드 metadata는 무엇을 하는 앱인지와 무료임을 �
 });
 
 test("랜딩 metadata에만 canonical과 openGraph URL이 있다", () => {
-  const metadata = buildLandingMetadata("https://example.com/");
+  const metadata = buildLandingMetadata();
 
   assert.equal(metadata.alternates.canonical, "/");
   assert.equal(metadata.openGraph.url, "https://example.com/");
@@ -124,7 +125,7 @@ test("noindex metadata는 검색과 링크 추적을 모두 막는다", () => {
 });
 
 test("입시 목록 metadata는 데이터의 대학 수와 canonical을 담는다", () => {
-  const metadata = buildAdmissionsIndexMetadata("https://example.com/");
+  const metadata = buildAdmissionsIndexMetadata();
 
   assert.equal(
     metadata.title,
@@ -141,7 +142,7 @@ test("입시 목록 metadata는 데이터의 대학 수와 canonical을 담는�
 test("대학 상세 metadata는 실제 중앙대 공고에서 만든다", () => {
   const payload = loadUniversityAdmissionsStatic("cau");
   assert.ok(payload);
-  const metadata = buildUniversityAdmissionsMetadata(payload, "https://example.com/");
+  const metadata = buildUniversityAdmissionsMetadata(payload);
 
   assert.equal(metadata.title, "중앙대학교 연기 입시 정보 — 2027학년도 모집요강·입시결과·후기");
   assert.equal(
@@ -161,7 +162,6 @@ test("공고가 없는 대학 상세 metadata는 중립 설명을 쓴다", () =>
       disclaimer: "확인해 주세요.",
       updated_at: "2026-08-07",
     },
-    "https://example.com",
   );
 
   assert.equal(
@@ -171,13 +171,12 @@ test("공고가 없는 대학 상세 metadata는 중립 설명을 쓴다", () =>
 });
 
 test("공개 페이지 metadata 빌더 다섯의 결과를 글자 그대로 고정한다", () => {
-  const site = "https://example.com/";
   const actual = {
-    keyword: buildKeywordPageMetadata(AI_ACTING_COACHING, site),
-    landing: buildLandingMetadata(site),
-    appDownload: buildAppDownloadMetadata(site),
-    admissionsIndex: buildAdmissionsIndexMetadata(site),
-    university: buildUniversityAdmissionsMetadata(loadUniversityAdmissionsStatic("cau"), site),
+    keyword: buildKeywordPageMetadata(AI_ACTING_COACHING),
+    landing: buildLandingMetadata(),
+    appDownload: buildAppDownloadMetadata(),
+    admissionsIndex: buildAdmissionsIndexMetadata(),
+    university: buildUniversityAdmissionsMetadata(loadUniversityAdmissionsStatic("cau")),
   };
   for (const metadata of Object.values(actual)) {
     assert.ok(metadata.metadataBase instanceof URL);

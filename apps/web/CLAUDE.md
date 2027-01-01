@@ -16,8 +16,10 @@
 프록시합니다. Route Handler·Server Actions·`src/proxy.ts`에 비즈니스 API를 만들지 않고 `apps/api`에 엔드포인트를
 추가합니다. 백엔드가 Next와 Spring Boot로 갈리면 인증·권한·계약 검증도 두 벌이 됩니다.
 
-예외는 참여작 공유 페이지 `src/app/e/[id]` 하나입니다. 메신저 미리보기 수집기가 JS를 돌리지 않으므로
-요청마다 서버에서 렌더하고(`dynamic = "force-dynamic"`) API를 부를 뿐, 서버 로직은 두지 않습니다.
+메신저 미리보기와 검색 엔진이 본문을 읽어야 하는 페이지와, 누구에게나 같은 답을 먼저 받아야 첫 화면이 그려지는 페이지만
+웹 서버가 렌더하며 API를 부르고, 서버 로직은 두지 않습니다. 참여작 공유 페이지 `src/app/e/[id]`는 요청마다
+(`dynamic = "force-dynamic"`), 블로그·`/privacy`·`/terms`·`/login`·`/signup`·sitemap은 300초마다
+(`src/lib/api/v2/server-json.ts`) 부릅니다. 이미지를 구울 때는 API가 없으므로 답이 없어도 페이지가 만들어져야 합니다.
 
 ## 빌드·프리렌더
 

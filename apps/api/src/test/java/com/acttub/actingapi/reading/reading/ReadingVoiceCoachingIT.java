@@ -9,7 +9,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -28,7 +28,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import com.acttub.actingapi.coaching.coach.app.CoachReadingAudio;
+import com.acttub.actingapi.coaching.coach.CoachReadingAudio;
 
 /**
  * reading.voice-coaching(SOMA-791) — 스위치를 켠 배포에서 리딩 회차의 녹음으로 코칭 회차를 시작하는 것을 HTTP 와 실제 Postgres 로 본다.

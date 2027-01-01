@@ -17,7 +17,7 @@ final class RestClientOpenAiTransport implements OpenAiHttpTransport {
         this(timeout, timeout);
     }
 
-    /** 연결과 응답 대기를 따로 둔다 — 대본 나누기는 응답만 오래 기다린다. */
+    /** 연결과 응답 대기를 따로 둔다 — 배역 성별 묻기는 응답만 오래 기다린다. */
     RestClientOpenAiTransport(Duration connectTimeout, Duration readTimeout) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(connectTimeout)

@@ -11,7 +11,6 @@ const TAB_SCREENS = [
   'app/(tabs)/challenges.tsx',
   'app/(tabs)/community.tsx',
   'app/(tabs)/profile.tsx',
-  'app/(tabs)/history.tsx',
 ];
 
 test('탭바는 화면 위에 떠 있어서 탭 화면은 탭바 높이(useTabBarSpace)만큼 아래를 비운다 — 숫자로 적지 않는다(10/22 피드백)', () => {

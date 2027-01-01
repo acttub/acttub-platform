@@ -1,6 +1,7 @@
 package com.acttub.actingapi.billing.invite;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -9,12 +10,17 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.app.SessionRepository.ProgressChange;
-import com.acttub.actingapi.reading.reading.app.SessionService;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.reading.reading.ProgressChange;
+import com.acttub.actingapi.reading.reading.SessionService;
 import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.support.AccountFixtures;
+import com.acttub.actingapi.support.LockWaits;
 import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.RecordingFailureReporter;
 import tools.jackson.databind.JsonNode;
@@ -34,6 +40,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 친구 초대(SOMA-865)를 실제 Postgres·Spring 으로 본다: 코드 발급, 넣기 규칙(본인·한 번·7일·없는 코드·탈퇴한 초대자),
@@ -70,6 +78,16 @@ class InviteEndpointIT {
     @Autowired MutableClock clock;
     @Autowired SessionService sessions;
     @Autowired RecordingFailureReporter failures;
+    @Autowired PlatformTransactionManager transactionManager;
+
+    @Test
+    void publicConfigIncludesInvitePolicy() throws Exception {
+        var response = mvc.perform(get("/v2/app/config")).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        var invite = mapper.readTree(response.getContentAsByteArray()).path("invite");
+        assertThat(invite.path("enabled").booleanValue(false)).isTrue();
+        assertThat(invite.path("redeem_window_days").intValue(0)).isEqualTo(7);
+    }
 
     @BeforeEach
     void setUp() {
@@ -162,8 +180,55 @@ class InviteEndpointIT {
         assertThat(jdbc.queryForObject("SELECT status FROM billing_subscriptions WHERE user_id=?", String.class, INVITER))
                 .isEqualTo("active");
         assertThat(json(FRIEND, get("/v2/invite/me"), 200).path("rewarded").booleanValue(false)).isTrue();
-        assertThat(json(INVITER, get("/v2/invite/me"), 200).path("reward_count").intValue()).isEqualTo(1);
+        JsonNode rewarded = json(INVITER, get("/v2/invite/me"), 200);
+        assertThat(rewarded.path("reward_count").intValue()).isEqualTo(1);
+        assertThat(rewarded.path("pro_until").stringValue(null)).isEqualTo("2026-12-24T03:00:00.000000Z");
+        // 이어 붙은 기간이 있으면 그 끝까지다.
+        jdbc.update("""
+                INSERT INTO billing_pro_grants(id,user_id,starts_at,ends_at,reason,created_at)
+                VALUES (?,?,?,?,'friend_invite',?)
+                """, UUID.randomUUID(), INVITER, ts("2026-12-24T03:00:00Z"), ts("2027-01-24T03:00:00Z"), ts("2026-11-24T03:00:00Z"));
+        assertThat(json(INVITER, get("/v2/invite/me"), 200).path("pro_until").stringValue(null))
+                .isEqualTo("2027-01-24T03:00:00.000000Z");
         assertThat(session).isNotNull();
+    }
+
+    @Test
+    @DisplayName("코드를 넣은 뒤 초대한 사람이 탈퇴해도 친구는 첫 연습 보상을 한 번 받는다")
+    void rewardSurvivesInviterWithdrawal() throws Exception {
+        json(FRIEND, redeem(codeOf(INVITER)), 200);
+        withdraw(INVITER);
+        assertThat(jdbc.queryForObject("SELECT inviter_id FROM invite_redemptions WHERE invitee_id=?", UUID.class, FRIEND))
+                .isNull();
+
+        completedReading(FRIEND);
+        completedReading(FRIEND);
+
+        assertThat(grants(FRIEND)).isOne();
+        assertThat(grants(INVITER)).isZero();
+        assertThat(json(FRIEND, get("/v2/invite/me"), 200).path("rewarded").booleanValue(false)).isTrue();
+    }
+
+    @Test
+    @DisplayName("보상은 두 사람의 계정 행을 id 순으로 먼저 잡는다 — 앞 사람의 행을 기다리는 동안 초대 줄도 뒤 사람의 행도 잡지 않아, 서로를 초대한 두 사람의 보상이 겹쳐도 교착하지 않는다")
+    void theRewardLocksBothPeopleBeforeTheInvite() throws Exception {
+        json(FRIEND, redeem(codeOf(INVITER)), 200);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<UUID> reading = new TransactionTemplate(transactionManager).execute(tx -> {
+                jdbc.queryForList("SELECT 1 FROM users WHERE id=? FOR UPDATE", INVITER);
+                Future<UUID> waiting = pool.submit(() -> completedReading(FRIEND));
+                assertThat(LockWaits.await(jdbc)).contains("from users").contains("for update");
+                jdbc.queryForList("SELECT 1 FROM users WHERE id=? FOR UPDATE NOWAIT", FRIEND);
+                jdbc.queryForList("SELECT 1 FROM invite_redemptions WHERE invitee_id=? FOR UPDATE NOWAIT", FRIEND);
+                return waiting;
+            });
+            reading.get(20, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForList("SELECT user_id FROM billing_pro_grants", UUID.class))
+                .containsExactlyInAnyOrder(INVITER, FRIEND);
     }
 
     @Test
@@ -182,6 +247,37 @@ class InviteEndpointIT {
                 .isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT inviter_rewarded FROM invite_redemptions WHERE invitee_id=?", Boolean.class,
                 SECOND)).isFalse();
+    }
+
+    @Test
+    @DisplayName("초대한 사람의 이번 달 상한은 그 사람이 받은 보상으로 세고, 자신이 초대받아 받은 보상은 세지 않는다")
+    void inviterMonthlyCapCountsTheInvitersOwnRewards() throws Exception {
+        String code = codeOf(FRIEND);
+        json(FRIEND, redeem(codeOf(INVITER)), 200);
+        completedReading(FRIEND);
+        json(SECOND, redeem(code), 200);
+        completedReading(SECOND);
+        assertThat(grants(FRIEND)).as("초대받아서 하나, 초대해서 하나").isEqualTo(2);
+
+        withdraw(SECOND);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM invite_redemptions WHERE invitee_id=?", Integer.class, SECOND)).isZero();
+
+        UUID third = UUID.fromString("55555555-5555-4555-8555-555555555555");
+        member(third, "2026-11-23T00:00:00Z");
+        json(third, redeem(code), 200);
+        completedReading(third);
+        assertThat(grants(third)).isEqualTo(1);
+        assertThat(grants(FRIEND)).isEqualTo(2);
+    }
+
+    private void withdraw(UUID user) throws Exception {
+        MockHttpServletResponse withdrawn = mvc.perform(delete("/v2/me")
+                .header("Authorization", "Bearer " + jwt.issueAccessToken(user).value())).andReturn().getResponse();
+        assertThat(withdrawn.getStatus()).as(withdrawn.getContentAsString()).isEqualTo(200);
+    }
+
+    private int grants(UUID user) {
+        return jdbc.queryForObject("SELECT count(*) FROM billing_pro_grants WHERE user_id=?", Integer.class, user);
     }
 
     @Test

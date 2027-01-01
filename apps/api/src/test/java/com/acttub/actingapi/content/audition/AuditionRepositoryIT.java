@@ -23,9 +23,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import com.acttub.actingapi.content.audition.app.AuditionRepository;
-import com.acttub.actingapi.content.audition.app.AuditionService;
-import com.acttub.actingapi.content.audition.domain.AuditionPosting;
 import com.acttub.actingapi.support.MutableClock;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
@@ -211,7 +208,7 @@ class AuditionRepositoryIT {
                 sparse("otr", "ended-31", TODAY.minusDays(31), TODAY.minusDays(60)),
                 sparse("otr", "posted-180", null, TODAY.minusDays(180)),
                 sparse("otr", "posted-181", null, TODAY.minusDays(181)),
-                sparse("otr", "old-but-ending", TODAY, TODAY.minusDays(400))), NOW);
+                sparse("otr", "old-but-ending", TODAY, TODAY.minusDays(360))), NOW);
 
         assertThat(postings.deleteExpired(TODAY)).isEqualTo(2);
         assertThat(postings.deleteExpired(TODAY)).isZero();

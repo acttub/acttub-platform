@@ -19,9 +19,8 @@ import org.junit.jupiter.api.Test;
  * 외부 호출(S3·LLM)을 트랜잭션 안에 넣지 않는다 (apps/api/CONTRACT.md §5-4).
  *
  * <p>{@code claim → (수십 초) → complete} 흐름에서 커넥션을 쥔 채 Gemini·OpenAI를
- * 기다리면 풀이 마른다. 지금은 트랜잭션을 여는 store 계층과 외부 호출 계층이 타입
- * 수준에서 갈려 있는데, 그 분리는 눈으로만 지켜진다 — store에 생성기를 하나 주입하는
- * 순간 조용히 깨지고 부하가 걸려야 드러난다. 그래서 여기서 고정한다.
+ * 기다리면 풀이 마른다. 트랜잭션을 여는 클래스에 생성기를 주입하면 부하가 걸려야 문제가 드러난다.
+ * 그래서 그 클래스가 외부 호출 타입을 참조하는지 검사한다.
  */
 class TransactionBoundaryTest {
 

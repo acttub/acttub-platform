@@ -26,7 +26,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import com.acttub.actingapi.platform.json.LenientJson;
 
-/** ops 구독 화면 경로(SOMA-963): 토큰, 구독 상태별 Pro 판정, 팀 표시, Pro 지급, 출시 주간 인원, 개인정보 미포함. */
+/** ops 구독 화면 경로(SOMA-963): 토큰, 구독 상태별 Pro 판정, 팀 표시, Pro 지급, 개인정보 미포함. */
 @SpringBootTest(properties = {"JWT_SECRET=test-secret", "ADMIN_OPS_TOKEN=admin-secret",
         "ADMIN_OPS_EXCLUDE_EMAILS= Team@Acttub.com "})
 @AutoConfigureMockMvc
@@ -36,7 +36,6 @@ class BillingAdminEndpointIT {
     private static final UUID APPLE = UUID.fromString("22222222-2222-4222-8222-222222222222");
     private static final UUID GONE = UUID.fromString("33333333-3333-4333-8333-333333333333");
     private static final UUID GRANTED = UUID.fromString("44444444-4444-4444-8444-444444444444");
-    private static final UUID LATE = UUID.fromString("55555555-5555-4555-8555-555555555555");
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
@@ -51,7 +50,6 @@ class BillingAdminEndpointIT {
         user(APPLE, "relay@privaterelay.appleid.com", null, "2026-11-01T04:17:00Z");
         user(GONE, "gone@example.com", "지난사람", "2026-09-01T00:00:00Z");
         user(GRANTED, "granted@example.com", "이영", "2026-10-10T00:00:00Z");
-        user(LATE, "late@example.com", null, "2026-11-01T05:00:00Z");
         jdbc.update("""
                 INSERT INTO user_profiles (user_id,name,birth_date,experience,goal,bio)
                 VALUES (?,'  홍길동 ','2001-02-03','exam_prep','audition','소개 글')
@@ -108,11 +106,6 @@ class BillingAdminEndpointIT {
         assertThat(grant.path("name").stringValue(null)).isEqualTo("홍길동");
         assertThat(grant.path("reason").stringValue(null)).isEqualTo("인터뷰 감사");
         assertThat(grant.path("state").stringValue(null)).isEqualTo("scheduled");
-
-        JsonNode launch = root.path("launch_week");
-        assertThat(launch.path("active_now").booleanValue(false)).isTrue();
-        assertThat(LenientJson.intValue(launch.path("users"))).isEqualTo(3);
-        assertThat(LenientJson.intValue(launch.path("team_users"))).isEqualTo(2);
     }
 
     @Test

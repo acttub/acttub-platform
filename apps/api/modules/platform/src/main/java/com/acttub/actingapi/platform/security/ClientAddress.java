@@ -1,7 +1,9 @@
 package com.acttub.actingapi.platform.security;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -32,7 +34,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>⚠ <b>proxy 와 web 은 헤더를 그대로 넘긴다</b> — proxy(nginx)는 {@code X-Forwarded-For} 를 덧붙이지도 새로
  * 만들지도 않고, 공유 페이지를 그리는 web 은 받은 값을 그대로 싣는다. 그래서 이 규칙이 서려면 <b>proxy·web 이
- * Cloudflare 를 거친 요청만 받아야 한다</b>(Compose 는 둘의 포트를 밖으로 열지 않는다, docs/deploy/DEPLOY-HOME.md).
+ * Cloudflare 를 거친 요청만 받아야 한다</b>(Compose 는 둘의 포트를 밖으로 열지 않는다, deploy/home/compose.yml).
  * 둘 중 하나를 직접 여는 길이 생기면 그 길의 방문자는 헤더를 마음대로 쓸 수 있다.
  *
  * <p>Tomcat 의 {@code RemoteIpValve}({@code server.forward-headers-strategy}) 대신 여기서 구하는 까닭: 밸브는
@@ -75,7 +77,7 @@ public class ClientAddress {
         this.trustedProxies = List.copyOf(networks);
     }
 
-    /** 제한의 열쇠로 쓸 방문자 주소. 같은 주소의 다른 표기는 같은 값이 된다. */
+    /** 제한의 열쇠로 쓸 방문자 주소. 같은 주소의 다른 표기는 같은 값이 되고, IPv6 는 {@link #key} 만큼을 한 방문자로 본다. */
     public String of(HttpServletRequest request) {
         String peerText = request.getRemoteAddr();
         if (peerText == null) {
@@ -86,7 +88,7 @@ public class ClientAddress {
             return peerText;
         }
         if (!trusted(peer)) {
-            return peer.getHostAddress();
+            return key(peer);
         }
         List<String> hops = forwardedFor(request);
         for (int index = hops.size() - 1; index >= 0; index--) {
@@ -95,10 +97,23 @@ public class ClientAddress {
                 break;
             }
             if (!trusted(hop)) {
-                return hop.getHostAddress();
+                return key(hop);
             }
         }
-        return peer.getHostAddress();
+        return key(peer);
+    }
+
+    /**
+     * IPv6 는 앞 64비트만 남긴다. 통신사는 가입자 한 명에게 그 뒤의 64비트를 통째로 주므로 주소 전체를 열쇠로 쓰면 뒷자리만 바꿔 가며
+     * 제한을 피한다. IPv4 를 품은 IPv6 는 {@link InetAddress} 가 이미 IPv4 로 편다.
+     */
+    private static String key(InetAddress address) {
+        if (!(address instanceof Inet6Address)) {
+            return address.getHostAddress();
+        }
+        ByteBuffer prefix = ByteBuffer.wrap(address.getAddress());
+        return "%x:%x:%x:%x::/64".formatted(
+                prefix.getShort(), prefix.getShort(), prefix.getShort(), prefix.getShort());
     }
 
     /** 헤더가 여러 줄이어도 받은 순서대로 한 사슬이다. */

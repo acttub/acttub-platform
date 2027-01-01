@@ -2,7 +2,8 @@
  * 새 연습(R8, reading.cast · reading.session)의 순수 계산 — 대사 번호, 구간 이름의 글, 구간 당기기, 최근 구간,
  * 내 배역 기본값, 시작 가능 여부, 기기 사전 검사, 시작 요청 본문. 장면 나누기·구간 이름은 서버가 정한다. 화면·서버를 모른다.
  */
-import type { RangeName, ScriptCharacter, ScriptLine, SessionCard, StartSessionBody } from './types.ts';
+import { sceneName, type Translate } from './scenes.ts';
+import type { DialogueLine, RangeName, ScriptCharacter, ScriptLine, SessionCard, StartSessionBody } from './types.ts';
 
 /** 대사 번호 — 대사 줄만 1부터, 지문·장면은 null(저장하지 않고 줄 순서에서 센다). */
 export function dialogueNumbers(lines: ScriptLine[]): (number | null)[] {
@@ -10,15 +11,9 @@ export function dialogueNumbers(lines: ScriptLine[]): (number | null)[] {
   return lines.map((l) => (l.type === 'dialogue' ? ++n : null));
 }
 
-type Translate = (key: string, params?: Record<string, string | number>) => string;
-
-export function sceneTitle(scene: { title: string | null; no: number }, t: Translate): string {
-  return scene.title ?? t('reading.rangeScene', { n: scene.no });
-}
-
 export function rangeTitle(name: RangeName, t: Translate): string {
   if (name.kind === 'all') return t('reading.rangeAll');
-  if (name.kind === 'scene') return sceneTitle({ title: name.scene_title, no: name.scene_no }, t);
+  if (name.kind === 'scene') return sceneName({ title: name.scene_title, no: name.scene_no }, t);
   return t('reading.rangeLines', { start: name.start, end: name.end });
 }
 
@@ -27,26 +22,34 @@ export function snapRangeToDialogues(
   lines: ScriptLine[],
   start: number,
   end: number,
-): { startIndex: number; endIndex: number } | null {
+  roles?: ReadonlySet<string>,
+): LineRange | null {
   let s = -1;
   let e = -1;
   for (let i = Math.max(0, start); i <= end && i < lines.length; i++) {
-    if (lines[i].type !== 'dialogue') continue;
+    const line = lines[i];
+    if (line.type !== 'dialogue' || (roles && !roles.has(line.role))) continue;
     if (s < 0) s = i;
     e = i;
   }
   return s < 0 ? null : { startIndex: s, endIndex: e };
 }
 
+// 묶음 배역과 한 사람의 배역을 같은 기준으로 센다. 있는지만 볼 때는 첫 줄에서 멈춘다.
+export function countRoleDialogues(lines: ScriptLine[], roles: string[], start = 0, end = lines.length - 1, limit = Infinity): number {
+  const mine = new Set(roles);
+  let count = 0;
+  for (let i = start; i <= end && i < lines.length; i++) {
+    const line = lines[i];
+    if (line.type === 'dialogue' && mine.has(line.role)) count++;
+    if (count === limit) break;
+  }
+  return count;
+}
+
 /** 구간 안에 내 대사가 없거나 시작 줄이 끝 줄 뒤면 empty_range(서버와 같은 코드). */
 export function rangeError(lines: ScriptLine[], myRoles: string[], start: number, end: number): 'empty_range' | null {
-  if (start > end) return 'empty_range';
-  const mine = new Set(myRoles);
-  for (let i = start; i <= end && i < lines.length; i++) {
-    const l = lines[i];
-    if (l.type === 'dialogue' && mine.has(l.role)) return null;
-  }
-  return 'empty_range';
+  return countRoleDialogues(lines, myRoles, start, end, 1) ? null : 'empty_range';
 }
 
 /** 앱은 늘 읽어주기·녹음·말이 끝나면 넘김으로 시작한다(암기 대조·마이크 없는 진행은 앱에 없다). */
@@ -79,6 +82,10 @@ export function isGroupCharacter(character: { member_ids?: string[] }): boolean 
   return (character.member_ids?.length ?? 0) > 0;
 }
 
+export function individualCharacters<T extends { member_ids?: string[] }>(characters: readonly T[]): T[] {
+  return characters.filter((c) => !isGroupCharacter(c));
+}
+
 /**
  * 리딩에서 내 차례로 읽는 배역 이름 — 고른 배역과, 고른 배역이 들어 있는 함께 말하는 줄의 묶음 배역(SOMA-709·785).
  * 들어 있지 않은 묶음 배역의 줄은 상대역이 읽는다.
@@ -105,18 +112,13 @@ export function roleLineCount(
   characters?: Pick<ScriptCharacter, 'id' | 'name' | 'member_ids'>[],
 ): number {
   if (character.dialogue_count !== undefined && character.dialogue_count !== null) return character.dialogue_count;
-  const roles = new Set(characters && character.id !== undefined ? [character.name, ...turnRoles(characters, [character.id])] : [character.name]);
-  return lines.filter((l) => l.type === 'dialogue' && roles.has(l.role)).length;
+  const group = characters && character.id !== undefined ? turnRoles(characters, [character.id]) : [];
+  return countRoleDialogues(lines, [character.name, ...group]);
 }
 
 /** 고른 배역(여럿이면 합쳐서)의 구간 안 대사가 1~{@link FEW_LINES_MAX}줄이면 그 수. 0줄은 시작할 때 empty_range 로 막으므로 null. */
 export function fewLines(lines: ScriptLine[], myRoles: string[], start: number, end: number): number | null {
-  const mine = new Set(myRoles);
-  let count = 0;
-  for (let i = Math.max(0, start); i <= end && i < lines.length; i++) {
-    const l = lines[i];
-    if (l.type === 'dialogue' && mine.has(l.role)) count++;
-  }
+  const count = countRoleDialogues(lines, myRoles, Math.max(0, start), end);
   return count > 0 && count <= FEW_LINES_MAX ? count : null;
 }
 
@@ -131,7 +133,7 @@ export function defaultMyCharacterIds(script: {
   characters: { id: string; dialogue_count?: number; member_ids?: string[] }[];
   rolesParam?: string;
 }): string[] {
-  const people = script.characters.filter((c) => !isGroupCharacter(c));
+  const people = individualCharacters(script.characters);
   const known = new Map(people.map((c) => [c.id, c] as const));
   const fromParam = (script.rolesParam ?? '').split(',').filter((id) => known.has(id));
   if (fromParam.length) return fromParam;
@@ -144,19 +146,38 @@ export function defaultMyCharacterIds(script: {
 
 export type LineRange = { startIndex: number; endIndex: number };
 
-/** 대사 번호 구간(1부터, 양끝 포함) → 줄 인덱스. 대본에 없는 번호면 null. */
-export function rangeOfDialogueNos(lines: ScriptLine[], startNo: number, endNo: number): LineRange | null {
-  const numbers = dialogueNumbers(lines);
-  const startIndex = numbers.indexOf(startNo);
-  const endIndex = numbers.indexOf(endNo);
-  return startIndex < 0 || endIndex < startIndex ? null : { startIndex, endIndex };
-}
+export type Dialogue = { l: DialogueLine; i: number };
 
-/** 회차 상세가 넘긴 시작·끝 줄 id → 줄 인덱스. 없거나 뒤집혀 있으면 null. */
-export function rangeOfLineIds(lineIds: string[], startId: string | undefined, endId: string | undefined): LineRange | null {
-  const startIndex = startId ? lineIds.indexOf(startId) : -1;
-  const endIndex = endId ? lineIds.indexOf(endId) : -1;
-  return startIndex < 0 || endIndex < startIndex ? null : { startIndex, endIndex };
+/** 줄마다 앞에 있는 대사 수와 각 대사의 줄 위치를 한 번만 센다. 최근 구간과 장면마다 대본 전체를 다시 훑지 않는다. */
+export function indexDialogues(lines: readonly ScriptLine[], lineIds: readonly string[]) {
+  const dialogues: Dialogue[] = [];
+  const before = [0];
+  lines.forEach((l, i) => {
+    if (l.type === 'dialogue') dialogues.push({ l, i });
+    before.push(dialogues.length);
+  });
+  const byId = new Map<string, number>();
+  lineIds.forEach((id, i) => {
+    if (!byId.has(id)) byId.set(id, i);
+  });
+  const offset = (i: number) => i <= 0 ? 0 : before[i] ?? dialogues.length;
+  const range = (startIndex = -1, endIndex = -1): LineRange | null =>
+    startIndex < 0 || endIndex < startIndex ? null : { startIndex, endIndex };
+
+  return {
+    dialogues,
+    whole: { startIndex: dialogues[0]?.i ?? 0, endIndex: dialogues.at(-1)?.i ?? Math.max(0, lines.length - 1) },
+    // 대사 번호는 1부터, 줄 위치는 0부터다. 없는 줄이거나 뒤집혀 있으면 고르지 않는다.
+    rangeOfDialogueNos: (start: number, end: number) =>
+      Number.isInteger(start) && Number.isInteger(end) ? range(dialogues[start - 1]?.i, dialogues[end - 1]?.i) : null,
+    rangeOfLineIds: (start?: string, end?: string) => start && end ? range(byId.get(start), byId.get(end)) : null,
+    dialogueCountIn: ({ startIndex, endIndex }: LineRange) => Math.max(0, offset(endIndex + 1) - offset(startIndex)),
+    firstDialogueIn: ({ startIndex, endIndex }: LineRange) => {
+      const first = dialogues[offset(startIndex)];
+      return first && first.i <= endIndex ? first.l : undefined;
+    },
+    dialogueNo: (i: number) => lines[i]?.type === 'dialogue' ? before[i + 1] : null,
+  };
 }
 
 /** 「최근 구간」 — 같은 구간은 가장 최근 회차 하나만, 최근에 시작한 순. 줄마다 그 회차의 회차 번호·날짜를 보인다. */

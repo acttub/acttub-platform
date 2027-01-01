@@ -1,0 +1,4 @@
+notification/push/PracticeReminderSendJpaRepository.java 6 남김: 후보·연속 일수·이어 하기·숙제·올려 둔 영상·안 읽은 대본은 다른 기능의 표(users·user_profiles·practices·coach_conversations·coach_messages·coach_notes·actor_journals·reading_sessions·reading_recordings·line_memorization·scripts·videos·challenge_entries)를 읽는다. 그 기능들에 이 조회를 내주는 Port 가 없고, 남의 엔티티를 쓰면 §5-1 주인 규칙을 어긴다
+notification/push/PushOpenRepository.java 2 남김: 활성 회원만 골라 넣는 INSERT … SELECT는 users 조회와 기록을 한 문장에서 한다. 탈퇴·이전 때 지우는 push_opens는 엔티티로 매핑하지 않았다
+notification/push/PushTicketRepository.java 1 남김: 영수증을 읽을 ticket 잡기(claimDue)는 FOR UPDATE SKIP LOCKED 로 고른 행에 잡은 시각을 쓰고 같은 문장에서 돌려받는다(UPDATE … FROM … RETURNING). HQL 에 RETURNING 이 없고 서브쿼리 안에서 잠그지 못해 나누면 고르기와 잡기가 다른 문장이 된다
+notification/push/PushTokenJpaRepository.java 3 남김: 등록은 프로필 토글 확인과 토큰 갱신을 INSERT … SELECT … ON CONFLICT DO UPDATE로 함께 한다. 분석 완료와 발음 보고서·초대 보상 대상은 다른 기능의 user_profiles와 practices를 읽는다

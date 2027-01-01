@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""assets/fonts의 Pretendard 서브셋을 다시 만든다.
+"""assets/fonts의 Pretendard 서브셋과 MaterialCommunityIcons 서브셋을 다시 만든다.
 
 왜 서브셋인가
   기존에는 PretendardVariable.ttf(6.4MB) 하나만 실었는데 두 가지 문제가 있었다.
@@ -13,23 +13,43 @@
   11172자(현대 한글 전체)를 다 넣으면 weight당 2.1MB라 서브셋 이득이 사라진다.
   드문 받침(ㄼ·ㅄ 등)이 들어간 음절은 대부분 KS X 1001에 이미 포함돼 있다.
 
+아이콘
+  MaterialCommunityIcons 는 1.3MB 인데 앱이 쓰는 것은 아홉 개다. 그 아홉 개만 남기고, 이름과 글자 번호는
+  components/ui/material-icon.tsx 가 갖는다. 아이콘을 더할 때는 ICONS 와 그 파일을 함께 고친다.
+
 사용법
-  python3 scripts/build-fonts.py        # node_modules/pretendard에서 읽어 assets/fonts에 쓴다
+  python3 scripts/build-fonts.py        # 정한 버전의 Pretendard 를 임시 폴더에 받아 assets/fonts에 쓴다
 필요 패키지
   python3 -m pip install fonttools
 """
 
 from __future__ import annotations
 
+import json
 import pathlib
 import subprocess
 import sys
+import tempfile
+
+PRETENDARD = "pretendard@1.3.9"
 
 WEIGHTS = {
     "Pretendard-Regular": "Regular",
     "Pretendard-SemiBold": "SemiBold",
     "Pretendard-Bold": "Bold",
 }
+
+ICONS = [
+    "account-outline",
+    "auto-fix",
+    "bookmark-check",
+    "chevron-right",
+    "creation",
+    "crown-outline",
+    "heart",
+    "star-four-points",
+    "waveform",
+]
 
 # 라틴·기호·문장부호·화살표·체크·전각기호·호환 자모
 BASE_RANGES = [
@@ -71,34 +91,41 @@ def common_syllables() -> set[int]:
     }
 
 
-def main() -> int:
-    root = pathlib.Path(__file__).resolve().parent.parent
-    source_dir = root / "node_modules" / "pretendard" / "dist" / "public" / "static" / "alternative"
-    out_dir = root / "assets" / "fonts"
-    if not source_dir.exists():
-        print(f"원본 폰트를 찾지 못했습니다: {source_dir}\n먼저 npm install 하세요.", file=sys.stderr)
-        return 1
+def subset(source: pathlib.Path, unicodes: str, target: pathlib.Path) -> None:
+    subprocess.run(
+        [sys.executable, "-m", "fontTools.subset", str(source), f"--unicodes={unicodes}", f"--output-file={target}"],
+        check=True,
+    )
+    print(f"{target.name}: {target.stat().st_size / 1024:.0f}KB")
 
+
+def build_text(out_dir: pathlib.Path) -> None:
     unicodes = ",".join(
         BASE_RANGES + [f"U+{code:04X}" for code in sorted(ks_x_1001_syllables() | common_syllables())]
     )
-    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        packed = subprocess.run(
+            ["npm", "pack", PRETENDARD, "--silent"], cwd=tmp, check=True, capture_output=True, text=True
+        ).stdout.split()[-1]
+        subprocess.run(["tar", "xzf", packed], cwd=tmp, check=True)
+        source_dir = pathlib.Path(tmp) / "package" / "dist" / "public" / "static" / "alternative"
+        for family, weight in WEIGHTS.items():
+            subset(source_dir / f"Pretendard-{weight}.ttf", unicodes, out_dir / f"{family}.subset.ttf")
 
-    for family, weight in WEIGHTS.items():
-        source = source_dir / f"Pretendard-{weight}.ttf"
-        target = out_dir / f"{family}.subset.ttf"
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "fontTools.subset",
-                str(source),
-                f"--unicodes={unicodes}",
-                f"--output-file={target}",
-            ],
-            check=True,
-        )
-        print(f"{target.name}: {target.stat().st_size / 1024:.0f}KB")
+
+def build_icons(root: pathlib.Path, out_dir: pathlib.Path) -> None:
+    vendor = root / "node_modules" / "@expo" / "vector-icons" / "build" / "vendor" / "react-native-vector-icons"
+    glyphs = json.loads((vendor / "glyphmaps" / "MaterialCommunityIcons.json").read_text())
+    unicodes = ",".join(f"U+{glyphs[name]:04X}" for name in ICONS)
+    subset(vendor / "Fonts" / "MaterialCommunityIcons.ttf", unicodes, out_dir / "MaterialCommunityIcons.subset.ttf")
+
+
+def main() -> int:
+    root = pathlib.Path(__file__).resolve().parent.parent
+    out_dir = root / "assets" / "fonts"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    build_text(out_dir)
+    build_icons(root, out_dir)
     return 0
 
 

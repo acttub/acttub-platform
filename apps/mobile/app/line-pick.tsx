@@ -1,11 +1,10 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useIsFocused } from 'expo-router/react-navigation';
-import { useVideoPlayer, VideoView } from 'expo-video';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-
+import { Screen } from '@/components/ui/screen';
+import { ExampleVideo } from '@/components/example-video';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { Chip } from '@/components/ui/chip';
 import { InlineEmpty } from '@/components/ui/inline-empty';
@@ -13,13 +12,13 @@ import { InlineError } from '@/components/ui/inline-error';
 import { FLOATING_ADD_HEIGHT, FloatingAdd } from '@/components/ui/floating-add';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useLoad } from '@/hooks/use-load';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { browseFailure, browseFailureMessage, canPerform, dDayLabel } from '@/lib/challenge/browse';
-import { useExampleUrl } from '@/lib/challenge/use-example-url';
+import { useExampleUrl, useLastWeek } from '@/lib/challenge/use-example-url';
 import type { ChallengeCard, ChallengeTab } from '@/lib/challenge/types';
 import { translate as t } from '@/lib/i18n';
-import { limitVideoBuffer, sourceWhileFocused } from '@/lib/video-memory';
 import { SkeletonRows } from '@/components/ui/skeleton';
 
 /**
@@ -38,35 +37,19 @@ export default function LinePickScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ videoId?: string }>();
   const [tab, setTab] = useState<ChallengeTab>('popular');
-  const [featured, setFeatured] = useState<ChallengeCard | null>(null);
-  const [list, setList] = useState<ChallengeCard[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const { data, error: failure, reload } = useLoad(tab, (tab) => api.listChallenges({ tab }));
+  const list = data?.challenges.filter((c) => c.id !== data.featured?.id) ?? null;
+  const error = failure == null ? null : browseFailureMessage(browseFailure(failure));
 
+  // 인기·최신의 대사는 다른 탭을 읽거나 다음 탭이 실패해도 남긴다.
+  const [previous, setPrevious] = useState<ChallengeCard | null>(null);
+  const withFeatured = tab === 'popular' || tab === 'latest';
+  const featured = withFeatured && data ? data.featured : previous;
   useEffect(() => {
-    let alive = true;
-    setList(null);
-    setError(null);
-    api
-      .listChallenges({ tab })
-      .then((result) => {
-        if (!alive) return;
-        if (tab === 'popular' || tab === 'latest') setFeatured(result.featured);
-        setList(result.challenges.filter((c) => c.id !== result.featured?.id));
-      })
-      .catch((e) => {
-        if (!alive) return;
-        setList([]);
-        setError(browseFailureMessage(browseFailure(e)));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [tab, attempt]);
+    if (withFeatured && data) setPrevious(data.featured);
+  }, [withFeatured, data]);
 
-  const featuredId = featured?.id ?? null;
-  const featuredCount = featured?.entry_count ?? 0;
-  const exampleUrl = useExampleUrl(featuredId, featuredCount);
+  const exampleUrl = useExampleUrl(featured?.id ?? null, useLastWeek(), featured?.entry_count);
 
   const choose = useCallback(
     (challenge: ChallengeCard) => {
@@ -85,10 +68,10 @@ export default function LinePickScreen() {
     [params.videoId, router],
   );
 
-  const showFeatured = featured && canPerform(featured) && (tab === 'popular' || tab === 'latest');
+  const showFeatured = featured && canPerform(featured) && withFeatured;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <Screen header={null} edges={['bottom']}>
       <Stack.Screen options={{ headerShown: true, title: t('linePick.title') }} />
       <ScrollView contentContainerStyle={styles.content}>
         {showFeatured && featured && (
@@ -110,12 +93,13 @@ export default function LinePickScreen() {
           ))}
         </View>
         {list === null && !error && <SkeletonRows count={4} avatar={false} card={false} style={styles.skeleton} />}
-        {error && <InlineError message={error} onRetry={() => setAttempt((n) => n + 1)} />}
+        {error && <InlineError message={error} onRetry={() => void reload()} />}
         {list?.length === 0 && !error && <InlineEmpty title={t('linePick.empty')} />}
         {list?.map((challenge) => {
           const open = canPerform(challenge);
           return (
             <Pressable
+              ph-label="line_pick_row"
               key={challenge.id}
               style={({ pressed }) => [styles.row, !open && styles.rowOff, pressed && open && styles.pressed]}
               onPress={() => choose(challenge)}
@@ -133,32 +117,14 @@ export default function LinePickScreen() {
         })}
       </ScrollView>
       <FloatingAdd label={t('challenges.registerCta')} bottom={insets.bottom + space[3]} onPress={() => router.push('/line-new')} phLabel="line_pick_register" />
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 function Hero({ challenge, videoUrl }: { challenge: ChallengeCard; videoUrl: string | null }) {
-  const focused = useIsFocused();
-  const player = useVideoPlayer(sourceWhileFocused(videoUrl, focused), (p) => {
-    p.loop = true;
-    p.muted = true;
-    limitVideoBuffer(p);
-    p.play();
-  });
-  /** 첫 장면이 그려지기 전의 VideoView 는 검은 상자다 — 그려질 때까지 숨긴다. */
-  const [frameReady, setFrameReady] = useState(false);
-  useEffect(() => setFrameReady(false), [videoUrl]);
   return (
     <View style={styles.hero}>
-      {!!videoUrl && (
-        <VideoView
-          style={[StyleSheet.absoluteFill, { opacity: frameReady ? 1 : 0 }]}
-          player={player}
-          contentFit="cover"
-          nativeControls={false}
-          onFirstFrameRender={() => setFrameReady(true)}
-        />
-      )}
+      {!!videoUrl && <ExampleVideo uri={videoUrl} />}
       <View style={styles.scrim} pointerEvents="none" />
       {!!videoUrl && (
         <View style={styles.chip}>
@@ -173,7 +139,6 @@ function Hero({ challenge, videoUrl }: { challenge: ChallengeCard; videoUrl: str
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   // 맨 아래 줄이 떠 있는 추가 버튼에 가리지 않게 버튼 높이만큼 더 띄운다.
   content: { paddingHorizontal: space.gutter, paddingTop: space[3], paddingBottom: space[8] + FLOATING_ADD_HEIGHT, gap: space[2] },
   // 대사가 길면(최대 4줄) 위쪽 영역이 늘어난다 — 높이를 못 박으면 글자가 밖으로 나간다.

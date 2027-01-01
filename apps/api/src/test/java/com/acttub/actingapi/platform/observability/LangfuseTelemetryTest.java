@@ -139,13 +139,13 @@ class LangfuseTelemetryTest {
     @Test
     @DisplayName("제공자가 알려 준 비용은 cost_details 의 total 로 나가고, 모르면 속성이 없다")
     void providerCostGoesToCostDetails() throws Exception {
-        LlmCall call = new LlmCall(
-                LlmStep.SCRIPT_REVIEW, PRACTICE, null, "typesafe/jev-1.14-20261014",
-                "질문", "", LlmTokens.of(373, 31, 404), STARTED, Duration.ofMillis(10), null, Map.of());
+        java.util.function.Function<Double, LlmCall> costing = cost -> new LlmCall(
+                LlmStep.VOICE, PRACTICE, null, "google/chirp3-hd",
+                "질문", "", LlmTokens.of(373, 31, 404), STARTED, Duration.ofMillis(10), null, Map.of(), null, cost);
 
-        Map<String, String> priced = attributes(telemetry(enabledEnvironment()).tracePayload(call.withCost(0.000015666), null, null)
+        Map<String, String> priced = attributes(telemetry(enabledEnvironment()).tracePayload(costing.apply(0.000015666), null, null)
                 .path("resourceSpans").path(0).path("scopeSpans").path(0).path("spans").path(0));
-        Map<String, String> unpriced = attributes(telemetry(enabledEnvironment()).tracePayload(call, null, null)
+        Map<String, String> unpriced = attributes(telemetry(enabledEnvironment()).tracePayload(costing.apply(null), null, null)
                 .path("resourceSpans").path(0).path("scopeSpans").path(0).path("spans").path(0));
 
         assertThat(LenientJson.asDouble(MAPPER.readTree(priced.get("langfuse.observation.cost_details")).path("total"))).isEqualTo(0.000015666);
@@ -197,7 +197,7 @@ class LangfuseTelemetryTest {
         List<Runnable> submitted = new ArrayList<>();
         LangfuseTelemetry telemetry = new LangfuseTelemetry(MAPPER, Map.<String, String>of()::get, submitted::add);
 
-        telemetry.record(call(LlmStep.REPORT, null));
+        telemetry.record(call(LlmStep.LINE_NOTE, null));
         telemetry.score(LlmScore.flag(PRACTICE, "coach.regenerated", true));
 
         assertThat(telemetry.isEnabled()).isFalse();
@@ -226,17 +226,6 @@ class LangfuseTelemetryTest {
         telemetry.score(LlmScore.number(PRACTICE, "observation.chars", 1200));
 
         assertThat(telemetry.droppedCount()).isEqualTo(2);
-    }
-
-    /**
-     * 홈서버 Langfuse 는 평문 주소였다. HTTP/2 업그레이드를 시도하면 서버가 응답 없이
-     * 끊어 기록이 전부 버려졌다(dev 실측, 2026-09-13) — 전송 코드는 멀쩡히 돌면서.
-     */
-    @Test
-    @DisplayName("관측 전송은 HTTP/1.1 로 고정한다")
-    void sendsOverHttp11() {
-        assertThat(LangfuseTelemetry.httpClient().version())
-                .isEqualTo(java.net.http.HttpClient.Version.HTTP_1_1);
     }
 
     @Test
@@ -303,7 +292,7 @@ class LangfuseTelemetryTest {
         var server = MockRestServiceServer.bindTo(builder).build();
         var telemetry = new LangfuseTelemetry(MAPPER, enabledEnvironment()::get, submitted::add, builder::build);
         server.expect(requestTo("http://langfuse-web:3000/api/public/scores")).andRespond(withSuccess());
-        telemetry.record(new LlmCall(LlmStep.REPORT, PRACTICE, USER, "model", "입력", "출력",
+        telemetry.record(new LlmCall(LlmStep.LINE_NOTE, PRACTICE, USER, "model", "입력", "출력",
                 null, STARTED, Duration.ofSeconds(Long.MAX_VALUE), null, Map.of()));
         telemetry.score(LlmScore.number(PRACTICE, "observation.count", 1));
 
@@ -321,7 +310,7 @@ class LangfuseTelemetryTest {
             var telemetry = new LangfuseTelemetry(MAPPER, environment::get,
                     task -> { throw new AssertionError("꺼진 관측은 일을 맡기지 않는다"); },
                     () -> { throw new AssertionError("꺼진 관측은 클라이언트를 만들지 않는다"); });
-            telemetry.record(call(LlmStep.REPORT, null));
+            telemetry.record(call(LlmStep.LINE_NOTE, null));
             telemetry.score(LlmScore.flag(PRACTICE, "coach.regenerated", false));
             assertThat(telemetry.isEnabled()).isFalse();
         }
@@ -332,7 +321,7 @@ class LangfuseTelemetryTest {
     void nullPracticeDoesNotSubmitCallsOrScores() {
         var telemetry = new LangfuseTelemetry(MAPPER, enabledEnvironment()::get,
                 task -> { throw new AssertionError("연습을 모르면 일을 맡기지 않는다"); });
-        telemetry.record(new LlmCall(LlmStep.REPORT, null, USER, "model", "입력", "출력",
+        telemetry.record(new LlmCall(LlmStep.LINE_NOTE, null, USER, "model", "입력", "출력",
                 null, STARTED, Duration.ZERO, null, Map.of()));
         telemetry.score(LlmScore.flag(null, "coach.regenerated", false));
     }
@@ -532,12 +521,17 @@ class LangfuseTelemetryTest {
         var builder = RestClients.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         var telemetry = new LangfuseTelemetry(MAPPER, enabledEnvironment()::get, Runnable::run, builder::build);
-        server.expect(requestTo(PROMPTS + "/coach.direct.correction%2Bunsure?label=default"))
+        String name = "coach.direct.correction+한 글/%2F:~*";
+        server.expect(request -> {
+            assertThat(request.getURI().getRawPath()).contains("%2B", "%20", "%2F%252F%3A");
+            assertThat(request.getURI().getPath()).isEqualTo(java.net.URI.create(PROMPTS).getPath() + "/" + name);
+            assertThat(request.getURI().getQuery()).isEqualTo("label=default");
+        })
                 .andRespond(withSuccess("{\"version\":2,\"prompt\":\"조립본\"}", MediaType.APPLICATION_JSON));
         server.expect(requestTo(TRACES)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
         telemetry.record(call(LlmStep.COACH_TURN, null)
-                .withPrompt(new LlmPrompt("coach.direct.correction+unsure", "조립본")));
+                .withPrompt(new LlmPrompt(name, "조립본")));
 
         server.verify();
     }

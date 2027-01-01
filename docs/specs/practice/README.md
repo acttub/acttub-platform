@@ -18,12 +18,26 @@
 | Continue (이어하기) | 끝난 묶음에서 다음 회차를 새로 만드는 것. 진행 중인 같은 회차로 돌아가는 **재개**와 다르다. | 재개, 다시 시작, 재분석 |
 | Scene Context | 배우가 연습 전에 적는 장면의 맥락 — 상황·인물·목표. 배우가 말한 것이고, Observation은 영상에서 확인된 것이다. 영상 분석과 코치 대화가 읽고 리포트는 읽지 않는다. "인물"의 저장 이름은 `character_context`이고, 대본의 배역(Script Character)과 다르다. | 장면 요약, SceneSummary, 장면 정보, 씬 컨텍스트 |
 | Observation | 연습 영상에서 뽑아낸 연기 관찰. 6축 관찰과 이상 구간이고 회차 시작 때 한 번 만든다(ADR-AI-003). 테이블 이름이 `summaries`라 `SummaryEntity`처럼 그 테이블에 직접 대응하는 이름은 그대로 둔다. | 요약, 분석 결과 |
-| Handoff | 코치 대화가 끝나며 코치가 남기는 구조화된 정리. 연습 노트는 이것과 Observation으로 만들고, 배우에게 직접 보이지 않는다. | 분석 초안, 초안, 확인된 handoff, 핸드오프 요약 |
 | Actor Memory (배우 기억) | 배우 한 사람에 대해 연습을 가로질러 남는 값. 연습 하나에 매인 Observation·Scene Context와 다르고, 배우가 직접 적는 Profile과도 다르다. | 메모리(수식 없이), 코치 기억, 사용자 정보 |
-| Exit Survey (이탈 설문) | 코치 대화나 노트 화면에서 나갈 때 묻는 한 줄 소감. 서비스 사용 소감이며 연기 평가가 아니다. | 피드백(수식 없이), 평점, 후기 |
+| Exit Survey (이탈 설문) | 코치 대화나 노트 화면에서 나갈 때 묻던 한 줄 소감. 이제 받지 않고 전에 받은 것만 있다. 서비스 사용 소감이며 연기 평가가 아니다. | 피드백(수식 없이), 평점, 후기 |
 
-화면 단계를 가리키는 말(Practice Stage·Setup Step·Blockage Selection·Analysis Status·Upload Stage)은
-[ARCHITECTURE 「연습 화면의 전환」](../../ARCHITECTURE.md#연습-화면의-전환)에 있다.
+### 연습 화면의 전환
+
+연습 하나는 **Practice Stage** 여섯을 지난다(`준비 → 막힘 선택 → 업로드 → 분석 → 대화 → 연습 노트`).
+"단계"라는 말이 이 제품에서 다섯 가지를 뜻해서 아래 이름으로 가르고, 수식 없이 "단계"라고만 쓰지 않는다.
+
+| 용어 | 뜻 | 피할 말 |
+|---|---|---|
+| Practice Stage | 연습 하나가 지나가는 화면의 단계. 사람이 "지금 어디까지 왔나"로 읽는 단위다. | 단계(수식 없이), 모드, step, phase |
+| Setup Step | 준비 화면 안에서 채우는 순서(영상 올리기 · 장면 적기 · 질문 받기). 화면이 바뀌지 않는다. | 단계(수식 없이), stage |
+| Blockage Selection | 무엇에 막혔는지 고르는 갈래(큰 갈래 · 세부 · 서술). 값과 건너뛰기는 [practice.start](start.md). | 단계, 막힘 단계 |
+| Analysis Status | 서버가 영상 분석의 진행을 말하는 값. 화면과 1:1이 아니다 — 실패는 화면을 바꾸지만 시작 전과 분석 중은 같은 화면이다. | 단계, 상태(수식 없이) |
+| Upload Stage | 영상을 스토리지에 올리는 내부 구간(올릴 자리 받기 · 올리기 · 마무리). 사람에게 보이지 않고 실패 메시지를 가른다. 업로드 화면 하나에 셋이 다 들어간다. | 단계, 업로드 단계 |
+
+- **모바일**은 라우트로 나뉘지만 라우트 이름이 Practice Stage와 1:1이 아니다 →
+  [PRACTICE-FLOW.md](../../../apps/mobile/docs/PRACTICE-FLOW.md)의 화면 표.
+
+진행 표시를 만들 때 Practice Stage와 Setup Step을 섞지 않는다.
 
 ## 0.1.0 스키마 전환
 
@@ -62,6 +76,7 @@
 | ai_jobs | user_id 바뀜, 완료 알림은 회원 폰 | 그대로 | 그대로 | 진행 중인 작업은 failed/account_deactivated로 닫고 결과 본문(result)을 비운다. 이력은 남긴다 |
 | practice_feedback | user_id 바뀜 | 그대로 | 그대로 | 연락처 파기, 본문은 사람과 끊어 남긴다 |
 | note_ratings | user_id 바뀜 | 그대로 | 그대로 | 한 줄 파기, 평가 값은 사람과 끊어 남긴다 |
+| actor_journals | user_id 바뀜 | 그대로 | 그대로 | 삭제 |
 | 기기 자료(보관함 복사본·대기 업로드) | 옛 게스트의 쓰기·재시도 중단 | 해당 파일 삭제 | 그대로 | 탈퇴를 실행한 기기는 성공 직후, 다른 기기는 다음 실행이나 계정 종료 확인 때 계정 자료 전부 삭제 |
 
 - 바깥 호출을 기다린 뒤의 저장(분석 완료·코치 응답·기억 갱신)은 [공통 규칙 「저장 직전 재확인」](../common.md#저장-직전-재확인),
@@ -79,10 +94,10 @@ SOMA-526. 영상 외 입력을 건너뛴 배우가 현재 표현을 살펴보고
 1층은 [practice.analyze](analyze.md), 2층은 [practice.coach](coach.md), 3층은 [practice.note](note.md)에 있다. v1의 2·3층 기록은 커밋 c2b76b09의 [ACTTUB-THREE-LAYERS.md](https://github.com/acttub/acttub-platform/blob/c2b76b09/docs/ACTTUB-THREE-LAYERS.md)에서 본다.
 
 ### 적용 범위
-웹·앱이 보내는 계약 헤더로 새 연습의 경험 판(`three_layers_v1`·`legacy`)을 정한다. 규칙은
+새 연습의 경험 판은 늘 `three_layers_v1`이다. `legacy`는 옛 회차에만 남은 값이고 읽기만 한다. 규칙은
 [practice.start](start.md#규칙제약), 롤백은 [DEPLOY-HOME §4](../../deploy/DEPLOY-HOME.md#4-코드-배포-복구)에 있다.
 
-### 2·3층 프롬프트 (SOMA-531)
-2층은 직전 답변에 이어 현재 연기를 이해하고, 3층이 다음 촬영 제안을 만든다. 결과 화면의 순서는 [practice.note](note.md#규칙제약)에 있다.
-프롬프트의 실행 정본은 파일이며 모델에게 실제 JSON Schema를 함께 제공한다. 층마다의 프롬프트·스키마 파일은
+### 2층 프롬프트와 3층 노트 (SOMA-531)
+2층은 직전 답변에 이어 현재 연기를 이해하고 다음 촬영에서 해 볼 것을 정한다. 3층은 모델을 부르지 않고 대화가 남긴 것으로 노트를 채운다
+([practice.note](note.md#규칙제약)). 프롬프트의 실행 정본은 파일이며 그 자리는
 [CONTRACT §8-5](../../../apps/api/CONTRACT.md#8-5-영상만-올리는-새-코칭-계약-soma-526)에 있다.

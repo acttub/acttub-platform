@@ -1,12 +1,11 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ImageRequireSource } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { NavBackButton, NavHeader } from '@/components/app-header';
+import { Screen } from '@/components/ui/screen';
 import { InviteProStrip } from '@/components/invite-card';
 import { PrimaryButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
@@ -16,6 +15,7 @@ import { InlineError, InlineErrorLine } from '@/components/ui/inline-error';
 import { MASCOT, MASCOT_SIZE } from '@/components/ui/mascot';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
+import { useLoad } from '@/hooks/use-load';
 import { useStorePurchase } from '@/hooks/use-store-purchase';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
@@ -25,14 +25,12 @@ import {
   proFrom,
   purchaseOpen,
   TERMS_URL,
-  type BillingMe,
   type ProFrom,
 } from '@/lib/billing';
 import { translate as t } from '@/lib/i18n';
-import type { StorePlan } from '@/lib/store-billing';
+import { hasPlanPrice, type StorePlan } from '@/lib/store-billing';
 
 type Context = {
-  mascot: ImageRequireSource;
   title: string;
   benefits: readonly [string, string, string];
   /** 한도에 걸려 들어왔으면 맨 위 상자(마스코트 48 · 제목 · 설명)가 마스코트 96 자리를 대신한다. */
@@ -42,31 +40,26 @@ type Context = {
 /** 들어온 곳마다 다른 위쪽 안내. 값은 번역 키다. */
 const CONTEXT: Record<ProFrom, Context> = {
   default: {
-    mascot: MASCOT.cheer,
     title: 'pro.titleDefault',
     benefits: ['pro.benefitUnlimited', 'pro.benefitModel', 'pro.benefitExtras'],
     hero: null,
   },
   coaching: {
-    mascot: MASCOT.cheer,
     title: 'pro.titleCoaching',
     benefits: ['pro.benefitCoaching', 'pro.benefitModel', 'pro.benefitHabit'],
     hero: { mascot: MASCOT.coach, title: 'pro.coachingLimitTitle', body: 'pro.heroCoachingBody' },
   },
   script: {
-    mascot: MASCOT.cheer,
     title: 'pro.titleScript',
     benefits: ['pro.benefitScripts', 'pro.benefitVoice', 'pro.benefitPron'],
     hero: { mascot: MASCOT.reading, title: 'pro.scriptLimitTitle', body: 'pro.heroScriptBody' },
   },
   pron: {
-    mascot: MASCOT.cheer,
     title: 'pro.titlePron',
     benefits: ['pro.benefitPron', 'pro.benefitVoice', 'pro.benefitUnlimited'],
     hero: null,
   },
   sample_script: {
-    mascot: MASCOT.cheer,
     title: 'pro.titleSampleScript',
     benefits: ['pro.benefitSampleScripts', 'pro.benefitScripts', 'pro.benefitVoice'],
     hero: { mascot: MASCOT.reading, title: 'pro.sampleScriptLimitTitle', body: 'pro.heroSampleScriptBody' },
@@ -83,25 +76,22 @@ export default function ProScreen() {
   const params = useLocalSearchParams<{ from?: string }>();
   const from = proFrom(params.from);
   const context = CONTEXT[from];
-  const [me, setMe] = useState<BillingMe | null>(null);
-  const reload = useCallback(() => {
-    void api.billingMe().then(setMe).catch(() => undefined);
-  }, []);
-  useEffect(reload, [reload]);
+  const { data: me, setData } = useLoad('billing', () => api.billingMe());
+  const canSell = purchaseOpen(me);
   const [plan, setPlan] = useState<StorePlan>('yearly');
   const purchase = useStorePurchase({
-    enabled: purchaseOpen(me),
+    enabled: canSell,
     onPurchased: (bought) => logEvent('pro_purchase_done', { from, plan: bought }),
     onConfirmed: (confirmed) => {
-      setMe(confirmed);
+      setData(() => confirmed);
       router.replace('/pro-done');
     },
   });
   const state = paywallState(me, purchase);
   const selling = state.kind !== 'already_pro' && state.kind !== 'closed';
+  const busy = state.kind === 'busy';
   // 판매할 수 있는 상태(앱 결제가 열려 있고 아직 Pro 가 아님)로 처음 확인됐을 때 한 번만 남긴다.
   const viewed = useRef(false);
-  const canSell = purchaseOpen(me);
   useEffect(() => {
     if (!canSell || viewed.current) return;
     viewed.current = true;
@@ -115,9 +105,7 @@ export default function ProScreen() {
   const planPrice = purchase.prices[plan];
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <Stack.Screen options={{ headerShown: false }} />
-      <NavHeader left={<NavBackButton phLabel="pro_back" onPress={() => router.back()} />} />
+    <Screen edges={['top']} back={{ phLabel: 'pro_back' }}>
       <ScrollView contentContainerStyle={styles.body}>
         {context.hero ? (
           <View style={styles.hero}>
@@ -128,7 +116,7 @@ export default function ProScreen() {
             </View>
           </View>
         ) : (
-          <Image source={state.kind === 'already_pro' ? MASCOT.jump : context.mascot} style={styles.mascot} contentFit="contain"
+          <Image source={state.kind === 'already_pro' ? MASCOT.jump : MASCOT.cheer} style={styles.mascot} contentFit="contain"
             cachePolicy="memory-disk" />
         )}
         <Text style={styles.title} accessibilityRole="header">{t(context.title)}</Text>
@@ -148,7 +136,7 @@ export default function ProScreen() {
         )}
         {state.kind === 'prices_failed' && <InlineError message={t('pro.pricesFailed')} />}
         {selling && state.kind !== 'prices_failed' && (
-          <PlanPicker plan={plan} prices={purchase.prices} deal={purchase.deal} onPick={setPlan} disabled={state.kind === 'busy'} />
+          <PlanPicker plan={plan} prices={purchase.prices} deal={purchase.deal} onPick={setPlan} disabled={busy} />
         )}
       </ScrollView>
       {selling && (
@@ -160,17 +148,17 @@ export default function ProScreen() {
           <Text style={styles.legalText}>{Platform.OS === 'ios' ? t('pro.cancelIos') : t('pro.cancelAndroid')}</Text>
           <PrimaryButton
             label={planPrice ? t(plan === 'yearly' ? 'pro.startYearly' : 'pro.startMonthly', { price: planPrice }) : t('pro.start')}
-            loading={state.kind === 'busy'}
-            loadingLabel={state.kind === 'busy' ? state.label : undefined}
+            loading={busy}
+            loadingLabel={busy ? state.label : undefined}
             onPress={() => {
               logEvent('pro_purchase_tap', { from, plan });
               purchase.begin(plan);
             }}
-            disabled={(state.kind !== 'ready' && state.kind !== 'failed' && state.kind !== 'busy') || !purchase.prices[plan]}
+            disabled={!planPrice || (!busy && state.kind !== 'ready' && state.kind !== 'failed')}
             phLabel={plan === 'yearly' ? 'pro_start_yearly' : 'pro_start'}
           />
           <View style={styles.links}>
-            <LegalLink label={t('pro.restore')} onPress={purchase.restore} disabled={state.kind === 'busy'} />
+            <LegalLink label={t('pro.restore')} onPress={purchase.restore} disabled={busy} />
             <Text style={styles.dot}>·</Text>
             <LegalLink label={t('pro.terms')} onPress={() => void WebBrowser.openBrowserAsync(TERMS_URL)} />
             <Text style={styles.dot}>·</Text>
@@ -178,7 +166,7 @@ export default function ProScreen() {
           </View>
         </CtaBar>
       )}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
@@ -212,12 +200,10 @@ function planAmount(key: StorePlan, price: string, perMonth: string | null): { m
  */
 function PlanPicker({ plan, prices, deal, onPick, disabled }: {
   plan: StorePlan;
-  prices: Record<StorePlan, string | null>;
-  deal: { perMonth: string | null; off: number | null; save: string | null };
   onPick: (plan: StorePlan) => void;
   disabled: boolean;
-}) {
-  const priced = prices.monthly !== null || prices.yearly !== null;
+} & Pick<ReturnType<typeof useStorePurchase>, 'prices' | 'deal'>) {
+  const priced = hasPlanPrice(prices);
   return (
     <View style={styles.plans} accessibilityRole="radiogroup">
       {PLANS.map((o) => {
@@ -255,7 +241,6 @@ function PlanPicker({ plan, prices, deal, onPick, disabled }: {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { flexGrow: 1, paddingHorizontal: space.gutter, paddingTop: space[3], paddingBottom: space[4], gap: space[4] },
   flex: { flex: 1, minHeight: space[6] },
   hero: {

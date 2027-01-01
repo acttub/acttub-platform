@@ -21,7 +21,7 @@ class HandlerAccessTableTest {
             # 핸들러마다 요청 배관의 판정. HandlerAccessTableTest 가 이 파일을 코드와 대조한다.
             #
             # 줄: <메서드> <경로 패턴> <동의 게이트> <토큰> <버전 헤더>
-            # 동의 게이트: ConsentGateInterceptor 가 컨트롤러 앞에서 부르는 AccessGate 단계. - 는 게이트 밖이다.
+            # 동의 게이트: ConsentGateInterceptor 가 컨트롤러 앞에서 부르는 AccessGate 단계. operator 는 운영 토큰(OperatorGate), - 는 게이트 밖이다.
             # 토큰: Authorization 이 붙어 온 요청을 AccessTokenFilter 가 검증하는가(verify). skip 이면 읽지 않는다.
             # 버전 헤더: X-Acttub-Client 가 없으면 ClientVersionFilter 가 426 으로 막는가(require). skip 이면 보지 않는다.
             # 다르면 build/handler-access-table.txt 에 지금 코드의 표가 있다. 뜻한 변경이면 그 파일로 바꾼다.
@@ -44,7 +44,7 @@ class HandlerAccessTableTest {
 
     private static String consentGate(HandlerRoutes.Route route) {
         List<String> called = new ArrayList<>();
-        new ConsentGateInterceptor(new RecordingGate(called))
+        new ConsentGateInterceptor(new RecordingGate(called), RecordingGate.operators(called))
                 .preHandle(request(route), new MockHttpServletResponse(), route.handler());
         assertThat(called).as("%s 에서 게이트를 한 번만 불러야 한다", route).hasSizeLessThanOrEqualTo(1);
         return called.isEmpty() ? "-" : called.get(0);

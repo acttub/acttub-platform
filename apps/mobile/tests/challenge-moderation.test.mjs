@@ -7,7 +7,6 @@ import {
   blockedLabel,
   buildReportBody,
   canBlock,
-  removeAuthored,
   reportDoneMessage,
   reportFailure,
 } from '../lib/challenge/moderation.ts';
@@ -52,17 +51,10 @@ test('challenge.report: 본인 신고·하루 한도·볼 수 없는 대상을 �
   assert.deepEqual(reportFailure(apiError(422)), { kind: 'invalid' });
 });
 
-test('challenge.block: 자기 자신은 차단할 수 없고 차단하면 그 사람의 것이 바로 사라진다', () => {
+test('challenge.block: 자기 자신은 차단할 수 없다', () => {
   assert.equal(canBlock({ authorId: 'user-2', myId: 'user-1' }), true);
   assert.equal(canBlock({ authorId: 'user-1', myId: 'user-1' }), false);
   assert.equal(canBlock({ authorId: null, myId: 'user-1' }), false);
-
-  const items = [
-    { id: 'a', author: { user_id: 'user-2' } },
-    { id: 'b', author: { user_id: 'user-3' } },
-    { id: 'c', author: { user_id: 'user-2' } },
-  ];
-  assert.deepEqual(removeAuthored(items, 'user-2').map((i) => i.id), ['b']);
 });
 
 test('challenge.block: 차단 목록은 이름으로 보이고 이름이 없으면 탈퇴한 사용자다', () => {

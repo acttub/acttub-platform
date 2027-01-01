@@ -1,5 +1,5 @@
 // 공용 클라이언트(apiFetch)가 403 의 여러 모양과 실패 본문을 어떻게 읽는지 본다. 게스트 시작·갱신·
-// 동의 시트의 기본 갈래는 v2-guest-session·v2-consent-recovery·v2-guest-transferred 가 본다.
+// 동의 시트의 기본 갈래는 v2-guest-session·v2-consent-recovery 가 본다.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 

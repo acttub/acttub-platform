@@ -6,7 +6,7 @@
 [1] inspect · main
   파일: 임시 파일 «original video bytes»
   ← InputInspection[hasAudioTrack=true, fullBlack=false, hasAudioSignal=true]
-[2] upload/3 · main
+[2] upload · main
   파일: 임시 파일 «original video bytes»
   형식: video/mp4
   검사: InputInspection[hasAudioTrack=true, fullBlack=false, hasAudioSignal=true]
@@ -21,7 +21,7 @@
   기록:
     (비었음)
   지시문:
-    |⟪practiceLoop(ko) sha256:a48ac9ea54c2b210⟫
+    |⟪practiceLoop(ko) sha256:fd822b7a1a7673e5⟫
     |
     |[예시 답 칸]
     |배우에게 질문으로 끝나는 말을 했으면, 응답 맨 끝(다른 칸을 다 쓴 뒤)에 숨은 칸 <보기>를 하나 더 쓴다. 이 칸은 위의 "그 밖에는 쓰지 않는다"는 형식 규칙의 예외다.
@@ -49,7 +49,6 @@
   프롬프트: coach.practice-loop
     |⟪direct-video/practice-loop.txt⟫
   metadata:
-    already_arm=off
     broken_retry=false
     candidates_tokens=-1
     classify_ms=(시간)
@@ -97,30 +96,12 @@
 저장 상태:
   |{
   |  "revision" : 1,
-  |  "context" : {
-  |    "direction" : null,
-  |    "scene_context" : {
-  |      "situation" : null,
-  |      "character_goal" : null,
-  |      "partner_action" : null
-  |    },
-  |    "focus" : null,
-  |    "reading" : null,
-  |    "open_points" : [ ]
-  |  },
-  |  "active_proposal_id" : null,
-  |  "proposals" : [ ],
-  |  "attempts" : [ ],
-  |  "response_style" : "normal",
-  |  "source_catalog" : [ ],
   |  "layer1" : {
   |    "arm" : "off"
   |  },
   |  "practice_loop" : {
   |    "coach_model" : "a",
   |    "flow" : "a",
-  |    "already_ab" : "off",
-  |    "evidence_ab" : "off",
   |    "design" : "영상: 연기\n관찰 근거: 영상과 음성\n대사 확인: 확인됨\n확인된 대사: \"가지 마\", \"됐어\"\n말 거는 대상: 떠나는 연인\n인물: 혼자 선 척 붙잡히길 바란다\n근본 문제: 2 목적성이 안 보인다\n버릇: 말끝을 길게 끈다\n왜 이 배우의 문제인가: 붙잡는 말이 부탁처럼 들린다\n버릇이 가리는 것: 붙잡고 싶은 마음\n다른 쪽 살아 있는 곳: \"됐어\"에서 눈을 피한다\n확인할 대사: 가지 마\n이번 목표: 붙잡는 말이 상대에게 가게 한다\n다음 테이크: 반대로: \"가지 마\"를 짧게 끊어 본다\n첫 질문 모양: 2",
   |    "statuses" : [ "" ]
   |  },
@@ -130,8 +111,6 @@
   |  },
   |  "answer_examples" : [ "붙잡고 싶었어요", "떠나게 두고 싶었어요" ]
   |}
-handoff:
-  |(없음)
 화면의 목적 칸: null
 화면의 예시 답: [붙잡고 싶었어요, 떠나게 두고 싶었어요]
 
@@ -150,7 +129,7 @@ handoff:
     |⟪direct-video/practice-loop-classify.txt⟫
   분류 목록: [answered, missed, not_yet, why, correction, pushback, method, evaluation, question, stop, decided, ack, want, line_fix, already]
   ← «{"signals":["answered"]}»
-[2] upload/2 · main
+[2] upload · main
   파일: 임시 파일 «original video bytes»
   형식: video/mp4
   검사: null
@@ -247,7 +226,6 @@ handoff:
   프롬프트: coach.practice-loop.turn
     |⟪direct-video/practice-loop-turn.txt⟫
   metadata:
-    already_arm=off
     broken_retry=false
     candidates_tokens=-1
     classify_ms=(시간)
@@ -295,30 +273,12 @@ handoff:
 저장 상태:
   |{
   |  "revision" : 2,
-  |  "context" : {
-  |    "direction" : null,
-  |    "scene_context" : {
-  |      "situation" : null,
-  |      "character_goal" : null,
-  |      "partner_action" : null
-  |    },
-  |    "focus" : null,
-  |    "reading" : null,
-  |    "open_points" : [ ]
-  |  },
-  |  "active_proposal_id" : null,
-  |  "proposals" : [ ],
-  |  "attempts" : [ ],
-  |  "response_style" : "normal",
-  |  "source_catalog" : [ ],
   |  "layer1" : {
   |    "arm" : "off"
   |  },
   |  "practice_loop" : {
   |    "coach_model" : "a",
   |    "flow" : "a",
-  |    "already_ab" : "off",
-  |    "evidence_ab" : "off",
   |    "design" : "⟪받은 상태와 같음⟫",
   |    "statuses" : [ "", "관찰 근거: 영상과 음성\n대사 확인: 확인됨\n배우의 말: 답\n지금까지: 같은 버릇 질문 1번 · 짚어주기 0번 · 방법 주기 0번 · 응답 2번째\n이번 목표: 붙잡는 말이 상대에게 가게 한다\n피할 것: 없음\n할 일: 어긋남 보기\n다음 테이크: 없음\n단계: 3\n첫 답: 붙잡고 싶었어요\n분류: model" ]
   |  },
@@ -327,8 +287,6 @@ handoff:
   |    "block" : ""
   |  }
   |}
-handoff:
-  |(없음)
 화면의 목적 칸: null
 화면의 예시 답: []
 
@@ -380,30 +338,12 @@ handoff:
 저장 상태:
   |{
   |  "revision" : 3,
-  |  "context" : {
-  |    "direction" : null,
-  |    "scene_context" : {
-  |      "situation" : null,
-  |      "character_goal" : null,
-  |      "partner_action" : null
-  |    },
-  |    "focus" : null,
-  |    "reading" : null,
-  |    "open_points" : [ ]
-  |  },
-  |  "active_proposal_id" : null,
-  |  "proposals" : [ ],
-  |  "attempts" : [ ],
-  |  "response_style" : "normal",
-  |  "source_catalog" : [ ],
   |  "layer1" : {
   |    "arm" : "off"
   |  },
   |  "practice_loop" : {
   |    "coach_model" : "a",
   |    "flow" : "a",
-  |    "already_ab" : "off",
-  |    "evidence_ab" : "off",
   |    "design" : "⟪받은 상태와 같음⟫",
   |    "statuses" : [ "", "⟪받은 상태와 같음⟫", "관찰 근거: 영상과 음성\n대사 확인: 확인됨\n배우의 말: 그만\n지금까지: 같은 버릇 질문 1번 · 짚어주기 0번 · 방법 주기 0번 · 응답 3번째\n이번 목표: 붙잡는 말이 상대에게 가게 한다\n피할 것: 없음\n할 일: 끝\n다음 테이크: 없음\n단계: 3\n분류: model" ]
   |  },
@@ -412,91 +352,10 @@ handoff:
   |    "block" : ""
   |  }
   |}
-handoff:
-  |{
-  |  "schema_version" : "acttub.coach_handoff.v2",
-  |  "session_id" : "00000000-0000-4000-8000-000000000001",
-  |  "state_revision" : 3,
-  |  "end_reason" : "actor_finished",
-  |  "record_ref" : null,
-  |  "context" : {
-  |    "direction" : null,
-  |    "scene_context" : {
-  |      "situation" : null,
-  |      "character_goal" : null,
-  |      "partner_action" : null
-  |    },
-  |    "focus" : null,
-  |    "reading" : null,
-  |    "open_points" : [ ]
-  |  },
-  |  "conversation" : [ {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:0",
-  |    "role" : "ai",
-  |    "text" : "이 장면에서 인물은 상대한테서 결국 뭘 얻어 내고 싶었어요?"
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:1",
-  |    "role" : "actor",
-  |    "text" : "붙잡고 싶었어요"
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:2",
-  |    "role" : "ai",
-  |    "text" : "\"가지 마\"에서 끝이 길어요. 붙잡는 말로 들렸을까요?"
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:3",
-  |    "role" : "actor",
-  |    "text" : "그만할게요"
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:4",
-  |    "role" : "ai",
-  |    "text" : "오늘은 여기까지 해요. 새 테이크를 올리면 이어서 해요."
-  |  } ],
-  |  "source_catalog" : [ {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:0",
-  |    "kind" : "coach_message",
-  |    "text" : "이 장면에서 인물은 상대한테서 결국 뭘 얻어 내고 싶었어요?",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:1",
-  |    "kind" : "actor_message",
-  |    "text" : "붙잡고 싶었어요",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:2",
-  |    "kind" : "coach_message",
-  |    "text" : "\"가지 마\"에서 끝이 길어요. 붙잡는 말로 들렸을까요?",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:3",
-  |    "kind" : "actor_message",
-  |    "text" : "그만할게요",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:4",
-  |    "kind" : "coach_message",
-  |    "text" : "오늘은 여기까지 해요. 새 테이크를 올리면 이어서 해요.",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  } ]
-  |}
 화면의 목적 칸: null
 화면의 예시 답: []
 연습 루프 노트:
-  |NewNote[format=v2, kind=action, title=말끝을 길게 끈다, summaryQuotes=[{"quote":"말끝을 길게 끈다","kind":"observation","source_ref":"turn:00000000-0000-4000-8000-000000000001:0"}], nextTake=반대로: "가지 마"를 짧게 끊어 본다, actorWords=[], corrections=[], tags=[], fallback=false, sourceRevision=3, legacyReport=null]
+  |NewNote[kind=action, title=말끝을 길게 끈다, summaryQuotes=[{"quote":"말끝을 길게 끈다","kind":"observation","source_ref":"turn:00000000-0000-4000-8000-000000000001:0"}], nextTake=반대로: "가지 마"를 짧게 끊어 본다, corrections=[], sourceRevision=3]
 
 ## 차례 4
 배우 말: 근데 표정은 어땠어요?
@@ -521,7 +380,7 @@ handoff:
     |⟪direct-video/practice-loop-classify.txt⟫
   분류 목록: [answered, missed, not_yet, why, correction, pushback, method, evaluation, question, stop, decided, ack, want, line_fix, already]
   ← «{"signals":["not_yet","evaluation"]}»
-[2] upload/2 · main
+[2] upload · main
   파일: 임시 파일 «original video bytes»
   형식: video/mp4
   검사: null
@@ -660,7 +519,6 @@ handoff:
   프롬프트: coach.practice-loop.turn
     |⟪direct-video/practice-loop-turn.txt⟫
   metadata:
-    already_arm=off
     broken_retry=false
     candidates_tokens=-1
     classify_ms=(시간)
@@ -708,30 +566,12 @@ handoff:
 저장 상태:
   |{
   |  "revision" : 4,
-  |  "context" : {
-  |    "direction" : null,
-  |    "scene_context" : {
-  |      "situation" : null,
-  |      "character_goal" : null,
-  |      "partner_action" : null
-  |    },
-  |    "focus" : null,
-  |    "reading" : null,
-  |    "open_points" : [ ]
-  |  },
-  |  "active_proposal_id" : null,
-  |  "proposals" : [ ],
-  |  "attempts" : [ ],
-  |  "response_style" : "normal",
-  |  "source_catalog" : [ ],
   |  "layer1" : {
   |    "arm" : "off"
   |  },
   |  "practice_loop" : {
   |    "coach_model" : "a",
   |    "flow" : "a",
-  |    "already_ab" : "off",
-  |    "evidence_ab" : "off",
   |    "design" : "⟪받은 상태와 같음⟫",
   |    "statuses" : [ "", "⟪받은 상태와 같음⟫", "⟪받은 상태와 같음⟫", "관찰 근거: 영상과 음성\n대사 확인: 확인됨\n배우의 말: 평가 요청\n지금까지: 같은 버릇 질문 1번 · 짚어주기 1번 · 방법 주기 0번 · 응답 4번째\n이번 목표: 붙잡는 말이 상대에게 가게 한다\n피할 것: 없음\n할 일: 짚어주기\n다음 테이크: 없음\n다음에 닫기: 예\n단계: 3\n분류: model" ],
   |    "resumed_at" : 3
@@ -741,8 +581,6 @@ handoff:
   |    "block" : ""
   |  }
   |}
-handoff:
-  |(없음)
 화면의 목적 칸: null
 화면의 예시 답: []
 
@@ -802,30 +640,12 @@ handoff:
 저장 상태:
   |{
   |  "revision" : 5,
-  |  "context" : {
-  |    "direction" : null,
-  |    "scene_context" : {
-  |      "situation" : null,
-  |      "character_goal" : null,
-  |      "partner_action" : null
-  |    },
-  |    "focus" : null,
-  |    "reading" : null,
-  |    "open_points" : [ ]
-  |  },
-  |  "active_proposal_id" : null,
-  |  "proposals" : [ ],
-  |  "attempts" : [ ],
-  |  "response_style" : "normal",
-  |  "source_catalog" : [ ],
   |  "layer1" : {
   |    "arm" : "off"
   |  },
   |  "practice_loop" : {
   |    "coach_model" : "a",
   |    "flow" : "a",
-  |    "already_ab" : "off",
-  |    "evidence_ab" : "off",
   |    "design" : "⟪받은 상태와 같음⟫",
   |    "statuses" : [ "", "⟪받은 상태와 같음⟫", "⟪받은 상태와 같음⟫", "⟪받은 상태와 같음⟫", "관찰 근거: 영상과 음성\n대사 확인: 확인됨\n배우의 말: 답\n지금까지: 같은 버릇 질문 1번 · 짚어주기 1번 · 방법 주기 0번 · 응답 5번째\n이번 목표: 붙잡는 말이 상대에게 가게 한다\n피할 것: 없음\n할 일: 끝\n다음 테이크: 없음\n단계: 3\n알아챈 것: 네 알겠어요\n분류: model" ],
   |    "resumed_at" : 3
@@ -835,136 +655,7 @@ handoff:
   |    "block" : ""
   |  }
   |}
-handoff:
-  |{
-  |  "schema_version" : "acttub.coach_handoff.v2",
-  |  "session_id" : "00000000-0000-4000-8000-000000000001",
-  |  "state_revision" : 5,
-  |  "end_reason" : "interrupted",
-  |  "record_ref" : null,
-  |  "context" : {
-  |    "direction" : null,
-  |    "scene_context" : {
-  |      "situation" : null,
-  |      "character_goal" : null,
-  |      "partner_action" : null
-  |    },
-  |    "focus" : null,
-  |    "reading" : null,
-  |    "open_points" : [ ]
-  |  },
-  |  "conversation" : [ {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:0",
-  |    "role" : "ai",
-  |    "text" : "이 장면에서 인물은 상대한테서 결국 뭘 얻어 내고 싶었어요?"
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:1",
-  |    "role" : "actor",
-  |    "text" : "붙잡고 싶었어요"
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:2",
-  |    "role" : "ai",
-  |    "text" : "\"가지 마\"에서 끝이 길어요. 붙잡는 말로 들렸을까요?"
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:3",
-  |    "role" : "actor",
-  |    "text" : "그만할게요"
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:4",
-  |    "role" : "ai",
-  |    "text" : "오늘은 여기까지 해요. 새 테이크를 올리면 이어서 해요."
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:5",
-  |    "role" : "actor",
-  |    "text" : "근데 표정은 어땠어요?"
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:6",
-  |    "role" : "ai",
-  |    "text" : "\"됐어\"에서 눈을 피하는 게 좋았어요."
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:7",
-  |    "role" : "actor",
-  |    "text" : "네 알겠어요"
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:8",
-  |    "role" : "ai",
-  |    "text" : "오늘은 여기까지 해요. 새 테이크를 올리면 이어서 해요."
-  |  } ],
-  |  "source_catalog" : [ {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:0",
-  |    "kind" : "coach_message",
-  |    "text" : "이 장면에서 인물은 상대한테서 결국 뭘 얻어 내고 싶었어요?",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:1",
-  |    "kind" : "actor_message",
-  |    "text" : "붙잡고 싶었어요",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:2",
-  |    "kind" : "coach_message",
-  |    "text" : "\"가지 마\"에서 끝이 길어요. 붙잡는 말로 들렸을까요?",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:3",
-  |    "kind" : "actor_message",
-  |    "text" : "그만할게요",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:4",
-  |    "kind" : "coach_message",
-  |    "text" : "오늘은 여기까지 해요. 새 테이크를 올리면 이어서 해요.",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:5",
-  |    "kind" : "actor_message",
-  |    "text" : "근데 표정은 어땠어요?",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:6",
-  |    "kind" : "coach_message",
-  |    "text" : "\"됐어\"에서 눈을 피하는 게 좋았어요.",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:7",
-  |    "kind" : "actor_message",
-  |    "text" : "네 알겠어요",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  }, {
-  |    "id" : "turn:00000000-0000-4000-8000-000000000001:8",
-  |    "kind" : "coach_message",
-  |    "text" : "오늘은 여기까지 해요. 새 테이크를 올리면 이어서 해요.",
-  |    "record_id" : null,
-  |    "record_version" : null,
-  |    "start_ms" : null,
-  |    "end_ms" : null
-  |  } ]
-  |}
 화면의 목적 칸: null
 화면의 예시 답: []
 연습 루프 노트:
-  |NewNote[format=v2, kind=action, title=말끝을 길게 끈다, summaryQuotes=[{"quote":"말끝을 길게 끈다","kind":"observation","source_ref":"turn:00000000-0000-4000-8000-000000000001:0"}], nextTake=반대로: "가지 마"를 짧게 끊어 본다, actorWords=[], corrections=[], tags=[], fallback=false, sourceRevision=5, legacyReport=null]
+  |NewNote[kind=action, title=말끝을 길게 끈다, summaryQuotes=[{"quote":"말끝을 길게 끈다","kind":"observation","source_ref":"turn:00000000-0000-4000-8000-000000000001:0"}], nextTake=반대로: "가지 마"를 짧게 끊어 본다, corrections=[], sourceRevision=5]

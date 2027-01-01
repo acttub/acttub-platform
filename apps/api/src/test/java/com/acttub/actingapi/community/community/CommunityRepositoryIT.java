@@ -7,6 +7,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -23,20 +24,9 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.community.community.app.CommunityContentNotFound;
-import com.acttub.actingapi.community.community.app.CommunityImageRepository;
-import com.acttub.actingapi.community.community.app.CommunityImageRepository.PendingImage;
-import com.acttub.actingapi.community.community.app.CommunityRepository;
-import com.acttub.actingapi.community.community.app.CommunityRepository.PostWrite;
-import com.acttub.actingapi.community.community.app.DuplicateReport;
-import com.acttub.actingapi.community.community.app.InvalidImage;
-import com.acttub.actingapi.community.community.app.NotAuthor;
-import com.acttub.actingapi.community.community.app.ParentCommentNotFound;
-import com.acttub.actingapi.community.community.app.Page;
-import com.acttub.actingapi.community.community.app.ReportingOwnContent;
-import com.acttub.actingapi.community.community.domain.CommunityComment;
-import com.acttub.actingapi.community.community.domain.CommunityPost;
-import com.acttub.actingapi.community.community.domain.PostImage;
+import com.acttub.actingapi.community.community.CommunityImageRepository.PendingImage;
+import com.acttub.actingapi.community.community.CommunityRepository.NewPost;
+import com.acttub.actingapi.community.community.CommunityRepository.PostWrite;
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
@@ -96,6 +86,14 @@ class CommunityRepositoryIT {
         SqlRecorder.STATEMENTS.get().clear();
     }
 
+    private CommunityPost createPost(UUID author, String category, String title, String body, boolean anonymous, List<UUID> imageIds) {
+        return community.createPost(author, new NewPost(category, title, body, anonymous, imageIds, null), null);
+    }
+
+    private CommunityComment createComment(UUID post, UUID author, String body, boolean anonymous, UUID parent) {
+        return community.createComment(post, author, body, anonymous, parent, null);
+    }
+
     // ---- 포트 메서드마다 결과 ----
 
     @Test
@@ -111,8 +109,8 @@ class CommunityRepositoryIT {
         image(author, id(13), id(1), 0, now, now);
         image(author, id(14), null, null, now, now);
 
-        Page<CommunityPost> first = community.listPosts(viewer, "free", null, 2);
-        Page<CommunityPost> second = community.listPosts(viewer, null, first.nextCursor(), 2);
+        Page<CommunityPost> first = community.listPosts(viewer, "free", null, null, 2, false);
+        Page<CommunityPost> second = community.listPosts(viewer, null, null, first.nextCursor(), 2, false);
 
         assertThat(first.items()).extracting(CommunityPost::id).containsExactly(id(2), id(1));
         assertThat(first.items().getFirst().images()).containsExactly(
@@ -123,7 +121,7 @@ class CommunityRepositoryIT {
         assertThat(second.items().getFirst().images()).isEmpty();
         assertThat(second.nextCursor()).isNull();
         assertThat(community.getPost(id(2), viewer).images()).extracting(PostImage::id).containsExactly(id(12), id(11));
-        assertThat(community.listPosts(viewer, "free", first.nextCursor(), 50).items())
+        assertThat(community.listPosts(viewer, "free", null, first.nextCursor(), 50, false).items())
                 .extracting(CommunityPost::id).containsExactly(id(3));
     }
 
@@ -138,7 +136,7 @@ class CommunityRepositoryIT {
         image(author, id(24), null, null, now, null);
         image(author, id(25), null, null, now, now);
 
-        CommunityPost created = community.createPost(author, "free", "제목", "본문", false, List.of(id(22), id(21)));
+        CommunityPost created = createPost(author, "free", "제목", "본문", false, List.of(id(22), id(21)));
 
         assertThat(created.images()).containsExactly(new PostImage(id(22), key(id(22))), new PostImage(id(21), key(id(21))));
         assertThat(created.title()).isEqualTo("제목");
@@ -149,21 +147,21 @@ class CommunityRepositoryIT {
         for (List<UUID> invalid : List.of(
                 List.of(id(23)), List.of(id(24)), List.of(id(22)), List.of(UUID.randomUUID()), List.of(id(25), id(25)),
                 List.of(id(25), id(23)))) {
-            assertThatThrownBy(() -> community.createPost(author, "free", "안 됨", "본문", false, invalid))
+            assertThatThrownBy(() -> createPost(author, "free", "안 됨", "본문", false, invalid))
                     .as(invalid.toString()).isInstanceOf(InvalidImage.class);
         }
         assertThat(count("community_posts")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT post_id IS NULL FROM community_post_images WHERE id=?", Boolean.class, id(25)))
                 .isTrue();
 
-        assertThatThrownBy(() -> community.createPost(author, "nope", "제목", "본문", false, List.of()))
+        assertThatThrownBy(() -> createPost(author, "nope", "제목", "본문", false, List.of()))
                 .isInstanceOf(CommunityContentNotFound.class);
         jdbc.update("""
                 INSERT INTO community_categories(slug,name,sort_order,is_active) VALUES ('closed-repository-it','닫힘',99,false)
                 ON CONFLICT (slug) DO NOTHING
                 """);
         try {
-            assertThatThrownBy(() -> community.createPost(author, "closed-repository-it", "제목", "본문", false, List.of()))
+            assertThatThrownBy(() -> createPost(author, "closed-repository-it", "제목", "본문", false, List.of()))
                     .isInstanceOf(CommunityContentNotFound.class);
         } finally {
             jdbc.update("DELETE FROM community_categories WHERE slug='closed-repository-it'");
@@ -171,14 +169,15 @@ class CommunityRepositoryIT {
     }
 
     @Test
-    @DisplayName("updatePost: updated_at 은 트랜잭션 시작 시각, created_at 은 그대로다. 사진 목록이 null 이면 사진은 그대로, 주면 빠진 행을 지우고 그 키를 한 장부에 올리며 남은 사진을 준 순서로 다시 매긴다")
+    @DisplayName("updatePost: updated_at 은 트랜잭션 시작 시각, created_at 은 그대로다. 사진 목록이 null 이면 사진은 그대로, 주면 빠진 행을 지우고 그 키를 장부에 올리며(지금 한 번, 올리기 주소의 시한에 한 번 더) 남은 사진을 준 순서로 다시 매긴다")
     void updatePostReplacesImagesAndSchedulesTheDroppedKeys() {
         UUID author = member();
         post(author, id(1), "visible", now);
-        image(author, id(31), id(1), 0, now, now);
-        image(author, id(32), id(1), 1, now, now);
-        image(author, id(33), id(1), 2, now, now);
-        image(author, id(34), null, null, now, now);
+        Instant uploaded = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        image(author, id(31), id(1), 0, uploaded, uploaded);
+        image(author, id(32), id(1), 1, uploaded, uploaded);
+        image(author, id(33), id(1), 2, uploaded, uploaded);
+        image(author, id(34), null, null, uploaded, uploaded);
 
         PostWrite kept = inTransaction(() -> {
             PostWrite write = community.updatePost(id(1), author, "새 제목", "새 본문", null);
@@ -195,14 +194,12 @@ class CommunityRepositoryIT {
         assertThat(replaced.post().images()).extracting(PostImage::id).containsExactly(id(33), id(34), id(31));
         assertThat(sortOrders(id(1))).containsExactly("31=2", "33=0", "34=1");
         assertThat(count("community_post_images")).isEqualTo(3);
-        assertThat(replaced.cleanupOperationIds()).singleElement()
-                .satisfies(operation -> assertThat(scheduledKeys(operation)).containsExactly(key(id(32))));
+        assertScheduledTwice(replaced.cleanupOperationIds(), uploaded, key(id(32)));
 
         PostWrite emptied = community.updatePost(id(1), author, "제목", "본문", List.of());
         assertThat(emptied.post().images()).isEmpty();
         assertThat(count("community_post_images")).isZero();
-        assertThat(emptied.cleanupOperationIds()).singleElement().satisfies(operation -> assertThat(scheduledKeys(operation))
-                .containsExactlyInAnyOrder(key(id(31)), key(id(33)), key(id(34))));
+        assertScheduledTwice(emptied.cleanupOperationIds(), uploaded, key(id(31)), key(id(33)), key(id(34)));
     }
 
     @Test
@@ -214,8 +211,9 @@ class CommunityRepositoryIT {
         post(author, id(2), "hidden", now);
         post(author, id(3), "deleted", now);
         post(other, id(4), "visible", now);
-        image(author, id(41), id(2), 0, now, now);
-        image(author, id(42), id(2), 1, now, now);
+        Instant uploaded = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        image(author, id(41), id(2), 0, uploaded, uploaded);
+        image(author, id(42), id(2), 1, uploaded, uploaded);
 
         for (List<UUID> imageIds : java.util.Arrays.asList(null, List.<UUID>of())) {
             assertThatThrownBy(() -> community.updatePost(UUID.randomUUID(), author, "t", "b", imageIds))
@@ -233,8 +231,7 @@ class CommunityRepositoryIT {
         assertThat(count("community_post_images")).isEqualTo(2);
 
         List<UUID> hidden = community.deletePost(id(2), author);
-        assertThat(hidden).singleElement().satisfies(operation -> assertThat(scheduledKeys(operation))
-                .containsExactlyInAnyOrder(key(id(41)), key(id(42))));
+        assertScheduledTwice(hidden, uploaded, key(id(41)), key(id(42)));
         assertThat(community.deletePost(id(1), author)).isEmpty();
         assertThat(jdbc.queryForList("SELECT status FROM community_posts ORDER BY id", String.class))
                 .containsExactly("deleted", "deleted", "deleted", "visible");
@@ -295,14 +292,14 @@ class CommunityRepositoryIT {
         post(author, id(2), "hidden", now);
         post(author, id(3), "deleted", now);
 
-        CommunityComment created = community.createComment(id(1), writer, "댓글", false, null);
+        CommunityComment created = createComment(id(1), writer, "댓글", false, null);
         assertThat(created.body()).isEqualTo("댓글");
         assertThat(created.postId()).isEqualTo(id(1));
         assertThat(created.status()).isEqualTo("visible");
         assertThat(commentCount(id(1))).isEqualTo(1);
-        assertThatThrownBy(() -> community.createComment(id(2), writer, "댓글", false, null))
+        assertThatThrownBy(() -> createComment(id(2), writer, "댓글", false, null))
                 .isInstanceOf(CommunityContentNotFound.class);
-        assertThatThrownBy(() -> community.createComment(id(3), writer, "댓글", false, null))
+        assertThatThrownBy(() -> createComment(id(3), writer, "댓글", false, null))
                 .isInstanceOf(CommunityContentNotFound.class);
 
         comment(id(1), writer, id(61), "hidden");
@@ -332,25 +329,25 @@ class CommunityRepositoryIT {
         UUID viewer = member();
         post(author, id(1), "visible", now);
         post(author, id(2), "visible", now);
-        CommunityComment parent = community.createComment(id(1), writer, "상위", false, null);
-        CommunityComment reply = community.createComment(id(1), author, "답글", false, parent.id());
-        CommunityComment nested = community.createComment(id(1), writer, "답글의 답", true, reply.id());
+        CommunityComment parent = createComment(id(1), writer, "상위", false, null);
+        CommunityComment reply = createComment(id(1), author, "답글", false, parent.id());
+        CommunityComment nested = createComment(id(1), writer, "답글의 답", true, reply.id());
         assertThat(parent.parentCommentId()).isNull();
         assertThat(reply.parentCommentId()).isEqualTo(parent.id());
         assertThat(nested.parentCommentId()).as("한 단계까지만").isEqualTo(parent.id());
         assertThat(nested.anonymous()).isTrue();
         assertThat(commentCount(id(1))).isEqualTo(3);
 
-        assertThatThrownBy(() -> community.createComment(id(2), writer, "다른 글", false, parent.id()))
+        assertThatThrownBy(() -> createComment(id(2), writer, "다른 글", false, parent.id()))
                 .isInstanceOf(ParentCommentNotFound.class);
-        assertThatThrownBy(() -> community.createComment(id(1), writer, "없는 댓글", false, UUID.randomUUID()))
+        assertThatThrownBy(() -> createComment(id(1), writer, "없는 댓글", false, UUID.randomUUID()))
                 .isInstanceOf(ParentCommentNotFound.class);
         comment(id(1), writer, id(71), "hidden");
-        assertThatThrownBy(() -> community.createComment(id(1), author, "가린 댓글", false, id(71)))
+        assertThatThrownBy(() -> createComment(id(1), author, "가린 댓글", false, id(71)))
                 .isInstanceOf(ParentCommentNotFound.class);
 
         community.deleteComment(parent.id(), writer);
-        assertThatThrownBy(() -> community.createComment(id(1), author, "지운 댓글", false, parent.id()))
+        assertThatThrownBy(() -> createComment(id(1), author, "지운 댓글", false, parent.id()))
                 .isInstanceOf(ParentCommentNotFound.class);
         assertThat(commentCount(id(1))).as("지운 상위 댓글만 빠진다").isEqualTo(2);
 
@@ -379,21 +376,21 @@ class CommunityRepositoryIT {
         post(author, id(1), "visible", now);
         jdbc.update("INSERT INTO user_blocks(id,blocker_id,blocked_id) VALUES (?,?,?)", UUID.randomUUID(), author, blocked);
 
-        CommunityComment first = community.createComment(id(1), fan, "첫 댓글", false, null);
-        community.createComment(id(1), author, "내 글에 내가", false, null);
-        // 실명 글이면 차단한 사람은 글을 열 수 없다. 차단 전에 올라온 익명 글은 가리지 않아 댓글은 달리지만 알림은 남지 않는다.
+        CommunityComment first = createComment(id(1), fan, "첫 댓글", false, null);
+        createComment(id(1), author, "내 글에 내가", false, null);
+        // 실명 글이면 차단한 사람은 글을 열 수 없다. 익명 글은 가리지 않아 댓글은 달리지만 실명 댓글의 알림은 남지 않는다.
         post(author, id(2), "visible", now);
         jdbc.update("UPDATE community_posts SET anonymous=true WHERE id=?", id(2));
-        community.createComment(id(2), blocked, "차단한 사람", false, null);
+        createComment(id(2), blocked, "차단한 사람", false, null);
         assertThat(jdbc.queryForList("SELECT kind FROM notifications WHERE user_id=?", String.class, author))
                 .containsExactly("post_commented");
         assertThat(jdbc.queryForList("SELECT actor_user_id FROM notifications WHERE user_id=?", UUID.class, author))
                 .containsExactly(fan);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE challenge_id IS NOT NULL", Integer.class)).isZero();
 
-        CommunityComment reply = community.createComment(id(1), third, "익명 답글", true, first.id());
-        community.createComment(id(1), fan, "내 댓글에 내가", false, first.id());
-        CommunityComment nested = community.createComment(id(1), author, "답글에 답", false, reply.id());
+        CommunityComment reply = createComment(id(1), third, "익명 답글", true, first.id());
+        createComment(id(1), fan, "내 댓글에 내가", false, first.id());
+        CommunityComment nested = createComment(id(1), author, "답글에 답", false, reply.id());
         assertThat(jdbc.queryForList("SELECT kind FROM notifications WHERE user_id=? AND community_comment_id=?", String.class,
                 fan, reply.id())).containsExactly("comment_replied");
         assertThat(jdbc.queryForList("SELECT actor_user_id FROM notifications WHERE user_id=? AND community_comment_id=?", UUID.class,
@@ -446,6 +443,25 @@ class CommunityRepositoryIT {
             community.createReport(reporter, "comment", id(71), "spam", null);
         }
         assertThat(status("community_comments", id(71))).isEqualTo("hidden");
+    }
+
+    @Test
+    @DisplayName("createReport: 탈퇴한 사람의 신고는 가리는 수에 넣지 않는다. 글과 댓글이 같다")
+    void withdrawnReportersAreNotCounted() {
+        UUID author = member();
+        post(author, id(1), "visible", now);
+        comment(id(1), author, id(71), "visible");
+        for (String[] target : new String[][] {{"comment", "community_comments", id(71).toString()}, {"post", "community_posts", id(1).toString()}}) {
+            UUID targetId = UUID.fromString(target[2]);
+            UUID gone = member();
+            community.createReport(gone, target[0], targetId, "spam", null);
+            jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", gone);
+            community.createReport(member(), target[0], targetId, "spam", null);
+            community.createReport(member(), target[0], targetId, "spam", null);
+            assertThat(status(target[1], targetId)).as(target[0]).isEqualTo("visible");
+            community.createReport(member(), target[0], targetId, "spam", null);
+            assertThat(status(target[1], targetId)).as(target[0]).isEqualTo("hidden");
+        }
     }
 
     @Test
@@ -538,7 +554,7 @@ class CommunityRepositoryIT {
                 () -> community.updatePost(id(1), author, "고침", "본문", List.of()),
                 () -> community.likePost(id(1), other),
                 () -> community.unlikePost(id(1), other),
-                () -> community.createComment(id(1), other, "익명", true, null),
+                () -> createComment(id(1), other, "익명", true, null),
                 () -> {
                     community.createReport(other, "post", id(1), "spam", null);
                     return null;
@@ -574,7 +590,7 @@ class CommunityRepositoryIT {
             lock(probe, "SELECT 1 FROM community_posts WHERE id=? FOR KEY SHARE", id(1));
             pool.submit(() -> community.updatePost(id(1), author, "막히지 않음", "본문", null)).get(20, TimeUnit.SECONDS);
             pool.submit(() -> community.incrementViewCount(id(1))).get(20, TimeUnit.SECONDS);
-            CommunityComment comment = pool.submit(() -> community.createComment(id(1), other, "댓글", false, null))
+            CommunityComment comment = pool.submit(() -> createComment(id(1), other, "댓글", false, null))
                     .get(20, TimeUnit.SECONDS);
             pool.submit(() -> {
                 community.deleteComment(comment.id(), other);
@@ -629,7 +645,7 @@ class CommunityRepositoryIT {
         record Case(UUID row, Supplier<?> write) {
         }
         List<Case> cases = List.of(
-                new Case(id(111), () -> community.createPost(author, "free", "붙임", "본문", false, List.of(id(111)))),
+                new Case(id(111), () -> createPost(author, "free", "붙임", "본문", false, List.of(id(111)))),
                 new Case(id(112), () -> community.updatePost(id(1), author, "뺌", "본문", List.of())),
                 new Case(id(113), () -> community.deletePost(id(2), author)),
                 new Case(id(114), () -> images.sweepUnattached(now.minusSeconds(3600), now)));
@@ -727,8 +743,8 @@ class CommunityRepositoryIT {
         UUID author = member();
         image(author, id(141), null, null, now, now);
         Race<CommunityPost, CommunityPost> race = race(
-                () -> community.createPost(author, "free", "먼저", "본문", false, List.of(id(141))),
-                () -> community.createPost(author, "free", "나중", "본문", false, List.of(id(141))),
+                () -> createPost(author, "free", "먼저", "본문", false, List.of(id(141))),
+                () -> createPost(author, "free", "나중", "본문", false, List.of(id(141))),
                 "community_post_images");
 
         assertThat(race.first().title()).isEqualTo("먼저");
@@ -747,7 +763,7 @@ class CommunityRepositoryIT {
         image(author, id(152), null, null, old, old);
 
         Race<CommunityPost, List<UUID>> attachFirst = race(
-                () -> community.createPost(author, "free", "붙임", "본문", false, List.of(id(151))),
+                () -> createPost(author, "free", "붙임", "본문", false, List.of(id(151))),
                 () -> images.sweepUnattached(now.minusSeconds(3600), now),
                 "community_post_images");
         assertThat(attachFirst.second()).as("152 만 치운다").hasSize(1);
@@ -756,7 +772,7 @@ class CommunityRepositoryIT {
         image(author, id(153), null, null, old, old);
         Race<List<UUID>, CommunityPost> sweepFirst = race(
                 () -> images.sweepUnattached(now.minusSeconds(3600), now),
-                () -> community.createPost(author, "free", "늦음", "본문", false, List.of(id(153))),
+                () -> createPost(author, "free", "늦음", "본문", false, List.of(id(153))),
                 "community_post_images");
         assertThat(sweepFirst.first()).hasSize(1);
         assertThat(sweepFirst.secondFailure()).isInstanceOf(InvalidImage.class);
@@ -882,17 +898,17 @@ class CommunityRepositoryIT {
         String imageLock = "select community_post_images for update";
 
         assertThat(statementsOf(() -> community.listCategories())).containsExactly("select community_categories");
-        assertThat(statementsOf(() -> community.listPosts(other, null, null, 20))).as("글이 없으면 사진을 읽지 않는다")
+        assertThat(statementsOf(() -> community.listPosts(other, null, null, null, 20, false))).as("글이 없으면 사진을 읽지 않는다")
                 .containsExactly(posts);
         CommunityPost[] created = new CommunityPost[1];
-        assertThat(statementsOf(() -> created[0] = community.createPost(author, "free", "제목", "본문", false,
+        assertThat(statementsOf(() -> created[0] = createPost(author, "free", "제목", "본문", false,
                 List.of(id(181), id(182)))))
                 .containsExactly("select community_categories", "insert community_posts", imageLock,
                         "update community_post_images", "update community_post_images", posts, imageRead);
         UUID post = created[0].id();
-        assertThat(statementsOf(() -> community.createPost(author, "free", "제목", "본문", false, List.of())))
+        assertThat(statementsOf(() -> createPost(author, "free", "제목", "본문", false, List.of())))
                 .containsExactly("select community_categories", "insert community_posts", posts, imageRead);
-        assertThat(statementsOf(() -> community.listPosts(other, null, null, 20))).containsExactly(posts, imageRead);
+        assertThat(statementsOf(() -> community.listPosts(other, null, null, null, 20, false))).containsExactly(posts, imageRead);
         assertThat(statementsOf(() -> community.getPost(post, other))).containsExactly(posts, imageRead);
         assertThat(statementsOf(() -> community.updatePost(post, author, "고침", "본문", null)))
                 .containsExactly(posts, "update community_posts", posts, imageRead);
@@ -916,24 +932,22 @@ class CommunityRepositoryIT {
         assertThat(statementsOf(() -> community.unlikePost(post, other)))
                 .containsExactly(postLock, posts, "delete community_post_likes", "update community_posts", posts);
         CommunityComment[] comment = new CommunityComment[1];
-        assertThat(statementsOf(() -> comment[0] = community.createComment(post, other, "댓글", false, null)))
+        assertThat(statementsOf(() -> comment[0] = createComment(post, other, "댓글", false, null)))
                 .containsExactly(posts, imageRead, "insert community_comments", "update community_posts",
                         "select select 1 as blocked where exists(select 1 from user_blocks b where (b.blocker_id=? and b.blocked_id=?) or (b.blocker_id=? and b.blocked_id=?)) or exists(select 1 from community_blocks l where l.blocker_id=? and l.blocked_id=?)",
                         "select notifications", "select user_profiles", "insert notifications on conflict",
                         "select community_comments", "select community_anonymous_aliases");
-        assertThat(statementsOf(() -> community.createComment(post, other, "익명", true, null)))
+        assertThat(statementsOf(() -> createComment(post, other, "익명", true, null)))
                 .as("익명 번호를 처음 받을 때")
                 .containsExactly(posts, imageRead, postLock, "select community_anonymous_aliases",
                         "select community_anonymous_aliases", "insert community_anonymous_aliases on conflict",
                         "select community_anonymous_aliases", "insert community_comments", "update community_posts",
-                        "select select 1 as blocked where exists(select 1 from user_blocks b where (b.blocker_id=? and b.blocked_id=?) or (b.blocker_id=? and b.blocked_id=?)) or exists(select 1 from community_blocks l where l.blocker_id=? and l.blocked_id=?)",
                         "select notifications", "select user_profiles", "insert notifications on conflict",
                         "select community_comments", "select community_anonymous_aliases");
-        assertThat(statementsOf(() -> community.createComment(post, other, "익명", true, null)))
+        assertThat(statementsOf(() -> createComment(post, other, "익명", true, null)))
                 .as("받은 번호가 있을 때")
                 .containsExactly(posts, imageRead, postLock, "select community_anonymous_aliases",
                         "insert community_comments", "update community_posts",
-                        "select select 1 as blocked where exists(select 1 from user_blocks b where (b.blocker_id=? and b.blocked_id=?) or (b.blocker_id=? and b.blocked_id=?)) or exists(select 1 from community_blocks l where l.blocker_id=? and l.blocked_id=?)",
                         "select notifications", "select user_profiles", "insert notifications on conflict",
                         "select community_comments", "select community_anonymous_aliases");
         assertThat(statementsOf(() -> community.listComments(post, other, null, 20)))
@@ -945,7 +959,8 @@ class CommunityRepositoryIT {
         assertThat(statementsOf(() -> {
             community.createReport(other, "post", post, "spam", null);
             return null;
-        })).containsExactly(posts, posts, "insert community_reports", postLock, "update community_posts");
+        })).containsExactly(posts, posts, "insert community_reports", postLock, "select community_reports",
+                "select users");
         assertThat(statementsOf(() -> {
             assertThatThrownBy(() -> community.createReport(author, "comment", comment[0].id(), "spam", null))
                     .isInstanceOf(CommunityContentNotFound.class);
@@ -1108,7 +1123,7 @@ class CommunityRepositoryIT {
     }
 
     private static String key(UUID imageId) {
-        return "community/test/" + imageId;
+        return "community/" + imageId;
     }
 
     private static UUID id(int n) {
@@ -1149,6 +1164,14 @@ class CommunityRepositoryIT {
                 .stream()
                 .map(row -> number((UUID) row.get("id")) + "=" + row.get("sort_order"))
                 .toList();
+    }
+
+    /** 지금 한 번, 올리기 주소의 시한(만든 뒤 10분)에 한 번 더. */
+    private void assertScheduledTwice(List<UUID> operations, Instant uploaded, String... keys) {
+        assertThat(operations).hasSize(2).allSatisfy(
+                operation -> assertThat(scheduledKeys(operation)).containsExactlyInAnyOrder(keys));
+        assertThat(nextAttempt(operations.getFirst())).isBefore(uploaded.plusSeconds(600));
+        assertThat(nextAttempt(operations.getLast())).isEqualTo(uploaded.plusSeconds(600));
     }
 
     private List<String> scheduledKeys(UUID operation) {

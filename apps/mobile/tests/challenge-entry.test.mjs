@@ -47,6 +47,14 @@ test('challenge.entry: 얼굴 모자이크가 만드는 중이거나 실패했�
   assert.equal(mosaicNotice({}), null);
 });
 
+test('challenge.entry: 얼굴을 못 찾아 멈춘 참여작은 공개로 올린 것만 본인에게 묻는다', () => {
+  const stopped = { face_mosaic: true, mosaic_status: 'failed', mosaic_failure: 'no_face' };
+  assert.equal(mosaicNotice({ ...stopped, category: 'public' }), 'no_face');
+  // 나만 보거나 신고로 확인 중이면 원본으로 바꿔도 공개되지 않으니 물을 것이 없다.
+  assert.equal(mosaicNotice({ ...stopped, category: 'private' }), null);
+  assert.equal(mosaicNotice({ ...stopped, category: 'under_review' }), null);
+});
+
 test('challenge.entry: 공개 범위를 고르지 않으면 올리기 버튼이 켜지지 않는다', () => {
   assert.equal(canSubmitEntry({ videoId: 'video-1', visibility: null, caption: '' }), false);
   assert.equal(canSubmitEntry({ videoId: 'video-1', visibility: 'public', caption: '' }), true);

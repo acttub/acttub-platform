@@ -1,26 +1,28 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton, SecondaryButton, TextButton } from '@/components/ui/buttons';
 import { CtaBar } from '@/components/ui/cta-bar';
 import { NavHeader, NavIconButton } from '@/components/ui/nav-header';
+import { Screen } from '@/components/ui/screen';
 import { palette } from '@/constants/palette';
 import { radius, space, type } from '@/constants/tokens';
 import { startSceneCoaching } from '@/hooks/scene-coaching';
+import { usePreviewPlayer } from '@/hooks/use-preview-player';
 import { formatClipDuration } from '@/lib/archive-format';
 import { logEvent } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth';
 import { translate as t } from '@/lib/i18n';
+import { runTask } from '@/lib/run-task';
 import { setRecordScript, takeRecordScript } from '@/lib/practice/record-script';
 
 /**
  * 장면 촬영을 마친 뒤(연습 탭 「촬영하기」, app/record-video mode=scene) 작은 결과 화면. 하단 시트 대신 화면 하나다.
  * 영상은 촬영 화면이 이미 보관함에 넣었다 — 어느 버튼을 골라도 남는다.
  *
- * - 「코치에게 보여 주기」(주 버튼): 그 영상으로 새 연습 준비(app/upload)를 열고 그 대본에 ③ 코칭 표시를 남긴다.
+ * - 「코치에게 보여 주기」(주 버튼): 그 영상으로 새 연습 준비(app/upload)를 연다.
  * - 「다시 찍기」: 같은 대본으로 카메라를 다시 연다.
  * - 「보관함에 두기」: 그대로 연습 탭으로 돌아간다.
  */
@@ -33,9 +35,7 @@ export default function SceneTakeScreen() {
   const [busy, setBusy] = useState(false);
   const uri = params.uri || null;
   const durationMs = Number(params.durationMs) || 0;
-  const player = useVideoPlayer(uri, (p) => {
-    p.muted = true;
-  });
+  const player = usePreviewPlayer(uri, { autoplay: false });
 
   const title = script?.title ?? '';
   const role = script?.role ?? '';
@@ -50,17 +50,13 @@ export default function SceneTakeScreen() {
       return;
     }
     setBusy(true);
-    try {
-      await startSceneCoaching(
-        router,
-        user?.id,
-        { id: script.scriptId, title, roles: role ? role.split(', ') : [] },
-        { pendingId: params.pendingId ?? null, uri, durationMs: durationMs || null },
-        true,
-      );
-    } finally {
-      setBusy(false);
-    }
+    const scene = { id: script.scriptId, title, roles: role ? role.split(', ') : [] };
+    const take = { pendingId: params.pendingId ?? null, durationMs: durationMs || null };
+    await runTask(
+      () => startSceneCoaching(router, user?.id, scene, take, true),
+      (error) => { throw error; },
+      () => setBusy(false),
+    );
   };
   const retake = () => {
     logEvent('scene_take_action', { action: 'retake' });
@@ -73,11 +69,14 @@ export default function SceneTakeScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <NavHeader
-        title={t('sceneTake.title')}
-        left={<NavIconButton icon="x" size={26} label={t('common.close')} phLabel="scene_take_close" onPress={keep} />}
-      />
+    <Screen
+      edges={['top']}
+      header={
+        <NavHeader
+          title={t('sceneTake.title')}
+          left={<NavIconButton icon="x" size={26} label={t('common.close')} phLabel="scene_take_close" onPress={keep} />}
+        />
+      }>
       <View style={styles.body}>
         <View style={styles.thumb}>
           {uri ? <VideoView style={StyleSheet.absoluteFill} player={player} nativeControls={false} contentFit="cover" /> : null}
@@ -90,12 +89,11 @@ export default function SceneTakeScreen() {
         {script?.scriptId ? <SecondaryButton label={t('sceneTake.retake')} phLabel="scene_take_retake" onPress={retake} /> : null}
         <TextButton label={t('sceneTake.keep')} phLabel="scene_take_keep" onPress={keep} />
       </CtaBar>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: palette.bg },
   body: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space[3], paddingHorizontal: space.gutter },
   // 세로 영상 비율(3:4) 썸네일 — 화면 폭의 40%.
   thumb: { width: '40%', aspectRatio: 3 / 4, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.bgSoft, marginBottom: space[2] },

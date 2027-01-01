@@ -13,28 +13,37 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import javax.imageio.ImageIO;
+
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
+import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -86,7 +95,7 @@ class DocumentTextTest {
     }
 
     @Test
-    @DisplayName("reading.script 원본: 표 칸 하나에 한도를 넘는 글이 있어도 칸에 다 쌓기 전에 TooLong 이다 — docx(XML 210MB 를 푸는 칸)·hwp(300,000자 칸)")
+    @DisplayName("reading.script 원본: 표 칸 하나에 한도를 넘는 글이 있어도 칸에 다 쌓기 전에 TooLong 이다")
     void longTableCellsStopAtTheLimit() throws IOException {
         Path docx = dir.resolve("bomb.docx");
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(docx))) {
@@ -104,70 +113,91 @@ class DocumentTextTest {
     }
 
     @Test
-    @DisplayName("reading.script 원본: 본문 구역이 작게 압축돼 크게 풀리는 hwp(압축 폭탄)는 풀기 전에 읽지 못함이다")
-    void hwpDecompressionBomb() throws IOException {
+    @DisplayName("reading.script 원본: docx·hwpx 표의 글이 없는 행·칸·문단도 한도에 센다. 표 안의 표도 같다")
+    void emptyTablePartsCountTowardTheLimit() throws IOException {
+        Map<String, String> tables = Map.of(
+                "한 행의 빈 칸", "<w:tbl><w:tr>" + "<w:tc/>".repeat(300) + "</w:tr></w:tbl>",
+                "빈 칸 둘인 행", "<w:tbl>" + "<w:tr><w:tc/><w:tc/></w:tr>".repeat(100) + "</w:tbl>",
+                "한 칸의 빈 문단", "<w:tbl><w:tr><w:tc>" + "<w:p/>".repeat(300) + "</w:tc><w:tc/></w:tr></w:tbl>",
+                "표 안의 표", ("<w:tr><w:tc>" + "<w:p/>".repeat(20)).repeat(12) + "</w:tc></w:tr>".repeat(12));
+        for (var table : tables.entrySet()) {
+            assertThat(DocumentText.read(docx(table.getValue()), 100, null)).as("docx " + table.getKey()).isEqualTo(new DocumentText.TooLong());
+            assertThat(DocumentText.read(hwpx(table.getValue()), 100, null)).as("hwpx " + table.getKey()).isEqualTo(new DocumentText.TooLong());
+        }
+        String script = "<w:tbl>" + ("<w:tr><w:tc><w:p><w:r><w:t>엄마</w:t></w:r></w:p></w:tc>"
+                + "<w:tc><w:p><w:r><w:t>공부하니</w:t></w:r></w:p></w:tc></w:tr>").repeat(12) + "</w:tbl>";
+        assertThat(DocumentText.read(docx(script), 100, null)).as("글이 든 표는 한도까지 읽는다")
+                .isEqualTo(new DocumentText.Text("엄마\t공부하니\n".repeat(12)));
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: hwp 표의 글이 없는 문단도 한도에 센다. 표 안의 표도 같다")
+    void emptyHwpTableParagraphsCountTowardTheLimit() throws Exception {
+        Path plain = HwpSamples.tableWithEmptyParagraphs(dir.resolve("few.hwp"), 3, false);
+        assertThat(DocumentText.read(plain, 100, null)).as("칸 앞의 빈 문단은 글이 되지 않는다").isEqualTo(read(resource("table.hwp")));
+        assertThat(DocumentText.read(HwpSamples.tableWithEmptyParagraphs(dir.resolve("many.hwp"), 200, false), 100, null))
+                .isEqualTo(new DocumentText.TooLong());
+        assertThat(DocumentText.read(HwpSamples.tableWithEmptyParagraphs(dir.resolve("half.hwp"), 90, false), 100, null))
+                .as("한 겹은 한도 안이다").isInstanceOf(DocumentText.Text.class);
+        assertThat(DocumentText.read(HwpSamples.tableWithEmptyParagraphs(dir.resolve("nested.hwp"), 90, true), 100, null))
+                .isEqualTo(new DocumentText.TooLong());
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: XML 이 한도 넘게 풀리면 읽지 못함이다")
+    void xmlHasADecodedSizeLimit() throws IOException {
+        assertThat(read(docx("<w:p w:a=\"" + "A".repeat(26 << 20) + "\"/>"))).isEqualTo(new DocumentText.Unreadable("xml_too_large"));
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: XML 에 나오는 서로 다른 이름이 한도를 넘으면 읽지 못함이다")
+    void xmlHasANameLimit() throws IOException {
+        String line = p("w", "<w:r><w:t>안녕</w:t></w:r>");
+        for (String form : new String[] {"<w:x%d/>", "<w:x w:a%d=\"\"/>", "<w:x xmlns:n%d=\"n\"/>", "<w:x xmlns:n=\"n%d\"/>", "<?x%d?>"}) {
+            assertThat(read(docx(line + repeated(form, 1_900)))).as(form).isEqualTo(new DocumentText.Text("안녕\n"));
+            assertThat(read(docx(line + repeated(form, 2_001)))).as(form).isEqualTo(new DocumentText.Unreadable("xml_too_large"));
+        }
+    }
+
+    private static String repeated(String form, int count) {
+        return IntStream.range(0, count).mapToObj(form::formatted).collect(Collectors.joining());
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: hwp 의 본문이 한도 넘게 풀리면 읽지 못함이다. 암호화한 배포용도 같다")
+    void hwpHasADecodedSizeLimit() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (var deflater = new java.util.zip.DeflaterOutputStream(bytes, new java.util.zip.Deflater(9, true))) {
+            byte[] zeros = new byte[1 << 20];
+            for (int i = 0; i < 11; i++) deflater.write(zeros);
+        }
+        byte[] deflated = bytes.toByteArray();
         Path bomb = dir.resolve("bomb.hwp");
         try (InputStream in = Files.newInputStream(resource("rooftop.hwp"))) {
             var fs = new kr.dogfoot.hwplib.org.apache.poi.poifs.filesystem.POIFSFileSystem(in);
             var body = (kr.dogfoot.hwplib.org.apache.poi.poifs.filesystem.DirectoryEntry) fs.getRoot().getEntry("BodyText");
             body.getEntry("Section0").delete();
-            ByteArrayOutputStream deflated = new ByteArrayOutputStream();
-            try (var deflater = new java.util.zip.DeflaterOutputStream(deflated, new java.util.zip.Deflater(9, true))) {
-                byte[] zeros = new byte[1 << 20];
-                for (int i = 0; i < 300; i++) deflater.write(zeros);
-            }
-            body.createDocument("Section0", new java.io.ByteArrayInputStream(deflated.toByteArray()));
+            body.createDocument("Section0", new java.io.ByteArrayInputStream(deflated));
             try (var out = Files.newOutputStream(bomb)) {
                 fs.writeFilesystem(out);
             }
         }
-        assertThat(Files.size(bomb)).as("작은 파일이 크게 풀린다").isLessThan(2_000_000);
+        assertThat(Files.size(bomb)).as("작은 파일이 크게 풀린다").isLessThan(200_000);
         assertThat(read(bomb)).isEqualTo(new DocumentText.Unreadable("too_large"));
+        assertThat(read(HwpSamples.distribution(dir.resolve("distributed-bomb.hwp"), deflated)))
+                .isEqualTo(new DocumentText.Unreadable("too_large"));
     }
 
     @Test
     @DisplayName("reading.script 원본: 마지막 문단 뒤에 메모가 아닌 레코드가 남은 hwp 도 본문을 읽고 끝난다(hwplib 의 메모 읽기는 여기서 끝나지 않는다)")
     void hwpWithALeftoverRecordIsRead() throws Exception {
-        Reading reading = new Reading(HwpSamples.withLeftoverRecord(dir.resolve("leftover.hwp")));
-        assertThat(reading.join(Duration.ofSeconds(10))).isEqualTo(new DocumentText.Text("\n" + ROOFTOP));
-    }
-
-    @Test
-    @DisplayName("reading.script 원본: hwplib 가 제자리를 도는 hwp 도 끊으면 바로 멈춘다 — 시간 상한이 읽기 자리를 되찾는다")
-    void aHwpThatNeverEndsStopsWhenInterrupted() throws Exception {
-        Reading reading = new Reading(HwpSamples.endless(dir.resolve("endless.hwp")));
-        assertThat(reading.join(Duration.ofMillis(500))).as("끊기 전에는 끝나지 않는 파일이다").isNull();
-        reading.thread.interrupt();
-        assertThat(reading.join(Duration.ofSeconds(5))).isEqualTo(new DocumentText.Unreadable("interrupted"));
-    }
-
-    @Test
-    @DisplayName("reading.script 원본: 글자 없이 그리기만 끝없이 되풀이하는 PDF 도 끊으면 바로 멈춘다 — 시간 상한이 읽기 자리를 되찾는다")
-    void aPdfThatNeverEndsStopsWhenInterrupted() throws Exception {
-        Reading reading = new Reading(endlessPdf("endless.pdf"));
-        assertThat(reading.join(Duration.ofSeconds(1))).as("끊기 전에는 끝나지 않는 파일이다").isNull();
-        reading.thread.interrupt();
-        assertThat(reading.join(Duration.ofSeconds(5))).isEqualTo(new DocumentText.Unreadable("interrupted"));
+        assertThat(read(HwpSamples.withLeftoverRecord(dir.resolve("leftover.hwp")))).isEqualTo(new DocumentText.Text("\n" + ROOFTOP));
     }
 
     @Test
     @DisplayName("reading.script 원본: 배포용 hwp 는 암호를 풀어 본문을 읽는다")
     void distributionHwpIsRead() throws Exception {
         assertThat(read(HwpSamples.distribution(dir.resolve("distributed.hwp")))).isEqualTo(read(resource("rooftop.hwp")));
-    }
-
-    private static final class Reading {
-        private final AtomicReference<DocumentText.Extracted> result = new AtomicReference<>();
-        private final Thread thread;
-
-        Reading(Path file) {
-            thread = Thread.ofPlatform().daemon(true).start(() -> result.set(read(file)));
-        }
-
-        DocumentText.Extracted join(Duration wait) throws InterruptedException {
-            thread.join(wait);
-            return result.get();
-        }
     }
 
     @Test
@@ -245,6 +275,118 @@ class DocumentTextTest {
     }
 
     @Test
+    @DisplayName("reading.script 원본: 그릴 픽셀이 한도를 넘는 쪽이 있으면 그리기 전에 읽지 못함이다")
+    void hugePagesAreRefusedBeforeDrawing() throws IOException {
+        assertThat(recognize(blankPdf(new PDRectangle(2110, 2110)))).isEqualTo(PAGE_TOO_LARGE);
+        assertThat(recognize(blankPdf(PDRectangle.A4, new PDRectangle(100, 14_400), new PDRectangle(14_400, 14_400)))).isEqualTo(PAGE_TOO_LARGE);
+        assertThat(recognize(blankPdf(new PDRectangle(2100, 2100)))).as("한도 안의 쪽은 그려서 글자 인식 프로그램을 부른다").isEqualTo(RECOGNIZER_CALLED);
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 쪽 안의 그림도 원래 크기가 픽셀 한도를 넘으면 풀기 전에 읽지 못함이다")
+    void hugeImagesAreRefusedBeforeDecoding() throws IOException {
+        assertThat(recognize(pdfWithImage((document, image) -> size(image, 30_000, 30_000)))).isEqualTo(PAGE_TOO_LARGE);
+        assertThat(recognize(pdfWithImage((document, image) -> {
+            size(image, 30_000, 30_000);
+            image.setStencil(true);
+        }))).isEqualTo(PAGE_TOO_LARGE);
+        for (COSName mask : List.of(COSName.SMASK, COSName.MASK)) {
+            assertThat(recognize(pdfWithImage((document, image) -> {
+                PDImageXObject cover = whiteImage(document);
+                size(cover, 30_000, 30_000);
+                image.getCOSObject().setItem(mask, cover);
+            }))).as(mask.getName()).isEqualTo(PAGE_TOO_LARGE);
+        }
+        assertThat(recognize(pdfWithImage((document, image) -> { }))).isEqualTo(RECOGNIZER_CALLED);
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 글자 모양으로 자르라는 PDF 도 자르지 않고 그린다")
+    void textDoesNotClipThePage() throws IOException {
+        Path drawn = dir.resolve("drawn.png");
+        Path program = write("keep.sh", ("#!/bin/sh\ncp \"$1\" '" + drawn + "'\necho 글자\n").getBytes(StandardCharsets.UTF_8));
+        assertThat(program.toFile().setExecutable(true)).isTrue();
+        for (int mode = 4; mode <= 7; mode++) {
+            String operators = "BT /F1 12 Tf " + mode + " Tr 50 50 Td ( ) Tj ET 0 0 100 100 re f\n";
+            Path file = pdf(document -> {
+                PDPage page = new PDPage(new PDRectangle(100, 100));
+                page.setResources(resources(HELVETICA));
+                PDStream content = new PDStream(document);
+                write(content, operators);
+                page.setContents(content);
+                document.addPage(page);
+            });
+
+            assertThat(DocumentText.read(file, 100_000, program.toString())).isEqualTo(new DocumentText.Text("글자\n\n"));
+            assertThat(ImageIO.read(drawn.toFile()).getRaster().getSample(9, 9, 0)).as("방식 %d 뒤에 칠한 곳", mode).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 한 쪽의 글자도 쪽이 끝나기 전에 세어 한도에서 TooLong 이다")
+    void lettersAreCountedBeforeThePageEnds() throws Exception {
+        Path file = pdf(document -> {
+            PDPage page = new PDPage();
+            page.setResources(resources(HELVETICA));
+            PDStream content = new PDStream(document);
+            write(content, "BT /F1 1 Tf (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa) Tj ET\n".repeat(200));
+            page.setContents(content);
+            document.addPage(page);
+        });
+        assertThat(DocumentText.read(file, 1_000, null)).isEqualTo(new DocumentText.TooLong());
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: PDF 의 압축된 부분이 한도 넘게 풀리면 읽지 못함이다. 한도 안이면 그대로 읽는다")
+    void pdfHasADecodedSizeLimit() throws IOException {
+        DocumentText.Extracted hello = new DocumentText.Text("hello\n");
+        for (int size : new int[] {1 << 10, 11 << 20}) {
+            DocumentText.Extracted expected = size > 1 << 20 ? new DocumentText.Unreadable("too_large") : hello;
+            for (COSName filter : new COSName[] {null, COSName.FLATE_DECODE}) {
+                String as = (filter == null ? "압축하지 않은 " : "압축한 ") + size;
+                assertThat(read(pdf(document -> {
+                    PDPage page = new PDPage();
+                    page.setResources(resources(HELVETICA));
+                    page.setContents(new PDStream(blanks(filter, size)));
+                    document.addPage(page);
+                    document.addPage(hello(document, HELVETICA, ""));
+                }))).as("쪽 내용, " + as).isEqualTo(expected == hello ? new DocumentText.Text("\nhello\n") : expected);
+                assertThat(read(pdf(document -> {
+                    COSStream form = blanks(filter, size);
+                    form.setItem(COSName.TYPE, COSName.XOBJECT);
+                    form.setItem(COSName.SUBTYPE, COSName.FORM);
+                    form.setItem(COSName.BBOX, new PDRectangle(9, 9));
+                    PDPage page = hello(document, HELVETICA, "/Fm Do\n");
+                    page.getResources().put(COSName.getPDFName("Fm"), new PDFormXObject(form));
+                    document.addPage(page);
+                }))).as("양식, " + as).isEqualTo(expected);
+            }
+            PDFont font = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+            font.getCOSObject().setItem(COSName.TO_UNICODE, blanks(COSName.FLATE_DECODE, size));
+            assertThat(read(pdf(document -> document.addPage(hello(document, font, ""))))).as("글자표 %d", size).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 한도 넘게 풀리는 글꼴은 빼고 글을 읽는다")
+    void anOversizedFontIsLeftOut() throws IOException {
+        COSStream program = blanks(COSName.FLATE_DECODE, 11 << 20);
+        program.setInt(COSName.LENGTH1, 11 << 20);
+        COSDictionary descriptor = new COSDictionary();
+        descriptor.setItem(COSName.TYPE, COSName.FONT_DESC);
+        descriptor.setName(COSName.FONT_NAME, "Large");
+        descriptor.setInt(COSName.FLAGS, 32);
+        descriptor.setItem(COSName.FONT_FILE2, program);
+        COSDictionary font = new COSDictionary();
+        font.setItem(COSName.TYPE, COSName.FONT);
+        font.setItem(COSName.SUBTYPE, COSName.TRUE_TYPE);
+        font.setName(COSName.BASE_FONT, "Large");
+        font.setItem(COSName.ENCODING, COSName.WIN_ANSI_ENCODING);
+        font.setItem(COSName.FONT_DESC, descriptor);
+        assertThat(read(pdf(document -> document.addPage(hello(document, new PDTrueTypeFont(font), ""))))).isEqualTo(new DocumentText.Text("hello\n"));
+    }
+
+    @Test
     @DisplayName("reading.script \uc6d0\ubcf8: \uae00\uc790 \ucabd\uacfc \uadf8\ub9bc \ucabd\uc774 \uc11e\uc778 PDF \ub294 \uae00\uc790 \ucabd\ub9cc \uc77d\ub294\ub2e4 \u2014 \uae00\uc790 \uc778\uc2dd\uc73c\ub85c \uac00\uc9c0 \uc54a\ub294\ub2e4")
     void mixedPdfReadsTextPagesOnly() throws IOException {
         Path file = dir.resolve("mixed.pdf");
@@ -271,6 +413,18 @@ class DocumentTextTest {
         assertThat(read(resource("scan-script.pdf"))).isInstanceOfSatisfying(DocumentText.Text.class,
                 text -> assertThat(text.value().lines()).contains("[\uc5c4\ub9c8] \uc720\uc138\uc544, \uacf5\ubd80 \uc5f4\uc2ec\ud788 \ud558\uace0 \uc788\uc9c0?"));
         assertThat(read(imagePdf("blank.pdf", 1))).isEqualTo(new DocumentText.Unreadable("no_text"));
+    }
+
+    @Test
+    @DisplayName("reading.script 원본: 글자 인식 프로그램은 서버의 환경 변수를 받지 않는다")
+    void theRecognizerDoesNotReceiveTheServersEnvironment() throws IOException {
+        assertThat(System.getenv()).as("시험 환경에 넘기지 않을 변수가 있다").containsKey("HOME");
+        Path program = write("env.sh", "#!/bin/sh\nexec env\n".getBytes(StandardCharsets.UTF_8));
+        assertThat(program.toFile().setExecutable(true)).isTrue();
+
+        assertThat(DocumentText.read(imagePdf("scan-one.pdf", 1), 100_000, program.toString())).isInstanceOfSatisfying(DocumentText.Text.class,
+                environment -> assertThat(environment.value().lines().filter(line -> line.contains("="))
+                        .map(line -> line.substring(0, line.indexOf('=')))).contains("PATH", "OMP_THREAD_LIMIT").doesNotContain("HOME"));
     }
 
     @Test
@@ -386,28 +540,82 @@ class DocumentTextTest {
         return file;
     }
 
-    /** 양식(Form XObject)이 다음 양식을 열 번씩 부르기를 열두 겹 한 PDF. 파일은 작지만 그리기는 10^12 번이다. */
-    private Path endlessPdf(String name) throws IOException {
-        Path file = dir.resolve(name);
-        try (PDDocument document = new PDDocument()) {
-            PDFormXObject inner = null;
-            for (int depth = 0; depth < 12; depth++) {
-                PDFormXObject form = new PDFormXObject(document);
-                form.setBBox(new PDRectangle(100, 100));
-                PDResources resources = new PDResources();
-                form.setResources(resources);
-                String body = inner == null ? "0 0 m\n" : ("/" + resources.add(inner).getName() + " Do\n").repeat(10);
-                try (var out = form.getContentStream().createOutputStream()) {
-                    out.write(body.getBytes(StandardCharsets.US_ASCII));
-                }
-                inner = form;
-            }
+    /** 「hello」 를 쓰고 {@code more} 를 이어 그리는 쪽. */
+    private static PDPage hello(PDDocument document, PDFont font, String more) throws IOException {
+        PDPage page = new PDPage();
+        page.setResources(resources(font));
+        PDStream content = new PDStream(document);
+        write(content, "BT /F1 12 Tf 50 700 Td (hello) Tj ET\n" + more);
+        page.setContents(content);
+        return page;
+    }
+
+    private static PDResources resources(PDFont font) {
+        PDResources resources = new PDResources();
+        resources.put(COSName.getPDFName("F1"), font);
+        return resources;
+    }
+
+    /** 공백만 든 스트림. {@code filter} 가 없으면 압축하지 않는다. */
+    private static COSStream blanks(COSName filter, int bytes) throws IOException {
+        COSStream stream = new COSStream();
+        try (var out = stream.createOutputStream(filter)) {
+            out.write(" ".repeat(bytes).getBytes(StandardCharsets.US_ASCII));
+        }
+        return stream;
+    }
+
+    /** 글자 인식까지 간 파일은 프로그램을 부르다 실패한다. 이 맥과 CI 에 tesseract 가 없어도 어디까지 갔는지 가른다. */
+    private static final DocumentText.Extracted RECOGNIZER_CALLED = new DocumentText.Unreadable("broken: IOException");
+    private static final DocumentText.Extracted PAGE_TOO_LARGE = new DocumentText.Unreadable("page_too_large");
+
+    private static DocumentText.Extracted recognize(Path file) {
+        return DocumentText.read(file, 100_000, "/no/such/tesseract");
+    }
+
+    private Path blankPdf(PDRectangle... pages) throws IOException {
+        return pdf(document -> {
+            for (PDRectangle page : pages) document.addPage(new PDPage(page));
+        });
+    }
+
+    /** 흰 그림 한 장을 놓은 쪽. {@code change} 로 그림의 머리만 고친다 — 실제로 큰 그림을 만들지 않는다. */
+    private Path pdfWithImage(ImageChange change) throws IOException {
+        return pdf(document -> {
+            PDImageXObject image = whiteImage(document);
+            change.apply(document, image);
             PDPage page = new PDPage();
             document.addPage(page);
             try (PDPageContentStream content = new PDPageContentStream(document, page)) {
-                content.drawForm(inner);
+                content.drawImage(image, 50, 500, 200, 200);
             }
-            document.save(file.toFile());
+        });
+    }
+
+    private static void size(PDImageXObject image, int width, int height) {
+        image.setWidth(width);
+        image.setHeight(height);
+    }
+
+    private static void write(PDStream stream, String operators) throws IOException {
+        try (var out = stream.createOutputStream()) {
+            out.write(operators.getBytes(StandardCharsets.US_ASCII));
+        }
+    }
+
+    private interface ImageChange {
+        void apply(PDDocument document, PDImageXObject image) throws IOException;
+    }
+
+    private interface Drawing {
+        void on(PDDocument document) throws IOException;
+    }
+
+    private Path pdf(Drawing drawing) throws IOException {
+        Path file = Files.createTempFile(dir, "drawn-", ".pdf");
+        try (PDDocument document = new PDDocument()) {
+            drawing.on(document);
+            document.save(Files.newOutputStream(file));
         }
         return file;
     }
@@ -422,16 +630,20 @@ class DocumentTextTest {
         return file;
     }
 
-    private static void addImagePage(PDDocument document) throws IOException {
+    private static PDImageXObject whiteImage(PDDocument document) throws IOException {
         BufferedImage white = new BufferedImage(200, 200, BufferedImage.TYPE_BYTE_GRAY);
         Graphics2D graphics = white.createGraphics();
         graphics.setColor(Color.WHITE);
         graphics.fillRect(0, 0, 200, 200);
         graphics.dispose();
+        return LosslessFactory.createFromImage(document, white);
+    }
+
+    private static void addImagePage(PDDocument document) throws IOException {
         PDPage page = new PDPage();
         document.addPage(page);
         try (PDPageContentStream content = new PDPageContentStream(document, page)) {
-            content.drawImage(LosslessFactory.createFromImage(document, white), 50, 500);
+            content.drawImage(whiteImage(document), 50, 500);
         }
     }
 
@@ -455,6 +667,16 @@ class DocumentTextTest {
             Files.copy(in, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
         return copy;
+    }
+
+    private Path docx(String body) throws IOException {
+        return zip("body.docx", Map.of("word/document.xml",
+                "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>" + body + "</w:body></w:document>"));
+    }
+
+    private Path hwpx(String body) throws IOException {
+        return zip("body.hwpx", Map.of("Contents/section0.xml",
+                "<w:sec xmlns:w=\"http://www.hancom.co.kr/hwpml/2011/paragraph\">" + body + "</w:sec>"));
     }
 
     private Path write(String name, byte[] bytes) throws IOException {

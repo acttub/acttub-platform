@@ -44,7 +44,9 @@ class ComposeContractTest(unittest.TestCase):
                     self.assertEqual(set(json.loads((release / name / "config.json").read_text())), set(selected))
                 for name in ("db", "prometheus"):
                     self.assertEqual({p.name for p in (release / name).glob("*-token")}, {env + "-token" for env in selected})
-                jobs = json.loads((release / "prometheus/prometheus.json").read_text())["scrape_configs"]
+                prometheus = json.loads((release / "prometheus/prometheus.json").read_text())
+                self.assertLessEqual({"body_size_limit", "sample_limit"}, set(prometheus["global"]))
+                jobs = prometheus["scrape_configs"]
                 api_jobs = [job for job in jobs if job["job_name"].startswith("api-")]
                 self.assertEqual({job["job_name"] for job in api_jobs}, {"api-" + env for env in selected})
                 for job in api_jobs:
@@ -89,7 +91,7 @@ class ComposeContractTest(unittest.TestCase):
             self.assertEqual(set(api["networks"]), {"default", "scrape"})
             self.assertEqual(api["networks"]["scrape"]["aliases"], ["test-dev-api"])
             self.assertEqual(api["environment"]["MANAGEMENT_SERVER_PORT"], "9091")
-            self.assertEqual(api["environment"]["MONITORING_TOKEN"], "")
+            self.assertNotIn("MONITORING_TOKEN", api["environment"])
             self.assertFalse(model["networks"]["scrape"].get("external", False))
             # Only the API joins the scrape network. Web and the front proxy also use the app's front/edge networks.
             for name, service in model["services"].items():

@@ -13,7 +13,7 @@ jest.mock('expo-image', () => ({ Image: () => null }));
 jest.mock('@/lib/api', () => ({ api: { getPracticeNote: jest.fn(), getPracticeJournal: jest.fn() } }));
 jest.mock('@/lib/practice/session-state', () => ({ setContinueOrigin: jest.fn() }));
 // 영상 올리는 중 카드(예전 홈 맨 위, SOMA-1120) — 카드 자체는 tests/components/home-upload-card 가 본다.
-const mockWaiting = { card: null as null | { state: 'uploading'; waiting: { scene: { situation: string } } }, error: null, busy: false, retry: jest.fn(), begin: jest.fn() };
+const mockWaiting = { card: null as null | { video: { state: 'uploading' }; waiting: { scene: { situation: string } } }, error: null, busy: false, retry: jest.fn(), begin: jest.fn() };
 jest.mock('@/hooks/use-waiting-upload', () => ({ useWaitingUpload: () => mockWaiting }));
 
 const getPracticeNote = api.getPracticeNote as jest.Mock;
@@ -57,7 +57,7 @@ beforeEach(() => {
 });
 
 test('영상을 올리는 중이면 구역 맨 위에 그 카드를 둔다 — 코칭 이어 하기(SOMA-1120, 예전 홈)', async () => {
-  mockWaiting.card = { state: 'uploading', waiting: { scene: { situation: '카페 이별 장면' } } };
+  mockWaiting.card = { video: { state: 'uploading' }, waiting: { scene: { situation: '카페 이별 장면' } } };
   await show([]);
   expect(screen.getByTestId('home-upload-card')).toBeOnTheScreen();
   expect(screen.getByText('카페 이별 장면')).toBeOnTheScreen();

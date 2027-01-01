@@ -170,3 +170,50 @@ test('load: 아무것도 저장된 적 없으면 null 이고 키체인에 쓰지
   assert.equal(await createAuthCredentialStore(watched).load(), null);
   assert.deepEqual(touched, []);
 });
+
+/** 지우기를 `failures` 번 거절하는 토큰 저장소와, 따로 사는 「지우는 중」 표시. */
+function stubbornPhone(failures) {
+  const storage = memoryStorage({ [AUTH_CREDENTIAL_KEY]: JSON.stringify({ schemaVersion: 1, accessToken: accessA, refreshToken: 'refresh', user: userA }) });
+  const phone = { storage, failures, marked: false };
+  const remove = storage.deleteItem;
+  storage.deleteItem = async key => {
+    if (key === AUTH_CREDENTIAL_KEY && phone.failures > 0) {
+      phone.failures -= 1;
+      throw new Error('keychain');
+    }
+    await remove(key);
+  };
+  phone.open = () => createAuthCredentialStore(storage, {
+    isSet: async () => phone.marked,
+    set: async () => void (phone.marked = true),
+    remove: async () => void (phone.marked = false),
+  });
+  return phone;
+}
+
+test('로그아웃: 토큰 지우기가 한 번 실패하면 바로 다시 지운다', async () => {
+  const phone = stubbornPhone(1);
+  await phone.open().clear();
+  assert.equal(phone.storage.values.has(AUTH_CREDENTIAL_KEY), false);
+  assert.equal(phone.marked, false);
+});
+
+test('로그아웃: 끝내 못 지운 토큰은 다음에 켤 때 로그인으로 되살아나지 않고 지워진다', async () => {
+  const phone = stubbornPhone(4);
+  await phone.open().clear();
+  assert.equal(phone.storage.values.has(AUTH_CREDENTIAL_KEY), true);
+
+  assert.equal(await phone.open().load(), null, '아직 못 지워도 로그인하지 않은 것으로 본다');
+  assert.equal(await phone.open().load(), null);
+  assert.equal(phone.storage.values.has(AUTH_CREDENTIAL_KEY), false);
+  assert.equal(phone.marked, false);
+});
+
+test('로그아웃 뒤 새로 로그인하면 못 지운 옛 토큰 때문에 다음에 켤 때 로그아웃되지 않는다', async () => {
+  const phone = stubbornPhone(2);
+  await phone.open().clear();
+  assert.equal(phone.marked, true);
+
+  await phone.open().save(accessA, 'refresh-new', userA);
+  assert.equal((await phone.open().load()).refreshToken, 'refresh-new');
+});

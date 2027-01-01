@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
+import { useOnMount } from '@/hooks/use-on-mount';
 import { logEvent } from '@/lib/analytics';
 import { takeAllowed, type DraftImage } from '@/lib/community';
 import { discardPickedImages, uploadPickedImage } from '@/lib/community-image-picker';
+import { runTask } from '@/lib/run-task';
 
 let seq = 0;
-const nextKey = () => `pick-${Date.now().toString(36)}-${++seq}`;
+const fresh = (uri: string): DraftImage => ({ key: `pick-${Date.now().toString(36)}-${++seq}`, uri, imageId: null, status: 'uploading' });
 
 /**
  * 글쓰기 사진 줄(SOMA-873) — 고른 사진을 바로 뒤에서 올리고, 한 장씩 올리는 중·끝·실패를 들고 있는다.
@@ -14,83 +16,53 @@ const nextKey = () => `pick-${Date.now().toString(36)}-${++seq}`;
  */
 export function useCommunityImages() {
   const [drafts, setDrafts] = useState<DraftImage[]>([]);
-  const draftsRef = useRef<DraftImage[]>([]);
+  /** 화면에 그린 것보다 앞선 지금 값. 여러 장이 거의 함께 끝나도 서로 덮지 않는다. */
+  const now = useRef<DraftImage[]>([]);
   const picked = useRef<string[]>([]);
-  const alive = useRef(true);
+  useOnMount(() => () => discardPickedImages(picked.current));
 
-  const update = useCallback((fn: (prev: DraftImage[]) => DraftImage[]) => {
-    setDrafts((prev) => {
-      const next = fn(prev);
-      draftsRef.current = next;
-      return next;
-    });
-  }, []);
+  /** 줄을 통째로 바꾼다. 고치는 글의 기존 사진도 이걸로 채운다. */
+  const reset = (next: DraftImage[]) => {
+    now.current = next;
+    setDrafts(next);
+  };
+  const mark = (key: string, part: Partial<DraftImage>) => reset(now.current.map((d) => (d.key === key ? { ...d, ...part } : d)));
 
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      discardPickedImages(picked.current);
-    };
-  }, []);
+  const upload = ({ key, uri }: DraftImage) => {
+    mark(key, { status: 'uploading' });
+    void runTask(
+      async () => mark(key, { imageId: await uploadPickedImage(uri), status: 'done' }),
+      () => {
+        logEvent('community_image_upload_fail');
+        mark(key, { status: 'failed' });
+      },
+    );
+  };
 
-  const upload = useCallback(
-    (key: string, uri: string) => {
-      update((prev) => prev.map((d) => (d.key === key ? { ...d, status: 'uploading' } : d)));
-      uploadPickedImage(uri)
-        .then((imageId) => {
-          if (alive.current) update((prev) => prev.map((d) => (d.key === key ? { ...d, imageId, status: 'done' } : d)));
-        })
-        .catch(() => {
-          logEvent('community_image_upload_fail');
-          if (alive.current) update((prev) => prev.map((d) => (d.key === key ? { ...d, status: 'failed' } : d)));
-        });
-    },
-    [update],
-  );
+  /** 고른 사진들을 줄 끝에 붙이고 올리기 시작한다. */
+  const add = (uris: string[]) => {
+    const allowed = takeAllowed(uris, now.current);
+    // 자리가 없어 받지 못한 복사본은 바로 지운다.
+    discardPickedImages(uris.slice(allowed.length));
+    if (allowed.length === 0) return;
+    const added = allowed.map(fresh);
+    picked.current.push(...allowed);
+    reset([...now.current, ...added]);
+    added.forEach(upload);
+    logEvent('community_image_add', { count: added.length });
+  };
 
-  /** 고른 사진들을 줄 끝에 붙이고 올리기 시작한다. 실제로 붙인 장수를 돌려준다. */
-  const add = useCallback(
-    (uris: string[]) => {
-      const allowed = takeAllowed(uris, draftsRef.current);
-      // 자리가 없어 받지 못한 복사본은 바로 지운다.
-      discardPickedImages(uris.slice(allowed.length));
-      if (allowed.length === 0) return 0;
-      const fresh = allowed.map((uri) => ({ key: nextKey(), uri, imageId: null, status: 'uploading' as const }));
-      picked.current.push(...allowed);
-      update((prev) => [...prev, ...fresh]);
-      fresh.forEach((d) => upload(d.key, d.uri));
-      logEvent('community_image_add', { count: fresh.length });
-      return fresh.length;
-    },
-    [update, upload],
-  );
+  const remove = (key: string) => {
+    reset(now.current.filter((d) => d.key !== key));
+    logEvent('community_image_remove');
+  };
 
-  const remove = useCallback(
-    (key: string) => {
-      update((prev) => prev.filter((d) => d.key !== key));
-      logEvent('community_image_remove');
-    },
-    [update],
-  );
-
-  const retry = useCallback(
-    (key: string) => {
-      const draft = draftsRef.current.find((d) => d.key === key);
-      if (!draft || draft.status !== 'failed') return;
-      logEvent('community_image_retry');
-      upload(key, draft.uri);
-    },
-    [upload],
-  );
-
-  /** 고치는 글의 기존 사진으로 줄을 채운다. */
-  const reset = useCallback(
-    (initial: DraftImage[]) => {
-      update(() => initial);
-    },
-    [update],
-  );
+  const retry = (key: string) => {
+    const draft = now.current.find((d) => d.key === key);
+    if (draft?.status !== 'failed') return;
+    logEvent('community_image_retry');
+    upload(draft);
+  };
 
   return { drafts, add, remove, retry, reset };
 }

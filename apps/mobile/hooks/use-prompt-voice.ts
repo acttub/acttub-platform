@@ -2,6 +2,7 @@ import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-spe
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { useLatestRef } from '@/hooks/use-latest-ref';
 import { logEvent } from '@/lib/analytics';
 import { spokenCoverage, stableAdvanceDelay } from '@/lib/reading/line-coverage';
 import { EMPTY_TRANSCRIPT, addResult, transcriptText, type SttTranscript } from '@/lib/reading/stt-transcript';
@@ -68,6 +69,12 @@ type Options = {
   onFail: () => void;
 };
 
+type Timer = ReturnType<typeof setTimeout> | null;
+function clearTimer(timer: { current: Timer }) {
+  if (timer.current) clearTimeout(timer.current);
+  timer.current = null;
+}
+
 /** 지금 대사를 얼마나 말했는지(0~1)를 돌려준다 — 화면의 작은 밑줄. */
 export function usePromptVoice({ active, target, locale, onAdvance, onFail }: Options): number {
   const [progress, setProgress] = useState(0);
@@ -78,29 +85,22 @@ export function usePromptVoice({ active, target, locale, onAdvance, onFail }: Op
   const carry = useRef('');
   const heard = useRef(false);
   const restarts = useRef(0);
-  const silentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stableTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ target, locale, onAdvance, onFail });
-  latest.current = { target, locale, onAdvance, onFail };
-
-  const clearTimers = useCallback(() => {
-    if (silentTimer.current) clearTimeout(silentTimer.current);
-    if (stableTimer.current) clearTimeout(stableTimer.current);
-    silentTimer.current = null;
-    stableTimer.current = null;
-  }, []);
+  const silentTimer = useRef<Timer>(null);
+  const stableTimer = useRef<Timer>(null);
+  const latestRef = useLatestRef({ target, locale, onAdvance, onFail });
 
   const said = () => carry.current + transcriptText(pieces.current).slice(base.current);
 
   const stop = useCallback(() => {
     const was = listening.current;
     listening.current = false;
-    clearTimers();
+    clearTimer(silentTimer);
+    clearTimer(stableTimer);
     if (!was) return;
     try {
       ExpoSpeechRecognitionModule.abort();
     } catch {}
-  }, [clearTimers]);
+  }, []);
 
   const fail = useCallback(
     (code: string) => {
@@ -108,20 +108,20 @@ export function usePromptVoice({ active, target, locale, onAdvance, onFail }: Op
       stop();
       setProgress(0);
       logEvent('scene_prompt_voice_off', { code: code.slice(0, 40), platform: Platform.OS });
-      latest.current.onFail();
+      latestRef.current.onFail();
     },
-    [stop],
+    [latestRef, stop],
   );
 
   const startRecognizer = useCallback(() => {
     ExpoSpeechRecognitionModule.start({
-      lang: latest.current.locale,
+      lang: latestRef.current.locale,
       interimResults: true,
       continuous: true,
       requiresOnDeviceRecognition: false,
       iosCategory: PROMPT_VOICE_IOS_CATEGORY,
     });
-  }, []);
+  }, [latestRef]);
 
   useEffect(() => {
     if (!active) return;
@@ -151,8 +151,7 @@ export function usePromptVoice({ active, target, locale, onAdvance, onFail }: Op
   useEffect(() => {
     base.current = transcriptText(pieces.current).length;
     carry.current = '';
-    if (stableTimer.current) clearTimeout(stableTimer.current);
-    stableTimer.current = null;
+    clearTimer(stableTimer);
     setProgress(0);
   }, [target]);
 
@@ -164,18 +163,16 @@ export function usePromptVoice({ active, target, locale, onAdvance, onFail }: Op
     if (!now.trim() || now === before) return;
     heard.current = true;
     restarts.current = 0;
-    if (silentTimer.current) clearTimeout(silentTimer.current);
-    silentTimer.current = null;
-    const line = latest.current.target ?? '';
+    clearTimer(silentTimer);
+    const line = latestRef.current.target ?? '';
     setProgress(spokenCoverage(line, now));
     // 새 글이 올 때마다 처음부터 잰다. 기준에 못 미치면 걸지 않는다 — 대사 중간의 사이에 넘어가지 않는다.
-    if (stableTimer.current) clearTimeout(stableTimer.current);
-    stableTimer.current = null;
+    clearTimer(stableTimer);
     const ms = stableAdvanceDelay(line, now);
     if (ms === null) return;
     stableTimer.current = setTimeout(() => {
       stableTimer.current = null;
-      if (listening.current) latest.current.onAdvance();
+      if (listening.current) latestRef.current.onAdvance();
     }, ms);
   });
 

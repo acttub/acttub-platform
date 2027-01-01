@@ -69,6 +69,13 @@ class DotenvEnvironmentPostProcessorTest {
     }
 
     @Test
+    void dropsKeysWithoutAValue() {
+        Map<String, Object> values = DotenvEnvironmentPostProcessor.parse(List.of("A=", "B=   ", "C=\"\"", "D=' '", "E=0"));
+
+        assertThat(values).containsExactly(entry("E", "0"));
+    }
+
+    @Test
     void acceptsExportPrefix() {
         Map<String, Object> values = DotenvEnvironmentPostProcessor.parse(List.of("export OPENAI_API_KEY=sk-test"));
 

@@ -7,7 +7,7 @@ import { registerHooks } from "node:module";
 import { afterEach, before, beforeEach, test } from "node:test";
 
 import "./ts-module-loader.mjs";
-import { react, window } from "./mount-probe.mjs";
+import { react, window } from "./dom-setup.mjs";
 import { sdk } from "./fixtures/posthog-js.mjs";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "";
@@ -47,7 +47,7 @@ before(async () => {
 });
 
 const AGE_KEY = "acttub.guest.age_confirmed";
-const GUEST_NOTICE = "앱으로 옮기기 전에는 이 브라우저에서만 볼 수 있어요";
+const GUEST_NOTICE = "이 브라우저에서만 볼 수 있어요";
 
 const DOCUMENTS = {
   terms: { title: "서비스 이용약관", body: "# 이용약관\n\n제1조 이 약관은 서비스 이용 조건을 정해요." },
@@ -141,7 +141,9 @@ function agreeButton() {
 
 const originalFetch = globalThis.fetch;
 
-beforeEach(() => {
+beforeEach((t) => {
+  // jsdom에는 배치 계산이 없어 focus-trap이 모든 단추를 숨긴 것으로 본다.
+  t.mock.method(window.HTMLElement.prototype, "getClientRects", () => [new window.DOMRect(0, 0, 10, 10)]);
   window.localStorage.clear();
   clearTokens();
   setTokens(
@@ -183,6 +185,8 @@ test("account.guest: 첫 시트는 필수 문서와 만 14세 확인 줄을 보�
   assert.ok(screen.getByText(GUEST_NOTICE));
   assert.equal(window.document.activeElement, screen.getByRole("button", { name: "동의 창 닫기" }));
   assert.equal(window.document.body.style.overflow, "hidden");
+  await act(() => fireEvent.keyDown(window.document.activeElement, { key: "Tab", shiftKey: true }));
+  assert.ok(window.document.activeElement === screen.getByRole("checkbox"));
 
   assert.equal(agreeButton().disabled, true);
   await act(() => fireEvent.click(screen.getByRole("checkbox", { name: "만 14세 이상이에요" })));
@@ -220,6 +224,7 @@ test("account.guest: \"보기\"를 누르면 전문이 시트 위에 뜨고, 닫
 
   await act(() => fireEvent.click(screen.getAllByRole("button", { name: "보기" })[0]));
   const viewer = screen.getByRole("region", { name: "서비스 이용약관" });
+  assert.ok(viewer.contains(window.document.activeElement));
   assert.ok(within(viewer).getByRole("heading", { name: "이용약관" }));
   assert.ok(within(viewer).getByText("제1조 이 약관은 서비스 이용 조건을 정해요."));
 
@@ -229,9 +234,9 @@ test("account.guest: \"보기\"를 누르면 전문이 시트 위에 뜨고, 닫
 
   await act(() => fireEvent.click(screen.getAllByRole("button", { name: "보기" })[2]));
   assert.ok(screen.getByRole("region", { name: "AI 분석 동의" }));
-  await act(() => fireEvent.keyDown(window, { key: "Enter" }));
+  await act(() => fireEvent.keyDown(window.document.activeElement, { key: "Enter" }));
   assert.ok(screen.getByRole("region", { name: "AI 분석 동의" }));
-  await act(() => fireEvent.keyDown(window, { key: "Escape" }));
+  await act(() => fireEvent.keyDown(window.document.activeElement, { key: "Escape" }));
   assert.equal(screen.queryByRole("region", { name: "AI 분석 동의" }), null);
   assert.ok(screen.getByRole("dialog", { name: sheetName }));
 });
@@ -241,7 +246,7 @@ test("account.guest: 전문이 없을 때 Esc 를 누르면 결정 없이 시트
   const blocked = await callProtectedFeature();
   server.calls.length = 0;
 
-  await act(() => fireEvent.keyDown(window, { key: "Escape" }));
+  await act(() => fireEvent.keyDown(window.document.activeElement, { key: "Escape" }));
 
   assert.equal(screen.queryByRole("dialog"), null);
   assert.deepEqual(server.consents, []);
@@ -266,7 +271,7 @@ test("account.guest: 저장하는 동안에는 버튼 문구가 바뀌고 닫기
   assert.equal(agreeButton().textContent, "동의 내용을 저장하고 있어요");
   assert.equal(agreeButton().disabled, true);
   assert.equal(screen.getByRole("button", { name: "동의 창 닫기" }).disabled, true);
-  await act(() => fireEvent.keyDown(window, { key: "Escape" }));
+  await act(() => fireEvent.keyDown(window.document.activeElement, { key: "Escape" }));
   assert.ok(screen.getByRole("dialog", { name: sheetName }));
 
   server.pending.delete("ai_analysis");

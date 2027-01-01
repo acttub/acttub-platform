@@ -3,6 +3,7 @@ package com.acttub.actingapi.integration.media;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.mockStatic;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,7 +29,7 @@ class FaceMosaicFfmpegTest {
 
         assertThat(out).exists().hasParent(source.toAbsolutePath().getParent());
         assertThat(Files.size(out)).isPositive();
-        assertThat(streams(out)).contains("video", "audio");
+        assertThat(streams(out, "stream=codec_type")).contains("video", "audio");
         // testsrc 는 x=160 에 파랑→노랑 경계가 세로로 선다. 얼굴 타원(가운데 y≈230) 안에서는 그 경계가 흐려지고,
         // 타원 아래(y=320, 목 자리)에서는 그대로 날카롭다.
         byte[] original = firstFrame(source, 320, 480);
@@ -37,6 +38,43 @@ class FaceMosaicFfmpegTest {
         assertThat(maxStep(frame, 230)).isLessThan(64);
         assertThat(maxStep(frame, 320)).isGreaterThan(100);
         Files.delete(out);
+    }
+
+    @Test void aNativeFailureDuringDrawingDiscardsThePartialCopy() throws Exception {
+        Path source = video("take");
+        var renderer = new FaceMosaicRenderer(() -> (bgr, width, height) -> List.of(new FaceDetector.Box(10, 10, 40, 40)));
+        try (var runtime = mockStatic(OpenCvRuntime.class)) {
+            runtime.when(OpenCvRuntime::load).thenCallRealMethod().thenThrow(new UnsatisfiedLinkError("unavailable"));
+            assertThatThrownBy(() -> renderer.render(source))
+                    .isInstanceOf(IllegalStateException.class).hasCauseInstanceOf(UnsatisfiedLinkError.class);
+        }
+        try (var files = Files.list(temporary)) {
+            assertThat(files).containsExactly(source);
+        }
+    }
+
+    @Test void aVideoWhoseSoundTrackIsEmptyKeepsItsLength() throws Exception {
+        Path source = EmptySoundTrack.of(video("take"), temporary.resolve("empty.mp4"));
+        var renderer = new FaceMosaicRenderer(() -> (bgr, width, height) -> List.of(new FaceDetector.Box(10, 10, 40, 40)));
+
+        Path out = renderer.render(source);
+
+        assertThat(new VideoProbe().durationMs(out.toString())).isBetween(950, 1_100);
+    }
+
+    @Test void aSidewaysVideoKeepsTheShapeItIsShownIn() throws Exception {
+        Path source = video("sideways");
+        Path turned = temporary.resolve("turned.mp4");
+        assumeTrue(new ProcessBuilder("ffmpeg", "-y", "-display_rotation", "90", "-i", source.toString(), "-c", "copy", turned.toString())
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start().waitFor() == 0, "이 ffmpeg 는 회전을 적지 못해 건너뛴다");
+        var renderer = new FaceMosaicRenderer(() -> (bgr, width, height) -> {
+            assertThat(width).as("눕힌 320×480 은 480×320 으로 보인다").isEqualTo(480);
+            assertThat(height).isEqualTo(320);
+            return List.of(new FaceDetector.Box(10, 10, 40, 40));
+        });
+
+        assertThat(streams(renderer.render(turned), "stream=width,height")).startsWith("480\n320\n");
     }
 
     @Test void aVideoWithoutAFaceIsRefused() throws Exception {
@@ -57,8 +95,8 @@ class FaceMosaicFfmpegTest {
         return mp4;
     }
 
-    private static String streams(Path file) throws Exception {
-        Process probe = new ProcessBuilder("ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
+    private static String streams(Path file, String entries) throws Exception {
+        Process probe = new ProcessBuilder("ffprobe", "-v", "error", "-show_entries", entries,
                 "-of", "default=noprint_wrappers=1:nokey=1", file.toString()).redirectErrorStream(true).start();
         String out = new String(probe.getInputStream().readAllBytes());
         probe.waitFor(30, TimeUnit.SECONDS);

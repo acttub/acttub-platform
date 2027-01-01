@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.FakeObjectStorage;
 import com.acttub.actingapi.support.MutableClock;
@@ -237,6 +237,34 @@ class AccountProfileIT {
     }
 
     @Test
+    void accountProfile_confirmingTheUnderFourteenNoticeErasesTheSignupInProgressEvenWithAConsentPending()
+            throws Exception {
+        // 동의 문서의 새 버전이 나와 있어도 파기는 막지 않는다.
+        jdbc.update("""
+                INSERT INTO consent_documents(id,type,version,title,body,required)
+                VALUES (?,'terms','v1','약관','본문',true)
+                """, UUID.randomUUID());
+
+        assertThat(closeUnderage("2012-10-03").getStatus()).isEqualTo(204);
+
+        for (String table : List.of("users", "user_identities", "user_profiles")) {
+            assertThat(count(table)).as("%s 에 그 계정의 행이 없다", table).isZero();
+        }
+        assertThat(closeUnderage("2012-10-03").getStatus()).as("이미 파기한 계정").isEqualTo(401);
+    }
+
+    @Test
+    void accountProfile_underFourteenClosureKeepsAccountsThatAreNotUnderageSignups() throws Exception {
+        assertError(closeUnderage("2012-10-02"), 422, "not_under_14");
+        assertValidationArray(closeUnderage("2012/10/03"), "birth_date");
+        assertThat(count("users")).isEqualTo(1);
+
+        assertThat(save(profile()).getStatus()).isEqualTo(200);
+        assertError(closeUnderage("2012-10-03"), 422, "under_14");
+        assertThat(me().path("profile").path("birth_date").stringValue(null)).isEqualTo("2001-03-14");
+    }
+
+    @Test
     void accountProfile_memberFromBefore1_0_0WithPracticesWhoIsUnderFourteenIsErasedAfterSchedulingTheVideoDelete()
             throws Exception {
         jdbc.update("INSERT INTO user_profiles(user_id,name) VALUES (?,'옛 닉네임')", userId);
@@ -339,7 +367,7 @@ class AccountProfileIT {
         JsonNode created = mapper.readTree(intent.getContentAsString());
         assertThat(created.propertyNames().iterator()).toIterable().containsExactlyInAnyOrder("upload_url", "expires_at");
         String firstKey = storage.presigned.getLast();
-        assertThat(firstKey).startsWith("users/" + userId + "/profile/").endsWith(".jpg");
+        assertThat(firstKey).startsWith("profile/").endsWith(".jpg").doesNotContain(userId.toString());
         assertThat(created.path("upload_url").stringValue(null)).isEqualTo("https://storage.test/put/" + firstKey);
 
         // 아직 올리지 않았다.
@@ -363,6 +391,23 @@ class AccountProfileIT {
         assertThat(me().path("profile").path("photo_url").isNull()).isTrue();
         assertThat(mvc.perform(delete("/v2/me/photo").header("Authorization", bearer()))
                 .andReturn().getResponse().getStatus()).as("사진이 없어도 204 다").isEqualTo(204);
+    }
+
+    @Test
+    void accountProfile_aFinishedPhotoHasNoLocationAndANonPhotoIsRefused() throws Exception {
+        assertThat(save(profile()).getStatus()).isEqualTo(200);
+        byte[] photo = storage.putPhoto("sample.webp", "webp");
+        assertThat(photoUpload("image/webp", photo.length).getStatus()).isEqualTo(201);
+        String key = storage.presigned.getLast();
+        storage.putPhoto(key, "webp");
+        assertThat(completePhoto().getStatus()).isEqualTo(200);
+        assertThat(new String(storage.heads.get(key), java.nio.charset.StandardCharsets.ISO_8859_1)).doesNotContain("FakeMake");
+
+        assertThat(photoUpload("image/png", 4).getStatus()).isEqualTo(201);
+        storage.put(storage.presigned.getLast(), 4);
+        storage.heads.put(storage.presigned.getLast(), new byte[] {1, 2, 3, 4});
+        assertError(completePhoto(), 415, "unsupported_media_type");
+        assertThat(me().path("profile").path("photo_url").stringValue(null)).as("쓰던 사진은 그대로다").endsWith(key);
     }
 
     @Test
@@ -451,6 +496,14 @@ class AccountProfileIT {
                         .header("Authorization", bearer())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(body)))
+                .andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse closeUnderage(String birthDate) throws Exception {
+        return mvc.perform(post("/v2/me/under-14")
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("birth_date", birthDate))))
                 .andReturn().getResponse();
     }
 

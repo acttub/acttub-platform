@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -11,10 +12,9 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.app.ScriptCocreateModel;
+import com.acttub.actingapi.account.auth.JwtService;
+import com.acttub.actingapi.platform.json.LenientJson;
 import com.acttub.actingapi.support.AccountFixtures;
-import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -34,7 +34,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import com.acttub.actingapi.platform.json.LenientJson;
+import com.acttub.actingapi.support.MutableClock;
 
 /**
  * 찍을 대사 같이 만들기(SOMA-721) — 만들기·다시 보내기·고치기·되돌리기·확정을 HTTP 와 실제 Postgres 로 본다. 확정한 대본이
@@ -75,9 +75,9 @@ class ScriptCocreateIT {
     }
 
     @Autowired
-    com.acttub.actingapi.reading.reading.app.ScriptCocreateRepository cocreations;
+    ScriptCocreations cocreations;
     @Autowired
-    com.acttub.actingapi.reading.reading.app.ScriptCocreateService cocreateService;
+    ScriptCocreateService cocreateService;
     @Autowired
     MockMvc mvc;
     @Autowired
@@ -117,7 +117,7 @@ class ScriptCocreateIT {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> cocreateService.save(member, false, id))
                 .hasMessage("sample_script_busy");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM scripts WHERE user_id=?", Integer.class, member)).isZero();
-        cocreations.release(id);
+        cocreations.release(id, now);
 
         // create + link must both roll back, preserving a clean idempotent retry.
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> cocreations.withSaveLock(member, id, row -> {
@@ -153,7 +153,7 @@ class ScriptCocreateIT {
         assertThat(saved.created()).isFalse();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM scripts WHERE user_id=?", Integer.class, member)).isEqualTo(1);
         var before = cocreations.find(member, id);
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cocreations.appendVersion(id, before.versions(), 2, now))
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> cocreations.appendVersion(id, now, before.versions(), 2, now))
                 .hasMessage("sample_script_version_conflict");
         assertThat(cocreations.find(member, id).versions()).isEqualTo(before.versions());
         assertThat(cocreations.find(member, id).currentVersion()).isEqualTo(1);
@@ -228,6 +228,67 @@ class ScriptCocreateIT {
         perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/v2/reading/scripts/{id}", scriptId),
                 bearer, 204);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM script_cocreations WHERE script_id IS NULL", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("만들던 대본은 본인만 본다. 5분 된 미완료·실패·확정을 건너뛰고 24시간이면 목록에서 빠진다")
+    void pendingSelectsNewestRecoverableScriptWithoutWriting() throws Exception {
+        String path = "/v2/sample-scripts/pending";
+        var empty = perform(get(path), bearer, 204);
+        assertThat(empty.getContentAsByteArray()).isEmpty();
+        assertThat(empty.getHeader("Cache-Control")).contains("no-store");
+
+        Instant start = clock.instant();
+        String first = makeScript();
+        assertThat(perform(get(path), bearer(member()), 204).getContentAsByteArray()).isEmpty();
+        clock.advance(Duration.ofSeconds(1));
+        String second = makeScript();
+        assertThat(json(get(path), bearer, 200).path("sample_script").path("id").stringValue(null)).isEqualTo(second);
+        json(post("/v2/sample-scripts/{id}/save", second), bearer, 201);
+        clock.advance(Duration.ofSeconds(1));
+        UUID making = UUID.randomUUID();
+        assertThat(cocreations.start(making, member, UUID.randomUUID(), clock.instant(), start, 20, 20))
+                .isEqualTo(ScriptCocreations.Started.YES);
+        clock.advance(Duration.ofSeconds(299));
+        cocreations.addFailed(member, clock.instant());
+        var before = jdbc.queryForList("SELECT * FROM script_cocreations ORDER BY id");
+
+        JsonNode pending = json(get(path), bearer, 200);
+        assertThat(pending.path("status").stringValue(null)).isEqualTo("making");
+        assertThat(pending.path("sample_script").isNull()).isTrue();
+        assertThat(pending.path("created_at").stringValue(null)).isEqualTo("2026-10-22T08:00:02.000000Z");
+        assertThat(perform(get(path), bearer(member()), 204).getContentAsByteArray()).isEmpty();
+
+        clock.advance(Duration.ofSeconds(1));
+        JsonNode ready = json(get(path), bearer, 200);
+        JsonNode current = json(get("/v2/sample-scripts/{id}", first), bearer, 200);
+        assertThat(ready.path("status").stringValue(null)).isEqualTo("ready");
+        assertThat(ready.path("created_at")).isEqualTo(current.path("created_at"));
+        assertThat(ready.path("sample_script")).isEqualTo(current);
+        clock.set(start.plus(Duration.ofHours(24)).minusSeconds(1));
+        assertThat(json(get(path), bearer, 200).path("sample_script").path("id").stringValue(null)).isEqualTo(first);
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(perform(get(path), bearer, 204).getContentAsByteArray()).isEmpty();
+        assertThat(jdbc.queryForList("SELECT * FROM script_cocreations ORDER BY id")).isEqualTo(before);
+        assertThat(FakeModel.PROMPTS).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("손님은 대본 단건·만들던 대본·남은 횟수 조회에서 같은 회원 전용 응답을 받는다")
+    void pendingRequiresMembershipLikeGet() throws Exception {
+        var response = mvc.perform(post("/v2/auth/guest")).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(201);
+        String guest = "Bearer " + mapper.readTree(response.getContentAsString()).path("access_token").stringValue(null);
+        JsonNode denied = json(get("/v2/sample-scripts/pending"), guest, 403);
+        assertThat(denied.path("detail").stringValue(null)).isEqualTo("member_only");
+        assertThat(denied).isEqualTo(json(get("/v2/sample-scripts/{id}", UUID.randomUUID()), guest, 403));
+        assertThat(denied).isEqualTo(json(get("/v2/sample-scripts/limits"), guest, 403));
+    }
+
+    private String makeScript() throws Exception {
+        return json(post("/v2/sample-scripts").content("""
+                {"request_id":"%s","character_count":1,"length_minutes":1}
+                """.formatted(UUID.randomUUID())), bearer, 201).path("id").stringValue(null);
     }
 
     private UUID member() {

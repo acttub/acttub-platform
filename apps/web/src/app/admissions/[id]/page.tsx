@@ -1,10 +1,13 @@
-import { UniversityDetailPage } from "@/features/admissions/university-detail";
+import { notFound } from "next/navigation";
+
+import { latestAdmissionYear } from "@acttub/shared/admissions";
+
 import {
   loadAdmissionsStatic,
   loadUniversityAdmissionsStatic,
+  universityIds,
 } from "@/features/admissions/admissions-static";
-import { latestAdmissionYear } from "@/features/admissions/by-year";
-import { universityIds } from "@/features/admissions/university-ids";
+import { UniversityDetailPage } from "@/features/admissions/university-detail";
 import {
   buildAdmissionsBreadcrumbJsonLd,
   buildAdmissionsWebPageJsonLd,
@@ -12,44 +15,34 @@ import {
 } from "@/lib/seo/json-ld";
 import { JsonLd } from "@/lib/seo/json-ld-scripts";
 import { buildUniversityAdmissionsMetadata } from "@/lib/seo/site-metadata";
-import { notFound } from "next/navigation";
 
-// 공개 입시 정보는 sitemap과 색인 허용 목록에 함께 둔다.
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const payload = loadUniversityAdmissionsStatic(id);
-  if (!payload) notFound();
-  return buildUniversityAdmissionsMetadata(payload);
+type Props = { params: Promise<{ id: string }> };
+
+async function load({ params }: Props) {
+  return loadUniversityAdmissionsStatic((await params).id) ?? notFound();
 }
 
-// 정적 export라 빌드 시점에 경로를 전부 만들어 둔다. 목록에서 링크하는 id가
-// 여기 없으면 그 대학만 404가 된다.
+// 공개 입시 정보는 sitemap과 색인 허용 목록에 함께 둔다.
+export async function generateMetadata(props: Props) {
+  return buildUniversityAdmissionsMetadata(await load(props));
+}
+
+// 대학 목록은 빌드 때 정해진다. 경로를 전부 만들어 두고, 여기 없는 id 는 그리지 않고 404 로 답한다.
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return universityIds().map((id) => ({ id }));
 }
 
-export default async function Page({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const initial = loadUniversityAdmissionsStatic(id);
-  if (!initial) notFound();
-
-  const university = initial.universities[0];
-  const pageMetadata = buildUniversityAdmissionsMetadata(initial);
-  const description = String(pageMetadata.description);
+export default async function Page(props: Props) {
+  const payload = await load(props);
+  const [university] = payload.universities;
   const jsonLdValues = [
     buildAdmissionsWebPageJsonLd({
-      id,
+      id: university.id,
       name: `${university.name} 연기 입시 정보`,
-      description,
-      updatedAt: initial.updated_at,
+      description: String(buildUniversityAdmissionsMetadata(payload).description),
+      updatedAt: payload.updated_at,
     }),
     buildAdmissionsBreadcrumbJsonLd(university),
     buildOrganizationJsonLd(),
@@ -59,8 +52,7 @@ export default async function Page({
     <>
       <JsonLd values={jsonLdValues} />
       <UniversityDetailPage
-        universityId={id}
-        initial={initial}
+        payload={payload}
         latestYear={latestAdmissionYear(loadAdmissionsStatic().notices)}
       />
     </>

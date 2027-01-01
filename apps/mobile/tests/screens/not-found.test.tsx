@@ -1,6 +1,5 @@
 import { screen } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
-import React from 'react';
 import { Text } from 'react-native';
 
 import NotFound from '@/app/+not-found';

@@ -6,15 +6,10 @@
  * 예시가 아니면 404 `reading_example_audio_not_found`이고, 옛 서버(경로 없음)·끊김도 모두 「예시가 아님」(null)으로 본다.
  * `lines: []`는 상대 음성이 필요 없는 예시(독백)다. url 은 임시 주소라 연습을 시작할 때마다 새로 받는다(fresh).
  *
- * 이 파일은 순수 규칙만 둔다(받기는 주입). 파일 내려받기는 example-audio-runtime 이 한다.
+ * 이 파일은 답을 읽는 규칙과 파일 이름만 둔다. 주소를 기억하고 파일을 받는 곳은 example-audio-runtime 이다.
  */
-
-/** GET /v2/reading/scripts/{script_id}/example-audio 200 답. */
-export type ExampleAudioResponse = {
-  example_id: string;
-  voices: Record<string, string>;
-  lines: { line_id: string; url: string; duration_ms: number }[];
-};
+import { safeFilePart } from './tts/speech-file.ts';
+import { isRecord, nonEmpty } from './voice-data.ts';
 
 export type ExampleAudioLine = { url: string; durationMs: number };
 
@@ -25,9 +20,6 @@ export type ExampleAudio = {
   /** 줄 id → 음성. 음성이 없는 줄은 빠져 있다. */
   lines: Map<string, ExampleAudioLine>;
 };
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 
 /** 서버 답 → 예시 음성. 모양이 틀리면 null(예시가 아닌 것과 같다). 틀린 줄·목소리 항목만 버린다. */
 export function normalizeExampleAudio(body: unknown): ExampleAudio | null {
@@ -54,63 +46,6 @@ export function exampleVoicesMatch(audio: ExampleAudio | null, partnerPresets: R
   return Object.entries(partnerPresets).every(([name, preset]) => audio.voices[name] === preset);
 }
 
-type Fetcher = (scriptId: string) => Promise<unknown> | unknown;
-type Entry = { at: number; value: ExampleAudio | null };
-
-/** 임시 주소가 살아 있을 동안만 기억한다(음성 모델 주소처럼 길지 않다고 본다). */
-const DEFAULT_MAX_AGE_MS = 10 * 60 * 1000;
-
-export type ExampleAudioLoader = {
-  /** 이 대본의 예시 음성. 예시가 아니거나 못 받으면 null. fresh 면 기억을 버리고 새로 받는다(연습 시작). */
-  load: (scriptId: string, options?: { fresh?: boolean }) => Promise<ExampleAudio | null>;
-  /** 기억한 값(아직 모르면 undefined). */
-  cached: (scriptId: string) => ExampleAudio | null | undefined;
-  clear: () => void;
-};
-
-export function createExampleAudioLoader(fetcher: Fetcher, options: { maxAgeMs?: number; now?: () => number } = {}): ExampleAudioLoader {
-  const maxAge = options.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
-  const now = options.now ?? Date.now;
-  const memo = new Map<string, Entry>();
-  const inFlight = new Map<string, Promise<ExampleAudio | null>>();
-
-  const fresh = (entry: Entry | undefined) => (entry && now() - entry.at <= maxAge ? entry : undefined);
-
-  return {
-    load(scriptId, opts = {}) {
-      if (!opts.fresh) {
-        const hit = fresh(memo.get(scriptId));
-        if (hit) return Promise.resolve(hit.value);
-        const making = inFlight.get(scriptId);
-        if (making) return making;
-      }
-      const work = Promise.resolve()
-        .then(() => fetcher(scriptId))
-        .then(normalizeExampleAudio, () => null)
-        .then((value) => {
-          memo.set(scriptId, { at: now(), value });
-          return value;
-        })
-        .finally(() => {
-          if (inFlight.get(scriptId) === work) inFlight.delete(scriptId);
-        });
-      inFlight.set(scriptId, work);
-      return work;
-    },
-    cached(scriptId) {
-      return fresh(memo.get(scriptId))?.value;
-    },
-    clear() {
-      memo.clear();
-      inFlight.clear();
-    },
-  };
-}
-
-function safe(value: string): string {
-  return value.replace(/[^A-Za-z0-9_-]/g, '');
-}
-
 /** 짧은 해시(djb2) — 서버가 음성을 새로 만들면(경로가 바뀌면) 다른 파일이 되게. */
 function shortHash(value: string): string {
   let h = 5381;
@@ -127,5 +62,5 @@ export function exampleAudioFileName(exampleId: string, lineId: string, url: str
     path = new URL(url).pathname;
   } catch {}
   const ext = (AUDIO_EXT.exec(path)?.[1] ?? 'mp3').toLowerCase();
-  return `reading-example-${safe(exampleId)}-${safe(lineId)}-${shortHash(path)}.${ext}`;
+  return `reading-example-${safeFilePart(exampleId)}-${safeFilePart(lineId)}-${shortHash(path)}.${ext}`;
 }

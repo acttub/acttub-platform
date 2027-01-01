@@ -26,7 +26,7 @@ jest.mock('expo-router', () => {
 jest.mock('expo-image', () => ({ Image: () => null }));
 jest.mock('@/lib/analytics', () => ({ logEvent: jest.fn() }));
 jest.mock('@/lib/api', () => ({
-  api: { getScriptImport: jest.fn(), listPracticeGroups: jest.fn(), getPracticeNote: jest.fn(), getPracticeJournal: jest.fn() },
+  api: { listPracticeGroups: jest.fn(), getPracticeNote: jest.fn(), getPracticeJournal: jest.fn() },
 }));
 jest.mock('@/lib/reading/store', () => ({
   listScripts: jest.fn(),

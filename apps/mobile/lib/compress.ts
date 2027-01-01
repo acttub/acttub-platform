@@ -95,6 +95,8 @@ export async function compressVideo(uri: string): Promise<CompressResult> {
           uri,
           {
             ...options,
+            // 촬영 위치·기기·찍은 날을 결과에 옮기지 않는다. 영상과 크기·시간은 같다.
+            preserveMetadata: false,
             getCancellationId: (id: string) => {
               cancellationId = id;
             },

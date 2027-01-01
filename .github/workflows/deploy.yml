@@ -1,5 +1,5 @@
 # dev·main 은 GHCR → Tailscale SSH → 홈서버 compose 로 배포한다.
-# AWS S3 는 영상과 DB 백업 저장소로만 사용한다.
+# 영상과 DB 백업은 Cloudflare R2 에 둔다.
 # 이 워크플로는 DNS 변경이나 DB 복원을 하지 않는다.
 name: Deploy
 
@@ -55,7 +55,7 @@ jobs:
       api_image: ${{ steps.env.outputs.api_image }}
       pron_image: ${{ steps.env.outputs.pron_image }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # guard.sh 를 CI 에서 직접 실행해 운영 ref 오선택을 검증한다.
       - name: 배포 환경·ref 점검
@@ -84,7 +84,7 @@ jobs:
       contents: read
       packages: write # GHCR push. 로그인은 GITHUB_TOKEN 입니다.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/ghcr-image-exists
         id: exists
@@ -128,7 +128,7 @@ jobs:
     outputs:
       image: ${{ steps.image.outputs.image }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: 운영 공개 검증 URL 준비 확인
         if: ${{ needs.guard.outputs.environment == 'prod' }}
@@ -165,6 +165,8 @@ jobs:
           # 키가 비면 계측이 꺼진 번들이 나갑니다. dev와 운영에 서로 다른 프로젝트 키를 넣어
           # 통계를 나눕니다. 개인정보처리방침에 PostHog 위탁이 발행되기 전에는 비워 둡니다(위 게이트).
           NEXT_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_KEY_WEB }}
+          # 네이버 웹 로그인의 Client ID(공개값). 비면 웹에 네이버 버튼이 나오지 않는다. 서버 NAVER_OAUTH_CLIENT_ID 와 같은 값이다.
+          NEXT_PUBLIC_NAVER_CLIENT_ID: ${{ vars.NAVER_CLIENT_ID_WEB }}
           # 웹 Pro 결제 화면(SOMA-818). dev·운영 모두 켠다. 실제 결제는 서버 BILLING_WEB_ENABLED 가 따로 연다 —
           # 서버가 닫혀 있으면 구독 버튼은 "준비 중" 안내만 내고 결제 창을 열지 않는다.
           NEXT_PUBLIC_BILLING_WEB_ENABLED: 'true'
@@ -180,6 +182,7 @@ jobs:
             NEXT_PUBLIC_SENTRY_DSN="$NEXT_PUBLIC_SENTRY_DSN"
             NEXT_PUBLIC_SENTRY_ENV="$NEXT_PUBLIC_SENTRY_ENV"
             NEXT_PUBLIC_POSTHOG_KEY="$NEXT_PUBLIC_POSTHOG_KEY"
+            NEXT_PUBLIC_NAVER_CLIENT_ID="$NEXT_PUBLIC_NAVER_CLIENT_ID"
             NEXT_PUBLIC_BILLING_WEB_ENABLED="$NEXT_PUBLIC_BILLING_WEB_ENABLED"
             NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED="$NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED"
           )
@@ -222,7 +225,7 @@ jobs:
     outputs:
       image: ${{ steps.image.outputs.image }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # 값의 모양은 docs/deploy/DEPLOY-HOME.md §3 이 정한다. 비면 Dockerfile 도 멈추지만 여기서 이유를 남긴다.
       - name: 이미지 이름 — 들어가는 파일과 굽는 값의 지문
@@ -270,7 +273,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/ghcr-image-exists
         id: exists
@@ -294,13 +297,13 @@ jobs:
     name: 이미지 · pron (GHCR)
     needs: guard
     runs-on: ubuntu-latest
-    # 처음 굽거나 apps/pron 이 바뀌었을 때만 돈다. pip·모델 받기·push 로 10분 안팎이다.
+    # 처음 굽거나 apps/pron 이 바뀌었을 때만 돈다. 의존성이나 모델이 바뀌면 받기와 push 로 10분 안팎이다.
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/ghcr-image-exists
         id: exists
@@ -314,15 +317,19 @@ jobs:
           IMAGE: ${{ needs.guard.outputs.pron_image }}
         run: |
           set -euo pipefail
-          docker build -t "$IMAGE" apps/pron
+          # 앞서 구운 이미지의 층을 다시 쓴다(:cache 는 마지막에 구운 이미지의 다른 이름이다). 코드만 바뀌면 의존성·모델 층의 다이제스트가
+          # 그대로라 서버도 바뀐 층만 받는다. 아직 :cache 가 없으면 docker 가 경고만 남기고 처음부터 굽는다.
+          cache="${IMAGE%:*}:cache"
+          docker build --cache-from "type=registry,ref=$cache" --cache-to type=inline -t "$IMAGE" -t "$cache" apps/pron
           docker push "$IMAGE"
+          docker push "$cache"
 
   # 러너가 Tailscale 임시 노드(tag:ci)가 되어 홈서버의 deploy 계정에 Tailscale SSH 로 들어갑니다.
   # 열쇠는 OAuth 클라이언트 하나뿐입니다 — 서버 IP 도 SSH 개인키도 secrets 에 없고, 접근 범위는
   # Tailscale ACL 이 정합니다(tag:ci → tag:homeserver, users [deploy]). 노드는 ephemeral 이라 잡이 끝나면
   # (action 의 post 단계가 logout) 태일넷에서 사라집니다.
   #
-  # 서버의 프로젝트 디렉토리(/svc/acttub/<env>)에는 사람이 채운 .env 가 있고, compose.yml·proxy/nginx.conf·deploy.sh 는
+  # 서버의 프로젝트 디렉토리(/svc/acttub/<env>)에는 사람이 채운 .env 가 있고, compose.yml·proxy/nginx.conf·스크립트는
   # 이 잡이 매번 보냅니다(레포가 정본). .env 는 건드리지 않습니다.
   #
   # 서버가 꺼져 있거나 닿지 않으면 SSH 가 실패해 이 잡이 빨강이고 notify 가 Slack 으로 보냅니다.
@@ -339,7 +346,7 @@ jobs:
       SERVER: insung-server
       REMOTE_DIR: /svc/acttub/${{ needs.guard.outputs.environment }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # 서버는 로그인 없이 pull 합니다(deploy.sh). 이 잡은 GHCR 에 로그인하지 않으므로 여기서 같은 방식으로
       # 먼저 봅니다 — private 이면 서버의 pull 전에 이유와 함께 멈춥니다. 새 패키지(backup·pron·ops 포함)는
@@ -361,7 +368,7 @@ jobs:
           done
 
       - name: Tailscale 임시 노드
-        uses: tailscale/github-action@v4
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
@@ -386,14 +393,15 @@ jobs:
           # shellcheck disable=SC2029
           ssh "$SERVER" "hostname && docker compose version && test -f '$REMOTE_DIR/.env'"
 
-      # tar 파이프로 배포·복원 도구를 보낸다. .env·release.env 와 DB 는 건드리지 않는다.
+      # tar 파이프로 배포·복원 도구를 incoming/ 에 보낸다. 제자리에 놓는 것은 deploy.sh 가 하고, 실패하면 옛 파일로 되돌린다.
+      # 파일을 더하면 deploy.sh 의 FILES 에도 더한다(deploy-test.sh 가 견준다). .env·release.env 와 DB 는 건드리지 않는다.
       - name: 배포·복원 도구 전송
         run: |
           set -euo pipefail
           # shellcheck disable=SC2029
-          tar -C deploy/home -cf - compose.yml proxy/nginx.conf deploy.sh restore-db.sh db-manifest.sql \
+          tar -C deploy/home -cf - compose.yml proxy/nginx.conf lib.sh deploy.sh restore-db.sh db-manifest.sql \
             -C "$GITHUB_WORKSPACE/apps/api/src/test/resources" schema-fingerprint.sql \
-            | ssh "$SERVER" "tar -C '$REMOTE_DIR' -xf -"
+            | ssh "$SERVER" "cd '$REMOTE_DIR' && rm -rf incoming && mkdir incoming && tar -C incoming -xf -"
 
       # release.env 쓰기 → pull → 바뀐 api·web 을 옛 것 옆에 띄워 healthy 대기(최대 180초) → proxy reload 로 넘기기 →
       # proxy 경유 /health 의 commit 대조 → 옛 판이 처리 중인 요청을 끝내면 내리기(deploy.sh 머리말). 어느 단계든 실패하면
@@ -408,26 +416,28 @@ jobs:
           # .env 의 COMPOSE_PROFILES 에 pron·ops 가 있거나 그 서비스가 떠 있는 환경만 쓴다(deploy.sh 9단계). 아니면 release.env 에만 적힌다.
           PRON_IMAGE: ${{ needs.guard.outputs.pron_image }}
           OPS_IMAGE: ${{ needs.build_ops.outputs.image }}
+          # SWITCH_<이름> 은 기능 스위치다. 빈 값이 아니면 아래 run 이 모아 넘기고, 이름은 deploy/home/compose.yml 이 치환하는 이름이다.
           # 지금 api 는 이 값을 읽지 않는다(새 연습의 경험 판은 계약 헤더가 정한다). 이 스위치를 읽던 옛 api 이미지로 되돌려도
-          # 새 연습이 옛 코치로 만들어지지 않게 계속 넘긴다(docs/deploy/DEPLOY-HOME.md §4). 지울 때는 compose.yml·deploy.sh 와 함께.
-          THREE_LAYERS_ENABLED: 'true'
+          # 새 연습이 옛 코치로 만들어지지 않게 계속 넘긴다(docs/deploy/DEPLOY-HOME.md §4). 지울 때는 compose.yml 과 함께.
+          SWITCH_ACTTUB_THREE_LAYERS_ENABLED: 'true'
           # 환경마다 다른 값(만료 2027-06-30): dev 는 시험하느라 게스트 하루 분석 한도를 끈다(#363 의 기존 예외).
-          GUEST_DAILY_LIMIT_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'false' || 'true' }}
+          SWITCH_ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'false' || 'true' }}
           # 개인화 연습 알림(SOMA-720). dev·운영 모두 켠다. 끄면 연습 알림을 보내지 않는다. 끄려면 'false'로 바꿔 배포한다.
-          PRACTICE_REMINDER_ENABLED: 'true'
+          SWITCH_ACTTUB_PRACTICE_REMINDER_ENABLED: 'true'
           # 환경마다 다른 값(만료 2027-01-31): 친구 초대(SOMA-865)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따르고, 1.2.0 출시 때 운영 값을 정한다.
-          INVITE_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
-          # 환경마다 다른 값(만료 2027-01-31): 무료 코칭 하루 한도(BILLING_FREE_LIMITS_ENABLED)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
-          FREE_LIMITS_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
-          # 환경마다 다른 값(만료 2027-01-31): 「광고 보고 1회 더」(SOMA-1067, COACHING_REWARDED_AD_ENABLED)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
-          REWARDED_AD_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          SWITCH_INVITE_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          # 환경마다 다른 값(만료 2027-01-31): 무료 코칭 하루 한도는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
+          SWITCH_BILLING_FREE_LIMITS_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          # 환경마다 다른 값(만료 2027-01-31): 「광고 보고 1회 더」(SOMA-1067)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
+          SWITCH_COACHING_REWARDED_AD_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
           # dev·운영이 한 박스를 나눠 쓴다. CPU 가 모자랄 때 dev 몫을 1/4로 낮춰 운영 코칭이 먼저 쓴다(10/27). 운영은 비워 기본 1024.
           # 환경마다 다른 값(만료 2027-06-30): 동작이 아니라 컨테이너의 CPU 몫이다.
           CPU_SHARES: ${{ needs.guard.outputs.environment == 'dev' && '256' || '' }}
         run: |
           set -euo pipefail
+          switches="$(env | sed -n 's/^SWITCH_\(.*=..*\)$/\1/p' | sort | tr '\n' ' ')"
           # shellcheck disable=SC2029
-          ssh "$SERVER" "cd '$REMOTE_DIR' && DEPLOY_THREE_LAYERS_ENABLED='$THREE_LAYERS_ENABLED' DEPLOY_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED='$GUEST_DAILY_LIMIT_ENABLED' DEPLOY_PRACTICE_REMINDER_ENABLED='$PRACTICE_REMINDER_ENABLED' DEPLOY_INVITE_ENABLED='$INVITE_ENABLED' DEPLOY_FREE_LIMITS_ENABLED='$FREE_LIMITS_ENABLED' DEPLOY_REWARDED_AD_ENABLED='$REWARDED_AD_ENABLED' DEPLOY_CPU_SHARES='$CPU_SHARES' ./deploy.sh '$API_IMAGE' '$WEB_IMAGE' '$BACKUP_IMAGE' '$PRON_IMAGE' '$OPS_IMAGE'"
+          ssh "$SERVER" "cd '$REMOTE_DIR' && DEPLOY_SWITCHES='$switches' DEPLOY_CPU_SHARES='$CPU_SHARES' incoming/deploy.sh '$API_IMAGE' '$WEB_IMAGE' '$BACKUP_IMAGE' '$PRON_IMAGE' '$OPS_IMAGE'"
 
       # 터널을 거쳐 밖에서 봅니다. cloudflared 는 같은 compose 의 edge 프로필에 있고 deploy.sh 의 --wait 가
       # 그 healthy(엣지 연결)까지 기다렸으므로 보통 첫 시도에 맞습니다. 재시도는 DNS·엣지 전파 몫입니다.
@@ -490,6 +500,8 @@ jobs:
     # 통지가 실패해도 배포 결과를 덮지 않게 합니다 — Slack이 죽어도 배포는 초록입니다.
     continue-on-error: true
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Slack 통지
         env:
           # 운영은 #운영-배포, dev(실패만)는 #개발-점검으로 보냅니다. 웹훅은 아래 셸에서 ENVIRONMENT로 고릅니다.
@@ -507,17 +519,6 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-
-          if [ "$ENVIRONMENT" = "prod" ]; then
-            webhook="$WEBHOOK_PROD"; secret=SLACK_WEBHOOK_DEPLOY
-          else
-            webhook="$WEBHOOK_DEV"; secret=SLACK_WEBHOOK_DEV_CHECK
-          fi
-          # 시크릿이 없는 포크·초기 상태에서도 워크플로가 깨지지 않게 조용히 넘어갑니다.
-          if [ -z "$webhook" ]; then
-            echo "$secret 미설정 — 통지를 건너뜁니다."
-            exit 0
-          fi
 
           # guard 나 선행 잡이 실패하면 후속 잡은 skipped 이므로 실패한 잡을 모아 알립니다.
           failed=""
@@ -547,8 +548,5 @@ jobs:
           fi
 
           text="${head}"$'\n'"<${RUN_URL}|실행 로그> · \`${GITHUB_SHA:0:7}\` · ${GITHUB_ACTOR}"
-
-          # 브랜치명·커밋에 따옴표가 섞여도 깨지지 않도록 payload 는 jq 로 만듭니다.
-          jq -n --arg t "$text" --arg c "$color" \
-            '{attachments:[{color:$c, text:$t, mrkdwn_in:["text"]}]}' \
-            | curl -sS -X POST -H 'Content-type: application/json' --data @- "$webhook"
+          if [ "$ENVIRONMENT" = "prod" ]; then webhook="$WEBHOOK_PROD"; else webhook="$WEBHOOK_DEV"; fi
+          WEBHOOK="$webhook" .github/scripts/slack-post.sh "$color" <<< "$text"

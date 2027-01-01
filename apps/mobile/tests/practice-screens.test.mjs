@@ -11,25 +11,10 @@ const read = (rel) => readFileSync(path.join(appRoot, rel), 'utf8');
  * 못 돌리므로, 요구사항이 화면에 건 조건만 원본에서 확인한다. 값·규칙은 lib/practice 의 테스트가 본다.
  */
 
-test('practice.start: 새 연습은 보관함의 영상으로 시작하고 준비 화면은 올리지 않는다', () => {
-  const upload = read('app/upload.tsx');
-  assert.match(upload, /api\.createPractice/);
-  assert.match(upload, /api\.continuePractice/);
-  // 올리기는 보관함 큐가 한다 — 옛 업로드 자리 받기·마무리는 없다.
-  assert.equal(/\/v2\/uploads\/intents|createUploadIntent|completeUpload/.test(upload), false);
-});
-
 test('practice.start: 이론 선택은 0.1.0에서 뺐다', () => {
   assert.equal(/theory/i.test(read('app/upload.tsx')), false);
   assert.equal(/theory: \{/.test(read('locales/ko.ts')), false);
   assert.equal(/theory: \{/.test(read('locales/en.ts')), false);
-});
-
-test('practice.start: 진행 중 회차가 있으면(409) 그 회차로 돌려보낸다', () => {
-  const upload = read('app/upload.tsx');
-  assert.match(upload, /inProgressPracticeId/);
-  assert.match(upload, /listPracticeGroups/);
-  assert.match(upload, /pathname: '\/coach', params: \{ practiceId: open \}/);
 });
 
 test('practice.resume: 지난 노트는 장면을 채우지 않고 묶음에서 잇는다', () => {
@@ -77,7 +62,6 @@ test('practice.note: 지난 노트는 평가를 받고 서버에 저장한다(�
   const rating = read('components/report-rating.tsx');
   assert.match(rating, /noteRatings\.send/);
   assert.equal(/submitOneLiner|oneLinerPayload|report_inline/.test(rating), false);
-  assert.equal(/report_inline/.test(read('lib/exit-review.ts')), false);
   // 문구는 그대로다 — 유저에게 "평가"라는 말을 쓰지 않는다.
   for (const key of ['rateTitle', 'rateGood', 'rateBad', 'ratePh', 'rateSend', 'rateThanks']) {
     assert.match(rating, new RegExp(`report\\.${key}`));

@@ -41,6 +41,32 @@ test('SSE: 여러 data 줄은 \\n 으로 잇고, 닫히지 않은 이벤트는 �
   assert.deepEqual(parse(['\ufeffdata: hi\n\n']), [{ event: 'message', data: 'hi' }]);
 });
 
+test('SSE: 빈 줄이 따로 와야 전송하고 마지막 CR은 정상 종료까지 기다린다', () => {
+  const events = [];
+  const parser = createSseParser((event) => events.push(event));
+  parser.push(': ping\r\nevent: delta\r\ndata: 가\r');
+  parser.push('\ndata: 나\r\n');
+  assert.deepEqual(events, []);
+  parser.push('\r');
+  parser.push('');
+  assert.deepEqual(events, []);
+  parser.push('\n');
+  assert.deepEqual(events, [{ event: 'delta', data: '가\n나' }]);
+  parser.push('data:\r\r');
+  assert.equal(events.length, 1);
+  parser.end();
+  assert.deepEqual(events[1], { event: 'message', data: '' });
+  assert.equal(events.length, 2);
+});
+
+test('SSE: 빈 조각 뒤 첫 문자 표시(BOM)', () => {
+  assert.deepEqual(parse(['', '\ufeffdata: hi\n\n']), [{ event: 'message', data: 'hi' }]);
+});
+
+test('SSE: BOM 바이트를 닮은 세 글자는 필드 이름의 일부다', () => {
+  assert.deepEqual(parse(['\xef', '\xbb', '\xbfdata: hi\n\n']), []);
+});
+
 test('UTF-8 디코더: 한글이 청크 경계에서 잘려도 깨지지 않는다', () => {
   const bytes = new TextEncoder().encode('안녕하세요 😀');
   for (let cut = 1; cut < bytes.length; cut += 1) {
@@ -73,6 +99,23 @@ test('consumeCoachStream: delta를 이어 주고 done을 결과로 낸다', asyn
   const outcome = await consumeCoachStream(readerOf(body), (t) => deltas.push(t));
   assert.deepEqual(deltas, ['무엇을 ', '기다려요?']);
   assert.deepEqual(outcome, { kind: 'done', value: { message: '최종' } });
+});
+
+test('consumeCoachStream: 한글·이모지를 한 바이트씩 받아도 delta와 done이 한 번씩 온다', async () => {
+  const body = sse('delta', { text: '안녕😀' }) + sse('done', { message: '최종🎬' });
+  const deltas = [];
+  const outcome = await consumeCoachStream(readerOf(body, 1), (text) => deltas.push(text));
+  assert.deepEqual(deltas, ['안녕😀']);
+  assert.deepEqual(outcome, { kind: 'done', value: { message: '최종🎬' } });
+});
+
+test('consumeCoachStream: 빈 줄 없는 마지막 done은 버리고 마지막 CR은 정상 종료 때만 받는다', async () => {
+  const done = 'event: done\rdata: {"ok":true}\r';
+  for (const body of [done, done.replaceAll('\r', '\n'), done.trimEnd()]) {
+    assert.deepEqual(await consumeCoachStream(readerOf(body), assert.fail), { kind: 'dropped' });
+  }
+  assert.deepEqual(await consumeCoachStream(readerOf(done + '\r', 1), assert.fail), { kind: 'done', value: { ok: true } });
+  assert.deepEqual(await consumeCoachStream(readerOf(done + '\r', 1, true), assert.fail), { kind: 'dropped' });
 });
 
 test('consumeCoachStream: error 이벤트와 끊김', async () => {
@@ -201,6 +244,27 @@ test('error 이벤트 409 conversation_closed 도 그대로 던진다', async ()
   const { client } = makeClient({ stream: () => sseResponse(sse('error', { status: 409, detail: 'conversation_closed' })), plain: () => json({}) });
   const error = await run(client).catch((e) => e);
   assert.equal(error.code, 'conversation_closed');
+});
+
+test('마지막 CR 직후 읽기 실패 → 일부 답을 지우고 같은 request_id와 본문으로 한 번만 다시 받는다', async () => {
+  const body = sse('delta', { text: '일부' }) + 'event: done\rdata: {"message":"미확정"}\r\r';
+  const steps = [];
+  const { client, calls } = makeClient({
+    stream: () => ({
+      ok: true, status: 200, headers: new Headers({ 'Content-Type': 'text/event-stream' }),
+      body: { getReader: () => readerOf(body, 1, true) },
+    }),
+    plain: () => json({ message: '저장된 결과' }),
+  });
+  const result = await run(client, { onDelta: (text) => steps.push(text), onReset: () => steps.push('초기화') });
+  assert.deepEqual(steps, ['일부', '초기화']);
+  assert.deepEqual(result, { message: '저장된 결과' });
+  assert.equal(calls.stream.length, 1);
+  assert.equal(calls.plain.length, 1);
+  assert.equal(calls.plain[0].path, '/v2/coach/reply');
+  assert.equal(calls.stream[0].headers.get('X-Request-Id'), 'rid-1');
+  assert.equal(calls.plain[0].headers.get('X-Request-Id'), 'rid-1');
+  assert.equal(calls.plain[0].body, calls.stream[0].body);
 });
 
 test('도중 끊김(done 없음) → 같은 request_id 로 일반 호출 한 번, 처리 중 409 는 기다렸다 재시도', async () => {

@@ -80,11 +80,10 @@ export function withProgressTimeout<T>(
   });
 }
 
-/** 압축 실패 뒤 원본도 올릴 수 없을 때(100MiB 초과 등). 큐가 항목을 버리지 않고 「실패 · 다시 시도」로 남긴다. */
+/** 압축 실패 뒤 원본도 올릴 수 없을 때(100MiB 초과 등). 큐는 이 이름을 까닭으로 적고 화면이 그것을 읽는다. */
 export class CompressFailedError extends Error {
-  readonly retryable = true;
   constructor(reason: string) {
     super(`compress failed: ${reason}`);
-    this.name = 'CompressFailedError';
+    this.name = 'compress_failed';
   }
 }

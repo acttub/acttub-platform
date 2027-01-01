@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { advisorsJson, teamActorsJson } from './private-data'
+import { advisorsJson, teamActorsJson, teamAliases } from './private-data'
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -36,5 +36,12 @@ describe('사람 목록 환경변수', () => {
     expect(() => advisorsJson()).toThrow('OPS_ADVISORS')
     vi.stubEnv('OPS_ADVISORS', '[]')
     expect(() => advisorsJson()).toThrow('OPS_ADVISORS')
+  })
+
+  it('팀 가명은 소문자로 한 번씩만 보내고, 하나라도 틀리면 팀이 섞이지 않게 던진다', () => {
+    vi.stubEnv('OPS_TEAM_ACTORS', '{"actors":[{"actor":"AAAAAAAA"},{"actor":"aaaaaaaa"},{"actor":"bbbbbbbb"}]}')
+    expect(teamAliases()).toEqual(['aaaaaaaa', 'bbbbbbbb'])
+    vi.stubEnv('OPS_TEAM_ACTORS', '{"actors":[{"actor":"aaaaaaaa"},{"actor":"가명 아님"}]}')
+    expect(() => teamAliases()).toThrow('올바르지 않은 배우 가명')
   })
 })

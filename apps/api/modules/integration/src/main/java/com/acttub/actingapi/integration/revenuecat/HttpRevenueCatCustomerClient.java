@@ -1,12 +1,10 @@
 package com.acttub.actingapi.integration.revenuecat;
 
-import java.net.http.HttpClient;
 import java.time.Duration;
 
 import com.acttub.actingapi.platform.http.RestClients;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -32,22 +30,13 @@ public class HttpRevenueCatCustomerClient implements RevenueCatCustomerClient {
     public HttpRevenueCatCustomerClient(
             @Value("${BILLING_REVENUECAT_ENABLED:false}") boolean switchedOn,
             @Value("${REVENUECAT_SECRET_API_KEY:}") String secretKey) {
-        this(switchedOn, secretKey, builder());
+        this(switchedOn, secretKey, RestClients.builder(Duration.ofSeconds(5), TIMEOUT));
     }
 
     public HttpRevenueCatCustomerClient(boolean switchedOn, String secretKey, RestClient.Builder http) {
         this.switchedOn = switchedOn;
         this.secretKey = secretKey == null ? "" : secretKey.strip();
         this.http = http.build();
-    }
-
-    private static RestClient.Builder builder() {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofSeconds(5))
-                .build());
-        factory.setReadTimeout(TIMEOUT);
-        return RestClients.builder().requestFactory(factory);
     }
 
     @Override

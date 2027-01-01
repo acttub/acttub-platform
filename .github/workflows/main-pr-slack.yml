@@ -7,7 +7,8 @@ on:
     branches: [main]
     types: [opened, edited, closed]
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   notify:
@@ -19,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Slack 통지
         env:
           WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
@@ -30,11 +33,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -z "${WEBHOOK}" ]; then
-            echo "SLACK_WEBHOOK_DEPLOY 미설정 — 통지를 건너뜁니다."
-            exit 0
-          fi
-
           if [ "$MERGED" = true ]; then
             color="#8250df"
             head=":large_purple_circle: *main PR 머지* — 운영 배포가 시작됩니다"
@@ -44,10 +42,8 @@ jobs:
           fi
 
           # Slack mrkdwn 은 & < > 를 링크·멘션 문법에 쓰므로 본문에 넣는 값은 이스케이프해야 깨지지 않습니다.
-          jq -n --arg head "$head" --arg color "$color" --arg url "$PR_URL" --arg number "$NUMBER" \
+          jq -nr --arg head "$head" --arg url "$PR_URL" --arg number "$NUMBER" \
             --arg title "$TITLE" --arg branch "$HEAD_REF" --arg actor "$GITHUB_ACTOR" '
             def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
-            {attachments: [{color: $color, mrkdwn_in: ["text"],
-              text: "\($head)\n<\($url)|#\($number) \($title | esc)> · `\($branch | esc)` → `main` · \($actor)"}]}' \
-            | curl -sS --fail-with-body -X POST -H 'Content-type: application/json' --data @- "$WEBHOOK"
-          echo
+            "\($head)\n<\($url)|#\($number) \($title | esc)> · `\($branch | esc)` → `main` · \($actor)"' \
+            | .github/scripts/slack-post.sh "$color"

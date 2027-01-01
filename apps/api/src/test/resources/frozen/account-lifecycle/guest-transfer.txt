@@ -4,9 +4,11 @@ account_cleanup_operations: 3행 → 3행
   user_id=회원: 1 → 1
   user_id=남: 1 → 1
 actor_journals: 3행 → 3행
-  user_id=게스트: 1 → 1
-  user_id=회원: 1 → 1
+  user_id=게스트: 1 → 0
+  user_id=회원: 1 → 2
   user_id=남: 1 → 1
+  ~ <게스트/배우 일지>
+      user_id: <게스트> → <회원>
 actor_memories: 6행 → 4행
   user_id=게스트: 2 → 0
   user_id=회원: 2 → 2
@@ -286,14 +288,18 @@ script_cocreations: 3행 → 3행
   user_id=회원: 1 → 1
   user_id=남: 1 → 1
 script_imports: 3행 → 3행
-  user_id=게스트: 1 → 1
-  user_id=회원: 1 → 1
+  user_id=게스트: 1 → 0
+  user_id=회원: 1 → 2
   user_id=남: 1 → 1
+  ~ <게스트/대본 나누기 요청>
+      user_id: <게스트> → <회원>
 script_lines: 6행 → 6행
 script_uploads: 3행 → 3행
-  user_id=게스트: 1 → 1
-  user_id=회원: 1 → 1
+  user_id=게스트: 1 → 0
+  user_id=회원: 1 → 2
   user_id=남: 1 → 1
+  ~ <게스트/대본 원본 파일>
+      user_id: <게스트> → <회원>
 scripts: 3행 → 3행
   user_id=게스트: 1 → 0
   user_id=회원: 1 → 2
@@ -380,11 +386,15 @@ videos: 12행 → 12행
       user_id: <게스트> → <회원>
 == 문장 ==
   select user_identities, users
+BEGIN
   select consent_documents
-  select user_consents, consent_documents
-  select user_identities, user_profile_directions, users, user_profiles
+  select consent_documents, user_consents
+  select user_profiles, user_profile_directions
+COMMIT
 BEGIN
   select guest_transfer_codes for update
+  select users for update
+  select users for update
   select user_identities, users
   update upload_intents
   update upload_intents
@@ -405,9 +415,11 @@ BEGIN
   update reading_recordings
   update line_memorization
   update reading_session_ratings
+  update script_uploads
+  update script_imports
   update practice_feedback
-  update users
   update note_ratings
+  update actor_journals
   delete user_signup_attributions
   delete user_airbridge_device_lookups
   delete user_active_days

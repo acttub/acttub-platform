@@ -1,17 +1,42 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AppState } from 'react-native';
 
 import PronunciationReportScreen from '@/app/reading/pronunciation';
 import { api } from '@/lib/api';
+import { fetchSession } from '@/lib/reading/store';
 
 let mockParams: Record<string, string> = { sessionId: 's1' };
 const mockPlayer = { addListener: jest.fn(), play: jest.fn(), seekTo: jest.fn(async () => undefined), remove: jest.fn(), pause: jest.fn() };
 
-jest.mock('expo-router', () => ({ useLocalSearchParams: () => mockParams }));
+// 화면이 보이고 가려지는 것 — focus()·blur() 로 바꾼다.
+const mockFocus = { shown: true, listeners: new Set<() => void>() };
+jest.mock('expo-router', () => {
+  const { useEffect, useState } = jest.requireActual('react');
+  return {
+    useLocalSearchParams: () => mockParams,
+    useFocusEffect: (effect: () => void | (() => void)) => {
+      const [shown, setShown] = useState(mockFocus.shown);
+      useEffect(() => {
+        const sync = () => setShown(mockFocus.shown);
+        mockFocus.listeners.add(sync);
+        return () => void mockFocus.listeners.delete(sync);
+      }, []);
+      useEffect(() => (shown ? effect() : undefined), [effect, shown]);
+    },
+  };
+});
+const setShown = (shown: boolean) =>
+  act(async () => {
+    mockFocus.shown = shown;
+    mockFocus.listeners.forEach((l) => l());
+  });
 jest.mock('expo-audio', () => ({ createAudioPlayer: jest.fn(() => mockPlayer) }));
 jest.mock('@/lib/audio-dispose', () => ({ disposeAudioPlayer: jest.fn() }));
 jest.mock('@/lib/api', () => ({ api: { getPronunciationReport: jest.fn() } }));
+const mockScript = { lines: [{ type: 'direction', text: '옥상, 밤' }, { type: 'dialogue', text: '그럼, 내가 힘들면 어떡해?' }], lineIds: ['l1', 'l2'] };
+let mockCurrent: typeof mockScript | null = mockScript;
 jest.mock('@/lib/reading/store', () => ({
-  getCurrent: () => ({ lines: [{ type: 'direction', text: '옥상, 밤' }, { type: 'dialogue', text: '그럼, 내가 힘들면 어떡해?' }], lineIds: ['l1', 'l2'] }),
+  getCurrent: () => mockCurrent,
   fetchSession: jest.fn(async () => ({
     recordings: [
       {
@@ -47,6 +72,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.useRealTimers();
   mockParams = { sessionId: 's1' };
+  mockCurrent = mockScript;
+  mockFocus.shown = true;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(() => ({ remove: () => undefined }) as never);
 });
 
 test('채점이 끝나면 다르게 들린 어절을 칠한 줄·습관·다른 말을 보이고, 그 어절만 이번 녹음에서 튼다(SOMA-606)', async () => {
@@ -59,10 +87,39 @@ test('채점이 끝나면 다르게 들린 어절을 칠한 줄·습관·다른 
   expect(screen.getByText('어떡해 → 어떻게')).toBeOnTheScreen();
 
   await fireEvent.press(await screen.findByText("'힘들면' 듣기"));
-  expect(mockPlayer.seekTo).toHaveBeenCalledWith(0.25);
+  expect(mockPlayer.seekTo).toHaveBeenCalledWith(0.25, 0, 0);
   expect(mockPlayer.play).toHaveBeenCalled();
   await fireEvent.press(screen.getByText('다시 듣기'));
   expect(mockPlayer.play).toHaveBeenCalledTimes(2);
+});
+
+test('알림으로 바로 열어 대본을 불러오지 않았어도 보고서의 줄 id 로 그 줄의 녹음을 튼다', async () => {
+  mockCurrent = null;
+  getReport.mockResolvedValue({ ...done, report: { ...done.report, lines: [{ ...done.report.lines[0], line_id: 'l2' }] } });
+  await render(<PronunciationReportScreen />);
+  await fireEvent.press(await screen.findByText('다시 듣기'));
+  expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+});
+
+test('글이 같은 줄이 둘이면 보고서의 줄 id 가 가리키는 줄의 녹음만 튼다', async () => {
+  mockCurrent = { lines: [{ type: 'dialogue', text: '응.' }, { type: 'dialogue', text: '응.' }], lineIds: ['l2', 'l9'] };
+  getReport.mockResolvedValue({ ...done, report: { ...done.report, lines: [{ lineNo: 1, line_id: 'l9', text: '응.', marks: [] }] } });
+  await render(<PronunciationReportScreen />);
+  expect(await screen.findByText('응.')).toBeOnTheScreen();
+  expect(screen.queryByText('다시 듣기')).toBeNull(); // 녹음은 l2 에만 있다
+});
+
+test('녹음의 새 주소를 받지 못하면 재생하지 못했다고 알린다', async () => {
+  getReport.mockResolvedValue(done);
+  const { recordings } = (await fetchSession('s1'))!;
+  jest.mocked(fetchSession).mockResolvedValueOnce({ recordings: [{ ...recordings[0], playback_expires_at: '2000-01-01T00:00:00Z' }] } as never);
+  await render(<PronunciationReportScreen />);
+  const listen = await screen.findByText('다시 듣기');
+
+  jest.mocked(fetchSession).mockResolvedValueOnce(null);
+  await fireEvent.press(listen);
+  expect(await screen.findByText('재생하지 못했어요. 목록을 다시 불러왔어요.')).toBeOnTheScreen();
+  expect(mockPlayer.play).not.toHaveBeenCalled();
 });
 
 test('채점 중이면 기다림을 보이고 다시 물어 끝나면 보고서로 바꾼다', async () => {
@@ -118,15 +175,55 @@ test('칠할 어절이 없으면 다르게 들린 말이 없다고 한다', asyn
   expect(await screen.findByText('다르게 들린 말이 없었어요')).toBeOnTheScreen();
 });
 
-test('보고서를 못 받으면 오류 화면의 「다시 시도」로 다시 묻는다', async () => {
-  getReport.mockRejectedValueOnce(new Error('offline'));
+test('한두 번 끊긴 것은 다시 묻고, 이어서 세 번 못 받으면 오류 화면의 「다시 시도」로 다시 묻는다', async () => {
+  jest.useFakeTimers();
+  getReport.mockRejectedValue(new Error('offline'));
   await render(<PronunciationReportScreen />);
+  await act(async () => jest.advanceTimersByTimeAsync(4_000));
+  expect(getReport).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('보고서를 만들지 못했어요')).toBeNull();
+  await act(async () => jest.advanceTimersByTimeAsync(4_000));
   expect(await screen.findByText('보고서를 만들지 못했어요')).toBeOnTheScreen();
   expect(screen.getByText('나중에 다시 열어 주세요.')).toBeOnTheScreen();
 
   getReport.mockResolvedValue({ status: 'skipped', report: null });
   await fireEvent.press(screen.getByText('다시 시도'));
   expect(await screen.findByText('만들 보고서가 없어요')).toBeOnTheScreen();
+  expect(getReport).toHaveBeenCalledTimes(4);
+});
+
+test('다른 화면에 가려진 동안은 묻지 않고 15분에도 넣지 않으며, 돌아오면 바로 묻는다', async () => {
+  jest.useFakeTimers();
+  getReport.mockResolvedValue({ status: 'running', report: null });
+  await render(<PronunciationReportScreen />);
+  expect(await screen.findByText(/보고서를 만들고 있어요/)).toBeOnTheScreen();
+  expect(getReport).toHaveBeenCalledTimes(1);
+
+  await setShown(false);
+  await act(async () => jest.advanceTimersByTimeAsync(20 * 60_000));
+  expect(getReport).toHaveBeenCalledTimes(1);
+
+  await setShown(true);
+  expect(getReport).toHaveBeenCalledTimes(2);
+  await act(async () => jest.advanceTimersByTimeAsync(4_000));
+  expect(getReport).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText('아직 만들고 있어요')).toBeNull();
+});
+
+test('앱이 배경으로 가면 묻기를 멈추고, 돌아오면 바로 묻는다', async () => {
+  const listeners: ((state: string) => void)[] = [];
+  jest.mocked(AppState.addEventListener).mockImplementation((_type, fn) => {
+    listeners.push(fn as (state: string) => void);
+    return { remove: () => undefined } as never;
+  });
+  jest.useFakeTimers();
+  getReport.mockResolvedValue({ status: 'running', report: null });
+  await render(<PronunciationReportScreen />);
+  await act(async () => listeners.forEach((l) => l('background')));
+  await act(async () => jest.advanceTimersByTimeAsync(60_000));
+  expect(getReport).toHaveBeenCalledTimes(1);
+
+  await act(async () => listeners.forEach((l) => l('active')));
   expect(getReport).toHaveBeenCalledTimes(2);
 });
 
@@ -158,7 +255,7 @@ test('칠한 어절에 상세 분석이 있으면 줄 밑 「상세 보고서」
   await fireEvent.press(screen.getByText('상세 보고서'));
   expect(screen.getByText(`${detail.where} · ${detail.kind}`)).toBeOnTheScreen();
   await fireEvent.press(await screen.findByText("'힘들면' 듣기"));
-  expect(mockPlayer.seekTo).toHaveBeenCalledWith(0.25);
+  expect(mockPlayer.seekTo).toHaveBeenCalledWith(0.25, 0, 0);
   expect(screen.getByText(detail.diff)).toBeOnTheScreen();
   expect(screen.getByText(detail.practice)).toBeOnTheScreen();
   await fireEvent.press(screen.getByText('상세 보고서'));

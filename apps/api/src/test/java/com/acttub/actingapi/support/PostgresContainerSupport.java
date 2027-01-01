@@ -14,13 +14,11 @@ import org.testcontainers.utility.DockerImageName;
  * <p>{@code @Container} 로 클래스마다 띄우면 M0 스위트가 컨테이너를 대여섯 번 올린다.
  * 싱글턴으로 두고 JVM 종료 시 Ryuk 이 치우게 한다.
  *
- * <p>이미지 버전은 <b>운영 RDS 와 맞춘다(18.x)</b>. M0 에서 조회한 실제 값은
- * {@code db.t4g.micro / PostgreSQL 18.4} 다.
+ * <p>이미지는 <b>운영과 같은 것</b>을 쓴다 — 홈서버 compose 의 {@code postgres:18-alpine}(deploy/home/compose.yml 의 db).
  *
  * <p>버전을 함부로 바꾸지 않는다. 스키마 fingerprint 비교가 카탈로그 표현에 의존하는데,
  * PG18 은 NOT NULL 을 {@code pg_constraint} 에 별도 제약(contype='n')으로 물질화해서
  * 16 에서 뜬 fixture 와 텍스트가 달라진다. 스키마 자체는 같지만 fixture 는 다시 떠야 한다.
- * 재생성 방법은 M0-findings.md 에 적었다.
  *
  * <p><b>{@code max_connections} 를 올려 둔다.</b> 설정이 다른 Spring 컨텍스트마다 DB 가 따로 뜨고
  * ({@link FreshDatabasePerContext}), 캐시된 컨텍스트들이 저마다 Hikari 풀을 <b>계속 들고
@@ -77,7 +75,7 @@ public final class PostgresContainerSupport {
                 + "/" + database;
     }
 
-    /** 실제 배포에서 쓰는 {@code postgresql://user:pass@host:port/db} 형태 (apps/api/CONTRACT.md §5-6). */
+    /** 실제 배포에서 쓰는 {@code postgresql://user:pass@host:port/db} 형태. */
     public static String deployStyleUrl(String database) {
         return "postgresql://" + POSTGRES.getUsername() + ":" + POSTGRES.getPassword()
                 + "@" + POSTGRES.getHost() + ":" + POSTGRES.getFirstMappedPort() + "/" + database;

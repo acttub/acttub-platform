@@ -26,13 +26,7 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.content.ads.app.AdFrequency;
-import com.acttub.actingapi.content.ads.app.AdFrequency.Limits;
-import com.acttub.actingapi.content.ads.app.AdRepository;
-import com.acttub.actingapi.content.ads.app.AdSlotSwitches;
-import com.acttub.actingapi.content.ads.domain.Ad;
-import com.acttub.actingapi.content.ads.domain.AdDraft;
-import com.acttub.actingapi.content.ads.domain.AdStats;
+import com.acttub.actingapi.content.ads.AdFrequency.Limits;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.junit.jupiter.api.BeforeEach;
@@ -176,6 +170,11 @@ class AdStoreIT {
         assertThat(switches.switchedOn("profile_top")).isTrue();
         assertThat(switches.off("settings_top")).isFalse();
         assertThat(switches.switchedOn("settings_top")).isFalse();
+
+        jdbc.update("INSERT INTO ad_slot_switches(slot_key, enabled) VALUES ('reading_done_full', true)");
+        assertThat(switches.switchedOn("reading_done_full")).isTrue();
+        jdbc.update("UPDATE ad_slot_switches SET enabled=false WHERE slot_key='reading_done_full'");
+        assertThat(switches.switchedOn("reading_done_full")).isFalse();
     }
 
     // ---- 광고(ads) ----

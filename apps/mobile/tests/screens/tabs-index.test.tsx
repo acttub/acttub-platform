@@ -4,9 +4,11 @@ import { BackHandler, Linking, Platform, ToastAndroid } from 'react-native';
 import HomeScreen from '@/app/(tabs)/index';
 import { AnnouncementPoster } from '@/components/announcement-poster';
 import { SpotlightHost } from '@/components/spotlight-guide';
-import { localDate } from '@/lib/admissions';
-import { kstDate } from '@/lib/auditions';
+import { keptDrops } from '@/lib/kept-reads';
 import { api } from '@/lib/api';
+import { readHomeBoard, writeHomeBoard } from '@/lib/home-snapshot';
+import { noteWrite, resetLastReads } from '@/lib/last-reads';
+import { kstDayKey } from '@/lib/kst';
 import { hasSeenSpotlight, hasSeenTutorial, markSpotlightSeen, markTutorialSeen } from '@/lib/guide-state';
 import { rememberPracticeDays, sessionPracticeDays } from '@/lib/practice-days';
 import type { PracticeGroup, PracticeRound } from '@/lib/practice/types';
@@ -14,9 +16,11 @@ import type { ScriptCard } from '@/lib/reading/types';
 import { readLastSeenStreak, writeLastSeenStreak } from '@/lib/streak-celebration';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
-// 화면의 useFocusEffect 전부 — 다시 포커스는 모두 다시 부른다.
-const mockFocusEffects = new Set<() => void | (() => void)>();
-const mockFocusEffect = () => mockFocusEffects.forEach((effect) => effect());
+// 화면의 useFocusEffect 전부와 그 정리 함수 — 다시 포커스는 모두 다시 부르고, 떠나면 모두 정리한다.
+type MockFocusEffect = () => void | (() => void);
+const mockFocusEffects = new Map<MockFocusEffect, void | (() => void)>();
+const mockFocusEffect = () => [...mockFocusEffects.keys()].forEach((effect) => mockFocusEffects.set(effect, effect()));
+const mockBlur = () => mockFocusEffects.forEach((cleanup) => cleanup?.());
 // 영상 올리는 중 카드 — 테스트가 card 를 채우면 홈이 올리는 카드를 그린다.
 const mockWaitingUpload: { card: unknown } = { card: null };
 const mockAuth = {
@@ -32,11 +36,10 @@ jest.mock('expo-router', () => {
     useRouter: () => mockRouter,
     useFocusEffect: (effect: () => void | (() => void)) => {
       useEffect(() => {
-        mockFocusEffects.add(effect);
-        const cleanup = effect();
+        mockFocusEffects.set(effect, effect());
         return () => {
+          mockFocusEffects.get(effect)?.();
           mockFocusEffects.delete(effect);
-          cleanup?.();
         };
       }, [effect]);
     },
@@ -49,9 +52,7 @@ jest.mock('@/lib/api', () => ({
   api: {
     listPracticeGroups: jest.fn(),
     listReadingScripts: jest.fn(),
-    listReadingSessions: jest.fn(),
     listChallenges: jest.fn(),
-    listMyChallengeEntries: jest.fn(),
     getPracticeNote: jest.fn(),
     admissions: jest.fn(),
     auditions: jest.fn(),
@@ -60,6 +61,11 @@ jest.mock('@/lib/api', () => ({
   },
 }));
 jest.mock('@/lib/community-post-seed', () => ({ seedCommunityPost: jest.fn() }));
+jest.mock('@/lib/home-snapshot', () => ({
+  ...jest.requireActual('@/lib/home-snapshot'),
+  readHomeBoard: jest.fn(async () => null),
+  writeHomeBoard: jest.fn(async () => undefined),
+}));
 jest.mock('@/hooks/use-waiting-upload', () => ({ useWaitingUpload: () => mockWaitingUpload }));
 jest.mock('@/components/home-upload-card', () => {
   const { Text } = require('react-native');
@@ -69,8 +75,6 @@ jest.mock('@/hooks/use-unread-notifications', () => ({ useUnreadNotifications: (
 jest.mock('@/lib/practice/session-state', () => ({ setContinueOrigin: jest.fn() }));
 jest.mock('@/lib/reading/store', () => ({ loadIntoCurrent: jest.fn(async () => null) }));
 // 기기에 남은 나누기 작업 기록 — 기본은 없다. 첫 사용자 하단바 시험만 채운다.
-jest.mock('@/lib/reading/split-jobs', () => ({ readSplitJobs: jest.fn(async () => []) }));
-jest.mock('@/lib/reading/resume-open', () => ({ openResume: jest.fn(async () => 'missing') }));
 jest.mock('@/lib/guide-state', () => ({
   hasSeenSpotlight: jest.fn(),
   hasSeenTutorial: jest.fn(),
@@ -111,20 +115,24 @@ const listReadingScripts = api.listReadingScripts as jest.Mock;
 const getPracticeNote = api.getPracticeNote as jest.Mock;
 const communityPosts = api.communityPosts as jest.Mock;
 /**
- * 연습한 사람(첫 사용자 아님) — 홈이 오늘 할 것·최근 연습·마감 카드를 그린다. 「연습 1회」 기준(SOMA-773)으로도 연습한 날이
- * 있게 사흘 전에 올린 참여작 하나를 둔다(오늘이 아니라 연속 축하는 뜨지 않는다).
+ * 연습한 사람(첫 사용자 아님) — 홈이 오늘 할 것·최근 연습·마감 카드를 그린다. 사흘 전에 연습한 날을 하나 둔다(오늘이 아니라
+ * 연속 축하는 뜨지 않는다).
  */
 const practiced = () => {
   listPracticeGroups.mockResolvedValue({ groups: [group({ title: '카페 장면' })] });
-  (api.listMyChallengeEntries as jest.Mock).mockResolvedValue({ entries: [{ id: 'e-old', created_at: isoDaysAgo(3) }], next_cursor: null });
+  practicedOn(3);
 };
 const posterProps = () => (AnnouncementPoster as unknown as jest.Mock).mock.calls.at(-1)[0];
 
 const DAY = 24 * 60 * 60 * 1000;
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * DAY).toISOString();
-const kstDaysFromNow = (n: number) => kstDate(new Date(Date.now() + n * DAY));
-// 홈은 한국 날짜(kstDate)로 마감을 잰다. CI(UTC)에서도 같은 날이 되게 KST 기준 날짜를 만든다.
-const localDaysFromNow = kstDaysFromNow;
+// 홈은 한국 날짜로 마감을 잰다. CI(UTC)에서도 같은 날이 되게 한다.
+const kstDaysFromNow = (n: number) => kstDayKey(new Date(Date.now() + n * DAY));
+/** 서버가 센 연습한 날 — 며칠 전인지. 날마다 코칭 한 번이다. */
+const practicedOn = (...daysAgo: number[]) => {
+  const counts = daysAgo.map((n) => ({ day: kstDaysFromNow(-n), coaching: 1, reading: 0, challenge: 0 }));
+  (api.practiceDays as jest.Mock).mockResolvedValue({ days: counts.map((c) => c.day), counts });
+};
 
 const round = (id: string, at: string, noted: boolean): PracticeRound =>
   ({
@@ -182,7 +190,8 @@ const admissionsPayload = {
       university_id: 'u-a',
       department: '연기과',
       apply_start: null,
-      apply_end: localDaysFromNow(0),
+      apply_end: kstDaysFromNow(0),
+      practical_date: '2027-01-20',
       designated_works: [],
       essay_questions: [],
       stages: [],
@@ -193,8 +202,8 @@ const admissionsPayload = {
       id: 'n-b',
       university_id: 'u-b',
       department: null,
-      apply_start: localDaysFromNow(5),
-      apply_end: localDaysFromNow(9),
+      apply_start: kstDaysFromNow(5),
+      apply_end: kstDaysFromNow(9),
       designated_works: [],
       essay_questions: [],
       stages: [],
@@ -221,13 +230,11 @@ beforeEach(() => {
   (jest.requireMock('@/lib/practice/first-use-graduation').hasGraduatedFirstUse as jest.Mock).mockImplementation(async () => false);
   listPracticeGroups.mockResolvedValue({ groups: [] });
   listReadingScripts.mockResolvedValue({ scripts: [] });
-  (api.listReadingSessions as jest.Mock).mockResolvedValue({ sessions: [] });
   (api.listChallenges as jest.Mock).mockResolvedValue({ featured: null });
-  (api.listMyChallengeEntries as jest.Mock).mockResolvedValue({ entries: [], next_cursor: null });
   getPracticeNote.mockResolvedValue({ next_take: null, report: null });
   (api.admissions as jest.Mock).mockResolvedValue(admissionsPayload);
   (api.auditions as jest.Mock).mockResolvedValue(auditionsPayload);
-  (api.practiceDays as jest.Mock).mockResolvedValue({ days: [] });
+  practicedOn();
   communityPosts.mockResolvedValue({ posts: [], next_cursor: null });
   mockWaitingUpload.card = null;
   (hasSeenTutorial as jest.Mock).mockResolvedValue(true);
@@ -324,6 +331,13 @@ describe('첫 사용자', () => {
     expect(getPracticeNote).not.toHaveBeenCalled();
   });
 
+  test('종을 누르면 알림으로 간다', async () => {
+    practiced();
+    await render(<HomeScreen />);
+    await fireEvent.press(await screen.findByLabelText('알림함'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/notifications');
+  });
+
   test('기본 홈 맨 아래에 인스타 계정·메일 주소가 있고, 인스타를 누르면 프로필이 열린다(11/3)', async () => {
     const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     const { hasGraduatedFirstUse } = jest.requireMock('@/lib/practice/first-use-graduation');
@@ -360,15 +374,25 @@ describe('첫 사용자', () => {
   });
 
   test('14일보다 전에 끝까지 읽은 대본만 있는 사람도 첫 사용자가 아니다(11/2)', async () => {
-    const { markFirstUseGraduated } = jest.requireMock('@/lib/practice/first-use-graduation');
+    const { markFirstUseGraduated, graduatedInMemory } = jest.requireMock('@/lib/practice/first-use-graduation');
+    // 진짜 함수처럼 졸업을 적으면 이번 실행에서 바로 안다.
+    markFirstUseGraduated.mockImplementationOnce(async () => void graduatedInMemory.mockImplementation(() => true));
     const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     listReadingScripts.mockResolvedValue({ scripts: [script({ title: '갈매기 2막', status: 'reading', last_practiced_at: old })] });
-    (api.listReadingSessions as jest.Mock).mockResolvedValue({ sessions: [{ status: 'completed', started_at: old, progress: { total: 10, done: 10 } }] });
+    practicedOn(30);
     await render(<HomeScreen />);
 
     expect(await screen.findByText('오늘도\n연기하는 하루,\n멋져요!')).toBeOnTheScreen();
     expect(screen.queryByText('뭐부터 해 볼까요?')).not.toBeOnTheScreen();
     expect(markFirstUseGraduated).toHaveBeenCalledWith('u1');
+  });
+
+  test('연습한 날을 못 받으면 첫 사용자로 보지 않는다', async () => {
+    (api.practiceDays as jest.Mock).mockRejectedValue(new Error('network'));
+    await render(<HomeScreen />);
+
+    expect(await screen.findByText('오늘도\n연기하는 하루,\n멋져요!')).toBeOnTheScreen();
+    expect(screen.queryByText('뭐부터 해 볼까요?')).not.toBeOnTheScreen();
   });
 
   test('대본 목록을 못 받으면 첫 사용자로 보지 않는다(11/2)', async () => {
@@ -398,23 +422,12 @@ describe('첫 사용자', () => {
 
   describe('첫 사용자 하단바 — 진행 중인 연습이 있으면 보인다(PR #1780 리뷰)', () => {
     const { getFirstUserInProgress, setFirstUserInProgress } = jest.requireActual('@/lib/practice/first-time');
-    const { readSplitJobs } = jest.requireMock('@/lib/reading/split-jobs');
-    afterEach(() => {
-      readSplitJobs.mockResolvedValue([]);
-      setFirstUserInProgress(false);
-    });
+    afterEach(() => setFirstUserInProgress(false));
 
     test('아무것도 진행 중이 아니면 첫 홈이고 하단바를 숨긴다(진행 중 아님)', async () => {
       await render(<HomeScreen />);
       expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
       expect(getFirstUserInProgress()).toBe(false);
-    });
-
-    test('대본을 나누는 중에 나온 첫 사용자 — 첫 홈은 그대로, 하단바는 보인다', async () => {
-      readSplitJobs.mockResolvedValue([{ importId: 'imp1', title: '갈매기' }]);
-      await render(<HomeScreen />);
-      expect(await screen.findByText('뭐부터 해 볼까요?')).toBeOnTheScreen();
-      await waitFor(() => expect(getFirstUserInProgress()).toBe(true));
     });
 
     test('노트 전에 나간 코칭 묶음이 있는 첫 사용자 — 하단바는 보인다', async () => {
@@ -550,6 +563,49 @@ describe('게시판 · 인기 글', () => {
     expect(communityPosts).toHaveBeenCalledTimes(2);
   });
 
+  test('앱을 켜면 지난번 글을 먼저 보이고, 새 글을 받으면 바꾸고 다음을 위해 남긴다', async () => {
+    practiced();
+    (mockAuth.profile as { status?: string }).status = 'complete';
+    (readHomeBoard as jest.Mock).mockResolvedValueOnce([post('old', { title: '지난번 글' })]);
+    let answer: (value: unknown) => void = () => undefined;
+    communityPosts.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await render(<HomeScreen />);
+    expect(await screen.findByText('지난번 글')).toBeOnTheScreen();
+
+    const posts = [post('new', { title: '새 글' })];
+    await act(async () => answer({ posts, next_cursor: null }));
+    expect(screen.getByText('새 글')).toBeOnTheScreen();
+    expect(screen.queryByText('지난번 글')).not.toBeOnTheScreen();
+    expect(writeHomeBoard).toHaveBeenLastCalledWith('u1', posts);
+  });
+
+  test('보이던 글은 연결 문제로 못 받으면 그대로 두고, 볼 수 없게 됐으면(403) 안내로 바꾼다', async () => {
+    practiced();
+    (mockAuth.profile as { status?: string }).status = 'complete';
+    const { ApiError } = jest.requireActual('@/lib/api-request');
+    (readHomeBoard as jest.Mock).mockResolvedValue([post('old', { title: '지난번 글' })]);
+    communityPosts.mockRejectedValueOnce(new Error('network'));
+    await render(<HomeScreen />);
+    expect(await screen.findByText('지난번 글')).toBeOnTheScreen();
+    expect(screen.queryByText('게시판을 불러오지 못했어요')).not.toBeOnTheScreen();
+
+    communityPosts.mockRejectedValueOnce(new ApiError(403, 'member_only', 'member_only'));
+    await act(async () => void mockFocusEffect());
+    await waitFor(() => expect(screen.queryByText('지난번 글')).not.toBeOnTheScreen());
+    (readHomeBoard as jest.Mock).mockResolvedValue(null);
+  });
+
+  test('답을 받는 사이 로그아웃했으면 기기에 남기지 않는다', async () => {
+    practiced();
+    (writeHomeBoard as jest.Mock).mockClear();
+    let answer: (value: unknown) => void = () => undefined;
+    communityPosts.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await render(<HomeScreen />);
+    resetLastReads();
+    await act(async () => answer({ posts: [post('late')], next_cursor: null }));
+    expect(writeHomeBoard).not.toHaveBeenCalled();
+  });
+
   test('받는 동안은 게시판 줄 모양 뼈대를 보인다', async () => {
     practiced();
     communityPosts.mockReturnValue(new Promise(() => undefined));
@@ -559,12 +615,25 @@ describe('게시판 · 인기 글', () => {
     expect(screen.getAllByTestId('home-board-skeleton')).toHaveLength(3);
   });
 
-  test('홈에 다시 오면 게시판을 다시 받는다', async () => {
+  test('게시판 첫 쪽을 한 번만 받아 두 구역이 같이 쓴다', async () => {
+    practiced();
+    await render(<HomeScreen />);
+    await screen.findByText('첫 글을 남겨 보세요');
+    expect(communityPosts.mock.calls).toEqual([[{ limit: 30 }]]);
+  });
+
+  test('홈에 바로 돌아오면 받아 둔 것을 그대로 두고, 앱이 서버를 바꾼 뒤 돌아오면 기록과 게시판을 다시 받는다', async () => {
     practiced();
     await render(<HomeScreen />);
     await screen.findByText('첫 글을 남겨 보세요');
     communityPosts.mockResolvedValue({ posts: [post('f1', { title: '새로 올라온 글' })], next_cursor: null });
     await act(async () => void mockFocusEffect());
+    expect(communityPosts).toHaveBeenCalledTimes(1);
+    expect(listPracticeGroups).toHaveBeenCalledTimes(1);
+
+    noteWrite();
+    await act(async () => void mockFocusEffect());
+    expect(listPracticeGroups).toHaveBeenCalledTimes(2);
     expect(await screen.findByText('새로 올라온 글')).toBeOnTheScreen();
   });
 
@@ -580,10 +649,7 @@ describe('게시판 · 인기 글', () => {
 
 describe('연속 연습', () => {
   test('오늘 처음 연습했으면 한 번 축하하고, 계속하기를 누르면 닫는다', async () => {
-    listPracticeGroups.mockResolvedValue({
-      // 노트가 생긴 오늘 회차 하나(시각 없는 회차는 빼고)가 연습 1회다(SOMA-773).
-      groups: [group({ practices: [round('p-today', isoDaysAgo(0), true), round('p-blank', '', true)] })],
-    });
+    practicedOn(0);
     await render(<HomeScreen />);
 
     expect(await screen.findByText('첫 불꽃이 켜졌어요\n내일도 연습하면 2일이에요')).toBeOnTheScreen();
@@ -607,9 +673,7 @@ describe('연속 연습', () => {
 
   test('이미 본 연속일이면 다시 축하하지 않는다', async () => {
     (readLastSeenStreak as jest.Mock).mockResolvedValue(1);
-    listPracticeGroups.mockResolvedValue({
-      groups: [group({ practices: [{ created_at: isoDaysAgo(0), note: { id: 'n' } }] as unknown as PracticeGroup['practices'] })],
-    });
+    practicedOn(0);
     await render(<HomeScreen />);
 
     expect(await screen.findByText('오늘도\n연기하는 하루,\n멋져요!')).toBeOnTheScreen();
@@ -619,9 +683,7 @@ describe('연속 연습', () => {
 
   test('앱을 새로 깔아 저장값이 0 이어도, 오늘 연습이 없으면 어제까지의 연속일로 축하하지 않는다', async () => {
     (readLastSeenStreak as jest.Mock).mockResolvedValue(0);
-    listPracticeGroups.mockResolvedValue({
-      groups: [group({ practices: [round('p-yesterday', isoDaysAgo(1), true)] })],
-    });
+    practicedOn(1);
     await render(<HomeScreen />);
 
     await waitFor(() => expect(writeLastSeenStreak).toHaveBeenLastCalledWith(1));
@@ -695,9 +757,31 @@ describe('마감 임박과 이번 주 연습', () => {
     await render(<HomeScreen />);
     expect(await screen.findByText('연기 입시')).toBeOnTheScreen();
     await waitFor(() => expect(screen.getByText('한국예술종합학교')).toBeOnTheScreen());
+    // 실기일이 있어도 D-day가 접수 시작인지 마감인지 적는다.
+    expect(screen.getByText('연기과 · 접수 마감 · 실기 1월 20일')).toBeOnTheScreen();
     expect(screen.queryByText('오디션 마감 임박')).not.toBeOnTheScreen();
     await fireEvent.press(screen.getByText('한국예술종합학교'));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/admissions');
+  });
+
+  test('다시 그릴 때 한국 날짜로 마감된 입시 일정을 뺀다', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-31T23:59:59+09:00') });
+    try {
+      practiced();
+      mockAuth.profile = { me: { id: 'u1', profile: { experience: 'exam_prep', birth_date: null } } };
+      (api.admissions as jest.Mock).mockResolvedValue({
+        ...admissionsPayload,
+        notices: [{ ...admissionsPayload.notices[0], apply_end: '2026-12-31' }],
+      });
+      const view = await render(<HomeScreen />);
+      expect(await screen.findByText('한국예술종합학교')).toBeOnTheScreen();
+      jest.setSystemTime(new Date('2027-01-01T00:00:01+09:00'));
+      await view.rerender(<HomeScreen />);
+      expect(screen.queryByText('연기 입시')).not.toBeOnTheScreen();
+      expect(api.admissions).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('공고를 못 받으면 마감 구역은 그리지 않고 나머지 홈은 그대로다(pen P1.3)', async () => {
@@ -709,10 +793,7 @@ describe('마감 임박과 이번 주 연습', () => {
   });
 
   test('서버가 센 지난 연습일까지 누적 일수에 넣는다 (SOMA-1003)', async () => {
-    listPracticeGroups.mockResolvedValue({ groups: [coachingGroup(isoDaysAgo(0))] });
-    const kstDay = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000 + 9 * 3_600_000).toISOString().slice(0, 10);
-    // 오늘(기기 기록과 겹침) + 30일·40일 전(앱이 따로 안 읽는 오래된 날).
-    (api.practiceDays as jest.Mock).mockResolvedValue({ days: [kstDay(40), kstDay(30), kstDay(0)] });
+    practicedOn(40, 30, 0);
     await render(<HomeScreen />);
 
     expect(await screen.findByText('1일째! · 누적 3일')).toBeOnTheScreen();
@@ -720,8 +801,7 @@ describe('마감 임박과 이번 주 연습', () => {
   });
 
   test('연속이 끊겼어도 누적 일수는 보인다 (SOMA-1003)', async () => {
-    const kstDay = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000 + 9 * 3_600_000).toISOString().slice(0, 10);
-    (api.practiceDays as jest.Mock).mockResolvedValue({ days: [kstDay(20), kstDay(10), kstDay(5)] });
+    practicedOn(20, 10, 5);
     await render(<HomeScreen />);
 
     // 5일 전만 이번 주 7칸 안이다.
@@ -737,6 +817,7 @@ describe('마감 임박과 이번 주 연습', () => {
     const view = await render(<HomeScreen />);
     await waitFor(() => expect(listPracticeGroups).toHaveBeenCalledTimes(1));
 
+    practicedOn(0);
     listPracticeGroups.mockResolvedValue({ groups: [coachingGroup(isoDaysAgo(0))] });
     mockAuth.consentEntry = { status: 'allowed' };
     (mockAuth.profile as { status?: string }).status = 'complete';
@@ -749,6 +830,7 @@ describe('마감 임박과 이번 주 연습', () => {
   test('게이트 전에 읽은 기록을 이 계정으로 다 받았으면 게이트가 열려도 다시 읽지 않는다', async () => {
     mockAuth.consentEntry = { status: 'checking' };
     (mockAuth.profile as { status?: string }).status = 'complete';
+    practicedOn(0);
     listPracticeGroups.mockResolvedValue({ groups: [coachingGroup(isoDaysAgo(0))] });
     const view = await render(<HomeScreen />);
     expect(await screen.findByText('1일째! · 누적 1일')).toBeOnTheScreen();
@@ -768,6 +850,7 @@ describe('마감 임박과 이번 주 연습', () => {
     const view = await render(<HomeScreen />);
     await waitFor(() => expect(listPracticeGroups).toHaveBeenCalledTimes(1));
 
+    practicedOn(0);
     listPracticeGroups.mockResolvedValue({ groups: [coachingGroup(isoDaysAgo(0))] });
     mockAuth.consentEntry = { status: 'allowed' };
     await view.rerender(<HomeScreen />);
@@ -779,8 +862,8 @@ describe('마감 임박과 이번 주 연습', () => {
     expect(await screen.findByText('1일째! · 누적 1일')).toBeOnTheScreen();
   });
 
-  test('연습일 목록을 못 받아도 홈은 그대로 연다 (SOMA-1003)', async () => {
-    listPracticeGroups.mockResolvedValue({ groups: [coachingGroup(isoDaysAgo(0))] });
+  test('연습일 목록을 못 받아도 홈은 기기에 쌓인 날로 연다 (SOMA-1003)', async () => {
+    (rememberPracticeDays as jest.Mock).mockResolvedValue([{ created_at: isoDaysAgo(0) }]);
     (api.practiceDays as jest.Mock).mockRejectedValue(new Error('down'));
     await render(<HomeScreen />);
 
@@ -788,8 +871,8 @@ describe('마감 임박과 이번 주 연습', () => {
   });
 
   test('연속·누적 일수와 요일 원 일곱 개를 보이고, 연습한 날은 체크로 보인다', async () => {
-    listPracticeGroups.mockResolvedValue({ groups: [coachingGroup(isoDaysAgo(0))] });
-    (api.listMyChallengeEntries as jest.Mock).mockResolvedValue({ entries: [{ id: 'e1', created_at: isoDaysAgo(0) }], next_cursor: null });
+    const day = kstDaysFromNow(0);
+    (api.practiceDays as jest.Mock).mockResolvedValue({ days: [day], counts: [{ day, coaching: 1, reading: 0, challenge: 1 }] });
     await render(<HomeScreen />);
 
     expect(await screen.findByText('1일째! · 누적 1일')).toBeOnTheScreen();
@@ -821,14 +904,7 @@ describe('첫 안내', () => {
   });
 
   test('연습이 쌓인 계정(앱을 다시 깐 기존 사용자)에게는 「첫 연습 끝!」 안내를 띄우지 않고 본 것으로 적는다(10/26)', async () => {
-    listPracticeGroups.mockResolvedValue({
-      groups: [
-        group({
-          title: '카페 장면',
-          practices: [round('r1', isoDaysAgo(1), true), round('r2', isoDaysAgo(2), true), round('r3', isoDaysAgo(3), true)],
-        }),
-      ],
-    });
+    practicedOn(3, 2, 1);
     (hasSeenSpotlight as jest.Mock).mockResolvedValue(false);
     await render(withHost);
 
@@ -874,6 +950,32 @@ describe('첫 안내', () => {
     await fireEvent.press(screen.getByRole('button', { name: '알겠어요' }));
     await waitFor(() => expect(markSpotlightSeen).toHaveBeenCalledWith('home'));
     expect(screen.queryByText(body)).not.toBeOnTheScreen();
+  });
+
+  // 안내 말풍선은 앱 맨 바깥에 그려진다 — 떠날 때 닫지 않으면 설정·다른 탭 위에 남는다(10/22 실기기).
+  test('안내가 떠 있을 때 홈을 떠나면 닫히고, 다시 오면 다시 뜬다', async () => {
+    practiced();
+    (hasSeenSpotlight as jest.Mock).mockResolvedValue(false);
+    await render(withHost);
+    expect(await screen.findByText('건너뛰기', {}, { timeout: 2000 })).toBeOnTheScreen();
+
+    await act(async () => mockBlur());
+    await waitFor(() => expect(screen.queryByText('건너뛰기')).not.toBeOnTheScreen());
+    await act(async () => void mockFocusEffect());
+    expect(await screen.findByText('건너뛰기', {}, { timeout: 2000 })).toBeOnTheScreen();
+  });
+
+  test('본 적 있는지 확인하는 사이 홈을 떠났으면 안내를 띄우지 않는다', async () => {
+    practiced();
+    let answer: (seen: boolean) => void = () => undefined;
+    (hasSeenSpotlight as jest.Mock).mockReturnValue(new Promise((r) => (answer = r)));
+    await render(withHost);
+    await screen.findByText('게시판');
+    await act(async () => mockBlur());
+    await act(async () => answer(false));
+    await act(async () => new Promise((r) => setTimeout(r, 900)));
+    expect(screen.queryByText('건너뛰기')).not.toBeOnTheScreen();
+    expect(posterProps().blocked).toBe(true);
   });
 
   test('첫 사용자 홈(뭐부터 해 볼까요?)에서는 홈 안내를 띄우지 않는다', async () => {
@@ -975,6 +1077,7 @@ test('다시 포커스되면 기록을 다시 읽는다', async () => {
   await screen.findByText('뭐부터 해 볼까요?');
   // 다른 화면에서 대본을 끝까지 읽고 돌아왔다 — 다시 읽으면 기본 홈으로 바뀐다.
   listReadingScripts.mockResolvedValue({ scripts: [script({ title: '다시 읽은 대본', status: 'completed' })] });
+  noteWrite();
   await act(async () => void mockFocusEffect());
   await waitFor(() => expect(screen.queryByText('뭐부터 해 볼까요?')).not.toBeOnTheScreen());
   expect(listReadingScripts.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -999,7 +1102,10 @@ test('기본 홈 맨 위에서 당기면 기록과 게시판을 다시 읽고 �
     posts: [{ id: 'n1', category_slug: 'free', category_name: '자유', title: '당겨서 받은 글', body: '', like_count: 0, comment_count: 0, liked_by_me: false, created_at: isoDaysAgo(0) }],
     next_cursor: null,
   });
+  const drops = keptDrops();
   await act(async () => homeRefresh().props.onRefresh());
+  // 방금 받은 답이 남아 있어도 서버에 다시 묻는다.
+  expect(keptDrops()).toBeGreaterThan(drops);
   expect(homeRefresh().props.refreshing).toBe(true);
   expect(listPracticeGroups).toHaveBeenCalledTimes(2);
   expect(communityPosts).toHaveBeenCalledTimes(2);

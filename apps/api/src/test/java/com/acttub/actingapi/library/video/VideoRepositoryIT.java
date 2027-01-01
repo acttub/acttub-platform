@@ -25,18 +25,16 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.acttub.actingapi.account.transfer.app.VideoOwnership;
-import com.acttub.actingapi.library.video.app.VideoObjectCleanup;
-import com.acttub.actingapi.library.video.app.VideoRepository;
-import com.acttub.actingapi.library.video.app.VideoRepository.CompleteOutcome;
-import com.acttub.actingapi.library.video.app.VideoRepository.Completed;
-import com.acttub.actingapi.library.video.app.VideoRepository.NewIntent;
-import com.acttub.actingapi.library.video.app.VideoRepository.PosterJob;
-import com.acttub.actingapi.library.video.app.VideoRepository.RemoveOutcome;
-import com.acttub.actingapi.library.video.app.VideoRepository.Removed;
-import com.acttub.actingapi.library.video.app.VideoRepository.ReserveOutcome;
-import com.acttub.actingapi.library.video.app.VideoStorage;
-import com.acttub.actingapi.library.video.app.VideoViews.VideoView;
+import com.acttub.actingapi.account.transfer.VideoOwnership;
+import com.acttub.actingapi.coaching.practice.PracticeGroupErasure;
+import com.acttub.actingapi.library.video.VideoShelf.CompleteOutcome;
+import com.acttub.actingapi.library.video.VideoShelf.Completed;
+import com.acttub.actingapi.library.video.VideoShelf.Copy;
+import com.acttub.actingapi.library.video.VideoShelf.NewIntent;
+import com.acttub.actingapi.library.video.VideoShelf.PosterJob;
+import com.acttub.actingapi.library.video.VideoShelf.RemoveOutcome;
+import com.acttub.actingapi.library.video.VideoShelf.Removed;
+import com.acttub.actingapi.library.video.VideoShelf.ReserveOutcome;
 import com.acttub.actingapi.support.PostgresContainerSupport;
 import com.acttub.actingapi.support.SqlRecorder;
 import org.assertj.core.api.SoftAssertions;
@@ -53,10 +51,11 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 보관함 저장소({@code PostgresVideoRepository}·{@code PostgresVideoOwnership})가 내는 결과·잠금·경합·문장 수를 실제
+ * 보관함 저장소({@code VideoShelf}·{@code VideoAccountDuties})가 내는 결과·잠금·경합·문장 수를 실제
  * PostgreSQL 에서 고정한다. 자기 표({@code videos}·{@code video_transcripts})만 쓰는 문장을 네이티브 SQL 에서 JPA 로 옮길 때
  * 네이티브 구현에서 먼저 통과시킨 이 테스트가 그대로 통과했다(apps/api/CONTRACT.md §5-9). 문장 테스트만 달라졌다 — 영상 행 잠금이
  * {@code for update} 에서 {@code for update of ve1_0} 로 나간다(문장 수·세기는 같다). 은퇴한 예약 장부
@@ -65,7 +64,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>HTTP 를 거친 올리기·마무리·총량 경합·목록·삭제·파기·포스터·이관은 {@link VideoLibraryIT}, 시한 지난 예약 치우기는
  * {@link UploadIntentSweepIT} 가 본다. 여기서는 그 테스트가 밟지 않는 영상 행의 모든 칸과 시각의 정밀도, 총량의 경계(같으면
  * 통과, 파기한 영상과 남의 영상은 세지 않음), 장부에 올리는 객체 키, 받아쓰기는 그 영상의 것만 지움, 포스터를 붙여도
- * {@code updated_at} 은 그대로, 영상 행 잠금의 세기, 삭제와 회차 시작의 경합, 포트 메서드마다 나가는 문장을 본다. 장부는
+ * {@code updated_at} 은 그대로, 영상 행 잠금의 세기, 삭제와 회차 시작의 경합, 보관함 동작마다 나가는 문장을 본다. 장부는
  * 부른 값을 적어 두는 가짜로 바꿔 어떤 키가 올랐는지 본다(트랜잭션은 같다).
  */
 @SpringBootTest(properties = {
@@ -79,15 +78,25 @@ class VideoRepositoryIT {
 
     /** 장부에 올린 요청을 적어 둔다. */
     static final class RecordingCleanup implements VideoObjectCleanup {
-        record Scheduled(UUID userId, List<String> keys) {
+        record Scheduled(UUID userId, List<String> keys, Instant notBefore) {
         }
 
         final List<Scheduled> scheduled = new CopyOnWriteArrayList<>();
+        final List<UUID> cancelled = new CopyOnWriteArrayList<>();
+        boolean refusesCancel;
 
         @Override
         public UUID scheduleObjectDelete(UUID userId, List<String> objectKeys, Instant now, Instant notBefore) {
-            scheduled.add(new Scheduled(userId, List.copyOf(objectKeys)));
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).as("장부에 올리기는 표 변경과 함께 한다").isTrue();
+            scheduled.add(new Scheduled(userId, List.copyOf(objectKeys), notBefore));
             return UUID.randomUUID();
+        }
+
+        @Override
+        public boolean cancelObjectDelete(UUID operationId) {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).as("삭제 예약도 같은 트랜잭션에서 거둔다").isTrue();
+            cancelled.add(operationId);
+            return !refusesCancel;
         }
 
         @Override
@@ -113,7 +122,13 @@ class VideoRepositoryIT {
     JdbcTemplate jdbc;
 
     @Autowired
-    VideoRepository videos;
+    VideoShelf videos;
+
+    @Autowired
+    VideoRepository queries;
+
+    @Autowired
+    VideoService service;
 
     @Autowired
     VideoOwnership ownership;
@@ -131,6 +146,8 @@ class VideoRepositoryIT {
         jdbc.execute("DROP TRIGGER IF EXISTS hold_video_insert ON videos");
         jdbc.execute("TRUNCATE TABLE users RESTART IDENTITY CASCADE");
         cleanup.scheduled.clear();
+        cleanup.cancelled.clear();
+        cleanup.refusesCancel = false;
         SqlRecorder.STATEMENTS.get().clear();
     }
 
@@ -144,14 +161,15 @@ class VideoRepositoryIT {
         UUID intent = videos.reserve(owner, asked, QUOTA, now).intentId();
         Instant at = now.plusNanos(123_456_789);
 
-        Completed completed = videos.complete(owner, intent, new VideoStorage.Stored(1_000, "etag-1"), QUOTA, at);
+        Copy copy = copy(1_000, "etag-1");
+        Completed completed = videos.complete(owner, intent, copy, QUOTA, at);
 
         Instant rounded = now.plus(123_457, ChronoUnit.MICROS);
         assertThat(completed.outcome()).isEqualTo(CompleteOutcome.CREATED);
         VideoView view = completed.video();
-        assertThat(view).isEqualTo(videos.find(owner, view.id()));
-        assertThat(view).isEqualTo(new VideoView(view.id(), asked.objectKey(), "video/mp4", 1_000, 5_000, false,
-                null, rounded, 0, 0, null, null, null, null));
+        assertThat(view).isEqualTo(queries.find(owner, view.id()));
+        assertThat(view).isEqualTo(new VideoView(copy.videoId(), copy.objectKey(), "video/mp4", 1_000, 5_000, false,
+                null, rounded, 0, 0, null, null, null, null, null));
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM videos WHERE id=?", view.id());
         assertThat(row).containsEntry("user_id", owner).containsEntry("favorite", false)
                 .containsEntry("purged_at", null).containsEntry("poster_key", null);
@@ -159,7 +177,6 @@ class VideoRepositoryIT {
         assertThat(instant("SELECT updated_at FROM videos WHERE id=?", view.id())).isEqualTo(rounded);
         assertThat(jdbc.queryForMap("SELECT status, etag, video_id FROM upload_intents WHERE id=?", intent))
                 .containsEntry("status", "finalized").containsEntry("etag", "etag-1").containsEntry("video_id", view.id());
-        assertThat(cleanup.scheduled).isEmpty();
     }
 
     @Test
@@ -172,38 +189,73 @@ class VideoRepositoryIT {
                 VALUES (?,?,'pending','s3',?,'video/mp4',700,?)
                 """, intent, owner, "videos/legacy-" + intent + ".mp4", OffsetDateTime.ofInstant(now.plusSeconds(600), ZoneOffset.UTC));
 
-        VideoView view = videos.complete(owner, intent, new VideoStorage.Stored(700, "etag-2"), QUOTA, now).video();
+        VideoView view = videos.complete(owner, intent, copy(700, "etag-2"), QUOTA, now).video();
 
         assertThat(view.durationMs()).isZero();
         assertThat(jdbc.queryForObject("SELECT duration_ms FROM videos WHERE id=?", Integer.class, view.id())).isZero();
     }
 
     @Test
-    @DisplayName("restamp 는 확정된 예약의 검증값과 영상의 크기·updated_at 을 고치고 확정 시각은 두며 고친 영상을 돌려준다. "
-            + "남의 예약·확정 전 예약은 null 이고 바꾸지 않는다. 파기된 영상의 크기는 그대로다")
-    void restampRewritesTheEtagAndTheSizeOfAFinalizedIntent() {
+    @DisplayName("complete 는 복사한 키를 영상 행에 적고 복사본의 삭제를 거두며, 올린 자리는 주소의 시한 뒤에 지우도록 장부에 올린다. "
+            + "확정하지 못하면 복사본을 지금 지운다 — 이미 확정된 예약, 닫힌 예약, 없는 예약, 탈퇴한 계정, 이미 지우기 시작한 복사본")
+    void completeKeepsTheCopyOnlyWhenItCreatesTheVideo() {
         UUID owner = member();
-        UUID intent = videos.reserve(owner, intent(1_000, 5_000), QUOTA, now).intentId();
-        UUID id = videos.complete(owner, intent, new VideoStorage.Stored(1_000, "etag-1"), QUOTA, now).video().id();
-        UUID pending = videos.reserve(owner, intent(500, 1), QUOTA, now).intentId();
-        Instant later = now.plusSeconds(2_000);
+        NewIntent asked = intent(1_000, 5_000);
+        UUID intent = videos.reserve(owner, asked, QUOTA, now).intentId();
+        Copy copy = copy(1_000, "e");
 
-        assertThat(videos.restamp(member(), intent, new VideoStorage.Stored(1_200, "etag-x"), later)).as("남의 예약").isNull();
-        assertThat(videos.restamp(owner, pending, new VideoStorage.Stored(500, "etag-x"), later)).as("확정 전").isNull();
-        assertThat(jdbc.queryForObject("SELECT etag FROM upload_intents WHERE id=?", String.class, pending)).isNull();
-        assertThat(jdbc.queryForObject("SELECT etag FROM upload_intents WHERE id=?", String.class, intent)).isEqualTo("etag-1");
+        assertThat(videos.complete(owner, intent, copy, QUOTA, now).video().objectKey()).isEqualTo(copy.objectKey());
+        assertThat(cleanup.cancelled).containsExactly(copy.cleanupOperationId());
+        assertThat(cleanup.scheduled).containsExactly(
+                new RecordingCleanup.Scheduled(owner, List.of(asked.objectKey()), asked.expiresAt()));
 
-        VideoView restamped = videos.restamp(owner, intent, new VideoStorage.Stored(1_200, "etag-2"), later);
+        cleanup.scheduled.clear();
+        Copy late = copy(1_000, "e2");
+        Completed replayed = videos.complete(owner, intent, late, QUOTA, now);
+        assertThat(replayed.outcome()).isEqualTo(CompleteOutcome.REPLAYED);
+        assertThat(replayed.video().objectKey()).isEqualTo(copy.objectKey());
+        assertThat(replayed.cleanupOperationIds()).hasSize(1);
 
-        assertThat(restamped).isEqualTo(videos.find(owner, id));
-        assertThat(restamped.byteSize()).isEqualTo(1_200);
-        assertThat(instant("SELECT updated_at FROM videos WHERE id=?", id)).isEqualTo(later);
-        assertThat(jdbc.queryForObject("SELECT etag FROM upload_intents WHERE id=?", String.class, intent)).isEqualTo("etag-2");
-        assertThat(instant("SELECT finalized_at FROM upload_intents WHERE id=?", intent)).isEqualTo(now);
+        videos.delete(owner, copy.videoId(), now);
+        cleanup.scheduled.clear();
+        assertThat(videos.complete(owner, intent, late, QUOTA, now).outcome())
+                .as("영상을 지운 예약으로 다시 만들지 않는다").isEqualTo(CompleteOutcome.EXPIRED);
+        assertThat(videos.complete(owner, UUID.randomUUID(), late, QUOTA, now).outcome()).isEqualTo(CompleteOutcome.NOT_FOUND);
+        UUID pending = videos.reserve(owner, intent(1_000, 1), QUOTA, now).intentId();
+        jdbc.update("UPDATE users SET status='deactivated' WHERE id=?", owner);
+        assertThat(videos.complete(owner, pending, late, QUOTA, now).outcome()).isEqualTo(CompleteOutcome.NOT_FOUND);
+        assertThat(cleanup.scheduled).hasSize(3)
+                .containsOnly(new RecordingCleanup.Scheduled(owner, List.of(late.objectKey()), now));
 
-        videos.purgeFile(owner, id, later);
-        videos.restamp(owner, intent, new VideoStorage.Stored(1_500, "etag-3"), later.plusSeconds(1));
-        assertThat(jdbc.queryForObject("SELECT byte_size FROM videos WHERE id=?", Long.class, id)).isEqualTo(1_200L);
+        jdbc.update("UPDATE users SET status='active' WHERE id=?", owner);
+        cleanup.refusesCancel = true;
+        assertThat(videos.complete(owner, pending, late, QUOTA, now).outcome()).isEqualTo(CompleteOutcome.EXPIRED);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM videos", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("scheduleCopyCleanup 은 복사할 키의 삭제를 자리의 수명 뒤로 올린다. 끝난 예약을 다시 받으면 어떤 영상도 쓰지 않는 새 자리이고 그 삭제도 올린다")
+    void copiesAndSpareSlotsAreScheduledBeforeTheyExist() {
+        UUID owner = member();
+        videos.scheduleCopyCleanup(owner, "videos/new.mp4", now);
+        assertThat(cleanup.scheduled).containsExactly(new RecordingCleanup.Scheduled(
+                owner, List.of("videos/new.mp4"), now.plus(VideoRules.INTENT_TTL)));
+
+        NewIntent asked = intent(1_000, 5_000);
+        UUID intent = videos.reserve(owner, asked, QUOTA, now).intentId();
+        var open = videos.reserve(owner, asked, QUOTA, now.plusSeconds(599));
+        assertThat(open.objectKey()).as("열려 있으면 먼저 예약한 키").isEqualTo(asked.objectKey());
+        assertThat(open.addressExpiresAt()).as("주소는 예약의 시한을 넘지 않는다").isEqualTo(asked.expiresAt());
+
+        Copy copy = copy(1_000, "e");
+        videos.complete(owner, intent, copy, QUOTA, now);
+        cleanup.scheduled.clear();
+        var closed = videos.reserve(owner, asked, QUOTA, now);
+        assertThat(closed.outcome()).isEqualTo(ReserveOutcome.REPLAYED);
+        assertThat(closed.intentId()).isEqualTo(intent);
+        assertThat(closed.objectKey()).isNotIn(asked.objectKey(), copy.objectKey());
+        assertThat(cleanup.scheduled).containsExactly(new RecordingCleanup.Scheduled(
+                owner, List.of(closed.objectKey()), closed.addressExpiresAt()));
     }
 
     @Test
@@ -221,12 +273,15 @@ class VideoRepositoryIT {
         NewIntent overAsked = intent(6_001, 1);
         UUID over = videos.reserve(owner, overAsked, QUOTA + 1, now).intentId();
 
-        assertThat(videos.complete(owner, exact, new VideoStorage.Stored(6_000, "e"), QUOTA, now).outcome())
+        assertThat(videos.complete(owner, exact, copy(6_000, "e"), QUOTA, now).outcome())
                 .isEqualTo(CompleteOutcome.CREATED);
-        assertThat(videos.complete(owner, over, new VideoStorage.Stored(6_001, "e"), QUOTA + 6_000, now).outcome())
+        cleanup.scheduled.clear();
+        Copy tooMuch = copy(6_001, "e");
+        assertThat(videos.complete(owner, over, tooMuch, QUOTA + 6_000, now).outcome())
                 .as("상한을 1 바이트 넘는다").isEqualTo(CompleteOutcome.QUOTA);
-        assertThat(cleanup.scheduled).extracting(RecordingCleanup.Scheduled::keys)
-                .containsExactly(List.of(overAsked.objectKey()));
+        assertThat(cleanup.scheduled).as("올린 자리는 주소의 시한 뒤에, 복사본은 지금").containsExactly(
+                new RecordingCleanup.Scheduled(owner, List.of(overAsked.objectKey()), overAsked.expiresAt()),
+                new RecordingCleanup.Scheduled(owner, List.of(tooMuch.objectKey()), now));
     }
 
     // ---- 즐겨찾기 ----
@@ -241,7 +296,7 @@ class VideoRepositoryIT {
 
         VideoView changed = videos.setFavorite(owner, id, true, at);
 
-        assertThat(changed).isEqualTo(videos.find(owner, id));
+        assertThat(changed).isEqualTo(queries.find(owner, id));
         assertThat(changed.favorite()).isTrue();
         assertThat(instant("SELECT updated_at FROM videos WHERE id=?", id)).isEqualTo(now.plus(2, ChronoUnit.MICROS));
         assertThat(videos.setFavorite(other, id, false, now)).isNull();
@@ -257,11 +312,12 @@ class VideoRepositoryIT {
     void deleteRemovesOnlyThisVideosRowsAndSchedulesBothKeys() {
         UUID owner = member();
         UUID id = videos.complete(owner, videos.reserve(owner, intent(100, 1), QUOTA, now).intentId(),
-                new VideoStorage.Stored(100, "e"), QUOTA, now).video().id();
+                copy(100, "e"), QUOTA, now).video().id();
         jdbc.update("UPDATE videos SET poster_key=? WHERE id=?", "posters/" + id + ".jpg", id);
         UUID kept = video(owner, 100, now, false);
         transcript(id);
         transcript(kept);
+        cleanup.scheduled.clear();
 
         Removed removed = videos.delete(owner, id, now);
 
@@ -269,8 +325,7 @@ class VideoRepositoryIT {
         assertThat(removed.video()).isNull();
         assertThat(removed.cleanupOperationIds()).hasSize(1);
         assertThat(cleanup.scheduled).containsExactly(new RecordingCleanup.Scheduled(owner,
-                List.of(jdbc.queryForObject("SELECT object_key FROM upload_intents WHERE user_id=?", String.class, owner),
-                        "posters/" + id + ".jpg")));
+                List.of("videos/" + id + ".mp4", "posters/" + id + ".jpg"), now));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM videos WHERE id=?", Integer.class, id)).isZero();
         assertThat(jdbc.queryForList("SELECT video_id FROM video_transcripts", UUID.class)).containsExactly(kept);
         assertThat(jdbc.queryForObject("SELECT video_id FROM upload_intents WHERE user_id=?", UUID.class, owner)).isNull();
@@ -311,18 +366,39 @@ class VideoRepositoryIT {
 
         Instant rounded = now.plus(1, ChronoUnit.MICROS);
         assertThat(purged.outcome()).isEqualTo(RemoveOutcome.PURGED);
-        assertThat(purged.video()).isEqualTo(videos.find(owner, id));
+        assertThat(purged.video()).isEqualTo(queries.find(owner, id));
         assertThat(purged.video().purgedAt()).isEqualTo(rounded);
         assertThat(purged.video().entryCount()).isEqualTo(2);
         assertThat(instant("SELECT updated_at FROM videos WHERE id=?", id)).isEqualTo(rounded);
-        assertThat(cleanup.scheduled).containsExactly(new RecordingCleanup.Scheduled(owner,
-                List.of("videos/" + id + ".mp4", "posters/" + id + ".jpg", "mosaics/" + id + ".mp4")));
+        assertThat(cleanup.scheduled).extracting(RecordingCleanup.Scheduled::keys).containsExactly(
+                List.of("videos/" + id + ".mp4", "posters/" + id + ".jpg", "mosaics/" + id + ".mp4"));
         assertThat(jdbc.queryForList("SELECT video_id FROM video_transcripts", UUID.class)).containsExactly(kept);
 
         Removed again = videos.purgeFile(owner, id, now.plusSeconds(60));
         assertThat(again).isEqualTo(new Removed(RemoveOutcome.PURGED, purged.video(), List.of()));
         assertThat(cleanup.scheduled).hasSize(1);
         assertThat(videos.purgeFile(member(), kept, now).outcome()).isEqualTo(RemoveOutcome.NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("영상과 포스터 키가 같아도 보관함 삭제·파기는 두 칸을, 연습 삭제는 중복을 뺀 한 키를 장부에 올린다")
+    void duplicateKeysKeepTheirOriginalCleanupShape(@Autowired PracticeGroupErasure erasure) {
+        UUID owner = member();
+        UUID deleted = video(owner, 100, now, false);
+        UUID purged = video(owner, 100, now, false);
+        UUID grouped = video(owner, 100, now, false);
+        UUID root = practice(owner, grouped);
+        // 실제 생성하는 두 키는 확장자가 다르다. 여기서는 같은 값을 직접 심는다.
+        jdbc.update("UPDATE videos SET poster_key=object_key WHERE user_id=?", owner);
+
+        assertThat(videos.delete(owner, deleted, now).outcome()).isEqualTo(RemoveOutcome.DELETED);
+        assertThat(videos.purgeFile(owner, purged, now).outcome()).isEqualTo(RemoveOutcome.PURGED);
+        assertThat(erasure.erase(owner, root, now)).hasSize(1);
+
+        String deleteKey = "videos/" + deleted + ".mp4";
+        String purgeKey = "videos/" + purged + ".mp4";
+        assertThat(cleanup.scheduled).extracting(RecordingCleanup.Scheduled::keys).containsExactly(
+                List.of(deleteKey, deleteKey), List.of(purgeKey, purgeKey), List.of("videos/" + grouped + ".mp4"));
     }
 
     // ---- 포스터 ----
@@ -395,7 +471,7 @@ class VideoRepositoryIT {
     }
 
     @Test
-    @DisplayName("회차 시작이 그 영상을 가리키는 행을 넣는 중이면 delete 는 영상 행 잠금에서 기다렸다가, 커밋되면 IN_USE, 되돌려지면 지운다")
+    @DisplayName("회차 시작이 그 영상을 가리키는 행을 넣는 중이면 delete 는 주인의 사용자 행 잠금에서 기다렸다가, 커밋되면 IN_USE, 되돌려지면 지운다")
     void deleteWaitsForAPracticeThatStartsOnTheSameVideo() throws Exception {
         UUID owner = member();
         UUID committed = video(owner, 100, now, false);
@@ -404,13 +480,13 @@ class VideoRepositoryIT {
         try (Connection probe = probe()) {
             insertPractice(probe, owner, committed);
             Future<Removed> blocked = pool.submit(() -> videos.delete(owner, committed, now));
-            assertThat(awaitStatementWaitingOn("videos")).contains("for update");
+            assertThat(awaitStatementWaitingOn("users")).contains("for update");
             probe.commit();
             assertThat(blocked.get(20, TimeUnit.SECONDS).outcome()).isEqualTo(RemoveOutcome.IN_USE);
 
             insertPractice(probe, owner, rolledBack);
             Future<Removed> later = pool.submit(() -> videos.delete(owner, rolledBack, now));
-            awaitStatementWaitingOn("videos");
+            awaitStatementWaitingOn("users");
             probe.rollback();
             assertThat(later.get(20, TimeUnit.SECONDS).outcome()).isEqualTo(RemoveOutcome.DELETED);
         } finally {
@@ -430,7 +506,7 @@ class VideoRepositoryIT {
                 OffsetDateTime.ofInstant(now, ZoneOffset.UTC), entry);
 
         assertThat(videos.purgeFile(owner, id, now)).isEqualTo(new Removed(RemoveOutcome.IN_PUBLIC_ENTRY, null, List.of()));
-        assertThat(videos.find(owner, id).purgedAt()).isNull();
+        assertThat(queries.find(owner, id).purgedAt()).isNull();
         assertThat(jdbc.queryForList("SELECT video_id FROM video_transcripts", UUID.class)).containsExactly(id);
         assertThat(cleanup.scheduled).isEmpty();
 
@@ -469,8 +545,8 @@ class VideoRepositoryIT {
     // ---- 문장 ----
 
     @Test
-    @DisplayName("포트 메서드마다 나가는 문장의 수와 종류")
-    void eachPortMethodSendsTheseStatements() {
+    @DisplayName("보관함 동작마다 나가는 문장의 수와 종류")
+    void eachOperationSendsTheseStatements() {
         SoftAssertions soft = new SoftAssertions();
         UUID owner = member();
         NewIntent first = intent(100, 1);
@@ -479,27 +555,23 @@ class VideoRepositoryIT {
                 .as("새 예약").containsExactly("select upload_intents", "select videos", "insert upload_intents");
         soft.assertThat(statementsOf(() -> videos.reserve(owner, first, QUOTA, now)))
                 .as("같은 요청의 재전송").containsExactly("select upload_intents");
-        soft.assertThat(statementsOf(() -> videos.findIntent(owner, intent[0]))).containsExactly("select upload_intents");
+        soft.assertThat(statementsOf(() -> queries.findIntent(owner, intent[0]))).containsExactly("select upload_intents");
         UUID[] video = new UUID[1];
-        soft.assertThat(statementsOf(() -> video[0] = videos.complete(owner, intent[0], new VideoStorage.Stored(100, "e"),
+        soft.assertThat(statementsOf(() -> video[0] = videos.complete(owner, intent[0], copy(100, "e"),
                 QUOTA, now).video().id()))
                 .as("확정")
                 .containsExactly("select users for update of ue1_0", "select upload_intents for update", "select videos",
                         "insert videos", "update upload_intents", "select videos");
-        soft.assertThat(statementsOf(() -> videos.complete(owner, intent[0], new VideoStorage.Stored(100, "e"), QUOTA, now)))
+        soft.assertThat(statementsOf(() -> videos.complete(owner, intent[0], copy(100, "e"), QUOTA, now)))
                 .as("확정된 예약의 재전송")
                 .containsExactly("select users for update of ue1_0", "select upload_intents for update", "select videos");
-        soft.assertThat(statementsOf(() -> videos.restamp(owner, intent[0], new VideoStorage.Stored(100, "e2"), now)))
-                .as("같은 키에 다시 올라온 객체")
-                .containsExactly("select users for update of ue1_0", "update upload_intents returning", "update videos",
-                        "select videos");
         UUID late = videos.reserve(owner, intent(100, 1), QUOTA, now).intentId();
         soft.assertThat(statementsOf(() -> videos.expireIntent(owner, late, now)))
                 .containsExactly("select upload_intents for update", "update upload_intents");
         soft.assertThat(statementsOf(() -> videos.sweepExpiredIntents(now)))
                 .containsExactly("select upload_intents for update skip locked");
-        soft.assertThat(statementsOf(() -> videos.list(owner, "all", null, 30, now))).containsExactly("select videos");
-        soft.assertThat(statementsOf(() -> videos.find(owner, video[0]))).containsExactly("select videos");
+        soft.assertThat(statementsOf(() -> service.list(owner, "all", null))).containsExactly("select videos");
+        soft.assertThat(statementsOf(() -> queries.find(owner, video[0]))).containsExactly("select videos");
         soft.assertThat(statementsOf(() -> videos.setFavorite(owner, video[0], true, now)))
                 .containsExactly("update videos", "select videos");
         soft.assertThat(statementsOf(() -> videos.setFavorite(owner, UUID.randomUUID(), true, now)))
@@ -508,17 +580,19 @@ class VideoRepositoryIT {
                 .containsExactly("select users for update of ue1_0", "select videos for update of ve1_0", "update videos");
         soft.assertThat(statementsOf(() -> videos.purgeFile(owner, video[0], now)))
                 .as("공개 참여작은 영상 행을 잡은 뒤에 본다")
-                .containsExactly("select videos for update of ve1_0", "select (none)", "delete video_transcripts", "update videos",
+                .containsExactly("select users for update of ue1_0", "select videos for update of ve1_0", "select (none)",
+                        "delete video_transcripts", "update videos",
                         "select challenge_entries", "select videos");
         soft.assertThat(statementsOf(() -> videos.delete(owner, video[0], now)))
-                .containsExactly("select videos for update of ve1_0", "select (none)", "delete video_transcripts",
+                .containsExactly("select users for update of ue1_0", "select videos for update of ve1_0", "select (none)", "delete video_transcripts",
                         "update upload_intents", "delete videos");
         soft.assertThat(statementsOf(() -> videos.delete(owner, video[0], now)))
-                .as("없으면 잠금 조회 하나").containsExactly("select videos for update of ve1_0");
+                .as("없으면 잠금 조회 둘").containsExactly("select users for update of ue1_0", "select videos for update of ve1_0");
         UUID used = video(owner, 100, now, false);
         practice(owner, used);
         soft.assertThat(statementsOf(() -> videos.delete(owner, used, now)))
-                .as("참조가 있으면 지우지 않는다").containsExactly("select videos for update of ve1_0", "select (none)");
+                .as("참조가 있으면 지우지 않는다")
+                .containsExactly("select users for update of ue1_0", "select videos for update of ve1_0", "select (none)");
         soft.assertThat(statementsOf(() -> videos.claimPoster(3))).containsExactly("with select for update of v skip locked");
         UUID guest = member();
         soft.assertThat(statementsOf(() -> {
@@ -601,6 +675,11 @@ class VideoRepositoryIT {
                 byteSize, durationMs, now.plusSeconds(600));
     }
 
+    private static Copy copy(long byteSize, String etag) {
+        UUID id = UUID.randomUUID();
+        return new Copy(id, "videos/" + id + ".mp4", new VideoStorage.Stored(byteSize, etag), UUID.randomUUID());
+    }
+
     private UUID member() {
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,status) VALUES (?,'active')", id);
@@ -621,12 +700,13 @@ class VideoRepositoryIT {
         jdbc.update("INSERT INTO video_transcripts(id,video_id,status) VALUES (?,?,'ready')", UUID.randomUUID(), videoId);
     }
 
-    private void practice(UUID owner, UUID videoId) {
+    private UUID practice(UUID owner, UUID videoId) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO practices(id,user_id,video_id,root_id,ordinal,stage,experience_version,blockage_kind,sub_branch)
                 VALUES (?,?,?,?,1,'closed','legacy','그 외','그 외')
                 """, id, owner, videoId, id);
+        return id;
     }
 
     private UUID challenge() {

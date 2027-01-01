@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.integration.storage.ObjectStorage;
 import com.acttub.actingapi.integration.storage.StoredObjectMetadata;
 import com.acttub.actingapi.support.AccountFixtures;
@@ -143,6 +143,11 @@ class AdAdminEndpointIT {
         JsonNode noImage = json(admin(post("/v2/admin/ads"),
                 "{\"kind\":\"direct\",\"advertiser_name\":\"한빛\",\"slots\":[\"home_top\"],\"link_url\":\"https://example.com\"}"), 422);
         assertThat(noImage.path("detail").get(0).path("loc").toString()).isEqualTo("[\"body\",\"image_banner\"]");
+        for (String retired : List.of("analyzing_top", "report_top", "community_post_top")) {
+            JsonNode unknown = json(admin(post("/v2/admin/ads"),
+                    "{\"kind\":\"house\",\"headline\":\"x\",\"app_path\":\"/pro\",\"slots\":[\"" + retired + "\"]}"), 422);
+            assertThat(unknown.path("detail").get(0).path("loc").toString()).as(retired).isEqualTo("[\"body\",\"slots\"]");
+        }
         JsonNode extra = json(admin(post("/v2/admin/ads"), "{\"tuition\":\"월 40만원\"}"), 422);
         assertThat(extra.path("detail").get(0).path("type").stringValue(null)).isEqualTo("extra_forbidden");
 
@@ -168,7 +173,14 @@ class AdAdminEndpointIT {
                 .content("{\"slot\":\"home_top\",\"event\":\"click\"}"), 204);
         app(post("/v2/ads/" + id + "/events").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"slot\":\"home_top\",\"event\":\"click\"}"), 204);
-        JsonNode listed = json(admin(get("/v2/admin/ads"), null), 200).path("ads").get(0);
+        JsonNode page = json(admin(get("/v2/admin/ads"), null), 200);
+        assertThat(page.path("slots")).hasSize(AdSlot.values().length);
+        JsonNode homeTop = page.path("slots").valueStream()
+                .filter(slot -> "home_top".equals(slot.path("key").stringValue(null))).findFirst().orElseThrow();
+        assertThat(homeTop).isEqualTo(mapper.readTree("""
+                {"key":"home_top","size":"BANNER","width":320,"height":50,"phase":"BROWSE","full_screen":false,
+                 "showing":[{"kind":"DIRECT","ad_id":"%s","percent":100.0}]}""".formatted(id)));
+        JsonNode listed = page.path("ads").get(0);
         assertThat(listed.path("id").stringValue(null)).isEqualTo(id);
         assertThat(LenientJson.longValue(listed.path("impressions"))).isEqualTo(1);
         assertThat(LenientJson.longValue(listed.path("clicks"))).isEqualTo(2);

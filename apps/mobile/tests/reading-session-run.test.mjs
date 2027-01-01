@@ -8,7 +8,6 @@ import {
   canGoBack,
   createRun,
   currentLineIdOf,
-  formatProgress,
   hiddenLineCount,
   isHidden,
   jumpTo,
@@ -21,7 +20,6 @@ import {
   shownText,
   stopRun,
   stoppedProgressPayload,
-  tickElapsed,
   turnOf,
 } from '../lib/reading/session-run.ts';
 
@@ -44,7 +42,6 @@ function run(overrides = {}) {
 test('reading.session: 진행 "K / N"은 대사 줄만 센다 — 대사 5개·지문 2개 구간은 N = 5', () => {
   const r = run();
   assert.deepEqual(progressOf(r), { done: 0, total: 5 });
-  assert.equal(formatProgress(r), '0 / 5 · 00:00');
   assert.equal(r.index, 1, '구간의 첫 대사 줄에서 시작');
   assert.equal(turnOf(r), 'mine');
 });
@@ -85,17 +82,6 @@ test('reading.session: 멈춘 동안 온 넘김은 받지 않고, 이어서는 �
   const resumed = resume(paused);
   assert.equal(resumed.index, partner.index);
   assert.equal(resumed.status, 'partner');
-});
-
-test('reading.session: 흐른 시간은 일시정지를 빼고 잰다', () => {
-  let r = run();
-  r = tickElapsed(r, 1000);
-  r = { ...r, status: 'paused' };
-  r = tickElapsed(r, 30_000);
-  r = { ...r, status: 'mine' };
-  r = tickElapsed(r, 500);
-  assert.equal(r.elapsedMs, 1500);
-  assert.equal(formatProgress(r), '0 / 5 · 00:01');
 });
 
 test('reading.session: 내 줄에는 말한 것만 남기고 흐름은 그대로다. 진행 저장은 이번 실행에서 말한 줄만 줄 순서로 line_id·said 를 싣는다', () => {
@@ -163,7 +149,6 @@ test('reading.session: 이어하기 앞 상대 대사를 읽는 동안 나가도
   assert.equal(currentLineIdOf(r), 'l4', '저장 위치는 앞 상대 대사(l2)가 아니라 멈췄던 줄');
   assert.equal(progressPayload(r).current_line_id, 'l4');
   assert.deepEqual(progressOf(r), { done: 2, total: 5 });
-  assert.equal(formatProgress(r), '2 / 5 · 00:00', '머리 숫자도 회차 버튼(끝낸 줄 수)과 같다');
 });
 
 test('reading.session: 끝낸 대사 수는 고른 구간 안에서 센다(구간이 중간에서 시작해도)', () => {
@@ -338,4 +323,21 @@ test('가린 대사 줄 수는 18자마다 한 줄, 1~3줄이다(SOMA-1047)', ()
   assert.equal(hiddenLineCount('가'.repeat(36)), 2);
   assert.equal(hiddenLineCount('가'.repeat(37)), 3);
   assert.equal(hiddenLineCount('가'.repeat(200)), 3);
+});
+
+test('reading.session: 이전 버튼을 보일 때는 앞 대사를 찾은 뒤 나머지 대본을 훑지 않는다', () => {
+  const lines = Array.from({ length: 5000 }, (_, i) => D(i % 2 ? '윤서' : '태오', String(i)));
+  lines[3999] = X('사이');
+  const current = run({ lines, lineIds: lines.map((_, i) => String(i)), startIndex: 0, endIndex: lines.length - 1 });
+  let reads = 0;
+  const counted = new Proxy(lines, {
+    get(target, key) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return target[key];
+    },
+  });
+  const at = { ...current, lines: counted, index: 4000 };
+  assert.equal(canGoBack(at), true);
+  assert.ok(reads <= 2, `바로 앞 지문과 그 전 대사만 보면 된다. 읽은 횟수 ${reads}`);
+  assert.equal(back(at).index, 3998);
 });

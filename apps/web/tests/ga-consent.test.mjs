@@ -1,4 +1,4 @@
-// GA4 의 동의·사용자 식별·연습 이벤트 명령(ga.ts, ANALYTICS.md §1(1)·(6)). gtag 큐에 실제로 쌓인
+// GA4 의 동의·사용자 식별 명령(ga.ts, ANALYTICS.md §1(1)·(6)). gtag 큐에 실제로 쌓인
 // 명령을 본다. 태그를 올리는 일은 모듈 안에서 한 번뿐이라 이 파일의 테스트는 차례로 이어진다 —
 // 태그가 없는 동안, 실서비스 호스트에서 태그를 올린 뒤의 순서다. 주소 세척은 analytics-ga.test.mjs 가 본다.
 import assert from "node:assert/strict";
@@ -13,10 +13,7 @@ const {
   setAnalyticsUser,
   startAnalytics,
   toTrackedReferrer,
-  trackDialogueStarted,
   trackPageView,
-  trackResultViewed,
-  trackVideoUploaded,
 } = await import("../src/lib/analytics/ga.ts");
 
 const appended = [];
@@ -66,9 +63,6 @@ test("dev 서버 호스트에서는 태그를 올리지 않고, 태그가 없으
   grantAnalyticsConsent();
   setAnalyticsUser("guest-1");
   clearAnalyticsUser();
-  trackVideoUploaded(61_000);
-  trackDialogueStarted();
-  trackResultViewed();
   trackPageView("/home");
   revokeAnalyticsConsent();
 
@@ -128,25 +122,6 @@ test("user_id 는 게스트 id 로 set 하고, 같은 값은 다시 보내지 �
     [
       ["set", { user_id: "guest-1" }],
       ["set", { user_id: "guest-2" }],
-    ],
-  );
-});
-
-test("연습 이벤트는 세션 id 없이 길이 구간만 싣는다", () => {
-  const win = globalThis.window;
-
-  assert.deepEqual(
-    queuedDuring(win, () => {
-      trackVideoUploaded(61_000);
-      trackVideoUploaded(Number.NaN);
-      trackDialogueStarted();
-      trackResultViewed();
-    }),
-    [
-      ["event", "practice_video_uploaded", { duration_bucket: "60-180s" }],
-      ["event", "practice_video_uploaded", { duration_bucket: "unknown" }],
-      ["event", "practice_dialogue_started"],
-      ["event", "practice_result_viewed"],
     ],
   );
 });

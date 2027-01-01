@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.acttub.actingapi.support.MainSources;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
@@ -38,12 +39,15 @@ import org.yaml.snakeyaml.Yaml;
  * <p>일부러 견본에 두지 않는 키는 {@code env-example-exceptions.txt} 에 까닭과 함께 둔다. 그 키가 견본에 생기거나 더는
  * 위 규칙에 걸리지 않으면 그 줄을 지우라고 실패한다.
  */
+@Tag("docs")
 class EnvExampleTest {
 
     /** Gradle 은 {@code apps/api} 에서 테스트를 돌린다. */
     private static final Path EXAMPLE = Path.of("../../deploy/home/.env.example");
 
     private static final Path COMPOSE = Path.of("../../deploy/home/compose.yml");
+
+    private static final Path DEPLOY = Path.of("../../.github/workflows/deploy.yml");
 
     private static final Path EXCEPTIONS = Path.of("src/test/resources/env-example-exceptions.txt");
 
@@ -68,6 +72,9 @@ class EnvExampleTest {
 
     /** {@code $$} 는 compose 가 치환하지 않는 글자 그대로의 {@code $} 다. 묶음 2 는 {@code -}·{@code :-}·{@code ?}·{@code :?} 다. */
     private static final Pattern COMPOSE_VARIABLE = Pattern.compile("(?<!\\$)\\$\\{([A-Z][A-Z0-9_]*)(?:(:?[-?])([^}]*))?}");
+
+    /** 배포 워크플로가 넘기는 스위치({@code SWITCH_<이름>:}). deploy.sh 가 이 이름들을 release.env 에 쓴다. */
+    private static final Pattern RELEASE_KEY = Pattern.compile("(?m)^\\s+SWITCH_([A-Z][A-Z0-9_]*):");
 
     private static final Pattern EXAMPLE_KEY = Pattern.compile("^#? ?([A-Z][A-Z0-9_]*)=");
 
@@ -108,7 +115,7 @@ class EnvExampleTest {
         assertThat(api).containsEntry("ADMIN_OPS_EXCLUDE_EMAILS", Kind.NO_DEFAULT) // ${KEY:}
                 .containsEntry("ACTTUB_SAMPLE_SCRIPT_MODEL", Kind.DEFAULT) // ${KEY:값}
                 .containsEntry("ANALYSIS_WORKER_ENABLED", Kind.DEFAULT) // matchIfMissing = true
-                .containsEntry("FLYWAY_BASELINE_ONLY", Kind.NO_DEFAULT) // @ConditionalOnProperty
+                .containsEntry("AUDITION_ENABLED", Kind.NO_DEFAULT) // @ConditionalOnProperty
                 .containsEntry("GEMINI_TTS_API_KEY", Kind.NO_DEFAULT) // static final String
                 .containsEntry("LANGFUSE_HOST", Kind.NO_DEFAULT); // value(environment, "KEY")
 
@@ -116,8 +123,29 @@ class EnvExampleTest {
         assertThat(compose).containsEntry("JWT_SECRET", Kind.NO_DEFAULT) // ${KEY:?…}
                 .containsEntry("S3_ENDPOINT", Kind.NO_DEFAULT) // ${KEY:-}
                 .containsEntry("API_MEM_LIMIT", Kind.DEFAULT); // ${KEY:-값}
-        assertThat(apiEnvironment()).contains("JWT_SECRET", "PRACTICE_REMINDER_ENABLED");
+        assertThat(apiEnvironmentValues()).containsKeys("JWT_SECRET", "PRACTICE_REMINDER_ENABLED");
         assertThat(exampleKeys()).contains("POSTGRES_PASSWORD", "GEMINI_API_KEY", "API_IMAGE");
+    }
+
+    /**
+     * .env 의 값은 env_file 이 api 컨테이너에 그대로 넣는다. compose 의 api {@code environment} 가 같은 이름을 기본값과 함께 다시
+     * 적으면 기본값이 앱 코드와 두 곳에 생겨 서로 어긋나고, 로컬과 테스트의 api 가 서버와 다르게 돈다. deploy.sh 가 release.env 에
+     * 쓰는 값만 여기서 넘긴다. release.env 는 컨테이너에 들어가지 않는다.
+     */
+    @Test
+    void composeRepeatsOnlyWhatReleaseEnvCarries() throws IOException {
+        Set<String> repeated = apiEnvironmentValues().entrySet().stream()
+                .filter(entry -> entry.getValue().matches("\\$\\{" + entry.getKey() + ":?-[^}]*}"))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toCollection(TreeSet::new));
+        Set<String> release = RELEASE_KEY.matcher(Files.readString(DEPLOY, StandardCharsets.UTF_8)).results()
+                .map(match -> match.group(1))
+                .collect(Collectors.toCollection(TreeSet::new));
+
+        assertThat(repeated).contains("INVITE_ENABLED");
+        assertThat(repeated)
+                .as("compose 가 .env 값을 다시 넘긴다. 줄을 지우고 기본값은 앱 코드(@Value)에 둔다")
+                .isSubsetOf(release);
     }
 
     enum Kind {
@@ -135,7 +163,7 @@ class EnvExampleTest {
     private static Map<String, Set<String>> required() throws IOException {
         Map<String, Set<String>> required = new TreeMap<>();
         ApiReads api = apiReads();
-        Set<String> composeSets = apiEnvironment();
+        Set<String> composeSets = apiEnvironmentValues().keySet();
         api.reads().forEach((key, kind) -> {
             if (kind == Kind.NO_DEFAULT && !composeSets.contains(key)) {
                 required.put(key, api.files().get(key));
@@ -191,10 +219,12 @@ class EnvExampleTest {
 
     /** compose 의 api {@code environment} 가 넣는 이름. 이 키의 값은 .env 가 아니라 compose 가 정한다. */
     @SuppressWarnings("unchecked")
-    private static Set<String> apiEnvironment() throws IOException {
+    private static Map<String, String> apiEnvironmentValues() throws IOException {
         Map<String, Object> services = (Map<String, Object>) compose().get("services");
         Map<String, Object> api = (Map<String, Object>) services.get("api");
-        return new TreeSet<>(((Map<String, Object>) api.get("environment")).keySet());
+        Map<String, String> values = new TreeMap<>();
+        ((Map<String, Object>) api.get("environment")).forEach((key, value) -> values.put(key, String.valueOf(value)));
+        return values;
     }
 
     /** compose 가 치환하는 이름. 주석은 YAML 로 읽으며 빠진다. */

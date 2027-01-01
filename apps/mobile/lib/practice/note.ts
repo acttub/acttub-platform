@@ -1,4 +1,5 @@
 import { translate } from '../i18n.ts';
+import { optionalPracticeRead } from './optional-read.ts';
 import type { NoteKind, NoteLine, NoteQuote, PracticeNote } from './types.ts';
 
 /**
@@ -11,14 +12,7 @@ import type { NoteKind, NoteLine, NoteQuote, PracticeNote } from './types.ts';
 export const SUMMARY_QUOTE_MAX = 2;
 
 /** 정상적인 노트 부재만 빈 상태로 바꾼다. 권한·연결 실패는 재시도할 오류로 남긴다. */
-export async function readOptionalPracticeNote(getNote: (id: string) => Promise<PracticeNote>, practiceId: string): Promise<PracticeNote | null> {
-  try {
-    return await getNote(practiceId);
-  } catch (error) {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'note_not_found') return null;
-    throw error;
-  }
-}
+export const readOptionalPracticeNote = optionalPracticeRead<PracticeNote>('note_not_found');
 
 /** 제목이 없는 노트는 묶음 규칙(상황 문장 → "제목 없는 연습")을 따른다. */
 export function noteTitle(note: Pick<PracticeNote, 'title'> | null, groupFallback: string): string {

@@ -4,6 +4,7 @@ import { useVideoPlayer } from 'expo-video';
 import { AppState, Platform } from 'react-native';
 
 import CoachScreen from '@/app/coach';
+import { CoachWaiting } from '@/components/coach-waiting';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
@@ -62,6 +63,24 @@ jest.mock('expo-router/react-navigation', () => ({
   usePreventRemove: jest.fn(),
 }));
 jest.mock('@/components/mic-button', () => ({ MicButton: () => null }));
+// 「광고 보고 1회 더」를 끝까지 본 것처럼 onRewarded 를 부르는 버튼으로 바꾼다. 확인창 자체는 tests/components/coaching-limit-sheet.test.tsx 가 본다.
+jest.mock('@/components/pro-ui', () => {
+  const { Pressable, Text } = require('react-native');
+  return {
+    ...jest.requireActual('@/components/pro-ui'),
+    CoachingLimitSheet: ({ visible, from, onClose, onRewarded }: { visible: boolean; from: string; onClose: () => void; onRewarded?: () => void }) =>
+      visible ? (
+        <>
+          <Pressable accessibilityRole="button" onPress={onRewarded}>
+            <Text>{`광고 다 봄(${from})`}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={onClose}>
+            <Text>나중에</Text>
+          </Pressable>
+        </>
+      ) : null,
+  };
+});
 jest.mock('@/lib/notifications', () => ({
   hideForegroundPush: () => () => undefined,
   onPushReceived: (listener: (data: unknown) => void) => {
@@ -75,11 +94,11 @@ jest.mock('@/lib/library/library-runner', () => ({ localCopyFor: jest.fn() }));
 jest.mock('@/lib/api', () => ({
   api: {
     getPractice: jest.fn(),
+    getVideo: jest.fn(),
     getPracticeGroup: jest.fn(),
     getPracticeStatus: jest.fn(),
     cancelPractice: jest.fn(),
     retryPracticeAnalysis: jest.fn(),
-    listPracticeGroups: jest.fn(),
     // 분석이 끝나고 열리는 대화(app/coach)가 부르는 것.
     getConversation: (...args: unknown[]) => mockLoop.getConversation(...args),
     getPracticeNote: (...args: unknown[]) => mockLoop.getPracticeNote(...args),
@@ -102,6 +121,7 @@ const PENDING_KEY = 'acttub.pendingAnalysis:u1:p1:p1';
 
 const getStatus = api.getPracticeStatus as jest.Mock;
 const getPracticeApi = api.getPractice as jest.Mock;
+const getVideo = api.getVideo as jest.Mock;
 const logged = (name: string) => (logEvent as jest.Mock).mock.calls.filter(([n]) => n === name).map(([, p]) => p);
 const serverError = (status: number, code: string) => new ApiError(status, '서버 오류', code, code);
 const never = () => new Promise<never>(() => undefined);
@@ -124,9 +144,8 @@ function detail(over: Partial<PracticeDetail> = {}): PracticeDetail {
     scene: { situation: '이별을 말하는 장면', character: '서연', goal: '담담하게' },
     blockage: { category: '표현', detail: '감정', note: '울컥하는 타이밍' },
     created_at: '2026-10-01T00:00:00Z',
-    playback_url: 'https://play/v1',
-    video_purged: false,
     conversation_id: 'c1',
+    conversation_status: null,
     previous_conversations: [],
     ...over,
   };
@@ -179,15 +198,30 @@ beforeEach(async () => {
   });
   getPracticeApi.mockResolvedValue(detail());
   (api.getPracticeGroup as jest.Mock).mockResolvedValue({ title: '  서연의 이별  ' });
+  getVideo.mockResolvedValue({ id: 'v1', playback_url: 'https://play/v1', purged_at: null });
   (localCopyFor as jest.Mock).mockResolvedValue('file:///local/v1.mp4');
   getStatus.mockResolvedValue(status());
   mockLoop.getConversation.mockResolvedValue(conv());
   mockLoop.startConversation.mockResolvedValue({ conversation: conv(), message: QUESTION, note: null });
   mockLoop.getPracticeAnalysis.mockRejectedValue(new Error('analysis_not_found'));
+  mockLoop.getPracticeNote.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
   jest.useRealTimers();
+});
+
+test('분석 중 부모가 다시 그려져도 같은 조회를 이어서 마지막 콜백을 한 번 부른다', async () => {
+  let done!: (v: PracticeStatus) => void;
+  getStatus.mockReturnValueOnce(new Promise((resolve) => { done = resolve; }));
+  const first = jest.fn();
+  const last = jest.fn();
+  const view = await render(<CoachWaiting practiceId="p1" preview={false} onReady={first} />);
+  await view.rerender(<CoachWaiting practiceId="p1" preview={false} onReady={last} />);
+  expect(getStatus).toHaveBeenCalledTimes(1);
+  await act(async () => done(status({ stage: 'conversing', analysis_status: 'ready' })));
+  await waitFor(() => expect(last).toHaveBeenCalledTimes(1));
+  expect(first).not.toHaveBeenCalled();
 });
 
 describe('기다리는 동안', () => {
@@ -212,6 +246,7 @@ describe('기다리는 동안', () => {
       schemaVersion: 2,
       owner: 'u1',
       practice_id: 'p1',
+      saved_at: expect.any(Number),
     });
 
     // 기다리지 않고 나가면 코칭 탭 첫 화면으로 간다 — 분석은 서버에서 계속 돌고 끝나면 알림이 온다.
@@ -264,6 +299,7 @@ describe('기다리는 동안', () => {
     expect(await screen.findByText(STAGES[0])).toBeOnTheScreen();
     expect(screen.queryByText(QUEUED)).not.toBeOnTheScreen();
     await waitFor(() => expect(localCopyFor).toHaveBeenCalledWith('v1'));
+    expect(getVideo).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByRole('button', { name: '영상과 장면 보기 펼치기' }));
     expect(useVideoPlayer).toHaveBeenLastCalledWith('file:///local/v1.mp4', expect.any(Function));
@@ -271,7 +307,7 @@ describe('기다리는 동안', () => {
     expect(logged('video_fold_open')).toEqual([{ screen: 'analyzing' }]);
   });
 
-  test('기기 복사본이 없거나 지워진 영상이면 서버 재생 주소로, 그것도 없으면 영상 없음으로 보인다', async () => {
+  test('폰에 사본이 없을 때만 서버 재생 주소를 묻고, 그것도 없으면 영상 없음으로 보인다', async () => {
     (localCopyFor as jest.Mock).mockRejectedValue(new Error('gone'));
     const view = await render(<CoachScreen />);
     await screen.findByText(STAGES[0]);
@@ -279,7 +315,7 @@ describe('기다리는 동안', () => {
     await waitFor(() => expect(useVideoPlayer).toHaveBeenLastCalledWith('https://play/v1', expect.any(Function)));
     await view.unmount();
 
-    getPracticeApi.mockResolvedValue(detail({ video_purged: true, playback_url: null }));
+    getVideo.mockResolvedValue({ id: 'v1', playback_url: null, purged_at: '2026-10-02T00:00:00Z' });
     await render(<CoachScreen />);
     await screen.findByText(STAGES[0]);
     await waitFor(() => expect(getPracticeApi).toHaveBeenCalledTimes(2));
@@ -307,6 +343,13 @@ describe('기다리는 동안', () => {
     expect(screen.queryByText('분석이 잘 안 됐어요')).not.toBeOnTheScreen();
   });
 
+  test('지워졌거나 내 것이 아닌 회차면 다음에 앱을 켤 때 돌아오지 않게 기록을 지운다', async () => {
+    getPracticeApi.mockRejectedValue(serverError(404, 'practice_not_found'));
+    await render(<CoachScreen />);
+    await waitFor(() => expect(getPracticeApi).toHaveBeenCalledWith('p1'));
+    await waitFor(async () => expect(await pendingKeys()).toEqual([]));
+  });
+
   test('로그인 정보가 없으면 복구 기록을 남기지 않는다', async () => {
     mockUser = null;
     await render(<CoachScreen />);
@@ -325,14 +368,20 @@ describe('기다리는 동안', () => {
     expect(screen.queryByText('분석을 그만둘까요?')).not.toBeOnTheScreen();
   });
 
-  test('시간이 지나면 단계 문구가 넘어가고 4초마다 다시 읽는다', async () => {
+  test('시간이 지나면 단계 문구가 넘어가고 0.3초, 1초, 그다음부터 4초마다 다시 읽는다', async () => {
     jest.useFakeTimers();
     await render(<CoachScreen />);
     expect(await screen.findByText(STAGES[0])).toBeOnTheScreen();
     expect(getStatus).toHaveBeenCalledTimes(1);
 
-    await act(async () => jest.advanceTimersByTime(4_000));
+    await act(async () => jest.advanceTimersByTime(300));
     expect(getStatus).toHaveBeenCalledTimes(2);
+    await act(async () => jest.advanceTimersByTime(1_000));
+    expect(getStatus).toHaveBeenCalledTimes(3);
+    await act(async () => jest.advanceTimersByTime(3_900));
+    expect(getStatus).toHaveBeenCalledTimes(3);
+    await act(async () => jest.advanceTimersByTime(100));
+    expect(getStatus).toHaveBeenCalledTimes(4);
 
     await act(async () => jest.advanceTimersByTime(17_000));
     expect(screen.getByText(STAGES[1])).toBeOnTheScreen();
@@ -356,7 +405,7 @@ describe('분석이 끝나면', () => {
       conversationId: 'c1',
       scene: { situation: '이별을 말하는 장면', character: '서연', goal: '담담하게' },
       videoUri: 'file:///local/v1.mp4',
-      playbackUrl: 'https://play/v1',
+      playbackUrl: null,
       note: null,
     });
     expect(getPracticeApi).toHaveBeenCalledWith('p1', { signal: expect.any(AbortSignal) });
@@ -367,12 +416,21 @@ describe('분석이 끝나면', () => {
   test('영상 없이 만든 회차를 다시 열어도 분석 완료로 집계하지 않는다', async () => {
     getStatus.mockResolvedValue(status({ stage: 'conversing', analysis_status: null, job: null }));
     getPracticeApi.mockResolvedValue({
-      ...(await getPracticeApi()), video_id: null, playback_url: null,
+      ...(await getPracticeApi()), video_id: null,
     });
     await render(<CoachScreen />);
     await entersCoach();
     expect(logged('analysis_complete')).toEqual([]);
     expect(getPractice()?.videoUri).toBe('');
+  });
+
+  test('닫힌 대화를 다시 열 때 서버가 영상을 지웠다고 하면 폰에 남은 사본도 보이지 않는다', async () => {
+    getStatus.mockResolvedValue(status({ stage: 'closed', analysis_status: 'ready' }));
+    getPracticeApi.mockResolvedValue(detail({ stage: 'closed' }));
+    getVideo.mockResolvedValue({ id: 'v1', playback_url: null, purged_at: '2026-10-02T00:00:00Z' });
+    await render(<CoachScreen />);
+    await entersCoach();
+    expect(getPractice()).toMatchObject({ videoUri: '', playbackUrl: null });
   });
 
   test('못 본 구간이 있으면 알리고, 확인을 누른 뒤에 넘어간다', async () => {
@@ -391,7 +449,7 @@ describe('분석이 끝나면', () => {
   test('회차 응답에 빈 값이 있으면 기본값으로 채워 넘긴다', async () => {
     getStatus.mockResolvedValue(READY);
     getPracticeApi.mockResolvedValue({
-      ...detail({ video_id: null, playback_url: undefined, conversation_id: null }),
+      ...detail({ video_id: null, conversation_id: null }),
       root_id: null,
       ordinal: null,
       scene: { situation: null, character: null, goal: null },
@@ -488,7 +546,7 @@ describe('다시 읽는 때', () => {
     await render(<CoachScreen />);
     await screen.findByText(STAGES[0]);
 
-    getStatus.mockResolvedValue(FAILED('parse'));
+    getStatus.mockResolvedValue(FAILED('gemini_parse_error'));
     await act(async () => {
       mockFocusEffect();
     });
@@ -532,8 +590,7 @@ describe('다시 읽는 때', () => {
 
 describe('분석이 실패하면', () => {
   test.each([
-    ['timeout', '분석 시간이 초과됐어요. 영상을 더 짧게 잘라서 다시 시도해 주세요.'],
-    ['unsupported', '지원하지 않는 영상 형식이에요. mp4로 다시 올려 주세요.'],
+    ['gemini_timeout', '분석 시간이 초과됐어요. 영상을 더 짧게 잘라서 다시 시도해 주세요.'],
     ['max_attempts', '분석에 실패했어요. 다시 시도해 주세요.'],
   ])('%s 이면 사유와 다시 시도 버튼을 보인다', async (reason, message) => {
     getStatus.mockResolvedValue(FAILED(reason));
@@ -544,6 +601,19 @@ describe('분석이 실패하면', () => {
     expect(screen.queryByText(WATCHING)).not.toBeOnTheScreen();
     expect(screen.getByText('다시 시도')).toBeOnTheScreen();
     expect(logged('analysis_failed')).toEqual([{ reason }]);
+  });
+
+  test('형식 때문에 실패한 영상은 다시 시도 대신 다른 영상으로 새로 시작하게 한다', async () => {
+    getStatus.mockResolvedValue(FAILED('unsupported_media'));
+    await render(<CoachScreen />);
+
+    expect(await screen.findByText('지원하지 않는 영상 형식이에요. mp4로 다시 올려 주세요.')).toBeOnTheScreen();
+    expect(screen.queryByText('다시 시도')).not.toBeOnTheScreen();
+    await waitFor(async () => expect(await pendingKeys()).toEqual([PENDING_KEY]));
+    await fireEvent.press(screen.getByText('다른 영상 고르기'));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/upload'));
+    // 앱을 다시 켤 때 이 실패 화면으로 돌아오지 않는다.
+    expect(await pendingKeys()).toEqual([]);
   });
 
   test('취소로 끝난 회차는 다시 시도할 수 없고 기록에서 보라고 안내한다', async () => {
@@ -583,7 +653,7 @@ describe('분석이 실패하면', () => {
 
 describe('다시 시도', () => {
   async function renderFailed() {
-    getStatus.mockResolvedValue(FAILED('timeout'));
+    getStatus.mockResolvedValue(FAILED('gemini_timeout'));
     await render(<CoachScreen />);
     await screen.findByText('다시 시도');
   }
@@ -629,6 +699,26 @@ describe('다시 시도', () => {
     expect(await screen.findByText(message, { exact: false })).toBeOnTheScreen();
   });
 
+  test('오늘 무료 코칭을 다 썼으면 한도 안내를 띄우고, 한 번 더 받으면 같은 요청으로 다시 분석한다', async () => {
+    const retry = api.retryPracticeAnalysis as jest.Mock;
+    retry.mockRejectedValueOnce(serverError(429, 'free_daily_coaching_limit'));
+    await renderFailed();
+
+    await fireEvent.press(screen.getByText('다시 시도'));
+    await fireEvent.press(await screen.findByText('나중에'));
+    expect(screen.queryByText('광고 다 봄(retry)')).not.toBeOnTheScreen();
+    expect(screen.getByText('다시 시도')).toBeOnTheScreen();
+    expect(screen.queryByText('다시 시도하지 못했어요', { exact: false })).not.toBeOnTheScreen();
+
+    retry.mockRejectedValueOnce(serverError(429, 'free_daily_coaching_limit')).mockResolvedValueOnce(undefined);
+    await fireEvent.press(screen.getByText('다시 시도'));
+    getStatus.mockResolvedValue(status());
+    await fireEvent.press(await screen.findByText('광고 다 봄(retry)'));
+    expect(await screen.findByText(STAGES[0])).toBeOnTheScreen();
+    const ids = retry.mock.calls.map(([, options]) => options.requestId);
+    expect(ids).toEqual([ids[0], ids[0], ids[0]]);
+  });
+
   test('코드 없는 실패면 다시 누를 때 같은 요청 id 를, 요청이 바뀌었다는 거절 뒤에는 새 id 를 쓴다', async () => {
     const retry = api.retryPracticeAnalysis as jest.Mock;
     retry.mockRejectedValueOnce('network down');
@@ -657,14 +747,20 @@ describe('다시 시도', () => {
     await entersCoach();
   });
 
+  test('영상이 이미 지워졌다고 하면 까닭을 말하고 다른 영상으로 새로 시작하게 한다', async () => {
+    (api.retryPracticeAnalysis as jest.Mock).mockRejectedValue(serverError(422, 'video_not_ready'));
+    await renderFailed();
+
+    await fireEvent.press(screen.getByText('다시 시도'));
+    expect(await screen.findByText('영상이 지워져 쓸 수 없어요. 다른 영상으로 새로 시작해 주세요.')).toBeOnTheScreen();
+    expect(screen.queryByText('다시 시도')).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('다른 영상 고르기'));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/upload'));
+  });
+
   test('같은 묶음에 진행 중인 회차가 있으면 그 회차의 분석 화면으로 옮긴다', async () => {
     (api.retryPracticeAnalysis as jest.Mock).mockRejectedValue(serverError(409, 'practice_in_progress'));
-    (api.listPracticeGroups as jest.Mock).mockResolvedValue({
-      groups: [
-        { root_id: 'r-other', in_progress_practice_id: 'p-x' },
-        { root_id: 'r1', in_progress_practice_id: 'p9' },
-      ],
-    });
+    (api.getPracticeGroup as jest.Mock).mockResolvedValue({ root_id: 'r1', in_progress_practice_id: 'p9' });
     await renderFailed();
     await waitFor(() => expect(getPracticeApi).toHaveBeenCalledWith('p1'));
 
@@ -672,22 +768,23 @@ describe('다시 시도', () => {
     await waitFor(() =>
       expect(mockRouter.replace).toHaveBeenCalledWith({ pathname: '/coach', params: { practiceId: 'p9' } }),
     );
+    expect(api.getPracticeGroup).toHaveBeenCalledWith('r1');
   });
 
-  test('진행 중인 회차를 못 찾거나 목록을 못 읽으면 먼저 마치라고 안내한다', async () => {
+  test('진행 중인 회차를 못 찾거나 묶음을 못 읽으면 먼저 마치라고 안내한다', async () => {
     const inProgressBody = '먼저 하던 연습을 마치거나 그만둔 뒤에 새 연습을 시작할 수 있어요.';
     (api.retryPracticeAnalysis as jest.Mock).mockRejectedValue(serverError(409, 'practice_in_progress'));
-    (api.listPracticeGroups as jest.Mock).mockResolvedValue({ groups: [{ root_id: 'r1', in_progress_practice_id: null }] });
+    (api.getPracticeGroup as jest.Mock).mockResolvedValue({ root_id: 'r1', in_progress_practice_id: null });
     getPracticeApi.mockRejectedValue(new Error('down'));
     await renderFailed();
 
     await fireEvent.press(screen.getByText('다시 시도'));
     expect(await screen.findByText(inProgressBody, { exact: false })).toBeOnTheScreen();
-    expect(api.listPracticeGroups).toHaveBeenCalledTimes(1);
+    expect(api.getPracticeGroup).toHaveBeenCalledTimes(1);
 
-    (api.listPracticeGroups as jest.Mock).mockRejectedValue(new Error('down'));
+    (api.getPracticeGroup as jest.Mock).mockRejectedValue(new Error('down'));
     await fireEvent.press(screen.getByText('다시 시도'));
-    await waitFor(() => expect(api.listPracticeGroups).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.getPracticeGroup).toHaveBeenCalledTimes(2));
     expect(screen.getByText(inProgressBody, { exact: false })).toBeOnTheScreen();
     expect(mockRouter.replace).not.toHaveBeenCalledWith(expect.objectContaining({ pathname: '/coach' }));
   });

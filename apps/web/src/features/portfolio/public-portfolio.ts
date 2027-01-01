@@ -1,8 +1,5 @@
 import { ApiError } from "@/lib/api/v2/errors";
-import {
-  getPublicPortfolio,
-  type PublicPortfolio,
-} from "@/lib/api/v2/public-portfolio";
+import { getPublicPortfolio, type PublicPortfolio } from "@/lib/api/v2/public-portfolio";
 
 // 포트폴리오 공개 페이지가 그리는 것의 순수한 부분(account.portfolio, 결정 I-8).
 //
@@ -16,7 +13,7 @@ import {
 export const PORTFOLIO_NOT_FOUND_COPY = {
   title: "페이지를 찾을 수 없어요",
   body: "주소가 바뀌었거나 공유가 꺼져 있을 수 있어요.",
-} as const;
+};
 
 /**
  * 잠깐의 문제(429·서버 오류·끊긴 연결)에 보이는 말. 없는 페이지로 꾸미지 않고 다시 시도하게
@@ -26,18 +23,13 @@ export const PORTFOLIO_NOT_FOUND_COPY = {
 export const PORTFOLIO_FAILED_COPY = {
   title: "잠시 뒤 다시 열어 주세요",
   body: "지금은 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.",
-} as const;
-
-export type PortfolioPage =
-  | { kind: "found"; portfolio: PublicPortfolio }
-  | { kind: "notFound" };
+};
 
 /** `/p/<slug>` 에서 slug 하나만 읽는다. 한 단계를 넘는 경로와 껍데기(/p)는 slug 가 없다. */
 export function slugFromPath(pathname: string): string | null {
-  const match = /^\/p\/([^/]+)\/?$/.exec(pathname);
-  if (!match) return null;
+  const slug = /^\/p\/([^/]+)\/?$/.exec(pathname)?.[1];
   try {
-    return decodeURIComponent(match[1]) || null;
+    return slug ? decodeURIComponent(slug) : null;
   } catch {
     // 깨진 퍼센트 인코딩. 없는 주소와 같게 다룬다.
     return null;
@@ -47,20 +39,18 @@ export function slugFromPath(pathname: string): string | null {
 export async function loadPortfolioPage(
   pathname: string,
   signal?: AbortSignal,
-): Promise<PortfolioPage> {
+): Promise<{ kind: "found"; portfolio: PublicPortfolio } | { kind: "notFound" }> {
   const slug = slugFromPath(pathname);
   if (slug === null) return { kind: "notFound" };
   try {
-    return { kind: "found", portfolio: await getPublicPortfolio(slug, { signal }) };
+    return { kind: "found", portfolio: await getPublicPortfolio(slug, signal) };
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 404) return { kind: "notFound" };
-    // 그 밖의 실패는 그대로 던진다. 화면 문구는 useResource 가 errorMessage 로 만들고,
+    // 그 밖의 실패는 그대로 던진다. 화면 문구는 errorMessage 로 만들고,
     // 끊긴 조회도 거기서 버린다 — 실패를 알리는 길을 여기에 하나 더 두지 않는다.
     throw cause;
   }
 }
-
-export type PortfolioFact = { label: string; value: string };
 
 const GENDER_LABELS: Record<string, string> = { female: "여성", male: "남성" };
 
@@ -68,24 +58,20 @@ const GENDER_LABELS: Record<string, string> = { female: "여성", male: "남성"
  * 이름 아래에 나란히 놓는 칸들. 성별이 "선택 안 함"이면 서버가 null 을 주고, 그때는 빈 칸을
  * 두지 않고 칸 자체를 뺀다. 추구하는 방향·경력 구간·목표는 공개 페이지에 없다.
  */
-export function portfolioFacts(
-  portfolio: Pick<PublicPortfolio, "age"> & { gender: string | null },
-): PortfolioFact[] {
-  const facts: PortfolioFact[] = [];
-  const gender = portfolio.gender ? GENDER_LABELS[portfolio.gender] : undefined;
-  if (gender) facts.push({ label: "성별", value: gender });
-  facts.push({ label: "나이", value: `만 ${portfolio.age}세` });
-  return facts;
+export function portfolioFacts({ gender, age }: { gender: string | null; age: number }) {
+  const label = GENDER_LABELS[gender ?? ""];
+  return [
+    ...(label ? [{ label: "성별", value: label }] : []),
+    { label: "나이", value: `만 ${age}세` },
+  ];
 }
 
 /**
  * 그릴 수 있는 사진의 주소들. 서버는 저장소가 설정돼 있지 않으면 url 을 null 로 준다
  * (CONTRACT §6-1). 그때는 깨진 그림을 두지 않고 그 사진을 뺀다.
  */
-export function portfolioPhotoUrls(
-  portfolio: Pick<PublicPortfolio, "photos">,
-): string[] {
-  return portfolio.photos.flatMap((photo) => (photo.url ? [photo.url] : []));
+export function portfolioPhotoUrls({ photos }: Pick<PublicPortfolio, "photos">): string[] {
+  return photos.flatMap(({ url }) => url || []);
 }
 
 const CREDIT_KIND_LABELS: Record<string, string> = {

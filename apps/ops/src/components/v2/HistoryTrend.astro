@@ -1,39 +1,33 @@
 ---
-import TrendChart, { type ChartSeries } from './TrendChart.astro'
-interface Props {
-  labels: string[]
-  ranges: string[]
-  series: ChartSeries[]
-  windowSize: number
-  signupsSince?: string | null
-}
-const { labels, ranges, series, windowSize, signupsSince } = Astro.props
-const count = Math.min(windowSize, labels.length)
-const start = Math.max(0, labels.length - count)
-const rangeText = (index: number) => ranges[index]?.split(' ~ ')[0] + ' ~ ' + ranges[index + count - 1]?.split(' ~ ')[1]
+/** 과거로 옮겨 볼 수 있는 추이 차트. 옮기는 동작은 chart-history.ts 가 붙인다. */
+import TrendChart from './TrendChart.astro'
+import { historyWindow, type History } from '../../lib/chart-history'
+
+type Props = History & { signupsSince?: string | null }
+const { signupsSince, ...data } = Astro.props
+const { offset, labels, dates, series, range } = historyWindow(data)
 ---
-<div class="history-trend" data-history={JSON.stringify({ labels, ranges, series, count })}>
+<div class="history-trend" data-history={JSON.stringify(data)}>
   <div class="history-toolbar">
-    <span class="history-range mono" aria-live="polite">{rangeText(start)}</span>
+    <span class="history-range mono" aria-live="polite">{range}</span>
     <div class="history-actions">
-      <button type="button" data-history-prev aria-label="이전 구간" disabled={start === 0}>← 이전</button>
+      <button type="button" data-history-prev aria-label="이전 구간" disabled={offset === 0}>← 이전</button>
       <button type="button" data-history-next aria-label="다음 구간" disabled>다음 →</button>
       <button type="button" data-history-latest disabled>최신으로</button>
     </div>
   </div>
   <p class="history-hint">그래프를 좌우로 드래그하거나 트랙패드를 가로로 밀면 과거 기록을 볼 수 있습니다. 범례를 누르면 계열을 끄고 켤 수 있습니다.</p>
-  <TrendChart size="hero" labels={labels.slice(start)} series={series.map((item) => ({ ...item, values: item.values.slice(start) }))} />
+  <TrendChart size="hero" {labels} {dates} {series} />
   <div class="history-navigation">
-    <span>{ranges[0]?.split(' ~ ')[0]}</span>
-    <input type="range" class="history-slider" aria-label="그래프 조회 구간" min="0" max={start} value={start} step="1" disabled={start === 0} aria-valuetext={rangeText(start)} />
-    <span>{ranges.at(-1)?.split(' ~ ')[1]}</span>
+    <span>{data.ranges[0]?.split(' ~ ')[0]}</span>
+    <input type="range" autocomplete="off" class="history-slider" aria-label="그래프 조회 구간" min="0" max={offset} value={offset} step="1" disabled={offset === 0} aria-valuetext={range} />
+    <span>{data.ranges.at(-1)?.split(' ~ ')[1]}</span>
   </div>
   {signupsSince && <p class="history-hint">가입 수는 {signupsSince}부터 제공됩니다. 그 이전 가입 수는 ‘기록 없음’으로 표시합니다.</p>}
 </div>
 <script>
-  import { bindHistoryCharts } from '../../lib/chart-history'
-  bindHistoryCharts()
-  document.addEventListener('astro:page-load', bindHistoryCharts)
+  import { bindHistory } from '../../lib/chart-history'
+  bindHistory(document.querySelector<HTMLElement>('.history-trend')!)
 </script>
 <style>
   .history-toolbar, .history-actions, .history-navigation { display:flex; align-items:center; gap:8px; }

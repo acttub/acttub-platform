@@ -7,13 +7,12 @@
  * 저장하는 것은 "어느 계정이 언제 가입했고 보냈는가" 뿐이다.
  *
  * ⚠️ 이 파일은 CI(`node --test tests/*.test.mjs`)에서 타입 스트리핑으로 그대로 import된다. 최상위에
- * react-native·expo·SDK 모듈을 import하지 않는다 — 저장소·SDK·전송은 주입받는다(lib/signup-attribution-runtime.ts).
+ * react-native·expo·SDK 모듈을 import하지 않는다 — 저장소는 추적기를 만들 때 열고 SDK와 전송은 호출자가 넘긴다(lib/signup-attribution-runtime.ts).
  */
+import type { Schema } from '@/lib/api/schema';
+import { createSignupTracker } from './signup-tracker.ts';
 
-export type AirbridgeDevicePayload = {
-  platform: 'ios' | 'android';
-  device_uuid: string;
-};
+export type AirbridgeDevicePayload = Schema<'AirbridgeDeviceRequest'>;
 
 export type AirbridgeDeviceState = {
   /** 이 기기에서 가입을 마친 첫 계정. 이 계정만 보낸다. */
@@ -88,11 +87,6 @@ export function shouldSendAirbridgeDevice(
   );
 }
 
-export type AirbridgeDeviceStorage = {
-  getItem(key: string): Promise<string | null>;
-  setItem(key: string, value: string): Promise<void>;
-};
-
 /**
  * 가입·로그인한 계정이 어떤 순서로 와도, 갖춰지는 때에 한 번만 보낸다. `fetchDevice` 가 `null` 이나 쓸 수 없는 값을
  * 돌려주면(SDK 없음·추적 제한) 실패로 세고 다음 기회(`accountResolved`·`retry`)에 다시 읽는다.
@@ -100,30 +94,16 @@ export type AirbridgeDeviceStorage = {
  * 삼키고 끝내면 된다 — 그때도 끝난 것으로 적는다.
  */
 export function createAirbridgeDeviceTracker(deps: {
-  storage: AirbridgeDeviceStorage;
   fetchDevice: () => Promise<string | null>;
   send: (payload: AirbridgeDevicePayload) => Promise<void>;
   platform: string;
   now?: () => number;
   onSendFailed?: () => void;
 }) {
-  let currentUserId: string | null = null;
-  let chain: Promise<void> = Promise.resolve();
+  const { serial, load, save, flush, accountResolved, retry } = createSignupTracker(
+    AIRBRIDGE_DEVICE_STORAGE_KEY, parseAirbridgeDeviceState, sendPending,
+  );
   const now = deps.now ?? (() => Date.now());
-
-  function serial(task: () => Promise<void>): Promise<void> {
-    const next = chain.then(task).catch(() => undefined);
-    chain = next;
-    return next;
-  }
-
-  async function load(): Promise<AirbridgeDeviceState> {
-    return parseAirbridgeDeviceState(await deps.storage.getItem(AIRBRIDGE_DEVICE_STORAGE_KEY));
-  }
-
-  async function save(state: AirbridgeDeviceState): Promise<void> {
-    await deps.storage.setItem(AIRBRIDGE_DEVICE_STORAGE_KEY, JSON.stringify(state));
-  }
 
   async function readDevice(): Promise<string | null> {
     try {
@@ -134,7 +114,7 @@ export function createAirbridgeDeviceTracker(deps: {
     }
   }
 
-  async function flush(state: AirbridgeDeviceState): Promise<void> {
+  async function sendPending(state: AirbridgeDeviceState, currentUserId: string | null): Promise<void> {
     if (deps.platform !== 'ios' && deps.platform !== 'android') return;
     if (!shouldSendAirbridgeDevice(state, currentUserId, now())) return;
     const device = await readDevice();
@@ -155,23 +135,13 @@ export function createAirbridgeDeviceTracker(deps: {
     /** 이 기기에서 가입(프로필 입력)을 마쳤다. */
     signedUp(userId: string): Promise<void> {
       return serial(async () => {
-        currentUserId = userId;
         const before = await load();
         const after = withAirbridgeSignup(before, userId, now());
         if (after !== before) await save(after);
         await flush(after);
-      });
+      }, userId);
     },
-    /** 로그인한 계정을 확인했다(로그아웃이면 `null`). */
-    accountResolved(userId: string | null): Promise<void> {
-      return serial(async () => {
-        currentUserId = userId;
-        await flush(await load());
-      });
-    },
-    /** 보내지 못한 것이 있으면 지금 로그인한 계정으로 다시 보낸다. 보낼 것이 없으면 아무것도 안 한다. */
-    retry(): Promise<void> {
-      return serial(async () => flush(await load()));
-    },
+    accountResolved,
+    retry,
   };
 }

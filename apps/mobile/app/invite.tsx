@@ -1,7 +1,7 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { useOnMount } from '@/hooks/use-on-mount';
 import { LoadingText } from '@/components/ui/loading-text';
 import { palette } from '@/constants/palette';
 import { inviteCodeFromParam, rememberPendingInviteCode } from '@/lib/invite';
@@ -14,7 +14,7 @@ export default function InviteOpenScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ code?: string | string[] }>();
 
-  useEffect(() => {
+  useOnMount(() => {
     let alive = true;
     const code = inviteCodeFromParam(params.code);
     void (code ? rememberPendingInviteCode(code) : Promise.resolve()).then(() => {
@@ -24,9 +24,7 @@ export default function InviteOpenScreen() {
     return () => {
       alive = false;
     };
-    // 한 번만 연다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
 
   return (
     <View style={styles.root}>

@@ -355,7 +355,7 @@ cmd_mobile_build() {
 write_scaffold() {
   # 시뮬레이터에서 구글 로그인은 비밀번호에서 막힌다. 로그인 화면의 구글 버튼만 개발용 로그인(provider development)으로
   # 바꿔 끼운다. 추적 파일은 고치지 않는다: .drive-scaffold/ 에 Metro 설정과 대체 모듈을 두고, 이 실행의 Metro 에만
-  # EXPO_OVERRIDE_METRO_CONFIG 로 그 설정을 준다. 이 폴더는 .gitignore·.easignore 에 있고 down 이 지운다.
+  # EXPO_OVERRIDE_METRO_CONFIG 로 그 설정을 준다. 이 폴더는 .gitignore 에 있고 down 이 지운다.
   local id="$1"
   mkdir -p "$SCAFFOLD_DIR"
   cp "$SKILL_DIR/scaffold/metro.config.js" "$SCAFFOLD_DIR/metro.config.js"

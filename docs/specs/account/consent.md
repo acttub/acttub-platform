@@ -17,7 +17,7 @@
 | `GET /v2/consents/documents` | 없음. 공개 조회라 토큰을 보지 않는다 | `ConsentDocumentsResponse` 200(현재 판 전문) | — |
 | `GET /v2/consents/notices` | 없음. 공개 조회라 토큰을 보지 않는다 | `ConsentNoticesResponse` 200(개인정보 처리방침 같은 고지) | — |
 | `GET /v2/consents/pending` | 헤더 `Authorization` | `ConsentDocumentsResponse` 200(미결정 문서, 게스트는 필수만) | 401, `account_deactivated` 403, 주체 한도 429 |
-| `GET /v2/consents/entry` | 헤더 `Authorization` | `ConsentEntryResponse` 200(문서마다 현재 판 결정, 게스트는 필수만) | 401, `account_deactivated` 403, 주체 한도 429 |
+| `GET /v2/consents/entry` | 헤더 `Authorization`, 선택 `include_body`(기본 true) | `ConsentEntryResponse` 200(문서마다 현재 판 결정, 게스트는 필수만). `include_body=false`면 문서의 `body`가 빈 글 | 401, `account_deactivated` 403, 주체 한도 429 |
 | `POST /v2/consents` | 헤더 `Authorization`, `ConsentRequest`: `document_id`, `action`(granted·declined) | `ConsentEventResponse` 201, 같은 결정이면 200 | 401, `account_deactivated` 403, `consent_document_not_found` 404, `consent_document_outdated` 409(`ConsentDocumentOutdatedError`), `required_consent_cannot_be_declined` 422, 허용 밖 `action` 422 배열, 주체 한도 429. 게스트의 오류는 account.guest |
 | `ConsentDocumentPublisher` (서버 시작 때) | 배포에 든 동의 문서 파일 | 판이 DB보다 새로우면 새 판 행, 같은 판이면 본문 덮어쓰기 | 실패는 보고한다 |
 
@@ -94,7 +94,7 @@ script_split은 앱·웹 어디서도 따로 묻지 않는다 — 지금 필수�
 - 대본 나누기 동의를 거절로 바꾸면 보관 중인 실패 원본 파일을 다음 정리에서 지운다([reading.script](../reading/script.md#규칙제약) 「원본 파일」).
 - 새 버전은 동의 화면이 아니라 재동의 팝업으로 묻는다. 앱은 홈에서 팝업을 띄우고, 다른 화면에 있으면 홈에 올 때까지
   미룬다. 다른 화면의 요청이 403 consent_required로 막히면 홈으로 옮기지 않고 그 자리에서 띄우며, 동의하면 막혔던
-  요청을 한 번만 다시 보낸다(또 막히면 오류로 끝낸다). 배경에서 돌아올 때도 동의 현황을 다시 읽는다. 팝업에는 바뀐 문서 줄과
+  요청을 한 번만 다시 보낸다(또 막히면 오류로 끝낸다). 배경에서 돌아올 때도 동의 현황을 다시 읽는다(본문 없이 읽고, 판정이 바뀌었을 때만 본문까지 받는다). 팝업에는 바뀐 문서 줄과
   "동의하고 계속하기"뿐이고 닫기·탈퇴 링크가 없어 결정해야만 사라진다. 필수 문서에 거절 버튼이 없고
   묻기 시작 3주 뒤에는 보호 API도 막히므로, 새 필수 문서를 거부하려는 사람이 앱 안에서 떠날 길이
   없다. 출구를 두지 않은 것은 결정이며 앱 안 계정 삭제를 요구하는 스토어 심사와 부딪힐 수 있다.

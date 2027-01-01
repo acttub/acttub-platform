@@ -14,11 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import com.acttub.actingapi.account.auth.app.JwtService;
-import com.acttub.actingapi.reading.reading.app.PronunciationAudio;
-import com.acttub.actingapi.reading.reading.app.RetranscribeAudio;
-import com.acttub.actingapi.reading.reading.app.RetranscribeRepository;
-import com.acttub.actingapi.reading.reading.app.RetranscribeWorker;
+import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
 import tools.jackson.databind.JsonNode;
@@ -54,6 +50,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @Import({MutableClock.Fixture.class, ReadingRetranscribeIT.Fakes.class})
 class ReadingRetranscribeIT {
     static final String OWNER = "33333333-3333-4333-8333-333333333333";
+    private static final java.time.LocalDate TODAY = java.time.LocalDate.of(2026, 10, 30);
     private static final OffsetDateTime PUBLISHED = OffsetDateTime.of(2026, 10, 1, 0, 0, 0, 0, ZoneOffset.UTC);
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -81,8 +78,8 @@ class ReadingRetranscribeIT {
         RetranscribeAudio fakeRetranscribeAudio() {
             return new RetranscribeAudio() {
                 @Override
-                public double peakDb(java.nio.file.Path audio) {
-                    return peak;
+                public Sound extract(java.nio.file.Path recording, java.time.Duration longest) {
+                    return new Sound(recording, java.time.Duration.ofSeconds(4), peak);
                 }
 
                 @Override
@@ -107,7 +104,7 @@ class ReadingRetranscribeIT {
     @Autowired
     RetranscribeWorker worker;
     @Autowired
-    RetranscribeRepository queue;
+    Retranscriptions queue;
 
     private UUID session;
     private List<UUID> ninaLines;
@@ -190,15 +187,10 @@ class ReadingRetranscribeIT {
     }
 
     @Test
-    @DisplayName("reading.retranscribe: 최근 24시간 모델 호출이 한도에 닿으면 미루고 시도 수를 되돌린다. 다시 줄 세우면 처음부터")
+    @DisplayName("reading.retranscribe: 오늘 모델 호출이 한도에 닿으면 미루고 시도 수를 되돌린다. 다음 날 이어서 받아쓴다")
     void dailyLimitDefers() {
-        for (int index = 0; index < 3; index++) {
-            UUID done = recording(ninaLines.get(index), "대사", "stt");
-            jdbc.update("""
-                    INSERT INTO reading_recording_retranscripts(recording_id,object_key,status,transcribed_at)
-                    VALUES (?,?,'done',?)
-                    """, done, "rec/" + ninaLines.get(index), OffsetDateTime.parse("2026-10-30T07:00:00Z"));
-        }
+        jdbc.update("INSERT INTO reading_voice_usage(user_id,day,lines,retranscriptions) VALUES (?,DATE '2026-10-30',0,3)",
+                UUID.fromString(OWNER));
         // 트레플레프 줄 — 내 대사가 아니라 대조 원문이 없어 matched 는 NULL 로 남는다.
         UUID line = allLines.get(1);
         UUID waiting = recording(line, null, "stt");
@@ -243,7 +235,7 @@ class ReadingRetranscribeIT {
         UUID recording = recording(ninaLines.get(0), null, "stt");
         queue.enqueue(recording, "rec/" + ninaLines.get(0), clock.instant());
         UUID token = UUID.randomUUID();
-        var claimed = queue.claimNext(token, java.time.Duration.ofMinutes(5), 2, clock.instant());
+        var claimed = queue.claimNext(token, java.time.Duration.ofMinutes(5), 2, TODAY, RetranscribeWorker.USER_DAILY_LIMIT, clock.instant());
         assertThat(claimed.current()).isTrue();
         perform(delete("/v2/me"), bearer(UUID.fromString(OWNER)), 200);
 
@@ -260,10 +252,10 @@ class ReadingRetranscribeIT {
         UUID recording = recording(ninaLines.get(0), null, "stt");
         queue.enqueue(recording, "rec/" + ninaLines.get(0), clock.instant());
         UUID first = UUID.randomUUID();
-        var claimed = queue.claimNext(first, java.time.Duration.ofMinutes(5), 2, clock.instant());
+        var claimed = queue.claimNext(first, java.time.Duration.ofMinutes(5), 2, TODAY, RetranscribeWorker.USER_DAILY_LIMIT, clock.instant());
         clock.advance(java.time.Duration.ofMinutes(6));
         UUID second = UUID.randomUUID();
-        assertThat(queue.claimNext(second, java.time.Duration.ofMinutes(5), 2, clock.instant())).isNotNull();
+        assertThat(queue.claimNext(second, java.time.Duration.ofMinutes(5), 2, TODAY, RetranscribeWorker.USER_DAILY_LIMIT, clock.instant())).isNotNull();
 
         assertThat(queue.fill(recording, first, claimed.objectKey(), "늦게 온 글", -12.0, clock.instant())).isFalse();
 

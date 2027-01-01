@@ -1,7 +1,6 @@
 package com.acttub.actingapi.integration.admob;
 
 import java.net.URLDecoder;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -14,12 +13,12 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 import com.acttub.actingapi.platform.http.RestClients;
 import com.acttub.actingapi.platform.json.LenientJson;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -66,56 +65,68 @@ public class AdMobRewardVerifier {
     }
 
     /**
-     * 받은 쿼리 문자열({@code HttpServletRequest#getQueryString}, 디코딩 전)의 서명이 맞는가.
+     * 받은 쿼리 문자열({@code HttpServletRequest#getQueryString}, 디코딩 전)의 서명을 확인하고 <b>서명이 덮는 글자</b>에서 읽은 값을
+     * 돌려준다. 서명 뒤에 붙은 칸은 돌려주지 않는다. 부르는 쪽은 쿼리를 다시 읽지 않고 이 값만 쓴다.
      *
+     * @return 서명이 틀렸거나 같은 이름의 칸이 둘이면 비어 있다
      * @throws AdMobKeysUnavailable 공개키를 한 번도 받지 못했다 — AdMob 이 다시 보내게 5xx 로 답한다
      */
-    public boolean verify(String rawQuery) {
+    public Optional<Map<String, String>> verify(String rawQuery) {
         if (rawQuery == null || rawQuery.length() > MAX_QUERY_LENGTH) {
-            return false;
+            return Optional.empty();
         }
         int mark = rawQuery.indexOf(SIGNATURE_MARK);
         if (mark <= 0) {
-            return false;
+            return Optional.empty();
         }
         String content;
         try {
             content = URLDecoder.decode(rawQuery.substring(0, mark).replace("+", "%2B"), StandardCharsets.UTF_8);
         } catch (IllegalArgumentException malformed) {
-            return false;
+            return Optional.empty();
         }
         Map<String, String> tail = params(rawQuery.substring(mark + 1));
         String signature = tail.get("signature");
         Long keyId = parseLong(tail.get("key_id"));
         if (signature == null || signature.isEmpty() || keyId == null) {
-            return false;
+            return Optional.empty();
         }
         byte[] der;
         try {
             der = Base64.getUrlDecoder().decode(signature.replace('+', '-').replace('/', '_'));
         } catch (IllegalArgumentException malformed) {
-            return false;
+            return Optional.empty();
         }
         PublicKey key = key(keyId);
         if (key == null) {
-            return false;
+            return Optional.empty();
         }
         try {
             Signature verifier = Signature.getInstance("SHA256withECDSA");
             verifier.initVerify(key);
             verifier.update(content.getBytes(StandardCharsets.UTF_8));
-            return verifier.verify(der);
+            return verifier.verify(der) ? signedValues(content) : Optional.empty();
         } catch (GeneralSecurityException invalid) {
-            return false;
+            return Optional.empty();
         }
     }
 
-    /** URL 디코딩한 쿼리 값들. 같은 이름이 둘이면 처음 것. */
-    public static Map<String, String> params(String rawQuery) {
+    /** 서명이 덮는, 이미 디코딩한 글자의 값들. 어느 쪽이 진짜인지 정할 수 없으므로 같은 이름이 둘이면 비어 있다. */
+    private static Optional<Map<String, String>> signedValues(String content) {
         Map<String, String> values = new HashMap<>();
-        if (rawQuery == null) {
-            return values;
+        for (String pair : content.split("&")) {
+            int eq = pair.indexOf('=');
+            String name = eq < 0 ? pair : pair.substring(0, eq);
+            if (values.put(name, eq < 0 ? "" : pair.substring(eq + 1)) != null) {
+                return Optional.empty();
+            }
         }
+        return Optional.of(values);
+    }
+
+    /** 서명 칸들({@code signature}, {@code key_id})을 URL 디코딩해 읽는다. 같은 이름이 둘이면 처음 것. */
+    private static Map<String, String> params(String rawQuery) {
+        Map<String, String> values = new HashMap<>();
         for (String pair : rawQuery.split("&")) {
             int eq = pair.indexOf('=');
             String name = eq < 0 ? pair : pair.substring(0, eq);
@@ -189,12 +200,7 @@ public class AdMobRewardVerifier {
     }
 
     private static Supplier<String> httpKeySource() {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofSeconds(5))
-                .build());
-        factory.setReadTimeout(Duration.ofSeconds(10));
-        RestClient http = RestClients.builder().requestFactory(factory).build();
+        RestClient http = RestClients.builder(Duration.ofSeconds(5), Duration.ofSeconds(10)).build();
         return () -> {
             try {
                 String body = http.get().uri(KEYS_URL).retrieve().body(String.class);

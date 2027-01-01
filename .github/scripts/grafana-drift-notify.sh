@@ -5,11 +5,6 @@
 #   인자: check 의 표준 출력을 받은 파일. env: WEBHOOK(비면 건너뜀), RUN_URL
 set -euo pipefail
 
-if [ -z "${WEBHOOK:-}" ]; then
-  echo "SLACK_WEBHOOK_OPS_ALERT 미설정 — 통지를 건너뜁니다."
-  exit 0
-fi
-
 # 값이 있는 항목만 한 줄씩 적는다. 목록은 uid·이름을 붙이고, 참·거짓 항목(folder, template)은 이름만 적는다.
 # 차이가 하나도 없거나 JSON 이 아니면 jq 가 실패해 확인 실패 문구로 간다.
 if lines="$(jq -er '
@@ -22,6 +17,4 @@ if lines="$(jq -er '
 else
   text=":rotating_light: *Grafana Cloud 설정 확인 실패* — 토큰 만료·권한·Grafana 응답 문제일 수 있다. <${RUN_URL}|실행 로그>의 오류 줄을 본다."
 fi
-jq -n --arg t "$text" '{attachments:[{color:"danger", text:$t, mrkdwn_in:["text"]}]}' \
-  | curl -sS --fail-with-body -X POST -H 'Content-type: application/json' --data @- "$WEBHOOK"
-echo
+"$(dirname "${BASH_SOURCE[0]}")/slack-post.sh" danger <<< "$text"

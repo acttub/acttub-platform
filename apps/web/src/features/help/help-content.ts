@@ -1,18 +1,19 @@
+import { CANCEL_FAQ, MONTHLY_PRICE, REFUND_SUMMARY, YEARLY_NOTE } from "@/features/billing/plan-copy";
+
 /**
  * 고객센터의 공지와 자주 묻는 질문(SOMA-834 1차).
  * 답은 이미 공개한 페이지(/pricing, /refund, /terms)와 지금 동작에 있는 것만 쓴다. 새 정책을 여기서 만들지 않는다.
  * 공지는 서버 없이 이 목록 하나로 관리한다. 새 공지는 맨 위에 넣는다.
  */
-export type Notice = { date: string; title: string; body: string; href?: string };
 
 /** 결제 시작 안내. /pricing 의 문구와 같게 둔다(시작일 2026-11-01 확정, SOMA-818). */
 export const PAYMENT_START_NOTICE = "2026년 11월 1일부터 결제를 시작했어요.";
 
-export const NOTICES: Notice[] = [
+export const NOTICES = [
   {
     date: "2026-11-27",
     title: "ACTTUB Pro 결제는 11월 1일부터 시작했어요",
-    body: "월 3,900원(부가세 포함)이고, 앱(App Store·Google Play)에서는 연 32,500원 연 구독도 있어요. 무료 이용 범위와 해지·환불 기준은 요금 안내에서 볼 수 있어요.",
+    body: `월 ${MONTHLY_PRICE}(부가세 포함)이고, ${YEARLY_NOTE}. 무료 이용 범위와 해지·환불 기준은 요금 안내에서 볼 수 있어요.`,
     href: "/pricing",
   },
   {
@@ -23,10 +24,11 @@ export const NOTICES: Notice[] = [
   },
 ];
 
-export type FaqItem = { q: string; a: string; href?: string; hrefLabel?: string };
-export type FaqCategory = { id: string; title: string; items: FaqItem[] };
-
-export const FAQ: FaqCategory[] = [
+export const FAQ: {
+  id: string;
+  title: string;
+  items: { q: string; a: string; href?: string; hrefLabel?: string }[];
+}[] = [
   {
     id: "account",
     title: "계정·로그인",
@@ -49,7 +51,7 @@ export const FAQ: FaqCategory[] = [
     items: [
       {
         q: "ACTTUB Pro는 얼마인가요?",
-        a: "월 3,900원(부가세 포함)이고, 결제일부터 1개월마다 정기결제돼요. 앱(App Store·Google Play)에서는 연 32,500원 연 구독도 있어요. 결제는 2026년 11월 1일부터 시작했어요.",
+        a: `월 ${MONTHLY_PRICE}(부가세 포함)이고, 결제일부터 1개월마다 정기결제돼요. ${YEARLY_NOTE}. ${PAYMENT_START_NOTICE}`,
         href: "/pricing",
         hrefLabel: "요금 안내",
       },
@@ -63,13 +65,10 @@ export const FAQ: FaqCategory[] = [
     id: "refund",
     title: "해지·환불",
     items: [
-      {
-        q: "해지하면 바로 Pro를 못 쓰나요?",
-        a: "자동결제만 해지하면 지금 결제한 기간이 끝날 때까지 Pro를 쓸 수 있어요.",
-      },
+      CANCEL_FAQ,
       {
         q: "환불은 어떻게 계산하나요?",
-        a: "결제 후 7일 안에 쓰지 않았으면 전액 환불해요. 썼거나 7일이 지났으면 이용한 날만큼 빼고 돌려드려요.",
+        a: REFUND_SUMMARY,
         href: "/refund",
         hrefLabel: "해지·환불정책",
       },
@@ -119,12 +118,8 @@ export const FAQ: FaqCategory[] = [
   },
 ];
 
-export const INQUIRY_TYPES = ["계정·로그인", "결제·구독", "해지·환불", "기능 이용", "오류 신고", "부적절한 콘텐츠 신고", "기타"] as const;
-
-export type InquiryType = (typeof INQUIRY_TYPES)[number];
-
 /** 화면의 문의 유형 → 서버 category (POST /v2/support/inquiries). */
-export const INQUIRY_CATEGORY: Record<InquiryType, "account" | "billing" | "refund" | "usage" | "bug" | "report" | "other"> = {
+export const INQUIRY_CATEGORY = {
   "계정·로그인": "account",
   "결제·구독": "billing",
   "해지·환불": "refund",
@@ -132,17 +127,10 @@ export const INQUIRY_CATEGORY: Record<InquiryType, "account" | "billing" | "refu
   "오류 신고": "bug",
   "부적절한 콘텐츠 신고": "report",
   기타: "other",
-};
+} as const;
+export type InquiryType = keyof typeof INQUIRY_CATEGORY;
+export const INQUIRY_TYPES = Object.keys(INQUIRY_CATEGORY) as InquiryType[];
 
 /** 서버가 받는 내용 길이(자). */
 export const INQUIRY_BODY_MIN = 10;
 export const INQUIRY_BODY_MAX = 3000;
-
-/** 질문 문장으로 자주 묻는 질문 한 개를 찾는다. 홈처럼 일부만 보여 주는 곳에서 같은 답을 쓰기 위해. */
-export function findFaq(q: string): FaqItem | undefined {
-  for (const c of FAQ) {
-    const item = c.items.find((i) => i.q === q);
-    if (item) return item;
-  }
-  return undefined;
-}

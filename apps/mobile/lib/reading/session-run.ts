@@ -5,7 +5,7 @@
  * K 는 지난 대사 수, 시간은 일시정지를 뺀 흐른 시간이다. 내 줄마다 말한 것(음성 인식 결과)만 남겨 진행 저장에 싣고,
  * 원문과의 비교는 서버가 한다. 같은 줄을 다시 말하면 마지막 말이 이긴다. 말한 것은 흐름에 끼어들지 않는다.
  */
-import type { LineSaid, ScriptLine } from './types.ts';
+import type { ScriptLine } from './types.ts';
 import type { MaskMode } from './store.ts';
 import { lineGroups, type LineGroup } from './line-groups.ts';
 import { alignSentences } from './monologue.ts';
@@ -39,7 +39,7 @@ export type RunState = RunConfig & {
   aiMine?: boolean;
 };
 
-function nextDialogue(lines: ScriptLine[], from: number, end: number): number {
+export function nextDialogue(lines: ScriptLine[], from: number, end: number): number {
   for (let i = Math.max(0, from); i <= end && i < lines.length; i++) if (lines[i].type === 'dialogue') return i;
   return -1;
 }
@@ -62,6 +62,16 @@ export function turnSpan(run: RunState): LineGroup {
 
 export function turnOf(run: RunState): 'mine' | 'partner' {
   return isMine(run, run.index) && !run.aiMine ? 'mine' : 'partner';
+}
+
+/** 이동하면 차례를 새로 정한다. 이어하기 직전 대사를 읽는 동안에는 저장할 위치만 따로 둔다. */
+function moveToDialogue(run: RunState, index: number, leadInUntil = run.leadInUntil): RunState {
+  const next = { ...run, index, resumeTo: null, leadInUntil };
+  return { ...next, status: turnOf(next) };
+}
+
+function finishRun(run: RunState, endIndex = run.endIndex): RunState {
+  return { ...run, endIndex, index: endIndex + 1, status: 'done', resumeTo: null, leadInUntil: null };
 }
 
 /** 지금 줄이 내 배역 줄인데 「내 대사 AI로」라 앱이 읽는 차례인가(SOMA-1249). */
@@ -92,12 +102,12 @@ export function createRun(cfg: RunConfig): RunState {
   return { ...run, status: turnOf(run) };
 }
 
-/** 현재 줄의 서버 id. completed 면 null. */
 /** 진행 기준 줄 — 이어하기 앞 상대 대사(leadIn)를 읽는 동안은 멈췄던 줄이다. 그래야 열고 나갈 때 한 줄씩 뒤로 가지 않는다. */
 function progressIndexOf(run: RunState): number {
   return run.leadInUntil != null ? Math.max(run.index, run.leadInUntil) : run.index;
 }
 
+/** 현재 줄의 서버 id. completed 면 null. */
 export function currentLineIdOf(run: RunState): string | null {
   return run.status === 'done' ? null : (run.lineIds[progressIndexOf(run)] ?? null);
 }
@@ -111,10 +121,9 @@ export function advance(run: RunState, fromIndex?: number): RunState {
   if (run.status === 'done' || run.status === 'paused') return run;
   if (fromIndex !== undefined && fromIndex !== run.index) return run;
   const next = nextDialogue(run.lines, turnSpan(run).end + 1, run.endIndex);
-  if (next < 0) return { ...run, index: run.endIndex + 1, status: 'done', resumeTo: null, leadInUntil: null };
+  if (next < 0) return finishRun(run);
   const leadInUntil = run.leadInUntil !== null && next >= run.leadInUntil ? null : run.leadInUntil;
-  const moved: RunState = { ...run, index: next, leadInUntil, resumeTo: null };
-  return { ...moved, status: turnOf(moved) };
+  return moveToDialogue(run, next, leadInUntil);
 }
 
 function prevDialogue(lines: ScriptLine[], from: number, start: number): number {
@@ -122,16 +131,14 @@ function prevDialogue(lines: ScriptLine[], from: number, start: number): number 
   return -1;
 }
 
-/** 바로 앞 차례의 첫 줄. 없으면 -1. */
-function prevTurn(run: RunState): number {
-  const prev = prevDialogue(run.lines, run.index - 1, run.startIndex);
-  return prev < 0 ? -1 : groupOf(run, prev).start;
+/** 이전 버튼 표시에는 앞 대사의 유무만 필요하다. 전체 대본에서 묶음의 시작을 찾는 일은 실제로 누를 때만 한다. */
+function previousIndex(run: RunState): number {
+  if (run.status !== 'mine' && run.status !== 'partner') return -1;
+  return prevDialogue(run.lines, run.index - 1, run.startIndex);
 }
 
-/** [이전]을 누를 수 있나 — 진행 중이고 구간 안에 앞 대사가 있을 때만. */
 export function canGoBack(run: RunState): boolean {
-  if (run.status !== 'mine' && run.status !== 'partner') return false;
-  return prevTurn(run) >= 0;
+  return previousIndex(run) >= 0;
 }
 
 /**
@@ -139,10 +146,8 @@ export function canGoBack(run: RunState): boolean {
  * 듣는다. 말한 것은 남고 다시 말하면 마지막 말이 이긴다.
  */
 export function back(run: RunState): RunState {
-  if (!canGoBack(run)) return run;
-  const index = prevTurn(run);
-  const moved: RunState = { ...run, index, resumeTo: null };
-  return { ...moved, status: turnOf(moved) };
+  const prev = previousIndex(run);
+  return prev < 0 ? run : moveToDialogue(run, groupOf(run, prev).start);
 }
 
 /**
@@ -153,8 +158,7 @@ export function back(run: RunState): RunState {
 export function jumpTo(run: RunState, index: number): RunState {
   if (run.status === 'done' || index < run.startIndex || index >= run.index || run.lines[index]?.type !== 'dialogue') return run;
   // 묶인 대사 안의 줄을 눌러도 그 묶음 처음부터 — 묶음이 한 차례다.
-  const moved: RunState = { ...run, index: groupOf(run, index).start, resumeTo: null, leadInUntil: null };
-  return { ...moved, status: turnOf(moved) };
+  return moveToDialogue(run, groupOf(run, index).start, null);
 }
 
 /**
@@ -171,10 +175,9 @@ export function applyLineEdit(run: RunState, next: Pick<RunConfig, 'lines' | 'li
   if (run.status === 'done') return base;
   let index = nextDialogue(next.lines, run.index, run.endIndex);
   if (index < 0) index = prevDialogue(next.lines, run.index - 1, run.startIndex);
-  if (index < 0) return { ...base, index: run.endIndex + 1, status: 'done', resumeTo: null, leadInUntil: null };
-  const moved: RunState = { ...base, index };
-  if (run.status === 'paused') return { ...moved, resumeTo: null };
-  return { ...moved, status: turnOf(moved), resumeTo: null };
+  if (index < 0) return finishRun(base);
+  if (run.status === 'paused') return { ...base, index, resumeTo: null };
+  return moveToDialogue(base, index);
 }
 
 export function pause(run: RunState): RunState {
@@ -192,18 +195,13 @@ export function stopRun(run: RunState): RunState {
   const spoke = run.lineIds.slice(span.start, span.end + 1).some((id) => run.said[id] !== undefined);
   const lastRead = spoke ? span.end : run.index - 1;
   const end = Math.max(run.startIndex - 1, Math.min(run.endIndex, lastRead));
-  return { ...run, endIndex: end, index: end + 1, status: 'done', resumeTo: null, leadInUntil: null };
+  return finishRun(run, end);
 }
 
 /** 재개 — 그 줄을 처음부터 다시 한다(호출자가 상대 읽기·마이크를 다시 연다). */
 export function resume(run: RunState): RunState {
   if (run.status !== 'paused') return run;
   return { ...run, status: run.resumeTo ?? turnOf(run), resumeTo: null };
-}
-
-export function tickElapsed(run: RunState, ms: number): RunState {
-  if (run.status === 'paused' || run.status === 'done') return run;
-  return { ...run, elapsedMs: run.elapsedMs + ms };
 }
 
 export function progressOf(run: RunState): { done: number; total: number } {
@@ -221,12 +219,6 @@ export function progressOf(run: RunState): { done: number; total: number } {
 export function mmss(ms: number): string {
   const sec = Math.floor(ms / 1000);
   return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
-}
-
-/** "K / N · mm:ss" */
-export function formatProgress(run: RunState): string {
-  const { done, total } = progressOf(run);
-  return `${done} / ${total} · ${mmss(run.elapsedMs)}`;
 }
 
 /**
@@ -288,12 +280,8 @@ export function hiddenLineCount(text: string): number {
 export function resumeRun(run: RunState, currentLineId: string): RunState {
   const at = run.lineIds.indexOf(currentLineId);
   if (at < run.startIndex || at > run.endIndex || run.lines[at]?.type !== 'dialogue') return run;
-  let leadIn = -1;
-  for (let i = at - 1; i >= run.startIndex; i--) {
-    if (run.lines[i].type !== 'dialogue') continue;
-    if (!isMine(run, i)) leadIn = groupOf(run, i).start;
-    break;
-  }
+  const prev = prevDialogue(run.lines, at - 1, run.startIndex);
+  const leadIn = prev >= 0 && !isMine(run, prev) ? groupOf(run, prev).start : -1;
   const index = leadIn >= 0 ? leadIn : at;
   const next: RunState = { ...run, index, leadInUntil: leadIn >= 0 ? at : null };
   return { ...next, status: turnOf(next) };
@@ -307,7 +295,6 @@ export function discardOnExit(input: { started: boolean; progressSeq: number; re
   return !input.started && !input.closed && input.progressSeq === 0 && input.recordingCount === 0;
 }
 
-/** 진행 저장 본문(순번은 큐가 붙인다). line_results 는 이번 실행에서 말한 내 줄을 줄 순서로. */
 /**
  * 「그만하기」·「그만 읽기」로 끝낸 회차의 저장 위치(10/29). 끝 화면은 멈춘 판(stopped)의 마지막 읽은 줄까지를 「N줄」로 세므로,
  * 서버에도 그다음 대사 줄을 현재 줄로 보내 이어 읽기 카드의 「K/N줄」과 같은 수가 되게 한다. 다음 대사가 없으면 멈추기 전 위치 그대로.
@@ -319,12 +306,8 @@ export function stoppedProgressPayload(before: RunState, stopped: RunState): Ret
   return { ...base, current_line_id: next < 0 ? base.current_line_id : before.lineIds[next], complete: false };
 }
 
-export function progressPayload(run: RunState): {
-  current_line_id: string | null;
-  elapsed_seconds: number;
-  line_results: LineSaid[];
-  complete: boolean;
-} {
+/** 진행 저장 본문(순번은 큐가 붙인다). line_results 는 이번 실행에서 말한 내 줄을 줄 순서로. */
+export function progressPayload(run: RunState) {
   return {
     current_line_id: currentLineIdOf(run),
     elapsed_seconds: Math.floor(run.elapsedMs / 1000),

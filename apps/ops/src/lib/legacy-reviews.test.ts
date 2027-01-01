@@ -3,7 +3,7 @@ import { deriveAppReviews, isAppReviewTest, type AppReviewItem } from './legacy-
 import type { Snapshot } from './ops-data'
 // 가상 응답만 사용한다.
 const item = (over: Partial<AppReviewItem> = {}): AppReviewItem => ({ at: '2026-01-01T00:00:00Z', platform: 'ios', app_version: '0.0.5', screen: 'coach', text: '가상 의견', ...over })
-const snap = (recent: unknown[] = [], total = recent.length): Snapshot => ({ generated_at: '2026-02-01T00:00:00Z', collector_version: 'test', sections: { review: { ok: true, error: null, data: { respondents: [{ at: '2026-12-01', texts: [{ text: '웹 가상 의견' }] }], app: { counts: { all: total }, recent } } } } })
+const snap = (recent: unknown[] = [], total = recent.length): Snapshot => ({ generated_at: '2026-02-01T00:00:00Z', sections: { review: { ok: true, error: null, data: { respondents: [{ at: '2026-12-01', texts: [{ text: '웹 가상 의견' }] }], app: { counts: { all: total }, recent } } } } })
 describe('deriveAppReviews', () => {
   it('웹 설문을 섞지 않고 앱 출처 최신 2건만 표시한다', () => {
     const result = deriveAppReviews(snap([item(), item({ at: '2026-01-03T00:00:00Z' }), item({ at: '2026-01-02T00:00:00Z', platform: 'android' })]))

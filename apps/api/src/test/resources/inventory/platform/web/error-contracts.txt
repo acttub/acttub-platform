@@ -1,0 +1,16 @@
+platform.web.RequestBodyCachingFilter|413|upload_too_large | 1 | platform.web.ValidationErrorContractIT
+platform.web.RequestBodyValidationInterceptor|413|upload_too_large | 1 | platform.web.ValidationErrorContractIT
+# advice 가 예외를 거치지 않고 직접 만드는 여섯 자리. 동적 상태 둘은 Spring
+# ErrorResponse의 4xx와 5xx 갈래이며, 각각 reason phrase와 내부 오류 detail을 낸다.
+# 500 은 그 밖의 미처리 예외, 503 은 스토리지 자격증명이 없을 때의 계약이다.
+# 404·405 는 Spring 표준 예외를 FastAPI 표기로 옮긴 것이다.
+platform.web.ApiErrorAdvice|404|Not Found | 1 | platform.web.AuthErrorContractIT
+platform.web.ApiErrorAdvice|405|Method Not Allowed | 1 | platform.web.AuthErrorContractIT
+# multipart 가 컨테이너 상한을 넘었다 — 핸들러 전이라 안전망 코드다(리딩 녹음, 실제 서버로 본다).
+platform.web.ApiErrorAdvice|413|upload_too_large | 1 | reading.reading.ReadingRecordingUploadServerIT
+# 앱이 multipart 를 보내다 끊었다 — 받을 사람이 없는 응답이고 보고하지 않는다.
+platform.web.ApiErrorAdvice|400|Bad Request | 1 | platform.web.ApiErrorAdviceTest
+platform.web.ApiErrorAdvice|500|internal_server_error | 1 | platform.web.ApiErrorAdviceTest
+platform.web.ApiErrorAdvice|503|storage_not_configured | 1 | coaching.report.ReportNoStorageIT
+platform.web.ApiErrorAdvice|<동적 상태>|<동적> | 1 | platform.web.ApiErrorAdviceTest
+platform.web.ApiErrorAdvice|<동적 상태>|internal_server_error | 1 | platform.web.ApiErrorAdviceTest
