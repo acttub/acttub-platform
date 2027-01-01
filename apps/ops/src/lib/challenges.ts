@@ -36,7 +36,6 @@ const challenge = z.object({
 const videoList = z.object({ entries: z.array(entry).refine(unique), count }).refine((it) => it.count >= it.entries.length)
 const commentList = z.object({ comments: z.array(comment), count }).refine((it) => it.count >= it.comments.length)
 const challengeList = z.object({ challenges: z.array(challenge), count }).refine((it) => it.count >= it.challenges.length)
-export type ChallengeComment = z.infer<typeof comment>
 export type Challenge = z.infer<typeof challenge>
 
 export const COMMENT_LIMIT = 200
@@ -44,13 +43,12 @@ export const COMMENT_LIMIT = 200
 const read = <T>(path: string, subject: string, shape: z.ZodType<T>, query: Record<string, string | number>) =>
   adminRead(path, shape, {
     subject, query: { ...query, exclude_actors: teamAliases() },
-    invalid: `${subject} 응답 형식이 올바르지 않습니다. 빈 목록으로 처리하지 않았습니다.`,
   })
 
 /** 서버가 한 번에 주는 가장 많은 수다. */
-export const readChallengeVideos = () => read('/challenge-videos', '챌린지 영상 목록', videoList, { visibility: 'all', limit: 100 })
+export const readChallengeVideos = () => read('/challenge-videos', '챌린지 영상', videoList, { visibility: 'all', limit: 100 })
 export const readChallengeComments = () => read('/challenge-comments', '댓글', commentList, { limit: COMMENT_LIMIT })
-export const readChallengeList = () => read('/challenges', '챌린지 목록', challengeList, { limit: 100 })
+export const readChallengeList = () => read('/challenges', '챌린지', challengeList, { limit: 100 })
 
 /** 영상 API 의 challenge_ref = left(md5(challenge_id), 8). 같은 식으로 목록 ID 를 바꾼다. */
 export const challengeRefOf = (challengeId: string): string => createHash('md5').update(challengeId).digest('hex').slice(0, 8)

@@ -10,7 +10,7 @@ import { adminRead } from './schema'
 
 export const api = (subject: string, messages: Record<string, string>) => <T>(path: string, shape: z.ZodType<T>, options: Partial<AdminOptions> = {}) =>
   adminRead(path, shape, {
-    subject, invalid: '서버가 준 값의 모양이 달라져 읽지 못했어요.', ...options,
+    subject, ...options,
     messages: { ...IMAGE_ERRORS, ...messages, ...options.messages },
   })
 

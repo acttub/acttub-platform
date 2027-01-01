@@ -41,6 +41,6 @@ it('한국 날짜로 끊어 묻고 시험으로 부른 것은 뺀다', async () 
 })
 
 it('못 읽으면 0원이 아니라 까닭을 준다. 기록은 오늘까지 28일이 남는다', async () => {
-  expect(await readSpend([{ from: '2026-12-24', to: '2026-12-25' }], { now: NOW, fetchImpl: async () => new Response('비밀', { status: 401 }) })).toMatchObject({ ok: false, error: 'HTTP 401 (metrics)' })
+  expect(await readSpend([{ from: '2026-12-24', to: '2026-12-25' }], { now: NOW, fetchImpl: async () => new Response('비밀', { status: 401 }) })).toMatchObject({ ok: false, error: '401' })
   expect(keptFrom('2026-12-25')).toBe('2026-11-28')
 })

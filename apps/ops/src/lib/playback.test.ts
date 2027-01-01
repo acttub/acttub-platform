@@ -11,10 +11,10 @@ afterEach(() => {
 })
 
 describe.each([
-  ['challenge-video', 'challenge-videos', '영상', '조회 대상에서 제외된 참여작', '챌린지 영상 요청을 처리하지 못했습니다.'],
-  ['reading', 'reading-recordings', '녹음', '조회 대상에서 제외되었습니다', '리딩 요청을 처리하지 못했습니다.'],
-  ['upload', 'upload-only-videos', '영상', '보관함에서 지웠거나', '영상 요청을 처리하지 못했습니다.'],
-])('%s 재생 주소', (kind, path, what, missing, failure) => {
+  ['challenge-video', 'challenge-videos', '챌린지 영상', '찾지 못했어요'],
+  ['reading', 'reading-recordings', '녹음', '찾지 못했어요'],
+  ['upload', 'upload-only-videos', '영상', '배우가 지웠거나'],
+])('%s 재생 주소', (kind, path, what, missing) => {
   it('팀 가명을 붙여 운영 API 에서 10분짜리 주소를 받아 준다', async () => {
     const { call } = fakeApi(good)
     const response = await get(kind, `?id=${id.toUpperCase()}`)
@@ -26,7 +26,7 @@ describe.each([
     const { api } = fakeApi(good)
     for (const query of ['?id=../secret', '']) {
       const response = await get(kind, query)
-      expect([response.status, await response.json()]).toEqual([400, { error: `올바르지 않은 ${what} 요청입니다.` }])
+      expect([response.status, await response.json()]).toEqual([400, { error: '주소가 맞지 않아요.' }])
     }
     expect(api).not.toHaveBeenCalled()
   })
@@ -36,7 +36,7 @@ describe.each([
     expect((await (await get(kind)).json()).error).toContain(missing)
     vi.stubEnv('OPS_TEAM_ACTORS', 'signed_url=https://secret.example.test')
     const response = await get(kind)
-    expect([response.status, await response.json()]).toEqual([502, { error: failure }])
+    expect([response.status, await response.json()]).toEqual([502, { error: `${what} 주소를 받지 못했어요.` }])
   })
 })
 
@@ -47,7 +47,7 @@ it('https 가 아니거나, 계정이 섞였거나, 10분짜리가 아닌 주소
   ]) {
     fakeApi({ ...good, ...change })
     const response = await get('challenge-video')
-    expect([response.status, (await response.json()).error]).toEqual([502, '챌린지 영상 재생 주소 응답 형식이 올바르지 않습니다.'])
+    expect([response.status, (await response.json()).error]).toEqual([502, '서버가 준 챌린지 영상 자료의 모양이 달라 읽지 못했어요.'])
   }
 })
 

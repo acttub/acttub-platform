@@ -1,12 +1,10 @@
 /** 유입 화면의 숫자: 온 곳마다 어디까지 갔나, 처음 알게 된 곳, 광고에 쓴 돈과 가입, 우리 글. */
-import { adName, adStatus } from './ads-performance'
 import { addDays, kstDate } from './days'
 import { discoveryWord } from './discovery-answers'
-import { deriveNaverAds, naverStatusLabel } from './naver-ads'
+import { deriveNaverAds, naverState } from './naver-ads'
 import { at, by, countEach, list, sum, sumKnown, text, type Row } from './rows'
 import { dateOf, type Person } from './signups'
 import { dataOf, num, type SnapshotLike } from './snapshot'
-import { deriveSocial } from './social'
 import { comeBack } from './usage'
 
 type Span = { from: string; to: string }
@@ -76,18 +74,29 @@ export function adMoney(snapshot: SnapshotLike, people: Arrival[] | null, span: 
   }
 }
 
-const clean = (value: unknown) => adName(value)
+/** 광고 이름은 게시물 본문 첫 줄이라 줄바꿈이 들어 있다. 앞의 「Instagram 게시물:」은 모두 같아 폭만 먹으므로 뗀다. */
+const clean = (value: unknown): string => String(value ?? '').replace(/\s+/g, ' ').replace(/^Instagram 게시물:\s*/, '').trim()
 /** 가입에 광고 이름이 붙기 시작한 날. 그 전에 만든 광고는 한 명에 든 돈을 셈하지 않는다. */
 const NAMED_SINCE = '2026-10-07'
 const ON = '켜짐'
-const META_STATE: Record<string, string> = { 게재중: ON, '노출 전': '아직 안 나감', 완료됨: '끝남', 예약됨: '곧 시작', 심사중: '검사 중', 꺼짐: '멈춤' }
+/**
+ * 메타 광고의 상태. 메타는 기간이 끝나도 ACTIVE 로 남겨 두므로(2026-08-01 실측) 일정을 먼저 본다. 「준비 중」을 따로 알려 주지
+ * 않아, 켜졌는데 한 번도 안 보였으면 안 나갔다고만 적는다.
+ */
+function metaState(ad: Row): string {
+  if (at(ad.end_time) <= Date.now()) return '끝남'
+  if (at(ad.start_time) > Date.now()) return '곧 시작'
+  const status = text(ad.effective_status) ?? ''
+  if (['PENDING_REVIEW', 'IN_PROCESS', 'PREAPPROVED'].includes(status)) return '검사 중'
+  return status !== 'ACTIVE' ? '멈춤' : Number(ad.impressions) > 0 ? ON : '아직 안 나감'
+}
 
 /**
  * 광고마다 한 줄. 광고 하나에 쓴 돈은 최근 7일과 켠 뒤 모두, 두 가지만 온다. 지난 7일을 고르면 7일 값을, 다른 기간이면 그 사이에 나간
  * 광고의 켠 뒤 모두를 쓴다. 가입도 같은 날들로 센다. 가입에 적힌 캠페인과 소재 이름이 메타의 이름과 같은 것끼리 잇는다.
  */
 export function adRows(snapshot: SnapshotLike, all: Arrival[] | null, span: Span, week: boolean, past: boolean, today: string) {
-  const ads = dataOf(snapshot, 'ads'), naver = deriveNaverAds(snapshot.sections.naver_ads as never)
+  const ads = dataOf(snapshot, 'ads'), naver = deriveNaverAds(snapshot.sections.naver_ads)
   const window = ads?.basis?.window_7d, recent = week && !past
   const days: Span | null = !recent ? null : text(window?.date_start) && text(window?.date_stop) ? { from: window.date_start, to: window.date_stop } : span
   const people = all?.filter((person) => !days || (dateOf(person.day) >= days.from && dateOf(person.day) <= days.to))
@@ -99,23 +108,23 @@ export function adRows(snapshot: SnapshotLike, all: Arrival[] | null, span: Span
   }
   // 이름이 같은 메타 광고는 가입을 가를 수 없어 한 줄로 합친다.
   const rows = [...Map.groupBy(list(ads?.ads), (ad) => keyOf(ad.campaign_name, ad.ad_name))].map(([key, same]) => {
-    const states = same.map((ad) => adStatus(ad) ?? ''), started = same.map((ad) => kstDate(ad.start_time ?? ad.created_time) ?? '').sort()[0]
+    const states = same.map(metaState), started = same.map((ad) => kstDate(ad.start_time ?? ad.created_time) ?? '').sort()[0]
     const total = (name: string) => sumKnown(same.map((ad) => ad[recent ? `${name}_7d` : name]))
-    const state = states.find((each) => META_STATE[each] === ON) ?? states[0]
+    const state = states.includes(ON) ? ON : states[0]
     const ran = same.some((ad) => (kstDate(ad.start_time ?? ad.created_time) ?? '') <= span.to && (kstDate(ad.end_time) ?? '9999') >= span.from)
-    const active = META_STATE[state] === ON || (week ? (sumKnown(same.map((ad) => ad.spend_7d)) ?? 0) > 0 : ran && (sumKnown(same.map((ad) => ad.spend)) ?? 0) > 0)
+    const active = state === ON || (week ? (sumKnown(same.map((ad) => ad.spend_7d)) ?? 0) > 0 : ran && (sumKnown(same.map((ad) => ad.spend)) ?? 0) > 0)
     return {
-      name: clean(same[0].ad_name) || '이름 없는 광고', where: ['메타', clean(same[0].campaign_name)].filter(Boolean).join(' · '), state: META_STATE[state] ?? '멈춤', href: text(same[0].permalink),
+      name: clean(same[0].ad_name) || '이름 없는 광고', where: ['메타', clean(same[0].campaign_name)].filter(Boolean).join(' · '), state, href: text(same[0].permalink),
       clicks: total('link_clicks'), ...line((meta.get(key) ?? []).filter((person) => recent || dateOf(person.day) >= started), total('spend'), recent || started >= NAMED_SINCE), active,
     }
   })
   if (naver.ok && naver.campaigns.length) {
-    const sent = recent ? naver.daily.filter((day) => day.date! >= days!.from && day.date! <= days!.to) : null
-    const states = naver.campaigns.map((campaign) => naverStatusLabel(campaign.status, campaign.status_reason))
+    const sent = recent ? naver.daily.filter((day) => day.date >= days!.from && day.date <= days!.to) : null
+    const states = naver.campaigns.map(naverState), state = [ON, '검사 중'].find((each) => states.some((own) => own === each)) ?? '멈춤'
     const since = naver.window.since, own = people?.filter((person) => person.place.ad === 'naver' && (sent || !since || dateOf(person.day) >= since)) ?? []
     rows.push({
-      name: naver.campaigns.length === 1 ? naver.campaigns[0].name : `검색 광고 ${naver.campaigns.length}개`, where: sent ? '네이버 검색' : '네이버 검색 · 최근 30일', state: states.includes('노출 가능') ? ON : states.includes('검토중') ? '검사 중' : '멈춤', href: null,
-      clicks: sent ? sum(sent.map((day) => day.clicks)) : naver.totals.clicks, ...line(own, sent ? sum(sent.map((day) => day.cost)) : naver.totals.cost), active: states.includes('노출 가능') || sum(naver.daily.filter((day) => day.date! >= span.from && day.date! <= span.to).map((day) => day.cost)) > 0,
+      name: naver.campaigns.length === 1 ? naver.campaigns[0].name : `검색 광고 ${naver.campaigns.length}개`, where: sent ? '네이버 검색' : '네이버 검색 · 최근 30일', state, href: null,
+      clicks: sent ? sum(sent.map((day) => day.clicks)) : naver.totals.clicks, ...line(own, sent ? sum(sent.map((day) => day.cost)) : naver.totals.cost), active: state === ON || sum(naver.daily.filter((day) => day.date >= span.from && day.date <= span.to).map((day) => day.cost)) > 0,
     })
   }
   const known = new Set(list(ads?.ads).map((ad) => keyOf(ad.campaign_name, ad.ad_name)))
@@ -131,12 +140,16 @@ export function adRows(snapshot: SnapshotLike, all: Arrival[] | null, span: Span
 export const WHERE = { instagram: '인스타그램', threads: '스레드', x: 'X' }
 /** 우리가 올린 글을 새것부터. 수는 올린 뒤 지금까지 쌓인 것이다. */
 export function ourPosts(snapshot: SnapshotLike) {
-  const { threads, x, instagram } = deriveSocial(snapshot), read = (name: string) => !!dataOf(snapshot, name)
-  const post = (where: keyof typeof WHERE, words: unknown, row: Row, comments: unknown) =>
-    ({ where, words: String(words ?? '').split('\n')[0].trim() || '(글 없이 올림)', href: text(row.permalink), views: num(row.views), likes: num(row.likes), comments: num(comments), at: text(row.posted_at) })
+  // 이번에 못 모았어도 전에 모은 글이 들어 있으면 보인다.
+  const data = (name: string): Row => snapshot.sections[name]?.data ?? {}, read = (name: string) => !!dataOf(snapshot, name)
+  const { threads, x } = data('social'), instagram = data('instagram_organic')
+  const post = (where: keyof typeof WHERE, words: unknown, row: Row, views: unknown, likes: unknown, comments: unknown) =>
+    ({ where, words: String(words ?? '').split('\n')[0].trim() || '(글 없이 올림)', href: text(row.permalink), views: num(views), likes: num(likes), comments: num(comments), at: text(row.posted_at) })
   return {
     posts: [
-      ...instagram.posts.map((row) => post('instagram', row.caption, row, row.comments)), ...list(threads.posts).map((row) => post('threads', row.head, row, row.replies)), ...list(x.posts).map((row) => post('x', row.head, row, row.replies)),
+      ...list(instagram.posts).map((row) => post('instagram', row.caption, row, row.insights?.views, row.likes, row.comments)),
+      ...list(threads?.posts).map(({ metrics: own, ...row }) => post('threads', row.head, row, own?.views, own?.likes, own?.replies)),
+      ...list(x?.posts).map(({ metrics: own, ...row }) => post('x', row.head, row, own?.impression_count, own?.like_count, own?.reply_count)),
     ].filter((row) => row.at).sort(by((row) => -at(row.at))),
     followers: num(instagram.account?.followers),
     ready: read('instagram_organic') || read('social'),

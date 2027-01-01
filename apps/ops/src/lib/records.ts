@@ -84,7 +84,6 @@ export async function readDetails(uses: Use[], core: Record<string, any> | null,
     },
   }
 }
-export type Details = Awaited<ReturnType<typeof readDetails>>
 
 const PLACES = { coaching: 'sessions', reading: 'reading-sessions', challenge: 'challenge-videos' }
 export const useHref = (use: Use): string => `/ops/${PLACES[use.feature]}/${idOf(use)}`

@@ -1,7 +1,5 @@
 /** 스냅샷에서 구역과 숫자를 꺼낸다. 여기 있는 것은 순수 함수라 스냅샷 하나로 테스트할 수 있다. */
-import { addDays, kstDate, kstHm } from './days'
-
-export type Level = 'good' | 'warn' | 'bad' | 'info'
+import { addDays, kstDate } from './days'
 
 type Section = { ok: boolean; error?: string | null; data?: any }
 export type SnapshotLike = { generated_at: string; sections: Record<string, Section | undefined> }
@@ -49,13 +47,11 @@ export function coreClock(snapshot: SnapshotLike) {
   const core = dataOf(snapshot, 'core') ?? {}
   const asOf: string = typeof core.as_of === 'string' ? core.as_of : snapshot.generated_at
   const asOfDay = kstDate(asOf) ?? kstDate(snapshot.generated_at)!
-  const from = core.source === 'backup' ? 'DB 백업' : core.source === 'live' ? '운영 DB' : 'DB'
   return {
     asOfMs: Date.parse(asOf),
     asOfDay,
     // as_of 가 새벽이면 그날은 몇 시간밖에 안 담겼다 — 하루 단위 지표는 전날까지로 본다.
     basisDay: addDays(asOfDay, -1),
-    source: `${from} ${kstHm(asOf)} 기준`,
   }
 }
 

@@ -34,6 +34,6 @@ it('이름표를 못 받아도 화면은 뜨고 까닭을 준다. 자문단을 �
   fakeApi({})
   const { people, nameError, advisorError } = await loadPeople()
   expect(people).toMatchObject({ advisorsKnown: false, teamActors: new Set(['배우 aaaaaaaa']), actorNames: new Map(), advisorActors: new Map() })
-  expect(nameError).toBe('운영 API actor-names 응답에 actors 가 없다')
-  expect(advisorError).toContain('응답 형식')
+  expect(nameError).toBe('서버가 준 이름 자료의 모양이 달라 읽지 못했어요.')
+  expect(advisorError).toContain('모양이 달라')
 })

@@ -48,7 +48,6 @@ svg { flex: none; }
 .btn.main { background: var(--blue); color: #fff; }
 .btn.main:hover { background: var(--blue-deep); }
 .btn.soft { background: var(--blue-soft); color: var(--blue-deep); }
-.btn.danger { background: var(--danger); color: #fff; }
 .btn.text { background: none; color: var(--text-sub); }
 .btn.text:hover { background: var(--bg-soft); }
 .btn.text.red { color: var(--danger); }
@@ -190,7 +189,6 @@ textarea.input { height: auto; min-height: 120px; padding: 16px; resize: vertica
 .input::placeholder { color: var(--text-meta); }
 .input:focus { outline: 0; border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
 .input[aria-invalid='true'] { border-color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
-.input.low { height: 44px; border-radius: 8px; font: var(--body2); padding: 0 12px 0 16px; }
 .help { font: var(--caption); color: var(--text-meta); }
 .wrong { display: flex; align-items: center; gap: 6px; font: var(--caption); color: var(--danger); }
 

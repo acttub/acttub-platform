@@ -102,7 +102,12 @@ cookie="$(header set-cookie)"
 if [ "$code" = 302 ] && [[ "$cookie" == acttub_ops=* && "$cookie" == *Secure* ]]; then pass "로그인 POST → 302, Secure 세션 쿠키"
 else fail "로그인 POST: 기대 302 와 Secure acttub_ops 쿠키, 실제 $code ${cookie:-Set-Cookie 없음}"; fi
 
-for page in /ops /ops/users /ops/features /ops/system /ops/app-ads /ops/blog; do
+for pair in /ops/users=/ops/use /ops/ads='/ops/acquisition?tab=ads' /ops/features=/ops/feedback /ops/ai='/ops/system?tab=ai'; do
+  code="$(request "${ops_site[@]}" -H "Cookie: ${cookie%%;*}" "$base${pair%%=*}")"
+  [ "$code $(header location)" = "307 ${pair#*=}" ] && pass "옛 주소 ${pair%%=*} → ${pair#*=}" || fail "옛 주소 ${pair%%=*}: 기대 307 ${pair#*=}, 실제 $code $(header location)"
+done
+
+for page in /ops /ops/reports /ops/actors /ops/sessions /ops/use /ops/acquisition /ops/feedback /ops/system /ops/app-ads /ops/blog/new; do
   code="$(request "${ops_site[@]}" -H "Cookie: ${cookie%%;*}" "$base$page")"
   if [ "$code" != 200 ]; then fail "$page 로그인 뒤: 기대 200, 실제 $code"
   elif grep -q 'name="password"' "$tmp/body"; then fail "$page 로그인 뒤: 200 이지만 로그인 폼이다"

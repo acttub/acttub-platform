@@ -58,7 +58,7 @@ describe('subscribers', () => {
 
   it('팀 가명을 붙여 부르고, 형식이 다르면 던진다', async () => {
     const { call } = fakeApi({ subscriptions: [] })
-    await expect(readSubscribers()).rejects.toThrow('응답 형식이 예상과 다르다')
+    await expect(readSubscribers()).rejects.toThrow('모양이 달라')
     expect(call().url.searchParams.get('team_actors')).toBe('aaaaaaaa,배우 bbbbbbbb')
   })
 })

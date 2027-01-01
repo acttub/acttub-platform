@@ -10,7 +10,7 @@ import Pages from '../../components/ui/Pages.astro'
 import PeriodPick from '../../components/ui/PeriodPick.astro'
 import Tabs from '../../components/ui/Tabs.astro'
 import Page from '../../layouts/Page.astro'
-import { describeAdAccountScope } from '../../lib/ad-account-scope'
+import { adAccountState } from '../../lib/ad-account-scope'
 import { adMoney, adRows, arrivals, byLink, byPlace, firstHeard, ourPosts, UNKNOWN_PLACE, WHERE } from '../../lib/arrivals'
 import { kstDate } from '../../lib/days'
 import { isLate, readFeeds } from '../../lib/feeds'
@@ -49,7 +49,7 @@ const known = now?.filter(({ place }) => place.name !== UNKNOWN_PLACE).length
 const past = tab === 'ads' && searchParams.has('past')
 const ads = tab === 'ads' ? adRows(snapshot, all, period, period.key === '', past, today) : null
 const [spent, spentBefore] = tab === 'ads' ? [adMoney(snapshot, now, period, today), adMoney(snapshot, before, period.before, today)] : []
-const account = tab === 'ads' && dataOf(snapshot, 'ads') ? describeAdAccountScope(dataOf(snapshot, 'ads').account?.id).state : 'matched'
+const account = tab === 'ads' && dataOf(snapshot, 'ads') ? adAccountState(dataOf(snapshot, 'ads').account?.id) : 'matched'
 const ACCOUNT: Record<string, string> = { mismatched: '지금 광고를 내는 계정이 아니라 다른 계정의 메타 광고예요. 수집기가 읽는 계정을 바꿔야 해요.', unknown: '메타 광고가 어느 계정의 것인지 확인하지 못했어요.' }
 
 const at = pick(searchParams, 'at', { all: '모두', ...WHERE }, 'all')

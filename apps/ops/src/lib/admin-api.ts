@@ -35,7 +35,7 @@ function failureText(status: number, detail: any, { subject, messages = {} }: Ad
     const field = detail[0]?.loc?.at(-1)
     return `입력을 확인해 주세요${field ? ` (${field})` : ''}: ${String(detail[0]?.msg ?? '').replace(/^Value error, /, '')}`
   }
-  return `${subject} 요청을 서버가 처리하지 못했어요. (HTTP ${status})`
+  return `${subject} 요청을 서버가 처리하지 못했어요. (${status})`
 }
 
 export async function adminFetch(path: string, options: AdminOptions): Promise<unknown> {

@@ -1,10 +1,7 @@
 /** 새 앱의 이탈 설문, 노트 평가, 리딩 평가. 본문은 볼 때마다 운영 API 에서만 읽고 저장본이나 캐시에 남기지 않는다. */
 import { z } from 'astro/zod'
-import { pick } from './format'
 import { teamAliases } from './private-data'
 import { adminRead, id, time } from './schema'
-
-export const KINDS = { all: '전체', exit_survey: '이탈 설문', note_rating: '노트 평가', reading_rating: '리딩 평가' }
 
 const text = z.string().nullable()
 /** 리딩 평가에만 있는 칸. 운영 API 가 옛 버전이면 아예 없다. */
@@ -27,19 +24,7 @@ export const feedbackTitle = (item: FeedbackItem): string => RATED[item.rating ?
 export const feedbackHref = (item: FeedbackItem): string | null =>
   item.reading_session_id ? `/ops/reading-sessions/${item.reading_session_id}` : item.practice_id ? `/ops/sessions/${item.practice_id}` : null
 
-export const feedbackFilters = (params: URLSearchParams) => ({
-  includeTeam: params.get('feedback_team') === '1',
-  kind: pick(params, 'feedback_kind', KINDS, 'all'),
-  showDismissed: params.get('feedback_dismissed') === '1',
-})
-
-export const filterFeedback = (items: FeedbackItem[], filters: ReturnType<typeof feedbackFilters>) =>
-  items.filter((it) => (filters.includeTeam || !it.is_team)
-    && (filters.kind === 'all' || it.kind === filters.kind)
-    && (filters.showDismissed || it.status !== 'dismissed'))
-
 export const readFeedback = (includeTeam: boolean) =>
   adminRead('/feedback', list, {
-    subject: '리뷰', query: { limit: 100, include_team: includeTeam, exclude_actors: teamAliases() },
-    invalid: '리뷰 응답 형식이 올바르지 않습니다. 빈 목록으로 처리하지 않았습니다.',
+    subject: '의견', query: { limit: 100, include_team: includeTeam, exclude_actors: teamAliases() },
   })

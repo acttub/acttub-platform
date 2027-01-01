@@ -35,7 +35,7 @@ describe('새 스냅샷 확인', () => {
   })
 
   it('지울 표시가 없으면 새로고침한다', async () => {
-    const { location } = openPage('https://ops.example.test/ops/users?by=visit#retention')
+    const { location } = openPage('https://ops.example.test/ops/use?by=visit#retention')
     vi.stubGlobal('fetch', answer('새 시각'))
     watchSnapshot()
     await vi.advanceTimersByTimeAsync(30_000)
@@ -137,7 +137,7 @@ describe('기억해 둔 화면이 먼저 왔을 때', () => {
 })
 
 it('refreshedUrl 은 다른 조건을 그대로 둔다', () => {
-  expect(refreshedUrl('https://ops.example.test/ops/session-rows?platform=ios&requested=fail')).toBe('https://ops.example.test/ops/session-rows?platform=ios')
+  expect(refreshedUrl('https://ops.example.test/ops/sessions?platform=ios&requested=fail')).toBe('https://ops.example.test/ops/sessions?platform=ios')
 })
 
 it('elapsed 는 한 시간까지 분으로, 이틀까지 시간으로, 그 뒤는 날짜로 센다', () => {

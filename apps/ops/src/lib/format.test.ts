@@ -1,15 +1,10 @@
 import { expect, it } from 'vitest'
 import { kstDate, kstTime } from './days'
-import { count, dateTime, day, num, pick, usd, when, whenYear, won } from './format'
+import { fixed, num, pick, won } from './format'
 
-it('시각은 한국 시각으로, 값이 없으면 「—」, 못 읽는 글은 그대로 보인다', () => {
-  expect(when('2026-10-17T15:30:00Z')).toBe('10. 18. 00:30')
-  expect(whenYear('2026-10-17T14:59:00Z')).toBe('26. 10. 17. 23:59')
-  expect(dateTime('2026-10-17T14:59:00Z')).toBe('2026. 10. 17. 23:59')
-  expect(day('2026-10-17T15:30:00Z')).toBe('26. 10. 18.')
-  expect([when(null), when(''), when('어제')]).toEqual(['—', '—', '어제'])
-  expect(num(12345)).toBe('12,345')
-  expect([count(1234), won(1234.6), usd(1.005), count('1'), won(null), usd(undefined)]).toEqual(['1,234', '1,235원', '$1.00', '—', '—', '—'])
+it('숫자는 세 자리마다 끊고, 값이 없으면 0이 아니라 「—」로 적는다', () => {
+  expect([num(12345), won(1234.6), won(0), fixed(1.25, 1, '초')]).toEqual(['12,345', '1,235원', '0원', '1.3초'])
+  expect([won(null), won('1'), fixed(null, 1, '초')]).toEqual(['—', '—', '—'])
 })
 
 it('한국 날짜로 자른다. UTC 15시는 다음 날이다', () => {

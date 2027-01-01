@@ -1,6 +1,5 @@
 /** Langfuse 공개 API 에서 LLM 호출 기록을 요청 시점에 읽는다. v4 events_only 배포라 v2 주소만 쓸 수 있다. */
 import { Buffer } from 'node:buffer'
-import { DAY } from './days'
 import { env } from './env'
 import { by, sum, text, type Row } from './rows'
 
@@ -27,75 +26,30 @@ class Failure extends Error {}
 export async function langfuse<T>(kind: 'metrics' | 'observations', fetchImpl: typeof fetch, run: (get: (query: Record<string, string>) => Promise<Row>) => Promise<T>) {
   const { host } = links()
   const [publicKey, secretKey] = [env('LANGFUSE_PUBLIC_KEY'), env('LANGFUSE_SECRET_KEY')]
-  if (!host || !publicKey || !secretKey) return { ok: false as const, error: 'LANGFUSE_HOST · LANGFUSE_PUBLIC_KEY · LANGFUSE_SECRET_KEY 환경변수가 없다' }
+  if (!host || !publicKey || !secretKey) return { ok: false as const, error: '서버 열쇠가 설정되지 않음' }
   const headers = { Authorization: `Basic ${Buffer.from(`${publicKey}:${secretKey}`).toString('base64')}` }
   async function get(query: Record<string, string>): Promise<Row> {
     const signal = AbortSignal.timeout(5000)
     try {
       const response = await fetchImpl(`${host}/api/public/v2/${kind}?${new URLSearchParams(query)}`, { headers, signal })
-      if (!response.ok) throw new Failure(`HTTP ${response.status}`)
+      if (!response.ok) throw new Failure(String(response.status))
       const reply = await response.json()
       if (!Array.isArray(reply?.data) || reply.data.some((row: unknown) => !row || typeof row !== 'object')) throw new Error()
       return reply
     } catch (error) {
-      throw signal.aborted ? new Failure('시간 초과') : error
+      throw signal.aborted ? new Failure('5초 안에 답하지 않음') : error
     }
   }
   try {
     return { ok: true as const, ...await run(get) }
   } catch (error) {
-    return { ok: false as const, error: `${error instanceof Failure ? error.message : '응답을 읽지 못했다'} (${kind})` }
+    return { ok: false as const, error: error instanceof Failure ? error.message : '답을 읽지 못함' }
   }
 }
 
 export const number = (value: unknown): number => (Number.isFinite(Number(value)) ? Number(value) : 0)
 export const total = (rows: Row[], column: string) => sum(rows.map((row) => number(row[column])))
-/** 물을 때 적는 「집계_값」이 답에 오는 칸 이름이다. */
-const USAGE = ['count_count', 'sum_totalCost', 'sum_totalTokens']
-const usage = (rows: Row[]) => ({ calls: total(rows, 'count_count'), costUsd: total(rows, 'sum_totalCost'), tokens: total(rows, 'sum_totalTokens') })
-const errors = (rows: Row[]) => total(rows.filter((row) => row.level === 'ERROR'), 'count_count')
 
-/** 최근 24시간과 7일의 호출을 단계·모델·점수별로 더한 것. */
-export async function readLangfuse({ now = new Date(), fetchImpl = fetch }: { now?: Date; fetchImpl?: typeof fetch } = {}) {
-  const toTimestamp = now.toISOString()
-  const result = await langfuse('metrics', fetchImpl, async (get) => {
-    async function window(days: number) {
-      const fromTimestamp = new Date(now.getTime() - days * DAY).toISOString()
-      async function metrics(view: string, fields: string[], columns: string[]): Promise<Row[]> {
-        const measures = columns.map((column) => column.split('_')).map(([aggregation, measure]) => ({ measure, aggregation }))
-        const query = { view, metrics: measures, dimensions: fields.map((field) => ({ field })), filters: [], fromTimestamp, toTimestamp }
-        return (await get({ query: JSON.stringify(query) })).data
-      }
-      const [steps, models, numeric, boolean, [traces]] = await Promise.all([
-        metrics('observations', ['name', 'level'], [...USAGE, 'avg_latency']),
-        metrics('observations', ['providedModelName'], USAGE),
-        metrics('scores-numeric', ['name'], ['avg_value', 'count_count']),
-        metrics('scores-boolean', ['name'], ['avg_value', 'count_count']),
-        // 이 배포에는 /api/public/traces 가 없어 코칭 세션 기록 수를 traceId 고유 개수로 센다.
-        metrics('observations', [], ['uniq_traceId']),
-      ])
-      return {
-        traces: traces?.uniq_traceId == null ? null : number(traces.uniq_traceId),
-        ...usage(steps),
-        errors: errors(steps),
-        steps: [...Map.groupBy(steps, (row) => String(row.name ?? ''))].map(([name, rows]) => {
-          const { calls, ...rest } = usage(rows)
-          // metrics 의 latency 는 밀리초다. 호출 수만큼 무게를 두어 평균을 낸다.
-          const milliseconds = sum(rows.map((row) => number(row.avg_latency) * number(row.count_count)))
-          return { name, calls, ...rest, errors: errors(rows), latencyAvgSec: calls ? milliseconds / calls / 1000 : null }
-        }).sort(by((row) => row.name)),
-        models: models.map((row) => ({ model: String(row.providedModelName || '(모델 없음)'), ...usage([row]) })).sort(by((row) => row.model)),
-        // 자료형은 이름이 아니라 어느 view 에서 왔는지로 정한다 — 이름은 바뀐 적이 있다(report.blocked → coach.report_blocked).
-        scores: Object.entries({ numeric, boolean })
-          .flatMap(([kind, rows]) => rows.map((row) => ({ name: String(row.name ?? ''), kind, avg: number(row.avg_value), count: number(row.count_count) })))
-          .sort(by((row) => row.name)),
-      }
-    }
-    const [h24, d7] = await Promise.all([window(1), window(7)])
-    return { asOf: toTimestamp, h24, d7 }
-  })
-  return { projectUrl: links().projectUrl, ...result }
-}
 
 /** 모델 응답은 JSON 을 한 줄 문자열로 담아 오는 일이 많아, JSON 으로 읽히면 들여써서 보인다. */
 function readable(value: unknown): string {

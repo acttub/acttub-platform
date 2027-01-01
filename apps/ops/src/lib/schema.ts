@@ -19,11 +19,9 @@ export const fields = <Name extends string, T extends z.ZodType>(names: readonly
   Object.fromEntries(names.map((name) => [name, shape])) as Record<Name, T>
 export const unique = <Row extends { id: string }>(rows: Row[]) => new Set(rows.map((row) => row.id)).size === rows.length
 
-type ReadOptions = AdminOptions & { invalid?: string }
-
-export async function adminRead<T>(path: string, shape: z.ZodType<T>, options: ReadOptions): Promise<T> {
+export async function adminRead<T>(path: string, shape: z.ZodType<T>, options: AdminOptions): Promise<T> {
   const parsed = shape.safeParse(await adminFetch(path, options))
-  if (!parsed.success) throw new AdminApiError(options.invalid ?? `${options.subject} 응답 형식이 올바르지 않습니다.`)
+  if (!parsed.success) throw new AdminApiError(`서버가 준 ${options.subject} 자료의 모양이 달라 읽지 못했어요.`)
   return parsed.data
 }
 

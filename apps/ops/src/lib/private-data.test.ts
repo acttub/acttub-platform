@@ -42,6 +42,6 @@ describe('사람 목록 환경변수', () => {
     vi.stubEnv('OPS_TEAM_ACTORS', '{"actors":[{"actor":"AAAAAAAA"},{"actor":"aaaaaaaa"},{"actor":"bbbbbbbb"}]}')
     expect(teamAliases()).toEqual(['aaaaaaaa', 'bbbbbbbb'])
     vi.stubEnv('OPS_TEAM_ACTORS', '{"actors":[{"actor":"aaaaaaaa"},{"actor":"가명 아님"}]}')
-    expect(() => teamAliases()).toThrow('올바르지 않은 배우 가명')
+    expect(() => teamAliases()).toThrow('잘못 적힌 것')
   })
 })

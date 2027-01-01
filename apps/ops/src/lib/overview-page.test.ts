@@ -1,8 +1,6 @@
 import { experimental_AstroContainer as AstroContainer } from 'astro/container'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import Features from '../pages/ops/features.astro'
 import Overview from '../pages/ops/index.astro'
-import Users from '../pages/ops/users.astro'
 import { row, snapshot } from '../test/snapshot'
 import { readSnapshot } from './ops-data'
 
@@ -91,13 +89,3 @@ describe('다시 받기', () => {
   })
 })
 
-it('칸만 바꿔 끼우는 카드(partial-nav.ts)는 저마다 id 가 있다', async () => {
-  vi.stubGlobal('fetch', async () => { throw new Error('끊김') })
-  vi.mocked(readSnapshot).mockResolvedValue({ snapshot: snapshot([row({})], { core: { signup_rows: [row({})] } }) as never, snapshotStale: null })
-  const ids = []
-  for (const Page of [Users, Features]) {
-    const html = await container.renderToString(Page, { request })
-    ids.push((html.match(/<[^>]* data-partial[^>]*>/g) ?? []).map((tag) => tag.match(/ id="([^"]+)"/)?.[1]))
-  }
-  expect(ids).toEqual([['retention', 'grouped'], ['feedback']])
-})

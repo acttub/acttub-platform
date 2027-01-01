@@ -22,7 +22,7 @@ export type Grant = z.infer<typeof grant>
 export const teamNames = () => new Map(teamActorsJson().actors.map((item) => [item.actor, item.who]))
 export const readSubscribers = (timeoutMs?: number) => adminRead('/subscribers', payload, {
   timeoutMs,
-  subject: '구독', query: { team_actors: [...teamNames().keys()] }, invalid: '운영 API subscribers 응답 형식이 예상과 다르다',
+  subject: '구독', query: { team_actors: [...teamNames().keys()] },
 })
 
 /** 프로필 이름 → 닉네임 → 팀 목록 이름 → 가명 순으로 있는 것을 쓴다. */

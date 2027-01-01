@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
-// @vitest-environment-options { "url": "https://ops.example.test/ops/users?g_metric=actors" }
+// @vitest-environment-options { "url": "https://ops.example.test/ops/use?g_metric=actors" }
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyLinkChange, watchPartialNav } from './partial-nav'
 
 const PAGE = `
-  <section id="grouped" data-partial><a id="metric" href="/ops/users?g_metric=sessions#grouped">횟수</a><a id="same" href="/ops/users?g_metric=actors#grouped">배우</a></section>
+  <section id="grouped" data-partial><a id="metric" href="/ops/use?g_metric=sessions#grouped">횟수</a><a id="same" href="/ops/use?g_metric=actors#grouped">배우</a></section>
   <section id="retention" data-partial>
-    <a id="by" href="/ops/users?g_metric=actors&c_by=coaching#retention"><b>코칭</b></a>
-    <form id="filter" action="/ops/users#retention"><input name="g_metric" value="actors"><input name="c_unit" value="day"><button name="go" value="1">조회</button></form>
+    <a id="by" href="/ops/use?g_metric=actors&c_by=coaching#retention"><b>코칭</b></a>
+    <form id="filter" action="/ops/use#retention"><input name="g_metric" value="actors"><input name="c_unit" value="day"><button name="go" value="1">조회</button></form>
   </section>
   <a id="list" href="?limit=50">50건</a><a id="detail" href="?limit=50#detail">상세</a><a id="here" href="?g_metric=actors#top">위로</a>
-  <a id="other" href="/ops/sessions?session=1">세션</a><a id="away" href="https://example.com/ops/users?a=1">바깥</a>
+  <a id="other" href="/ops/sessions?session=1">세션</a><a id="away" href="https://example.com/ops/use?a=1">바깥</a>
   <a id="tab" href="?limit=50" target="_blank">새 탭</a><a id="save" href="?limit=50" download>내려받기</a>
   <form id="search"><input name="q" value="배우"></form><form id="send" method="post"><input name="action" value="logout"></form>`
 
@@ -35,7 +35,7 @@ describe('같은 화면의 조건 바꾸기', () => {
       const listen = target.addEventListener.bind(target)
       vi.spyOn(target, 'addEventListener').mockImplementation(((type: string, listener: never, options?: object) => listen(type, listener, { ...options, signal: stop.signal })) as never)
     }
-    history.replaceState(null, '', '/ops/users?g_metric=actors')
+    history.replaceState(null, '', '/ops/use?g_metric=actors')
     sessionStorage.clear()
     document.body.innerHTML = PAGE
     vi.stubGlobal('scrollTo', vi.fn())
@@ -59,15 +59,15 @@ describe('같은 화면의 조건 바꾸기', () => {
     expect(press('by')).toBe(true)
     expect([old.getAttribute('aria-busy'), old.className]).toEqual(['true', 'partial-loading'])
     await vi.waitFor(() => expect(get('retention').textContent).toBe('새 칸'))
-    expect(api).toHaveBeenCalledExactlyOnceWith(new URL('https://ops.example.test/ops/users?g_metric=actors&c_by=coaching#retention'), { cache: 'no-store' })
-    expect(location.href).toBe('https://ops.example.test/ops/users?g_metric=actors&c_by=coaching#grouped')
+    expect(api).toHaveBeenCalledExactlyOnceWith(new URL('https://ops.example.test/ops/use?g_metric=actors&c_by=coaching#retention'), { cache: 'no-store' })
+    expect(location.href).toBe('https://ops.example.test/ops/use?g_metric=actors&c_by=coaching#grouped')
     expect([get('grouped'), drawn.mock.calls.length, saved(), history.length]).toEqual([grouped, 1, null, steps + 1])
   })
 
   const shown = (search: string) => vi.waitFor(() => expect(location.search).toBe(search))
 
   it('칸 안의 링크는 그 칸을 그린 뒤 다른 칸이 바꾼 조건을 되돌리지 않는다', async () => {
-    answer('<section id="grouped" data-partial></section><section id="retention" data-partial><a id="off" href="/ops/users?g_metric=sessions#retention">방문</a></section>')
+    answer('<section id="grouped" data-partial></section><section id="retention" data-partial><a id="off" href="/ops/use?g_metric=sessions#retention">방문</a></section>')
     press('metric')
     await shown('?g_metric=sessions')
     press('by') // 처음 주소(g_metric=actors)로 만든 링크다
@@ -92,7 +92,7 @@ describe('같은 화면의 조건 바꾸기', () => {
       sessionStorage.clear()
       press('by')
       await vi.waitFor(() => expect(page.search).toBe('?g_metric=actors&c_by=coaching'))
-      expect(saved()).toBe('{"path":"/ops/users","y":812}')
+      expect(saved()).toBe('{"path":"/ops/use","y":812}')
       vi.stubGlobal('location', window.document.location)
     }
   })
@@ -108,8 +108,8 @@ describe('같은 화면의 조건 바꾸기', () => {
       expect(saved()).toBeNull()
       return vi.mocked(scrollTo).mock.calls
     }
-    const kept = '{"path":"/ops/users","y":300}'
-    expect(reopen('/ops/users?c_by=coaching', kept)).toEqual([[{ top: 300, behavior: 'instant' }]])
+    const kept = '{"path":"/ops/use","y":300}'
+    expect(reopen('/ops/use?c_by=coaching', kept)).toEqual([[{ top: 300, behavior: 'instant' }]])
     // 그림이 늦게 들어와 자리가 밀렸으면 다시 맞춘다.
     dispatchEvent(new Event('load'))
     expect(scrollTo).toHaveBeenCalledTimes(2)
@@ -117,20 +117,20 @@ describe('같은 화면의 조건 바꾸기', () => {
     expect(scrollTo).toHaveBeenCalledTimes(3)
     // 조금만 밀렸거나 사람이 직접 움직였으면 그대로 둔다.
     for (const [y, moved] of [[330, 'none'], [0, 'wheel'], [0, 'keydown']] as const) {
-      reopen('/ops/users', kept, y)
+      reopen('/ops/use', kept, y)
       dispatchEvent(new Event(moved))
       dispatchEvent(new Event('load'))
       vi.advanceTimersByTime(800)
       expect(scrollTo, moved).toHaveBeenCalledOnce()
     }
-    for (const [href, scroll] of [['/ops/users#retention', kept], ['/ops/sessions', kept], ['/ops/users', 'not json']]) expect(reopen(href, scroll), href).toEqual([])
+    for (const [href, scroll] of [['/ops/use#retention', kept], ['/ops/sessions', kept], ['/ops/use', 'not json']]) expect(reopen(href, scroll), href).toEqual([])
   })
 
   it('크롬이 미리 그려 둔 화면은 사람이 열 때 보던 자리로 돌아간다', () => {
     Object.defineProperty(document, 'prerendering', { value: true, configurable: true })
     watchPartialNav()
     // 자리는 링크를 누를 때, 곧 다음 화면을 다 그려 둔 뒤에 적힌다.
-    sessionStorage.setItem('ops-scroll', '{"path":"/ops/users","y":300}')
+    sessionStorage.setItem('ops-scroll', '{"path":"/ops/use","y":300}')
     expect(scrollTo).not.toHaveBeenCalled()
     Reflect.deleteProperty(document, 'prerendering')
     document.dispatchEvent(new Event('prerenderingchange'))
@@ -147,18 +147,18 @@ describe('같은 화면의 조건 바꾸기', () => {
     expect(page.reload).not.toHaveBeenCalled()
     page.search = '?g_metric=actors'
     dispatchEvent(new Event('popstate'))
-    expect([page.reload.mock.calls.length, saved()]).toEqual([1, '{"path":"/ops/users","y":812}'])
+    expect([page.reload.mock.calls.length, saved()]).toEqual([1, '{"path":"/ops/use","y":812}'])
   })
 
   it('칸 밖에서는 넘어가게 두고 보던 자리를 적는다. #칸 으로 가면 적지 않는다', () => {
-    for (const [id, scroll] of [['list', '{"path":"/ops/users","y":812}'], ['detail', null], ['here', null]] as const) {
+    for (const [id, scroll] of [['list', '{"path":"/ops/use","y":812}'], ['detail', null], ['here', null]] as const) {
       sessionStorage.clear()
       expect(press(id), id).toBe(false)
       expect(saved(), id).toBe(scroll)
     }
     addEventListener('submit', (event) => { expect(event.defaultPrevented).toBe(false); event.preventDefault() }, { once: true })
     ;(get('search') as HTMLFormElement).requestSubmit()
-    expect(saved()).toBe('{"path":"/ops/users","y":812}')
+    expect(saved()).toBe('{"path":"/ops/use","y":812}')
   })
 
   it('다른 화면·새 탭·수정키·내려받기·POST 폼과 지금 고른 조건은 건드리지 않는다', () => {
@@ -178,7 +178,7 @@ describe('같은 화면의 조건 바꾸기', () => {
 })
 
 it('칸 링크는 다른 칸이 바꾼 조건을 지우거나 되돌리지 않는다', () => {
-  const change = (current: string, rendered: string, link: string) => applyLinkChange(new URL(`https://ops.acttub.com/ops/users${current}`), rendered, new URL(`https://ops.acttub.com/ops/users${link}`)).search
+  const change = (current: string, rendered: string, link: string) => applyLinkChange(new URL(`https://ops.acttub.com/ops/use${current}`), rendered, new URL(`https://ops.acttub.com/ops/use${link}`)).search
   expect(change('?g_metric=sessions', '', '?c_by=coaching#retention')).toBe('?g_metric=sessions&c_by=coaching')
   expect(change('?g_metric=sessions', '?g_metric=actors', '?g_metric=actors&c_by=coaching#retention')).toBe('?g_metric=sessions&c_by=coaching')
   expect(change('?g_metric=sessions&c_by=coaching', '?g_metric=sessions&c_by=coaching', '?g_metric=sessions')).toBe('?g_metric=sessions')

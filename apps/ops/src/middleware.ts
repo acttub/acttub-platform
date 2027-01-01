@@ -15,7 +15,7 @@ const formLimit: MiddlewareHandler = async (_context, next) => {
     return await next()
   } catch (error) {
     if (!(error instanceof FormTooLarge)) throw error
-    return new Response('보낸 내용이 너무 큽니다.', { status: 413, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' } })
+    return new Response('보낸 내용이 너무 커요.', { status: 413, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' } })
   }
 }
 

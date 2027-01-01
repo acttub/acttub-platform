@@ -6,7 +6,6 @@ import { time } from './schema'
 import { coreClock, dataOf, type SnapshotLike } from './snapshot'
 
 export const FEATURES = { coaching: '코칭', reading: '리딩', challenge: '챌린지' }
-export type Feature = keyof typeof FEATURES
 
 const activity = z.object({
   activity_id: z.string(),

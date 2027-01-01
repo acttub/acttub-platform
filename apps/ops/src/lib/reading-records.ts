@@ -26,13 +26,13 @@ const list = z.object({ sessions: z.array(session.nullable().catch(null)).max(10
 const detail = z.object({ session, lines: z.array(line).max(MAX_LINES).refine(unique), recordings: z.array(recording).max(MAX_LINES).refine(unique) })
   .refine((it) => new Set(it.lines.map((row) => row.id)).isSupersetOf(new Set(it.recordings.map((row) => row.line_id))))
 
-const options = (what: string, query: Record<string, string> = {}) => ({
-  subject: '리딩', query: { ...query, exclude_actors: teamAliases() }, invalid: `리딩 ${what} 응답 형식이 올바르지 않습니다.`,
-  messages: { 404: '리딩 자료를 찾을 수 없거나 조회 대상에서 제외되었습니다.' },
+const options = (query: Record<string, string> = {}) => ({
+  subject: '리딩', query: { ...query, exclude_actors: teamAliases() },
+  messages: { 404: '이 리딩 기록을 찾지 못했어요. 지워졌거나 팀 계정의 것이에요.' },
 })
 /** 최근 100개. 서버(V31)가 중단(stopped)을 없애 그것으로는 거를 수 없다. 옛 회차의 stopped 는 읽기만 한다. */
-export const readReadingSessions = (status: 'all' | 'in_progress' | 'completed') => adminRead('/reading-sessions', list, options('목록', { status, limit: '100' }))
+export const readReadingSessions = (status: 'all' | 'in_progress' | 'completed') => adminRead('/reading-sessions', list, options({ status, limit: '100' }))
 export async function readReadingDetail(sessionId: string) {
-  if (!id.safeParse(sessionId).success) throw new AdminApiError('올바르지 않은 리딩 회차입니다.')
-  return adminRead(`/reading-sessions/${sessionId}`, detail.refine((it) => it.session.id === sessionId.toLowerCase()), options('상세'))
+  if (!id.safeParse(sessionId).success) throw new AdminApiError('리딩 기록의 주소가 맞지 않아요.')
+  return adminRead(`/reading-sessions/${sessionId}`, detail.refine((it) => it.session.id === sessionId.toLowerCase()), options())
 }

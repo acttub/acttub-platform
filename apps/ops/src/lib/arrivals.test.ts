@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { adMoney, adRows, arrivals, byLink, byPlace, firstHeard, ourPosts, placeOf, UNKNOWN_PLACE } from './arrivals'
 import { signups } from './signups'
 
@@ -71,6 +71,14 @@ describe('광고마다', () => {
     expect(adRows(ads, own, WEEK, true, false, TODAY)).toMatchObject({ rows: [{ name: '첫 소재' }], others: 1 })
     expect(adRows(ads, own, WEEK, true, true, TODAY)).toMatchObject({ rows: [{ name: '옛 소재' }], others: 1 })
   })
+  it.each([
+    ['켜짐', { impressions: 10 }], ['아직 안 나감', { impressions: 0 }], ['검사 중', { effective_status: 'PENDING_REVIEW' }], ['멈춤', { effective_status: 'PAUSED', impressions: 10 }],
+    ['끝남', { impressions: 10, end_time: '2026-12-24T00:00:00+09:00' }], ['곧 시작', { start_time: '2026-12-26T00:00:00+09:00', created_time: '2026-12-20T00:00:00+09:00' }],
+  ])('메타 광고의 상태는 일정을 먼저 본다: %s', (state, more) => {
+    vi.useFakeTimers({ now: AS_OF, toFake: ['Date'] })
+    expect(adRows(stored({ ads: [ad(more)] }), own, WEEK, true, false, TODAY).rows[0].state).toBe(state)
+    vi.useRealTimers()
+  })
   it('광고 자료를 못 받았으면 빈 목록과 가른다', () => {
     expect(adRows(stored(null), own, WEEK, true, false, TODAY)).toMatchObject({ ready: false, rows: [] })
   })
@@ -81,4 +89,10 @@ it('우리 글은 세 곳을 모아 새것부터 적고, 못 받은 곳을 알�
   const { posts, ready, failed } = ourPosts({ generated_at: '2026-12-25T05:14:00Z', sections: { social } })
   expect(posts.map((post) => [post.where, post.words, post.views, post.comments])).toEqual([['x', '(글 없이 올림)', 3, null], ['threads', '스레드 글', 10, 2]])
   expect([ready, failed]).toEqual([true, ['인스타그램']])
+})
+it('인스타그램 글의 본 횟수를 적고, 이번에 못 모았어도 전에 모은 글은 보인다', () => {
+  const posts = [{ caption: '첫 줄\n둘째 줄', permalink: 'https://www.instagram.com/p/a/', insights: { views: 640 }, likes: 30, comments: 2, posted_at: '2026-12-21T00:00:00Z' }]
+  const { posts: [post], followers, failed } = ourPosts({ generated_at: '2026-12-25T05:14:00Z', sections: { instagram_organic: { ok: false, data: { posts, account: { followers: 2_184 } } } } })
+  expect(post).toMatchObject({ where: 'instagram', words: '첫 줄', views: 640, likes: 30, comments: 2 })
+  expect([followers, failed]).toEqual([2_184, ['인스타그램', '스레드와 X']])
 })

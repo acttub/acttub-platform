@@ -22,6 +22,18 @@ describe('가입하고 다시 오기까지', () => {
   it('가입하고 7일이 지난 사람이 없으면 둘째 주는 모른다', () => {
     expect(comeBack(inside(core([['a', '2026-12-20', ['2026-12-22']]]), '2026-12-19'), TODAY)).toMatchObject({ again: 1, second: null })
   })
+  it('끝낸 것은 기능마다 다르다. 리딩은 다 읽은 것, 코칭은 대화를 닫은 것, 챌린지는 남아 있는 참여작이다', () => {
+    const done = (feature: string, status: string, sessions: object[] = []) => {
+      const data = { ...core([['a', '2026-12-01']], [{ ...use('a', '2026-12-01T11:00', feature, status), activity_id: `${feature}:p1` }]), sessions }
+      return comeBack(inside(data, '2026-12-01'), TODAY).completed
+    }
+    expect([done('reading', 'completed'), done('reading', 'in_progress'), done('challenge', 'visible'), done('challenge', 'deleted')]).toEqual([1, 0, 1, 0])
+    expect(['closed', 'open'].map((coach_status) => done('coaching', 'analyzed', [{ practice_session_id: 'p1', coach_status }]))).toEqual([1, 0])
+  })
+  it('가입 전에 한 것과 아직 오지 않은 때의 것, 겹친 가입 줄은 세지 않는다', () => {
+    const data = core([['a', '2026-12-10'], ['a', '2026-12-10'], ['b', '2026-12-10']], [use('a', '2026-12-09T11:00'), use('b', '2026-12-26T11:00')])
+    expect(comeBack(inside(data, '2026-12-01'), TODAY)).toMatchObject({ signup: 2, started: 0, completed: 0 })
+  })
   it('가입이나 이용 기록을 못 받으면 0명이 아니라 모르는 것이다', () => {
     expect(joined({ signup_rows: [] }, { from: '2026-12-01', to: TODAY }, AS_OF)).toBeNull()
     expect(joined(null, { from: '2026-12-01', to: TODAY }, AS_OF)).toBeNull()

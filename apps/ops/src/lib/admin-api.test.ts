@@ -41,7 +41,7 @@ describe('adminFetch', () => {
     expect(await failed(404, { detail: 'gone_away' })).toMatchObject({ message: '지워졌습니다.', status: 404 })
     expect(await failed(409)).toMatchObject({ message: '겹칩니다.', status: 409 })
     expect(await failed(405)).toMatchObject({ message: '댓글 기능이 아직 운영 서버에 없어요.', status: 405 })
-    expect(await failed(500)).toMatchObject({ message: '댓글 요청을 서버가 처리하지 못했어요. (HTTP 500)', status: 500 })
+    expect(await failed(500)).toMatchObject({ message: '댓글 요청을 서버가 처리하지 못했어요. (500)', status: 500 })
     expect(await failed(422, { detail: [{ loc: ['body', 'link_url'], msg: 'Value error, bad' }] })).toMatchObject({ message: '입력을 확인해 주세요 (link_url): bad' })
   })
 

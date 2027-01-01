@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '../test/fake-api'
 import { adminRead, alias, id, load, unique } from './schema'
 
-const read = (options = {}) => adminRead('/things', z.object({ actor: alias }), { subject: '자료', ...options })
+const read = (options = {}) => adminRead('/things', z.object({ actor: alias }), { subject: '보기', ...options })
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
@@ -21,11 +21,10 @@ describe('운영 API 읽기', () => {
 
   it('모양이 다르거나 실패하면 까닭을 적은 오류로 던지고, 받은 본문은 옮기지 않는다', async () => {
     fakeApi({ actor: 'user@example.com' })
-    await expect(read()).rejects.toThrow('자료 응답 형식이 올바르지 않습니다.')
-    await expect(read({ invalid: '모양이 다르다' })).rejects.toThrow('모양이 다르다')
+    await expect(read()).rejects.toThrow('서버가 준 보기 자료의 모양이 달라 읽지 못했어요.')
     for (const status of [401, 500]) {
       fakeApi('민감한 본문', { status })
-      await expect(read()).rejects.toThrow(`자료 요청을 서버가 처리하지 못했어요. (HTTP ${status})`)
+      await expect(read()).rejects.toThrow(`보기 요청을 서버가 처리하지 못했어요. (${status})`)
     }
     fakeApi({}, { status: 404 })
     await expect(read()).rejects.toThrow('아직 운영 서버에 없어요')
@@ -50,7 +49,7 @@ describe('운영 API 읽기', () => {
     expect(timeout).toHaveBeenCalledWith(15_000)
     timeout.mockRestore()
     fakeApi(() => Promise.reject(new Error('Authorization: secret-token')))
-    await expect(read()).rejects.toThrow('자료 서버에 연결하지 못했어요.')
+    await expect(read()).rejects.toThrow('보기 서버에 연결하지 못했어요.')
   })
 })
 

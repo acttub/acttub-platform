@@ -1,15 +1,19 @@
 /** 이용 화면의 숫자: 가입하고 다시 오기까지, 처음 사흘, 가입한 주마다 다시 온 사람, 기기, 코칭이 끝난 모습. */
 import { deviceWord } from './actors'
 import { ENDS } from './coach-list'
-import { ACTIVE_DAYS_COMPLETE_SINCE } from './cohorts'
 import { addDays, DAY } from './days'
 import { coachEnd } from './records'
 import { at, by, countEach, list, median, sum, type Row } from './rows'
-import { dateOf, signups, tally, type Person } from './signups'
+import { dateOf, signups, type Person } from './signups'
 import { dataOf, realSessions, type SnapshotLike } from './snapshot'
 import { within, type Use } from './uses'
 
 type Span = { from: string; to: string }
+/**
+ * 들어온 날(signup_rows 의 active_days, V41 user_active_days)이 빠짐없이 남은 첫날. 운영 배포(2026-10-12) 때 남아 있던 토큰으로
+ * 거슬러 채웠는데, 갱신한 토큰은 폐기 30일 뒤 지워져 그 전 날은 일부만 있다.
+ */
+const ACTIVE_DAYS_COMPLETE_SINCE = '2026-09-13'
 /** 가입한 날 말고 들어온 날들. 들어온 날은 앱이나 웹에서 로그인을 이어 간 날이다. */
 const laterDays = ({ row, day }: Person): string[] => (Array.isArray(row.active_days) ? row.active_days : []).filter((each: string) => each > dateOf(day))
 /** 그 기간에 가입한 사람들. 탈퇴한 사람은 들어온 날이 지워져 다시 오지 않은 것으로 센다. */
@@ -21,7 +25,9 @@ export function comeBack(people: Person[], today: string) {
   const known = people.every((person) => dateOf(person.day) >= ACTIVE_DAYS_COMPLETE_SINCE)
   const second = people.filter((person) => dateOf(person.day + 7) <= today)
   return {
-    ...tally(people, ['signup', 'started', 'completed']),
+    signup: people.length,
+    started: people.filter(({ uses }) => uses.length > 0).length,
+    completed: people.filter(({ uses }) => uses.some((use) => use.done)).length,
     again: known ? people.filter((person) => laterDays(person).length > 0).length : null,
     second: known && second.length ? second.filter((person) => laterDays(person).some((day) => day >= dateOf(person.day + 7) && day < dateOf(person.day + 14))).length : null,
   }

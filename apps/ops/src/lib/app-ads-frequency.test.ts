@@ -18,7 +18,7 @@ describe('얼마나 자주 보일지', () => {
     expect(await adFrequency()).toEqual(ok)
     for (const bad of [{ ...ok, window_cap: '5' }, { ...ok, first_day_cap: 1.5 }, null]) {
       fakeApi(bad)
-      await expect(adFrequency()).rejects.toThrow('서버가 준 값의 모양이 달라져 읽지 못했어요.')
+      await expect(adFrequency()).rejects.toThrow('모양이 달라 읽지 못했어요.')
     }
   })
   it('단위를 붙여 적은 것도 받고, 범위를 넘거나 숫자가 아니면 받지 않는다', () => {

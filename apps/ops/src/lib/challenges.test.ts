@@ -4,7 +4,7 @@ import { fakeApi } from '../test/fake-api'
 import { press } from '../test/press'
 import {
   challengeRefOf, groupByChallenge, inTab, leftWord, readChallengeComments, readChallengeList, readChallengeVideos, shortLine, weekLine,
-  type Challenge, type ChallengeComment,
+  type Challenge,
 } from './challenges'
 
 const id = (head: string) => `${head}2233-4455-6677-8899-aabbccddeeff`
@@ -12,7 +12,7 @@ const entry = {
   id: id('0011'), actor: '1234abcd', created_at: '2026-09-29T01:02:03Z', visibility: 'public', status: 'published', challenge_kind: 'official',
   challenge_ref: 'deadbeef', has_video: true, likes: 3, outside_likes: 2,
 }
-const comment: ChallengeComment = {
+const comment = {
   id: id('0011'), entry_id: id('1111'), entry_actor: '1234abcd', entry_is_team: false, entry_visibility: 'public', challenge_ref: 'deadbeef',
   actor: 'abcd1234', actor_is_team: true, body: '마지막 호흡 좋네요', status: 'visible', created_at: '2026-10-17T05:00:00Z',
 }
@@ -46,7 +46,7 @@ it.each([
 ])('한 줄이라도 틀리면 빈 목록으로 바꾸지 않고 던진다', async (read, key, row, wrong) => {
   for (const reply of [{}, { [key]: [row], count: 0 }, ...wrong.map((change) => ({ [key]: [{ ...row, ...change }], count: 1 }))]) {
     fakeApi(reply)
-    await expect(read()).rejects.toThrow('빈 목록으로 처리하지 않았습니다')
+    await expect(read()).rejects.toThrow('모양이 달라')
   }
 })
 
@@ -55,7 +55,7 @@ it('좋아요 수를 서버가 아직 안 주면 null 로 두고, 댓글 길이�
   fakeApi({ entries: [older], count: 1 })
   expect((await readChallengeVideos()).entries[0]).toMatchObject({ likes: null, outside_likes: null })
   fakeApi({ entries: [entry, entry], count: 2 })
-  await expect(readChallengeVideos()).rejects.toThrow('응답 형식')
+  await expect(readChallengeVideos()).rejects.toThrow('모양이 달라')
   fakeApi({ comments: [{ ...comment, body: '👏'.repeat(500) }], count: 1 })
   expect((await readChallengeComments()).comments).toHaveLength(1)
 })

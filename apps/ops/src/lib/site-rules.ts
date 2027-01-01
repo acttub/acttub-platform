@@ -28,10 +28,21 @@ const SECURITY_HEADERS: [string, string][] = [
   ['Speculation-Rules', '"/links.json"'],
 ]
 
+/**
+ * 새 자리로 옮긴 옛 주소. 즐겨찾기와 메신저에 남은 링크가 그대로 열린다. astro.config 의 redirects 는 미들웨어보다 먼저 돌아 보안 헤더가
+ * 빠지고, 브라우저가 영구히 기억하는 301 로 나가서 쓰지 않는다.
+ */
+const MOVED: Record<string, string> = {
+  '/ops/users': '/ops/use', '/ops/growth': '/ops/use', '/ops/signup-72h': '/ops/use', '/ops/coaching': '/ops/use?tab=coaching', '/ops/reading': '/ops/use?tab=reading',
+  '/ops/social': '/ops/acquisition?tab=posts', '/ops/ads': '/ops/acquisition?tab=ads', '/ops/features': '/ops/feedback', '/ops/ai': '/ops/system?tab=ai',
+  '/ops/session-rows': '/ops/sessions', '/ops/advisors': '/ops/sessions?who=advisor',
+}
+
 function redirectLocation(url: URL, { ads: [adsHost, ...adsAliases] }: OpsHosts): string | null {
   // 광고 차단기가 `ads.` 주소를 막는다(ops-hosts.ts).
   if (adsAliases.includes(url.hostname)) return `https://${adsHost}${url.pathname}${url.search}`
-  if (url.pathname !== '/') return null
+  const path = url.pathname.replace(/\/$/, '')
+  if (path) return MOVED[path] ?? (path.startsWith('/ops/langfuse/') ? path.replace('langfuse', 'sessions') : null)
   return `${url.hostname === adsHost ? ADS_HOME : '/ops'}${url.search}`
 }
 

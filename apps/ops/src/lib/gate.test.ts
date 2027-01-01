@@ -27,7 +27,7 @@ async function visit(path: string, { form, signedIn = false, route = '', door = 
 
 describe('로그인하지 않은 요청', () => {
   it('어느 화면이든 그 자리에서 비밀번호를 묻는다. 주소가 달라 보여도 고른 화면이 /ops 아래면 묻는다', async () => {
-    for (const [path, route] of [['/ops'], ['/ops/sessions?q=1'], ['/ops/actors/7c21a0e1'], ['/ops/reports/'], ['/%6fps/users', '/ops/users']]) {
+    for (const [path, route] of [['/ops'], ['/ops/sessions?q=1'], ['/ops/actors/7c21a0e1'], ['/ops/reports/'], ['/%6fps/users', '/ops/use']]) {
       const { locals } = await visit(path, { route })
       expect(locals.login, path).toEqual({})
       expect(new URL((page.mock.lastCall![0] as Request).url).pathname).toBe('/ops/login')
@@ -70,38 +70,38 @@ describe('기억한 화면(page-memory.ts)', () => {
 
   it('로그인한 사람만 받는다', async () => {
     html()
-    for (const path of ['/ops', '/ops/users']) expect(await text(path, { signedIn: true })).toContain('운영 숫자')
+    for (const path of ['/ops', '/ops/use']) expect(await text(path, { signedIn: true })).toContain('운영 숫자')
     page.mockClear()
     expect(await text('/ops', { signedIn: true })).toContain('운영 숫자')
     expect(page).not.toHaveBeenCalled() // 기억한 것을 받았다
     expect(await text('/ops')).toBe('로그인 화면')
-    expect(await text('/ops/users')).toBe('로그인 화면')
+    expect(await text('/ops/use')).toBe('로그인 화면')
   })
 
   it('로그인한 사람이 무엇이든 보내면 모두 잊는다. 답을 못 했어도 잊는다', async () => {
     html()
     for (const [path, action] of [['/ops', 'refresh'], ['/ops/blog.json', 'save']]) {
-      await visit('/ops/users', { signedIn: true })
+      await visit('/ops/use', { signedIn: true })
       await visit(path, { form: { action }, signedIn: true })
       page.mockClear()
-      await visit('/ops/users', { signedIn: true })
+      await visit('/ops/use', { signedIn: true })
       expect(page, `${path} ${action}`).toHaveBeenCalledOnce()
     }
     page.mockRejectedValueOnce(new Error('고장'))
     await expect(visit('/ops/blog.json', { form: {}, signedIn: true })).rejects.toThrow('고장')
     page.mockClear()
-    await visit('/ops/users', { signedIn: true })
+    await visit('/ops/use', { signedIn: true })
     expect(page).toHaveBeenCalledOnce()
   })
 
   it('로그인하지 않은 사람이 보낸 것으로는 잊지 않는다', async () => {
     html()
-    await visit('/ops/users', { signedIn: true })
-    for (const [path, action] of [['/ops', 'refresh'], ['/ops', 'login'], ['/ops', 'logout'], ['/ops/users', 'x'], ['/ops/blog.json', 'save']]) {
+    await visit('/ops/use', { signedIn: true })
+    for (const [path, action] of [['/ops', 'refresh'], ['/ops', 'login'], ['/ops', 'logout'], ['/ops/use', 'x'], ['/ops/blog.json', 'save']]) {
       await visit(path, { form: { action, password: 'pw' } })
     }
     page.mockClear()
-    await visit('/ops/users', { signedIn: true })
+    await visit('/ops/use', { signedIn: true })
     expect(page).not.toHaveBeenCalled()
   })
 })
@@ -115,7 +115,7 @@ it('광고 관리 주소에서도 로그아웃된다. 로그인해도 다른 화
   const ads = (path: string, form?: Visit['form']) => visit(`https://ad.acttub.com${path}`, { signedIn: true, form, door: onRequest })
   const { cookies, to } = await ads('/ops', { action: 'logout' })
   expect([cookies.delete.mock.calls[0]?.[0], to]).toEqual([COOKIE_NAME, '/ops'])
-  for (const path of ['/ops', '/ops/users', '/ops/latest.json', '/ops/parts/todos', '/ops/counts.json', '/ops/blog', '/none']) {
+  for (const path of ['/ops', '/ops/use', '/ops/latest.json', '/ops/parts/todos', '/ops/counts.json', '/ops/blog', '/none']) {
     const { response, to } = await ads(path)
     expect([to, response.headers.get('Cache-Control')], path).toEqual(['/ops/app-ads', 'private, no-store'])
   }
@@ -126,12 +126,12 @@ it('광고 관리 주소에서도 로그아웃된다. 로그인해도 다른 화
 
 it('/ops 아래는 어디에도 담아 두지 않게 하고, 이름이나 서명 주소가 있는 화면은 바깥에 주소를 알리지 않는다', async () => {
   const header = async (path: string, name: string) => (await visit(path, { signedIn: true })).response.headers.get(name)
-  for (const path of ['/ops', '/ops/users', '/ops/subscribers', '/ops/upload-playback.json']) {
+  for (const path of ['/ops', '/ops/use', '/ops/subscribers', '/ops/upload-playback.json']) {
     expect(await header(path, 'Cache-Control')).toBe('private, no-store')
     expect(await header(path, 'X-Robots-Tag')).toBe('noindex, nofollow')
   }
   for (const path of ['/ops/sessions', '/ops/sessions/c1', '/ops/reading-sessions/r1', '/ops/challenge-videos/e1', '/ops/uploads', '/ops/uploads/u1', '/ops/upload-playback.json', '/ops/actors', '/ops/actors/7c21a0e1', '/ops/parts/todos', '/ops/reports', '/ops/inquiries', '/ops/feedback', '/ops/acquisition', '/ops/system', '/ops/challenges', '/ops/challenges/new', '/ops/posters', '/ops/posters/p1', '/ops/posters.json', '/ops/poster-image.json']) expect(await header(path, 'Referrer-Policy')).toBe('no-referrer')
-  for (const path of ['/ops', '/ops/users']) expect(await header(path, 'Referrer-Policy')).toBeNull()
+  for (const path of ['/ops', '/ops/use']) expect(await header(path, 'Referrer-Policy')).toBeNull()
   expect(await header('/', 'Cache-Control')).toBeNull()
 })
 

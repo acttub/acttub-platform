@@ -9,7 +9,7 @@ const buildAdBody = checked(build)
 
 const id = '00112233-4455-6677-8899-aabbccddeeff'
 const KEY = 'ads/banner/0b1c2d3e-0000-4000-8000-00000000abcd.png'
-const CHANGED = '서버가 준 값의 모양이 달라져 읽지 못했어요.'
+const CHANGED = '모양이 달라 읽지 못했어요.'
 const read = (reply: unknown) => {
   fakeApi(reply)
   return readAppAds()

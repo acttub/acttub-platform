@@ -24,9 +24,9 @@ export const MENU: MenuGroup[] = [
   {
     title: '숫자',
     items: [
-      { href: '/ops/use', label: '이용', icon: 'chart', period: true, also: ['/ops/users', '/ops/coaching', '/ops/reading', '/ops/growth', '/ops/signup-72h'] },
-      { href: '/ops/acquisition', label: '유입', icon: 'trend', period: true, also: ['/ops/social', '/ops/ads'] },
-      { href: '/ops/feedback', label: '의견', icon: 'comment', period: true, also: ['/ops/features'] },
+      { href: '/ops/use', label: '이용', icon: 'chart', period: true },
+      { href: '/ops/acquisition', label: '유입', icon: 'trend', period: true },
+      { href: '/ops/feedback', label: '의견', icon: 'comment', period: true },
     ],
   },
   {
@@ -36,7 +36,7 @@ export const MENU: MenuGroup[] = [
       { href: '/ops/posters', label: '공지', icon: 'bell' },
       ADS,
       { href: '/ops/blog', label: '블로그', icon: 'write' },
-      { href: '/ops/system', label: '시스템', icon: 'settings', also: ['/ops/ai'] },
+      { href: '/ops/system', label: '시스템', icon: 'settings' },
     ],
   },
 ]

@@ -16,11 +16,6 @@ export function sumKnown(values: unknown[]): number | null {
   const known = values.map(num).filter((value) => value !== null)
   return known.length ? sum(known) : null
 }
-/** 모두 알 때만 더한다. 하나라도 모르면 합계도 null 이다. */
-export function sumComplete(values: unknown[]): number | null {
-  const numbers = values.map(num)
-  return numbers.includes(null) ? null : sum(numbers as number[])
-}
 
 /** 같은 값이 몇 번 나오는지 많은 순으로. 수가 같으면 먼저 나온 것이 앞이다. */
 export const countEach = (values: string[]): [value: string, count: number][] =>

@@ -10,16 +10,17 @@ const rows = [
   row({ practice_session_id: 'done', created_at: ago(10), close_reason: 'exhausted', turns_actor: 3, platform: '웹', device: '맥' }),
   row({ practice_session_id: 'fail', created_at: ago(40), status: 'failed', coach_session_id: null, turns_actor: 0, actor: '배우 자문' }),
   row({ practice_session_id: 'team', created_at: ago(1), close_reason: 'user_ended', is_team: true }),
+  row({ practice_session_id: 'never', created_at: ago(50), coach_session_id: null, turns_actor: 0, device: '안드로이드 앱' }),
 ]
 const pick = (query: string) => filterCoaching(rows, coachFilters(new URLSearchParams(query)), (actor) => actor === '배우 자문', NOW).map((each) => each.practice_session_id)
 
 describe('코칭 기록 거르기', () => {
   it.each([
-    ['', ['open', 'left', 'done', 'fail']], ['who=team', ['open', 'left', 'done', 'fail', 'team']], ['who=advisor', ['fail']],
-    ['end=talking', ['open']], ['end=stopped', ['left']], ['end=stopped&end=failed', ['left', 'fail']],
+    ['', ['open', 'left', 'done', 'fail', 'never']], ['who=team', ['open', 'left', 'done', 'fail', 'team', 'never']], ['who=advisor', ['fail']],
+    ['end=talking', ['open']], ['end=stopped', ['left']], ['end=stopped&end=failed', ['left', 'fail']], ['end=unstarted', ['never']],
     ['days=d7', ['open', 'left']], ['days=d28', ['open', 'left', 'done']],
     ['place=iPhone', ['left']], ['place=웹', ['done']],
-    ['turns=none', ['fail']], ['turns=few', ['left']], ['turns=many', ['open', 'done']],
+    ['turns=none', ['fail', 'never']], ['turns=few', ['left']], ['turns=many', ['open', 'done']],
     ['days=d7&end=coach', []],
   ])('%s', (query, expected) => expect(pick(query)).toEqual(expected))
 

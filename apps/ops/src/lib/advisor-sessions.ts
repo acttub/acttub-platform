@@ -15,17 +15,16 @@ const advisorSession = coachSession.extend({ actor: z.string(), advisor_hash: z.
 const coachPayload = z.object({ sessions: z.array(coachSession) })
 export const advisorPayload = z.object({ sessions: z.array(advisorSession), advisor_accounts: z.number().catch(0) })
 export type CoachSession = z.infer<typeof coachSession>
-export type AdvisorSession = z.infer<typeof advisorSession>
 
 /** 서버 /v2/admin/sessions 의 상한. 넘겨 보내면 422 다. */
 export const MAX_SESSIONS = 50
 export const readCoachSessions = async (query: { limit: number; ids?: string[] }) =>
-  (await adminRead('/sessions', coachPayload, { subject: '세션', query })).sessions
+  (await adminRead('/sessions', coachPayload, { subject: '코칭 기록', query })).sessions
 
 /** 자문단 한 기수를 한 번에 다 받는다. 서버 상한(MAX_ADVISOR_SESSIONS)과 같은 값이다. */
 export const MAX_ADVISOR_SESSIONS = 200
 export const readAdvisorSessions = () => adminRead('/advisor-sessions', advisorPayload, {
-  subject: '자문단 대화', query: { limit: MAX_ADVISOR_SESSIONS }, invalid: '운영 API advisor-sessions 응답 형식이 예상과 다르다',
+  subject: '자문단 대화', query: { limit: MAX_ADVISOR_SESSIONS },
 })
 
 /** 코치가 쓴 성격. 「성격 A」 「전용 성격」. 적히지 않았으면 null 이다. */

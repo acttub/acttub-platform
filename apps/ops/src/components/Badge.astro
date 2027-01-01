@@ -1,7 +1,0 @@
----
-/** 이름 옆 작은 표시. 앱과 웹은 글자만 주면 색이 붙는다. */
-interface Props { text: string }
-const COLORS: Record<string, string> = { 앱: 'app', iOS: 'app', Android: 'app', 웹: 'web' }
-const { text } = Astro.props
----
-<em class:list={['platform-badge', COLORS[text]]}>{text}</em>

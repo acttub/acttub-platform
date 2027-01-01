@@ -32,20 +32,6 @@ export const post = (path: string, failed: string, body: unknown) =>
 export async function postImage(path: string, file: File) {
   if (!IMAGE_TYPES.includes(file.type)) throw new Error(IMAGE_ERRORS[415])
   if (file.size > MAX_IMAGE_BYTES) throw new Error(IMAGE_ERRORS[413])
-  return ask(path, '올리기 실패', { method: 'POST', headers: { 'Content-Type': file.type }, body: file })
+  return ask(path, '그림을 올리지 못했어요.', { method: 'POST', headers: { 'Content-Type': file.type }, body: file })
 }
 
-/** 하는 동안의 글과 끝난 뒤의 글을 `line` 에 적는다. 실패하면 까닭을 빨갛게 적는다. 하는 동안 `locked` 단추는 잠근다. */
-export async function tell(line: HTMLElement, doing: string, run: () => Promise<Node | string>, ...locked: HTMLButtonElement[]) {
-  const lock = (busy: boolean) => locked.forEach((button) => { button.disabled = busy })
-  line.textContent = doing
-  line.classList.remove('err')
-  lock(true)
-  try {
-    line.replaceChildren(await run())
-  } catch (error) {
-    line.textContent = (error as Error).message
-    line.classList.add('err')
-  }
-  lock(false)
-}

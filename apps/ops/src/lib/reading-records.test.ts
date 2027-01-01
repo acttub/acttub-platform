@@ -30,7 +30,7 @@ it('목록의 모양이 다르면 빈 목록으로 바꾸지 않는다', async (
   const wrong = [{ actor: 'raw-user-id' }, { status: '<script>' }].map((change) => ({ sessions: [{ ...session, ...change }], count: 1 }))
   for (const reply of [{}, { sessions: [], count: -1 }, { sessions: [session, session], count: 2 }, { sessions: [session], count: 2 }, ...wrong]) {
     fakeApi(reply)
-    await expect(readReadingSessions('all')).rejects.toThrow('리딩 목록 응답 형식')
+    await expect(readReadingSessions('all')).rejects.toThrow('모양이 달라')
   }
 })
 
@@ -46,7 +46,7 @@ it('줄 수도 서버가 저장하는 10,000줄까지 읽는다', async () => {
   fakeApi({ session, lines: lines.slice(1), recordings: [] })
   expect((await readReadingDetail(session.id)).lines).toHaveLength(10_000)
   fakeApi({ session, lines, recordings: [] })
-  await expect(readReadingDetail(session.id)).rejects.toThrow('리딩 상세 응답 형식')
+  await expect(readReadingDetail(session.id)).rejects.toThrow('모양이 달라')
 })
 
 it('회차를 고르면 대본과 녹음을 읽는다. 대문자로 적은 주소도 같은 회차다', async () => {
@@ -62,13 +62,13 @@ it('다른 회차, 대본에 없는 줄의 녹음, 겹친 id, 틀린 값이 하�
     { lines: [{ ...line, kind: 'chorus' }] }, { recordings: [{ ...recording, attempt_no: 0 }] },
   ]) {
     fakeApi({ ...detail, ...change })
-    await expect(readReadingDetail(session.id)).rejects.toThrow('리딩 상세 응답 형식')
+    await expect(readReadingDetail(session.id)).rejects.toThrow('모양이 달라')
   }
 })
 
 it('없는 회차는 까닭을 말하고, 식별자가 아니면 부르지 않는다', async () => {
   const { api } = fakeApi({}, { status: 404 })
-  await expect(readReadingDetail('../secret')).rejects.toThrow('올바르지 않은 리딩 회차')
+  await expect(readReadingDetail('../secret')).rejects.toThrow('주소가 맞지 않아요')
   expect(api).not.toHaveBeenCalled()
-  await expect(readReadingDetail(session.id)).rejects.toThrow('조회 대상에서 제외되었습니다')
+  await expect(readReadingDetail(session.id)).rejects.toThrow('찾지 못했어요')
 })
