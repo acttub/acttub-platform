@@ -14,6 +14,7 @@ const { AI_ACTING_COACHING } = await import(
 const { ACTING_COACHING } = await import(
   "../src/features/keyword-pages/content/acting-coaching.ts"
 );
+const { RELEASES } = await import("../src/features/patch-notes/releases.ts");
 const { GUIDES } = await import(
   "../src/features/keyword-pages/content/guide/index.ts"
 );
@@ -29,18 +30,19 @@ test("robots는 공개 페이지를 허용하고 API 경로를 제외한다", ()
   });
 });
 
-test("sitemap은 공개 페이지(고객센터·개인정보 처리방침 포함), 입시 목록·대학 상세, 가이드를 순서대로 반환한다", async () => {
+test("sitemap은 공개 페이지(고객센터·개인정보 처리방침·패치노트 포함), 입시 목록·대학 상세, 가이드를 순서대로 반환한다", async () => {
   const latestGuideDate = GUIDES.reduce(
     (latest, guide) => guide.updatedAt > latest ? guide.updatedAt : latest,
     GUIDES[0].updatedAt,
   );
   const entries = await sitemap();
 
-  assert.deepEqual(entries.slice(0, 6), [
+  assert.deepEqual(entries.slice(0, 7), [
     { url: "https://acttub.com/" },
     { url: "https://acttub.com/app" },
     { url: "https://acttub.com/help" },
     { url: "https://acttub.com/privacy" },
+    { url: "https://acttub.com/patch-notes", lastModified: RELEASES[0].date },
     // 본문을 손보면 updatedAt이 바뀌므로 날짜를 박지 않고 본문에서 읽는다.
     {
       url: "https://acttub.com/ai-acting-coaching",

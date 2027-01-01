@@ -32,6 +32,7 @@ const INDEXABLE_PAGES = [
   { page: path.join("app", "page.tsx"), builder: "buildAppDownloadMetadata" },
   { page: path.join("help", "page.tsx"), builder: "buildHelpMetadata" },
   { page: path.join("privacy", "page.tsx"), builder: "buildPrivacyMetadata" },
+  { page: path.join("patch-notes", "page.tsx"), builder: "buildPatchNotesMetadata" },
   {
     page: path.join("ai-acting-coaching", "page.tsx"),
     builder: "buildKeywordPageMetadata",

@@ -119,6 +119,12 @@ export const buildBlogIndexMetadata = metadataOf({
   description: "혼자 하는 연기 연습법, 연극영화과 입시, 오디션 준비와 액터브 소식을 정리했어요.",
 });
 
+export const buildPatchNotesMetadata = metadataOf({
+  path: "/patch-notes",
+  title: "패치노트 — 앱 업데이트 내역",
+  description: "액터브(ACTTUB) 앱의 버전별 업데이트 내역이에요. 새 기능과 개선, 고친 오류를 확인할 수 있어요.",
+});
+
 type Article = { path: string; title: string; description: string };
 
 export function buildKeywordPageMetadata({ path, title, description }: Article): Metadata {
