@@ -105,7 +105,7 @@ curl -sS -X POST https://acttub.com/v2/admin/apple-transfer/transfer-subs \
 | `NAVER_CLIENT_ID_WEB` | 네이버 웹 로그인 Client ID | 웹에 네이버 버튼이 없다 |
 
 운영 배포는 [`release-gate.sh`](../../deploy/release-gate.sh)가 먼저 본다. 올릴 커밋이 `main`에 합친 PR의 병합 커밋이고, 작성자가 아닌
-사람이 그 PR의 마지막 커밋을 승인했고, 전체 검사(`ci.yml`)가 성공해야 한다. 하나라도 없으면 무엇이 없는지 적고 멈춘다. 전체 검사가
+사람이 그 PR의 마지막 커밋을 승인했고, 전체 검사(`ci.yml`)가 성공해야 한다. 아직 운영에 나가지 않은 앞 병합도 같이 본다. 하나라도 없으면 무엇이 없는지 적고 멈춘다. 전체 검사가
 없거나 떨어졌으면 아래처럼 `main`에서 돌리고, 성공한 뒤 멈춘 배포를 다시 실행한다. 병합한 뒤의 승인도 센다.
 
 ```bash
@@ -156,8 +156,10 @@ curl -fsS https://acttub.com/health
 
 ### 서버에서 손으로 이미지 받기
 
-저장소가 비공개면 서버에 없는 이미지를 받을 때 로그인해야 한다. 이전 이미지로 되돌릴 때(§4)와 dev의 `pron`·`ops`를 띄울 때가 그렇다.
-[`with-ghcr-login.sh`](../../deploy/home/with-ghcr-login.sh)가 명령 하나를 로그인한 채 돌리고, 실패해도 로그인 정보를 지운다. 토큰은
+저장소가 비공개면 손으로 `deploy.sh`를 부를 때마다 로그인해야 한다. 이미지가 서버에 있어도 `deploy.sh`는 GHCR에 묻는다. 서버에 없는
+dev의 `pron`·`ops`를 띄울 때도 그렇다.
+[`with-ghcr-login.sh`](../../deploy/home/with-ghcr-login.sh)가 명령 하나를 로그인한 채 돌리고, 실패해도 로그인 정보를 지운다. 서버가 꺼지거나 강제로 끝났으면
+`/tmp/ghcr-login.*`가 남았는지 보고 지운다. 토큰은
 내 컴퓨터에서 표준 입력으로 보낸다. `gh auth refresh -s read:packages`로 패키지 읽기 권한을 한 번 더해 둔다.
 
 ```bash
@@ -365,6 +367,7 @@ Docker 기동·복원 검사와 실제 서버 검증은 구분해서 기록한�
    `AIRBRIDGE_API_TOKEN`을 비우면 서지 않는다.
 3. R2에서 선택한 백업을 받아(§5의 명령) metadata의 SHA-256과 대조하고 격리된 스택에서 먼저 복원한다.
    호스트를 새로 준비해야 하면 §2의 서버·시크릿을 복구하고 같은 앱 버전의 이미지로 스택을 준비한다.
+   저장소가 비공개면 `deploy/home/with-ghcr-login.sh`와 `lib.sh`도 옮겨 [로그인해서](#서버에서-손으로-이미지-받기) 이미지를 받는다.
    검증용 스택에는 운영 터널을 연결하지 않고 2단계의 스위치를 모두 끈다. R2의 DB 백업에는 `.env`와
    호스트 설정이 들어 있지 않으므로 이를 별도 보호 사본에서 복구해야 한다.
 4. 검증한 덤프로 환경 DB를 복원한다. 같은 정지 시점의 manifest(행 내용·시퀀스·스키마 지문)가
