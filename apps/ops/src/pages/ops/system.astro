@@ -13,7 +13,7 @@ import Page from '../../layouts/Page.astro'
 import { afterCollect } from '../../lib/collect'
 import { kstDate } from '../../lib/days'
 import { env } from '../../lib/env'
-import { isCollected, isLate, lateStory, readFeeds, readLiveFeeds, readWarnings, type Feed } from '../../lib/feeds'
+import { isCollected, isLate, isStored, lateStory, readFeeds, readLiveFeeds, readWarnings, UNREAD, type Feed } from '../../lib/feeds'
 import { pick, won } from '../../lib/format'
 import { readSnapshot } from '../../lib/ops-data'
 import { dayTicks, readPeriod } from '../../lib/period'
@@ -34,13 +34,17 @@ const now = Date.now()
 const today = kstDate(now)!
 
 async function freshness() {
-  const [{ snapshot }, stored, live] = await Promise.all([readSnapshot(), readStoredSnapshot().catch(() => null), readLiveFeeds()])
+  const [{ snapshot, snapshotStale }, stored, live] = await Promise.all([readSnapshot(), readStoredSnapshot().catch(() => null), readLiveFeeds()])
   const [core, ...rest] = readFeeds(snapshot, stored?.sections.core?.data?.as_of ?? null, now)
   const backup = rest.pop()!
   const [records, reviews] = live
-  const feeds = [core, records, ...rest, reviews, backup]
-  const late = feeds.filter(isLate)
-  return { feeds, late, story: late.length ? lateStory(late, now) : null, warnings: readWarnings(snapshot), generatedAt: snapshot.generated_at }
+  const feeds = [core, records, ...rest, reviews, backup].map((feed) => ({ ...feed, unread: snapshotStale !== null && isStored(feed) }))
+  const late = feeds.filter((feed) => isLate(feed) && !feed.unread)
+  const stops = [
+    ...(snapshotStale !== null ? [{ title: UNREAD.title, detail: `${UNREAD.detail}.`, collect: false, hint: '자료를 둔 GitHub에서 받지 못했어요. 잠시 뒤에 다시 확인하고, 계속 안 되면 GitHub 열쇠가 끝났는지 봐 주세요' }] : []),
+    ...(late.length ? [{ ...lateStory(late, now), collect: late.some(isCollected), hint: hint(late) }] : []),
+  ]
+  return { feeds, stops, othersFine: !late.some(fromServer), warnings: readWarnings(snapshot), generatedAt: snapshot.generated_at }
 }
 /** 다시 모아도 안 될 때, 또는 다시 모을 수 없는 자료일 때 볼 곳. */
 const fromServer = ({ key }: Feed) => key === 'core' || key === 'live'
@@ -88,16 +92,16 @@ const OUTSIDE = [
 
   {fresh && (
     <>
-      {fresh.story && (
+      {fresh.stops.map(({ title, detail, collect, hint }, n) => (
         <section class="stopped" role="alert">
-          <h2>{fresh.story.title}</h2>
-          <p>{fresh.story.detail}{!fresh.late.some(fromServer) && ' 다른 화면은 괜찮아요.'}</p>
+          <h2>{title}</h2>
+          <p>{detail}{fresh.othersFine && n === fresh.stops.length - 1 && ' 다른 화면은 괜찮아요.'}</p>
           <div>
-            {fresh.late.some(isCollected) && <Collect generatedAt={fresh.generatedAt} main>지금 다시 받기</Collect>}
-            <span>{hint(fresh.late)}</span>
+            {collect && <Collect generatedAt={fresh.generatedAt} main>지금 다시 받기</Collect>}
+            <span>{hint}</span>
           </div>
         </section>
-      )}
+      ))}
       {fresh.warnings.length > 0 && (
         <div class="warnings">
           {fresh.warnings.map(({ title, detail }) => <div class="banner amber"><Icon name="warning" /><span><b>{title}</b>{detail}</span></div>)}
@@ -114,7 +118,7 @@ const OUTSIDE = [
                   <td>{feed.name}<small class="only-narrow">{feed.screens}</small></td>
                   <td class="only-wide">{feed.screens}</td>
                   <td>{feed.at === 'live' ? '바로바로' : whenWord(feed.at, now)}</td>
-                  <td><span class:list={['badge', { amber: isLate(feed) }]}>{!isLate(feed) ? '제때 들어옴' : feed.late ? `${spanWord(feed.late)}째 안 옴` : '안 들어옴'}</span></td>
+                  <td><span class:list={['badge', { amber: isLate(feed) }]}>{feed.unread ? '못 읽음' : !isLate(feed) ? '제때 들어옴' : feed.late ? `${spanWord(feed.late)}째 안 옴` : '안 들어옴'}</span></td>
                 </tr>
               ))}
             </tbody>

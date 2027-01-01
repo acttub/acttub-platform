@@ -50,6 +50,18 @@ describe('시스템', () => {
     expect(html).toContain('스토어 리뷰 자료가 안 들어와요')
     expect(html).not.toContain('지금 다시 받기')
   })
+  it('저장본을 못 읽은 것은 늦은 것과 다르게 말한다. 수집기를 탓하지 않고, 바로 읽는 자료가 늦으면 그것은 따로 적는다', async () => {
+    vi.mocked(readSnapshot).mockImplementation(async () => ({ snapshot: { ...snapshot([row({})], { core: { source: 'live', as_of: at(0) }, sections: {} }), generated_at: '1970-01-01T00:00:00+09:00' } as never, snapshotStale: 'GitHub 읽기 실패 (404)' }))
+    vi.mocked(readStoredSnapshot).mockRejectedValue(new Error('GitHub 읽기 실패 (404)'))
+    const html = await open(System, 'system')
+    for (const text of ['모아 둔 자료를 읽지 못했어요', 'GitHub 열쇠가 끝났는지', '다른 화면은 괜찮아요']) expect(html).toContain(text)
+    for (const text of ['맥이 켜져', '지금 다시 받기', '안 들어와요', '안 들어옴']) expect(html).not.toContain(text)
+    expect(html.match(/못 읽음/g)).toHaveLength(3)
+    api = () => new Response('{}', { status: 500 })
+    const both = await open(System, 'system')
+    for (const text of ['모아 둔 자료를 읽지 못했어요', '영상, 대화, 녹음, 구독 자료가 안 들어와요', 'Grafana에서 서버가 살아 있는지']) expect(both).toContain(text)
+    for (const text of ['맥이 켜져', '다른 화면은 괜찮아요']) expect(both).not.toContain(text)
+  })
   it('AI를 부른 기록을 못 읽으면 0원이라고 하지 않는다', async () => {
     const html = await open(System, 'system?tab=ai')
     expect(html).toContain('AI 비용을 불러오지 못했어요')

@@ -31,6 +31,10 @@ const SOURCES: Source[] = [
 ]
 /** 「지금 다시 받기」로 다시 모을 수 있는 자료인가. 나머지는 열 때마다 읽거나 따로 도는 일이 채운다. */
 export const isCollected = ({ key }: Feed): boolean => SOURCES.some((source) => source.key === key)
+/** 수집기의 저장본에서 읽는 자료인가. 저장본을 못 읽었으면 늦은 것이 아니라 모르는 것이다. */
+export const isStored = (feed: Feed): boolean => isCollected(feed) || feed.key === 'backup'
+/** 저장본을 못 읽었을 때의 말. 「오늘」과 시스템 화면이 함께 쓴다. */
+export const UNREAD = { title: '모아 둔 자료를 읽지 못했어요', detail: '유입 화면의 광고 숫자와 우리 글 숫자가 비어 있어요' }
 
 /** 구역이 스스로 적은 기준 시각. 없으면 모은 시각을 쓴다. */
 const timeOf = (snapshot: Snapshot, name: string): string => {

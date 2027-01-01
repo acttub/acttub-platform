@@ -1,6 +1,6 @@
 /** 「오늘」의 챙길 일. 네 곳(신고, 문의, 결제, 자료)을 함께 읽고, 한 곳이 실패해도 나머지는 보인다. */
 import { adminErrorMessage } from './admin-api'
-import { isLate, lateStory, readFeeds, readWarnings } from './feeds'
+import { isLate, lateStory, readFeeds, readWarnings, UNREAD } from './feeds'
 import { categoryOf, readInquiries, INQUIRY_LIMIT } from './inquiries'
 import { readSnapshot } from './ops-data'
 import { isHidden, isUrgent, readReports, TARGETS, toCases } from './reports'
@@ -54,7 +54,7 @@ async function paymentTodo(): Promise<Todo[]> {
 
 async function feedTodos(now: number): Promise<Todo[]> {
   const [{ snapshot, snapshotStale }, stored] = await Promise.all([readSnapshot(), readStoredSnapshot().catch(() => null)])
-  if (snapshotStale !== null) return [{ icon: 'device', title: '모아 둔 자료를 읽지 못했어요', detail: '유입과 광고, 의견 숫자가 비어 있어요', href: '/ops/system' }]
+  if (snapshotStale !== null) return [{ icon: 'device', ...UNREAD, href: '/ops/system' }]
   const late = readFeeds(snapshot, stored?.sections.core?.data?.as_of ?? null, now).filter(isLate)
   const story = late.length ? lateStory(late, now) : null
   return [

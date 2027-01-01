@@ -60,7 +60,7 @@ describe('챙길 일', () => {
     vi.setSystemTime(NOW + 3_600_000) // 앞 시험이 읽어 둔 자료를 다시 쓰지 않게 한다
     stored = () => new Response('{}', { status: 500 })
     const { todos } = await readTodos(NOW)
-    expect(todos.filter((todo) => todo.href === '/ops/system').map((todo) => todo.title)).toEqual(['모아 둔 자료를 읽지 못했어요'])
+    expect(todos.filter((todo) => todo.href === '/ops/system').map((todo) => [todo.title, todo.detail])).toEqual([['모아 둔 자료를 읽지 못했어요', '유입 화면의 광고 숫자와 우리 글 숫자가 비어 있어요']])
   })
 })
 
