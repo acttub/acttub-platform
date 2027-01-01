@@ -769,7 +769,7 @@ final class RuleSplit {
                 Head spoken = head(t, known);
                 if (spoken != null && (t.substring(0, Math.min(t.length(), spoken.header.length() + 1)).indexOf('\t') >= 0
                         || spoken.header.length() - spoken.header.stripTrailing().length() >= 2)) spoken = null;
-                String rest = spoken == null ? "" : PAREN_PART.matcher(t.substring(Math.min(t.length(), spoken.header.strip().length()))).replaceAll("").strip();
+                String rest = spoken == null ? "" : matcher(PAREN_PART, t.substring(Math.min(t.length(), spoken.header.strip().length()))).replaceAll("").strip();
                 if (spoken != null && spoken.format == Format.SPACE && spoken.name.equals(existing.speaker()) && !rest.isEmpty()
                         && Character.UnicodeScript.of(rest.codePointAt(0)) == Character.UnicodeScript.HANGUL && toldRest(rest)) {
                     rows.put(no, row(no, Kind.DIRECTION));
@@ -1421,6 +1421,9 @@ final class RuleSplit {
         return false;
     }
 
+    /** 문장 끝의 빈칸·마침표·닫는 따옴표와 괄호. */
+    private static final Pattern SENTENCE_TAIL = Pattern.compile("[\\s.。…\"”’')）]++$");
+
     /**
      * 이름 머리 뒤 나머지가 서술 지문인가(SOMA-1434) — 마침표로 끝나고, 물음·느낌표가 없고, 문장마다 서술로 닫히고({@link #told}), 쉼표로 끊은
      * 마디에 대사 말투 끝(「대단하네, 야, …」)이 없다. 「~란다」「~단다」「~냔다」는 받침 ㄴ + 다라도 말투다(「의사란다.」「없단다.」). 마침표 없는
@@ -1430,7 +1433,7 @@ final class RuleSplit {
         String closed = rest.strip();
         if (!(closed.endsWith(".") || closed.endsWith("。")) || rest.indexOf('?') >= 0 || rest.indexOf('!') >= 0) return false;
         for (String sentence : rest.split("(?<=[.。…])\\s+")) {
-            String bare = sentence.replaceAll("[\\s.。…\"”’')）]+$", "");
+            String bare = matcher(SENTENCE_TAIL, sentence).replaceFirst("");
             if (bare.endsWith("란다") || bare.endsWith("단다") || bare.endsWith("냔다") || !told(sentence)) return false;
             for (String clause : bare.split("[,，]")) {
                 if (speechEnd(clause.strip())) return false;
