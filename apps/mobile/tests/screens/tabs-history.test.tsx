@@ -4,6 +4,11 @@ import HistoryScreen from '@/app/history';
 import { api } from '@/lib/api';
 import type { PracticeGroup } from '@/lib/practice/types';
 
+import { fixToday } from '../helpers/fix-today';
+
+// 올해 8월이 지난 날에 고정한다. 그 전이면 아래 8월 묶음이 어제 묶음보다 앞에 온다.
+fixToday('2026-11-01T03:00:00Z');
+
 const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 
 jest.mock('expo-router', () => {
