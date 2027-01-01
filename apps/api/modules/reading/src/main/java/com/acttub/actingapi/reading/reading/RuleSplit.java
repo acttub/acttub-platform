@@ -200,6 +200,15 @@ final class RuleSplit {
         Map<String, Integer> tab = new LinkedHashMap<>();
         Map<String, Integer> wide = new LinkedHashMap<>();
         Map<String, Integer> groupHeads = new LinkedHashMap<>();
+        // 두세 낱말 머리(「피해 학생」「가해 학생 1」)와 그 묶음 + 조사로 시작하는 줄, 줄 앞 첫 낱말 횟수({@link #phraseNames})
+        Map<String, Integer> phraseHeads = new LinkedHashMap<>();
+        Map<String, Integer> phraseSubjects = new HashMap<>();
+        Map<String, Integer> firstWords = new HashMap<>();
+        // 띄어쓰기 첫 낱말 뒤가 서술인 줄 수({@link #mostlyTold})
+        Map<String, Integer> firstTold = new HashMap<>();
+        // 배우 표기 앞 이름(「피해 학생 소은 배우 …」의 「피해 학생」)
+        Set<String> creditHeads = new LinkedHashSet<>();
+        Set<String> startSeen = new HashSet<>();
         int nonEmpty = text.contentCount();
         // 글자 사이를 띄운 이름: 줄 앞 한 글자씩 띄운 글의 앞부분(2글자 이상)을 이어 붙여 센다
         Map<String, Integer> spacedCount = new LinkedHashMap<>();
@@ -247,7 +256,27 @@ final class RuleSplit {
             // 좁히면 놓친 이름은 되찾지만 가짜 이름이 더 들어와 운영 대본 일치가 75.8→75.1% 로 떨어졌다(2026-11-21) — 끝 부호 기준을 둔다.
             boolean cut = i > 0 && text.adjacent(i - 1, i) && !matcher(TERMINAL, text.get(i - 1)).matches();
             // 머리 모양이 분명한 대본에서 그 모양이 아닌 줄의 첫 낱말은 세지 않는다 — 횟수만으로 새 이름이 되지 않게({@link #headShape})
-            if (name != null && nameLike(name) && !spacedLine && !cut && shape.fits(i, name)) first.merge(name, 1, Integer::sum);
+            if (name != null && nameLike(name) && !spacedLine && !cut && shape.fits(i, name)) {
+                first.merge(name, 1, Integer::sum);
+                if (toldRest(t.substring(name.length()).strip())) firstTold.merge(name, 1, Integer::sum);
+            }
+            // 첫 낱말은 끊긴 줄 다음 줄도 센다 — 쪽 번호 밑 「민수 오늘 …」을 빼고 세면 남은 「민수 늦지 마.」가 그 낱말 줄의 전부가 되어 「민수 늦지」가
+            // 이름이 됐다
+            int gap = t.indexOf(' ');
+            // 배우 표기는 그 배역이 처음 줄 앞에 나온 줄에만 본다 — 뒤 대사의 「연극 배우 했잖아」는 표기가 아니다
+            String credited = !spacedLine && !cut ? group(CREDIT_HEAD, t) : null;
+            if (credited != null && phraseWords(credited) && !startSeen.contains(credited)) creditHeads.add(credited);
+            if (gap > 0) {
+                firstWords.merge(t.substring(0, gap), 1, Integer::sum);
+                startSeen.add(t.substring(0, gap));
+            }
+            if (!spacedLine && !cut) {
+                for (String phrase : phrases(t, false)) {
+                    phraseHeads.merge(phrase, 1, Integer::sum);
+                    startSeen.add(phrase);
+                }
+                for (String phrase : phrases(t, true)) phraseSubjects.merge(phrase, 1, Integer::sum);
+            }
             if (name != null && GROUP_SPEAKERS.contains(name) && !cut) groupHeads.merge(name, 1, Integer::sum);
             Matcher numbered = matcher(LABELED_HEAD, t);
             if (numbered.lookingAt() && !cut && numbered.group(1).length() > 1) {
@@ -324,14 +353,36 @@ final class RuleSplit {
         // 「이름 + 띄어쓰기」: 다른 모양이 주된 대본이 아니면 자주 줄 앞에 나오는 이름을 받는다 — 둘 이상이거나 소개가 있을 때만.
         // 블록 대본에서 받으면 블록 대사의 첫 낱말(「다음 줄까지 …」의 「다음」)이 배역이 된다.
         if (!colonFormat && !bracketFormat && !periodFormat && !blockFormat && !tabFormat) {
+            Set<String> before = Set.copyOf(names);
+            // 두세 낱말 머리를 받으면 그 첫 낱말(「피해 학생」의 「피해」)은 이름이 아니다
+            Set<String> phrased = phraseNames(phraseHeads, phraseSubjects, firstWords, nonEmpty);
+            // 배역 첫 대사에 배우를 적은 대본(「이전 학교 교사 도현 배우 …」)은 표기가 둘 이상이면 그 앞이 이름이다 — 한 번만 나온 배역도 받는다. 여러
+            // 낱말이면 그 첫 낱말로 시작한 줄의 80% 이상이 이 묶음이어야 한다 — 「민수 친구 동생 연극 배우 했잖아.」로 주연 「민수」가 빠지지 않게
+            if (creditHeads.size() >= 2) {
+                for (String credited : creditHeads) {
+                    int space = credited.indexOf(' ');
+                    int family = 0;
+                    for (Map<String, Integer> counts : List.of(phraseHeads, phraseSubjects)) {
+                        for (Map.Entry<String, Integer> e : counts.entrySet()) {
+                            if (unlabeled(e.getKey()).equals(unlabeled(credited))) family += e.getValue();
+                        }
+                    }
+                    if (space < 0 || family * 10 >= firstWords.getOrDefault(credited.substring(0, space), 0) * 8) phrased.add(credited);
+                }
+            }
+            Set<String> phraseFirsts = new HashSet<>();
+            for (String phrase : phrased) if (phrase.indexOf(' ') > 0) phraseFirsts.add(phrase.substring(0, phrase.indexOf(' ')));
+            phraseFirsts.removeAll(castNames);
             List<String> candidates = new ArrayList<>();
             for (Map.Entry<String, Integer> e : first.entrySet()) {
                 if (!names.contains(e.getKey()) && e.getValue() >= SPACE_HEAD_MIN && e.getValue() * 50 >= nonEmpty
-                        && (spaceName(e.getKey(), e.getValue()) || castNames.contains(e.getKey()))) {
+                        && (spaceName(e.getKey(), e.getValue()) || castNames.contains(e.getKey()))
+                        && !phraseFirsts.contains(e.getKey()) && !mostlyTold(e.getKey(), first, firstTold, castNames)) {
                     candidates.add(e.getKey());
                 }
             }
             candidates.addAll(spacedNames);
+            candidates.addAll(phrased);
             if (candidates.size() >= 2 || !castNames.isEmpty()) {
                 names.addAll(candidates);
                 // 주연이 섰으면 두 번 이상 줄 앞에 나온 이름도 받는다(조연). 조사·어미로 끝나는 낱말은 말이라 뺀다.
@@ -345,6 +396,10 @@ final class RuleSplit {
                 // 여럿이 함께 하는 말(「모두 안녕!」)도 두 번 넘게 줄 앞에 나오면 배역이다. 서술(「모두 퇴장한다.」)은 줄 판정에서 지문으로 간다.
                 groupHeads.forEach((name, n) -> { if (n >= 2) names.add(name); });
             }
+            // 위 조연 받기가 다시 넣은 두세 낱말 머리의 첫 낱말과, 뒤가 거의 늘 서술인 첫 낱말(「통화가 끝난다.」「학교 종소리가 들린다.」)은 뺀다
+            // (SOMA-1434: 지문 첫 낱말이 배역 「통화가」「학교」「극장」이 됐다). 글자 사이를 띄운 이름·넓은 칸 머리는 대사 줄이 따로 세어지니 묻지 않는다.
+            names.removeIf(name -> !before.contains(name) && (phraseFirsts.contains(name)
+                    || !spacedNames.contains(name) && !wide.containsKey(name) && mostlyTold(name, first, firstTold, castNames)));
         }
         // 이미 배역인 이름에 조사 한 글자가 붙은 이름은 서술의 주어다(「유현이 …」「미유키가 …」「미유키의 …」, 2026-11-24 운영 대본).
         // 소개에 적힌 이름은 그대로 둔다.
@@ -541,6 +596,7 @@ final class RuleSplit {
         castDescriptions(text, lines, rows);
         Set<String> known = new LinkedHashSet<>(base.roster());
         Map<String, Integer> fresh = new HashMap<>();
+        Map<String, Integer> freshTold = new HashMap<>();
         Set<String> colonSeen = new HashSet<>();
         Map<String, Map<String, Integer>> marked = new HashMap<>();
         Map<String, Integer> colonLines = new LinkedHashMap<>();
@@ -554,7 +610,10 @@ final class RuleSplit {
             String name = leadingName(text.get(i));
             // 띄어쓰기 첫 낱말은 대본의 머리 모양 줄에서만 센다({@link #headShape}) — 쌍점·번호 머리는 그대로
             boolean plainWord = name != null && colonHead == null && matcher(HANGUL_WORD, name).matches();
-            if (name != null && (!plainWord || shape.fits(i, name))) fresh.merge(name, 1, Integer::sum);
+            if (name != null && (!plainWord || shape.fits(i, name))) {
+                fresh.merge(name, 1, Integer::sum);
+                if (plainWord && toldRest(text.get(i).substring(name.length()).strip())) freshTold.merge(name, 1, Integer::sum);
+            }
             Matcher sep = matcher(SEP_HEAD, text.get(i));
             if (sep.lookingAt() && sepName(sep.group(1), sep.group(2))) {
                 marked.computeIfAbsent(sep.group(2), key -> new HashMap<>()).merge(sep.group(1), 1, Integer::sum);
@@ -587,6 +646,9 @@ final class RuleSplit {
             boolean strongHead = !matcher(HANGUL_WORD, name).matches() || colonSeen.contains(name);
             boolean particled = name.length() >= 2 && known.contains(name.substring(0, name.length() - 1))
                     && "이가은는을를도의와과랑".indexOf(name.charAt(name.length() - 1)) >= 0;
+            // 받은 두세 낱말 이름의 첫 낱말(「피해 학생」의 「피해」)과 뒤가 거의 늘 서술인 첫 낱말(「통화가 끝난다.」)은 배역이 아니다(SOMA-1434)
+            boolean phraseFirst = known.stream().anyMatch(other -> other.startsWith(name + " "));
+            if (!strongHead && (phraseFirst || mostlyTold(name, fresh, freshTold, Set.of()))) return;
             if (!particled && (strongHead ? n >= 2 : spaceName(name, n))) known.add(name);
         });
         boolean prose = rejectProse && known.isEmpty() && proseLike(text);
@@ -692,6 +754,28 @@ final class RuleSplit {
             if (existing != null && existing.kind() == Kind.DIALOGUE && existing.header().isEmpty() && toldLine(withoutTailParen(t))) {
                 rows.put(no, row(no, Kind.DIRECTION));
                 continue;
+            }
+            // 두세 낱말 배역 이름 + 조사로 시작하는 줄(「피해 학생이 …」「가해 학생 1의 …」)은 그 사람 이야기를 하는 지문이다(SOMA-1434)
+            if ((existing == null || existing.kind() == Kind.DIALOGUE) && phraseSubject(t, known)) {
+                rows.put(no, row(no, Kind.DIRECTION));
+                chain = null;
+                block = null;
+                continue;
+            }
+            // 「이름 + 띄어쓰기」 머리 뒤가 서술(「통화가 끝난다. …」)이면 그 사람 대사가 아니라 지문이다 — 하이브리드는 좁은 서술 끝만 보고 대사로 답했다.
+            // 괄호 지시는 빼고 본다(「아이들? (흐느끼며 운다)」는 대사다). 대사 말투, 이름 뒤 구분 부호(「뽈리나 - 그런다.」)·탭·두 칸 이상 띄운 머리는 그대로
+            // 대사다(SOMA-1434)
+            if (existing != null && existing.kind() == Kind.DIALOGUE && !existing.header().isEmpty()) {
+                Head spoken = head(t, known);
+                if (spoken != null && (t.substring(0, Math.min(t.length(), spoken.header.length() + 1)).indexOf('\t') >= 0
+                        || spoken.header.length() - spoken.header.stripTrailing().length() >= 2)) spoken = null;
+                String rest = spoken == null ? "" : matcher(PAREN_PART, t.substring(Math.min(t.length(), spoken.header.strip().length()))).replaceAll("").strip();
+                if (spoken != null && spoken.format == Format.SPACE && spoken.name.equals(existing.speaker()) && !rest.isEmpty()
+                        && Character.UnicodeScript.of(rest.codePointAt(0)) == Character.UnicodeScript.HANGUL && toldRest(rest)) {
+                    rows.put(no, row(no, Kind.DIRECTION));
+                    chain = null;
+                    continue;
+                }
             }
             if (existing != null) {
                 String alone = existing.kind() == Kind.IGNORE ? standaloneName(markless(t)) : null;
@@ -1337,6 +1421,27 @@ final class RuleSplit {
         return false;
     }
 
+    /** 문장 끝의 빈칸·마침표·닫는 따옴표와 괄호. */
+    private static final Pattern SENTENCE_TAIL = Pattern.compile("[\\s.。…\"”’')）]++$");
+
+    /**
+     * 이름 머리 뒤 나머지가 서술 지문인가(SOMA-1434) — 마침표로 끝나고, 물음·느낌표가 없고, 문장마다 서술로 닫히고({@link #told}), 쉼표로 끊은
+     * 마디에 대사 말투 끝(「대단하네, 야, …」)이 없다. 「~란다」「~단다」「~냔다」는 받침 ㄴ + 다라도 말투다(「의사란다.」「없단다.」). 마침표 없는
+     * 「…서로를 비춘다」는 노랫말일 수 있다. 운영 대본 대조에서 이런 대사가 지문이 됐다.
+     */
+    private static boolean toldRest(String rest) {
+        String closed = rest.strip();
+        if (!(closed.endsWith(".") || closed.endsWith("。")) || rest.indexOf('?') >= 0 || rest.indexOf('!') >= 0) return false;
+        for (String sentence : rest.split("(?<=[.。…])\\s+")) {
+            String bare = matcher(SENTENCE_TAIL, sentence).replaceFirst("");
+            if (bare.endsWith("란다") || bare.endsWith("단다") || bare.endsWith("냔다") || !told(sentence)) return false;
+            for (String clause : bare.split("[,，]")) {
+                if (speechEnd(clause.strip())) return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean told(String t) {
         if (addressed(t)) return false;
         if (narrative(t)) return true;
@@ -1775,7 +1880,7 @@ final class RuleSplit {
         // 받침 뒤 「은」「이」는 조사다(「얀은」「문이」「경찰이」). 받침 없는 끝(「지은」「하은」「윤서」)은 이름일 수 있다.
         if (name.endsWith("은")) return length == 2 && !batchim(name, length - 2) && count >= 3;
         if (name.endsWith("이") && length >= 2 && batchim(name, length - 2)) return count >= 8;
-        if (name.endsWith("가")) return GA_ROLES.stream().anyMatch(name::endsWith) && count >= 2;
+        if (name.endsWith("가")) return gaRole(name) && count >= 2;
         // 「~다」로 끝나는 이름(「헤다」「사우다」)은 다섯 번 넘게 나와야 받는다. 서술 끝(「잠근다」「있다」「했다」「그렇다」)은 아니다.
         if (name.endsWith("다")) return count >= 5 && !told(name) && "었았했였겠렇이하되".indexOf(name.charAt(length - 2)) < 0;
         if (PARTICLE_END.stream().anyMatch(name::endsWith)) return false;
@@ -1791,15 +1896,149 @@ final class RuleSplit {
 
     /** 「~가」로 끝나는 직업 이름. */
     private static final List<String> GA_ROLES = List.of("작가", "화가", "소설가", "전문가", "사업가", "정치가", "평론가", "음악가", "성악가",
-            "건축가", "탐험가", "여행가", "예술가", "혁명가", "작곡가", "연출가", "만화가", "번역가", "수집가", "애호가", "자본가", "법률가");
+            "건축가", "탐험가", "여행가", "예술가", "혁명가", "작곡가", "연출가", "만화가", "번역가", "수집가", "애호가", "자본가", "법률가",
+            // 「화가」 겹말 — 「화가」 끝만으로는 받지 않으므로 적어 둔다(SOMA-1434)
+            "동양화가", "서양화가", "삽화가", "초상화가", "수채화가", "풍경화가", "거리화가");
+
+    /**
+     * 「~가」로 끝나는 직업 이름인가 — 직업 이름 그대로이거나, 세 글자 넘는 직업 이름(「소설가」「전문가」)이나 「작가」로 끝나는 말(「극작가」「방송작가」).
+     * 두 글자 「화가」는 그대로일 때만이다 — 끝만 보던 탓에 지문 「통화가 끝난다.」의 「통화가」가 배역이 됐다(SOMA-1434, 「대화가」「영화가」도 같다).
+     */
+    private static boolean gaRole(String name) {
+        return GA_ROLES.stream().anyMatch(role -> name.equals(role) || name.endsWith(role) && (role.length() >= 3 || role.equals("작가")));
+    }
 
     private static boolean hangulName(String name) {
         // 조사·어미로 끝나는 낱말(「민수는」「했다」)만 거른다 — 「윤서」「은지」처럼 이름에 흔한 끝 글자는 둔다
         // 「~가」는 조사(「민수가」)지만 직업 이름(「작가」「극작가」「화가」)은 받는다 — 2026-11-21 희곡 재생에서 「극작가」를 놓쳤다
-        boolean particleGa = name.endsWith("가") && GA_ROLES.stream().noneMatch(name::endsWith);
+        boolean particleGa = name.endsWith("가") && !gaRole(name);
         return matcher(HANGUL_UP_TO_5, name).matches() && !NOT_NAMES.contains(name)
                 && !name.endsWith("는") && !name.endsWith("은") && !particleGa && !name.endsWith("를")
                 && !name.endsWith("을") && !name.endsWith("에") && !name.endsWith("요") && !name.endsWith("다");
+    }
+
+    // ── 두세 낱말 머리 ──────────────────────────────────
+
+    /** 두세 낱말 머리의 낱말 — 한글 1~6자. 첫 낱말은 「6번」도. */
+    private static final Pattern PHRASE_WORD = Pattern.compile("\\p{IsHangul}{1,6}");
+    private static final Pattern PHRASE_FIRST = Pattern.compile("\\p{IsHangul}{1,6}|\\d{1,2}번");
+    /** 두세 낱말 머리 뒤 번호 — 「가해 학생 1」「병사 갑 A」의 「1」「A」. */
+    private static final Pattern PHRASE_LABEL = Pattern.compile("[0-9]{1,2}|[A-Z]");
+    /** 사람을 주어로 세운 머리 끝 조사 한 글자 — 「피해 학생이 …」「가해 학생 1의 …」. */
+    private static final String PHRASE_PARTICLES = "이가은는을를의도와과랑";
+
+    /**
+     * 줄 앞 두세 낱말 묶음(SOMA-1434) — 「피해 학생 …」「가해 학생 1 …」「이전 학교 교사 …」「6번 배심원 …」. 낱말 둘·셋 묶음이고, 바로 뒤에 번호가
+     * 오면 번호까지다. 뒤에 글이 있어야 한다. {@code particled}면 묶음 끝(낱말이나 번호)에 조사 한 글자가 붙은 줄(「피해 학생이 …」「가해 학생 1이 …」)의
+     * 조사 뗀 묶음을 낸다.
+     */
+    static List<String> phrases(String t, boolean particled) {
+        String[] w = t.split(" ", 5);
+        List<String> out = new ArrayList<>();
+        if (w.length < 2 || !matcher(PHRASE_FIRST, w[0]).matches()) return out;
+        for (int k = 2; k <= Math.min(3, w.length - 1); k++) {
+            String before = String.join(" ", java.util.Arrays.copyOf(w, k - 1));
+            String last = w[k - 1];
+            if (particled && particleTail(last, PHRASE_WORD)) out.add(before + " " + last.substring(0, last.length() - 1));
+            if (!matcher(PHRASE_WORD, last).matches()) break;
+            String phrase = before + " " + last;
+            String next = w[k];
+            if (particled) {
+                if (k + 1 < w.length && particleTail(next, PHRASE_LABEL)) out.add(phrase + " " + next.substring(0, next.length() - 1));
+            } else {
+                out.add(k + 1 < w.length && matcher(PHRASE_LABEL, next).matches() ? phrase + " " + next : phrase);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 묶음의 낱말이 모두 이름 낱말인가 — 두 글자 이상이고, 흔한 말이 아니고, 조사·어미로 끝나지 않는다. 첫 낱말은 꾸밈말(「젊은」)·「6번」도, 끝 번호는
+     * 묻지 않는다. 한 글자 낱말은 글자 사이를 띄운 이름(「도 른」)이나 성(「김 형사」)이라 다른 규칙이 맡는다. 둘째 낱말부터 부르는 말이면 이름이 아니라
+     * 상대를 부르며 시작한 대사다(「민수 지수야 어디 가?」).
+     */
+    private static boolean phraseWords(String phrase) {
+        String[] words = unlabeled(phrase).split(" ");
+        for (int k = 0; k < words.length; k++) {
+            boolean firstOk = k == 0 && (words[k].matches("\\d{1,2}번") || ADJECTIVES.contains(words[k]));
+            if (words[k].length() < 2 || NOT_NAMES.contains(words[k]) || !firstOk && !hangulName(words[k])) return false;
+            if (k > 0 && calling(words[k])) return false;
+        }
+        return true;
+    }
+
+    /** 부르는 말인가 — 「지수야」「하린아」「하린이여」. 「윤아」「수아」 같은 두 글자 이름과 받침 없는 글자 뒤 「아」(「김수아」)는 이름으로 둔다. */
+    private static boolean calling(String word) {
+        int length = word.length();
+        return word.endsWith("야") || word.endsWith("이여") || length >= 3 && word.endsWith("아") && batchim(word, length - 2);
+    }
+
+    /** 배우 표기 앞의 이름 머리 — 「이전 학교 교사 도현 배우 서윤아.」의 「이전 학교 교사」(낱말 셋과 번호까지). */
+    private static final Pattern CREDIT_HEAD = Pattern.compile(
+            "((?:\\d{1,2}번|\\p{IsHangul}{1,6}+)(?: \\p{IsHangul}{1,6}+){0,2}(?: [0-9]{1,2}| [A-Z])?) (?:\\p{IsHangul}{2,4}+ 배우|[(（]\\p{IsHangul}{2,4}+ 배우[)）]) (?=\\S)");
+
+    /** 줄이 아는 두세 낱말 이름 + 조사 한 글자로 시작하나 — 「피해 학생이 …」「가해 학생 1의 …」. */
+    private static boolean phraseSubject(String t, Set<String> known) {
+        for (String name : known) {
+            if (name.indexOf(' ') < 0 || t.length() < name.length() + 2 || !t.startsWith(name)) continue;
+            char after = t.charAt(name.length() + 1);
+            if (PHRASE_PARTICLES.indexOf(t.charAt(name.length())) >= 0 && (Character.isWhitespace(after) || after == ',' || after == '，')) return true;
+        }
+        return false;
+    }
+
+    /** 낱말이 {@code stem} 모양 + 조사 한 글자인가. */
+    private static boolean particleTail(String word, Pattern stem) {
+        return word.length() >= 2 && PHRASE_PARTICLES.indexOf(word.charAt(word.length() - 1)) >= 0
+                && matcher(stem, word.substring(0, word.length() - 1)).matches();
+    }
+
+    /** 번호를 뗀 묶음 — 「가해 학생 1」→「가해 학생」. */
+    private static String unlabeled(String phrase) {
+        int gap = phrase.lastIndexOf(' ');
+        return matcher(PHRASE_LABEL, phrase.substring(gap + 1)).matches() ? phrase.substring(0, gap) : phrase;
+    }
+
+    /**
+     * 「이름 + 띄어쓰기」 대본에서 두세 낱말을 이름으로 받는다(SOMA-1434). 같은 묶음(번호는 빼고 센다)이 두 번 이상, 조사가 붙은 줄까지 {@link #SPACE_HEAD_MIN}번
+     * 이상 줄 앞에 나오고, 그 첫 낱말로 시작하는 줄의 80% 이상이 이 묶음(조사가 붙은 「피해 학생이 …」 포함)이면 묶음까지가 이름이다. 번호가 다르면 다른 배역이다(「가해 학생
+     * 1」「가해 학생 2」, 한 번만 나와도). 번호 없는 묶음은 번호 배역이 있으면 두 번 이상일 때만 받는다. 더 긴 묶음이 그 줄의 80% 이상이면 긴 쪽이다(「이전
+     * 학교 교사」). 낱말이 흔한 말이거나 조사·어미로 끝나면 말이다(「아니 그게」). 운영 대본에서 첫 낱말만 이름으로 받아 「피해」가 배역, 「학생 소은 …」이
+     * 대사가 되고 「가해 학생 1·2·3」이 한 배역으로 합쳐졌다.
+     */
+    private static Set<String> phraseNames(Map<String, Integer> heads, Map<String, Integer> subjects, Map<String, Integer> firstWords, int nonEmpty) {
+        Map<String, Integer> family = new LinkedHashMap<>();
+        heads.forEach((phrase, n) -> family.merge(unlabeled(phrase), n, Integer::sum));
+        Map<String, Integer> subjectFamily = new HashMap<>();
+        subjects.forEach((phrase, n) -> subjectFamily.merge(unlabeled(phrase), n, Integer::sum));
+        List<String> bases = new ArrayList<>(family.keySet());
+        bases.sort(java.util.Comparator.comparingInt((String base) -> -base.split(" ").length));
+        Set<String> taken = new HashSet<>();
+        Set<String> out = new LinkedHashSet<>();
+        for (String base : bases) {
+            int n = family.get(base);
+            int covered = n + subjectFamily.getOrDefault(base, 0);
+            if (n < 2 || covered < SPACE_HEAD_MIN || covered * 50 < nonEmpty) continue;
+            String[] words = base.split(" ");
+            if (!phraseWords(base)) continue;
+            if (taken.stream().anyMatch(longer -> longer.startsWith(base + " ") && family.get(longer) * 10 >= n * 8)) continue;
+            if (covered * 10 < firstWords.getOrDefault(words[0], 0) * 8) continue;
+            taken.add(base);
+            boolean numbered = heads.keySet().stream().anyMatch(phrase -> !phrase.equals(base) && unlabeled(phrase).equals(base));
+            heads.forEach((phrase, count) -> {
+                if (unlabeled(phrase).equals(base) && (!phrase.equals(base) || !numbered || count >= 2)) out.add(phrase);
+            });
+        }
+        return out;
+    }
+
+    /**
+     * 띄어쓰기 첫 낱말 뒤가 거의 늘 서술인가(SOMA-1434) — 그 낱말로 시작한 줄 셋 중 둘 이상이 서술({@link #toldRest})이면 이름이 아니라 지문의 첫
+     * 낱말이다(「통화가 끝난다.」「학교 종소리가 거꾸로 들린다.」). 소개에 적힌 이름은 그대로다.
+     */
+    private static boolean mostlyTold(String name, Map<String, Integer> first, Map<String, Integer> told, Set<String> castNames) {
+        int n = first.getOrDefault(name, 0);
+        return n > 0 && !castNames.contains(name) && told.getOrDefault(name, 0) * 3 >= n * 2;
     }
 
     // ── 도우미 ─────────────────────────────────────────
@@ -2004,6 +2243,40 @@ final class RuleSplit {
                 if (!piece.isBlank()) out.add(new NumberedLine(++next, piece.strip()));
             }
         }
+        return out;
+    }
+
+    /** 이름 머리 바로 뒤 배우 표기 — 「민준 배우 」「(민준 배우) 」. 뒤에 글이 있어야 한다. */
+    private static final Pattern ACTOR_CREDIT = Pattern.compile(
+            "(?:[(（][^\\S\\n]*+\\p{IsHangul}{2,4}+[^\\S\\n]++배우[^\\S\\n]*+[)）]|\\p{IsHangul}{2,4}+[^\\S\\n]++배우)[^\\S\\n]++(?=\\S)");
+
+    /**
+     * 이름 머리 바로 뒤의 배우 표기를 지운다(풀규칙, SOMA-1434) — 「가해 학생 1 민준 배우 아니, …」→「가해 학생 1 아니, …」, 「(민준 배우)」도. 대본이 배역의 첫
+     * 대사에 맡은 배우를 적은 모양이다. 아는 배역 머리({@link #head}, 「도 른」처럼 글자 사이를 띄운 이름도) 바로 뒤만, 그 배역이 처음 말하는 줄에서만 보고,
+     * 그런 배역이 둘 이상이고 배역의 절반 이상일 때만 한다 — 한 배역의 대사 「민수 영화 배우 될 거야.」나 뒤 대사 「… 유명한 배우 알아?」를 자르지 않으려는
+     * 것이다. 줄 번호는 그대로다.
+     */
+    public static List<NumberedLine> dropActorCredits(List<NumberedLine> lines, Set<String> names) {
+        Map<Integer, String> credits = new HashMap<>();
+        Set<String> spoken = new HashSet<>();
+        for (int k = 0; k < lines.size(); k++) {
+            String c = clean(lines.get(k).text());
+            Head h = c.isEmpty() ? null : head(c, names);
+            if (h == null || !spoken.add(h.name)) continue;
+            int at = Math.min(c.length(), h.header.length());
+            while (at < c.length() && Character.isWhitespace(c.charAt(at))) at++;
+            Matcher credit = matcher(ACTOR_CREDIT, c).region(at, c.length());
+            if (credit.lookingAt()) credits.put(k, credit.group());
+        }
+        if (credits.size() < 2 || credits.size() * 2 < names.size()) return lines;
+        List<NumberedLine> out = new ArrayList<>(lines);
+        credits.forEach((k, credit) -> {
+            String raw = lines.get(k).text();
+            int at = raw.indexOf(credit);
+            String c = clean(raw);
+            out.set(k, new NumberedLine(lines.get(k).no(), at >= 0 ? raw.substring(0, at) + raw.substring(at + credit.length())
+                    : c.substring(0, c.indexOf(credit)) + c.substring(c.indexOf(credit) + credit.length())));
+        });
         return out;
     }
 

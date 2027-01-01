@@ -69,6 +69,26 @@ class ScriptSplitTest {
     }
 
     @Test
+    void dropsActorCreditsAndKeepsMultiWordRoles() {
+        ScriptSplit.Result run = split("""
+                가해 학생 셋이 복도 끝을 막아선다.
+                가해 학생 1 도윤 배우 어디 가? 인사도 안 하고.
+                피해 학생 서아 배우 비켜 줘.
+                가해 학생 1 비켜 달라고 하면 비켜 줄 것 같아?
+                피해 학생 수업 늦었어.
+                가해 학생 2 (지호 배우) 수업은 무슨.
+                피해 학생이 가방끈을 꽉 쥔다.
+                피해 학생 그만해.
+                가해 학생 2 왜, 무서워?""", null, null);
+
+        assertThat(run.draft().characterNames()).containsExactlyInAnyOrder("가해 학생 1", "피해 학생", "가해 학생 2");
+        assertThat(keys(run)).contains(key("dialogue", "가해 학생 1", "어디 가? 인사도 안 하고."),
+                key("dialogue", "피해 학생", "비켜 줘."), key("dialogue", "가해 학생 2", "수업은 무슨."),
+                key("direction", "", "피해 학생이 가방끈을 꽉 쥔다."));
+        assertThat(run.draft().lines()).noneMatch(line -> line.text().contains("배우"));
+    }
+
+    @Test
     void joinsLinesCutAtThePageWidth() {
         StringBuilder raw = new StringBuilder();
         for (int k = 0; k < 10; k++) {

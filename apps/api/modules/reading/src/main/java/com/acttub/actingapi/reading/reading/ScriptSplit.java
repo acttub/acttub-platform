@@ -47,6 +47,9 @@ final class ScriptSplit {
         if (rule.dialogues() == 0) {
             return Result.failed(ScriptImportFailure.NOT_SCRIPT);
         }
+        // 배역 첫 대사의 배우 표기(「가해 학생 1 민준 배우 …」)는 대사 글에 남기지 않는다. 나누기는 표기가 있는 원문으로 하고(한 번만 나온 배역도
+        // 표기로 찾는다) 조립은 지운 줄로 한다. 줄 번호는 같다
+        lines = RuleSplit.dropActorCredits(lines, new HashSet<>(rule.roster()));
         Map<Integer, Row> rows = new HashMap<>(rule.rows());
         // 배역이 한도를 넘는 글은 조립하기 전에 거른다. 조립은 줄마다 배역을 견줘, 이름이 줄마다 다른 글에서 오래 걸린다
         if (rows.values().stream().filter(row -> row.kind() == Kind.DIALOGUE).map(Row::speaker).distinct().count() > ScriptRules.CHARACTERS_MAX) {
