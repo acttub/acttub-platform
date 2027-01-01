@@ -92,12 +92,35 @@ curl -sS -X POST https://acttub.com/v2/admin/apple-transfer/transfer-subs \
 운영 수동 배포는 반드시 `main` ref에서 실행한다. DB 복구 중에는 배포와 새 `main` 머지를
 멈춰 복원할 데이터와 앱 버전의 기준을 고정한다.
 
-저장소 시크릿 `TS_OAUTH_CLIENT_ID`·`TS_OAUTH_SECRET`(접속 설정)과 GitHub 환경마다 공개 웹 빌드 설정,
-`HOME_PUBLIC_URL`, 운영 대시보드 빌드 설정을 확인한다. 처음 만든 GHCR 패키지(백업·채점 서비스·운영 대시보드)는 서버가 읽을 수
-있게 공개로 둔다.
+배포는 저장소 시크릿 `TS_OAUTH_CLIENT_ID`·`TS_OAUTH_SECRET`(접속 설정)과 아래 저장소 변수를 읽는다. 이름 앞에 dev는 `DEV_`, 운영은
+`PROD_`를 붙인다(`DEV_HOME_PUBLIC_URL`). 필수 변수가 없으면 굽기 전에 빠진 이름을 적고 멈춘다. 목록은
+[`require-vars.sh`](../../deploy/require-vars.sh)가 정한다.
+
+| 변수 | 값 | 없으면 |
+|---|---|---|
+| `HOME_PUBLIC_URL`, `NEXT_PUBLIC_SITE_URL` | 그 환경의 공개 주소(§1 표) | 멈춤 |
+| `SENTRY_DSN_WEB` | 웹 Sentry DSN | 멈춤 |
+| `OPS_HOST`, `OPS_ADS_HOSTS` | 아래 운영 대시보드 빌드 설정 | 멈춤 |
+| `POSTHOG_KEY_WEB` | 웹 PostHog 키 | 운영은 멈춤, dev는 통계를 끈다 |
+| `NAVER_CLIENT_ID_WEB` | 네이버 웹 로그인 Client ID | 웹에 네이버 버튼이 없다 |
+
+운영 배포는 [`release-gate.sh`](../../deploy/release-gate.sh)가 먼저 본다. 올릴 커밋이 `main`에 합친 PR의 병합 커밋이고, 작성자가 아닌
+사람이 그 PR의 마지막 커밋을 승인했고, 전체 검사(`ci.yml`)가 성공해야 한다. 하나라도 없으면 무엇이 없는지 적고 멈춘다. 전체 검사가
+없거나 떨어졌으면 아래처럼 `main`에서 돌리고, 성공한 뒤 멈춘 배포를 다시 실행한다. 병합한 뒤의 승인도 센다.
+
+```bash
+gh workflow run ci.yml --ref main
+gh run rerun <멈춘 배포의 실행 번호>
+```
+
+이미지 이름의 앞부분은 저장소가 공개면 `ghcr.io/acttub/acttub-platform`, 비공개면 `ghcr.io/acttub/acttub-home`이다
+([`guard.sh`](../../deploy/guard.sh)). GHCR의 새 패키지는 만들 때의 저장소를 따라 공개나 비공개가 되고, 공개한 패키지는 비공개로 되돌릴
+수 없어서 나눈다. 새 이름을 처음 올리는 배포는 패키지를 만든 뒤 `denied`로 멈출 수 있다. `gh run rerun <실행 번호> --failed`로 실패한
+잡만 다시 돌린다. 워크플로는 실행마다 나오는 토큰으로 서버에서 로그인하고 끝나면 지운다.
+
 운영 대시보드 빌드 설정은 `OPS_HOST`(대시보드 호스트 이름 하나)와 `OPS_ADS_HOSTS`(광고 관리 호스트 이름을 쉼표로 이은 것, 첫째가
-정본)이고 값은 §1 표의 주소다. 이미지에 굳으므로 실행 때 바꿀 수 없다. 둘 중 하나라도 비면 `build_ops`가
-멈춰 그 환경의 배포 전체가 멈춘다(ops 프로필을 켜지 않은 환경도 같다).
+정본)이고 값은 §1 표의 주소다. 이미지에 굳으므로 실행 때 바꿀 수 없다. ops 프로필을 켜지 않은 환경에도
+있어야 한다.
 api·백업 이미지 이름은 dev와 운영이 함께 쓰므로 `rebuild_images=true`로 한 환경에서 다시 구우면 다른 환경도 다음 배포에서 그
 이미지로 갈아 끼운다.
 
@@ -131,6 +154,17 @@ curl -fsS https://acttub.com/health
 스위치를 더하려면 그 줄만 고쳐 배포한다. 넘기지 않은 스위치는 `.env`·`compose.yml`·앱의 기본값을 따른다. 스위치가 무엇을 켜는지는 각
 기능 스펙이 정한다.
 
+### 서버에서 손으로 이미지 받기
+
+저장소가 비공개면 서버에 없는 이미지를 받을 때 로그인해야 한다. 이전 이미지로 되돌릴 때(§4)와 dev의 `pron`·`ops`를 띄울 때가 그렇다.
+[`with-ghcr-login.sh`](../../deploy/home/with-ghcr-login.sh)가 명령 하나를 로그인한 채 돌리고, 실패해도 로그인 정보를 지운다. 토큰은
+내 컴퓨터에서 표준 입력으로 보낸다. `gh auth refresh -s read:packages`로 패키지 읽기 권한을 한 번 더해 둔다.
+
+```bash
+gh auth token | ssh deploy@<서버> "cd /svc/acttub/dev && ./with-ghcr-login.sh <GitHub 아이디> \
+  docker compose --env-file .env --env-file release.env up -d --no-deps --wait --wait-timeout 180 ops"
+```
+
 ### dev에서 필요할 때만 띄우기
 
 dev와 운영 두 스택이 서버 하나의 메모리를 나눠 쓴다. 그래서 dev의 채점 서비스(`pron`)와 운영 대시보드(`ops`)는 dev
@@ -143,7 +177,7 @@ docker compose --env-file .env --env-file release.env ps pron ops               
 docker compose --env-file .env --env-file release.env rm -sf pron                                      # 내리기
 ```
 
-- 서비스 이름을 부르면 Compose가 그 프로필을 켠다. 이미지는 `release.env`에 적힌 지금 배포의 것이고, 서버에 없으면 받는다.
+- 서비스 이름을 부르면 Compose가 그 프로필을 켠다. 이미지는 `release.env`에 적힌 지금 배포의 것이고, 서버에 없으면 받는다([비공개면 로그인](#서버에서-손으로-이미지-받기)).
   채점 서비스 이미지는 수 GB지만 운영과 입력이 같으면 이미 있다. `--no-deps`는 ops가 기대는 proxy를 건드리지 않게 둔다.
 - 떠 있는 동안 배포가 돌면 켠 프로필과 같이 새 이미지로 바꾼다. 내린 것은 배포가 다시 띄우지 않는다. 내리지 않으면
   다음 배포 뒤에도 떠 있으므로 다 쓰면 내린다.
@@ -201,6 +235,7 @@ docker compose --env-file .env --env-file release.env exec -T api sh -c 'kill -3
 ## 4. 코드 배포 복구
 
 DB 스키마와 호환되는 직전 운영 이미지로 `deploy.sh <api 이미지> <web 이미지> <backup 이미지> <pron 이미지> <ops 이미지>`를 다시 실행한다.
+저장소가 비공개면 [로그인해서](#서버에서-손으로-이미지-받기) 부른다.
 지금의 `release.env`(이미지 이름)를 먼저 기록한다. 넘기기 전에 실패한 배포는 `deploy.sh`가 옛 판을 그대로 남기지만(§3), 넘긴 뒤에
 드러난 문제는 자동으로 되돌리지 않는다. 채점 서비스만 되돌릴 때는 기록해 둔 직전
 `PRON_IMAGE`를 4번째 인자로 넣고 나머지는 지금 이미지로 `deploy.sh`를 다시 실행한다. GHCR에 없는 손 빌드 이미지(`acttub-pron:<태그>`)로

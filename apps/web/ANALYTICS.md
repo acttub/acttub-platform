@@ -84,9 +84,9 @@ SDK는 기동할 때 원격 설정(`https://us-assets.i.posthog.com/array/<key>/
 
 ### (4) 환경은 호스트가 아니라 키로 나눈다
 
-PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub Actions의 Repository 변수가 아니라 **Environment 변수**
-`POSTHOG_KEY_WEB`(dev·prod 각각)에 두고, `deploy.yml`이 빌드 때 `NEXT_PUBLIC_POSTHOG_KEY`로 넣는다. 프로젝트를 하나만 쓸 수
-있으면 dev의 변수를 비워 dev 계측을 끈다. 개발자 PC 호스트만 예외로 막는다(`posthog.ts`의 `isPostHogHost`).
+PostHog 프로젝트는 dev와 운영 둘로 나눈다. 키는 GitHub 저장소 변수
+`DEV_POSTHOG_KEY_WEB`·`PROD_POSTHOG_KEY_WEB`에 두고, `deploy.yml`이 빌드 때 `NEXT_PUBLIC_POSTHOG_KEY`로 넣는다. 프로젝트를 하나만 쓸 수
+있으면 dev의 변수를 두지 않아 dev 계측을 끈다. 운영의 변수가 없으면 배포가 멈춘다. 개발자 PC 호스트만 예외로 막는다(`posthog.ts`의 `isPostHogHost`).
 
 ### (6) `user_id`는 백엔드 내부 식별자만
 

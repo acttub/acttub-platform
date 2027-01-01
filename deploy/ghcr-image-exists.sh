@@ -9,7 +9,7 @@
 # 다시 구워 위 재생성이 일어난다.
 #   0  있다
 #   1  없다(또는 이 자격으로는 못 본다) — manifest unknown(로그인 상태) · denied(익명·패키지 없음) ·
-#      unauthorized(익명·private 패키지). deploy_home 은 로그인 없이 부르므로 private 이면 여기다
+#      unauthorized(익명·private 패키지). 부르는 쪽은 모두 먼저 로그인한다
 #   2  판정 불가 — 네트워크·레지스트리 오류. 부르는 쪽이 실패로 둔다
 # 실측(2026-09-03, docker 29): 없는 태그·아직 없는 패키지 모두 로그인 뒤엔 "manifest unknown",
 # 익명이면 "denied", 익명으로 private 패키지를 보면 "unauthorized"(Actions 첫 실행에서 확인).

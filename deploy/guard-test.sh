@@ -7,7 +7,7 @@ trap 'rm -rf "$WORK"' EXIT
 run_guard() {
   env GITHUB_OUTPUT="$WORK/output" GITHUB_EVENT_NAME=workflow_dispatch \
     GITHUB_REF=refs/heads/main GITHUB_SHA=0123456789abcdef0123456789abcdef01234567 \
-    GITHUB_REPOSITORY=Acttub/Acttub-Platform INPUT_ENV=prod \
+    REPO_PRIVATE=false INPUT_ENV=prod \
     GITHUB_RUN_ID=123 GITHUB_RUN_ATTEMPT=1 \
     "$@" "$ROOT/deploy/guard.sh" > "$WORK/log" 2>&1
 }
@@ -21,6 +21,7 @@ check_failure() {
 }
 check_success GITHUB_EVENT_NAME=push INPUT_ENV=
 grep -qx 'environment=prod' "$WORK/output"
+grep -qx 'var_prefix=PROD' "$WORK/output"
 grep -qx 'image_prefix=ghcr.io/acttub/acttub-platform' "$WORK/output"
 # 태그는 커밋이 아니라 들어가는 입력의 지문이다(deploy/image-tag.sh). 웹·ops 이름은 굽는 값이 보이는 build_web·build_ops 가 짓는다.
 for image in api backup pron; do
@@ -32,12 +33,18 @@ cp "$WORK/output" "$WORK/output-prod"
 # 운영과 dev, 다른 GITHUB_SHA 에서도 api·backup·pron 이름이 같다 — 같은 입력이면 dev 가 구운 이미지를 운영이 그대로 쓴다.
 check_success GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/dev INPUT_ENV= GITHUB_SHA=fedcba9876543210fedcba9876543210fedcba98
 grep -qx 'environment=dev' "$WORK/output"
+grep -qx 'var_prefix=DEV' "$WORK/output"
 [ "$(grep _image= "$WORK/output")" = "$(grep _image= "$WORK/output-prod")" ]
 check_success INPUT_ENV=dev GITHUB_REF=refs/heads/feat/SOMA-489
 check_failure GITHUB_REF=refs/heads/dev
 check_failure GITHUB_REF=refs/tags/main
 check_failure INPUT_ENV=staging
 check_failure GITHUB_SHA=0123456
+# 비공개 저장소에서만 비공개용 이름을 쓴다. 공개일 때 만들면 그 패키지가 공개로 굳는다.
+check_success REPO_PRIVATE=true
+grep -qx 'image_prefix=ghcr.io/acttub/acttub-home' "$WORK/output"
+[ "$(grep _image= "$WORK/output")" = "$(grep _image= "$WORK/output-prod" | sed 's#/acttub-platform/#/acttub-home/#')" ]
+check_failure REPO_PRIVATE=
 echo '✔ workflow guard: main/ref·환경 검증 통과'
 
 # image-tag.sh: 실제 HEAD 트리를 담은 임시 저장소에서 경로 하나씩 바꿔 커밋하고, 어느 이미지의 태그가 바뀌는지 본다.
@@ -131,3 +138,5 @@ if parity "# 환경마다 다른 값(만료 2026-11-30): 시험" "X: \${{ needs.
 fi
 parity "if: \${{ needs.guard.outputs.environment == 'prod' }}" || { cat "$WORK/log"; exit 1; }
 echo '✔ env-parity: 환경마다 다른 값 검사 통과'
+
+"$ROOT/deploy/release-gate-test.sh"
