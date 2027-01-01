@@ -424,12 +424,12 @@ jobs:
           SWITCH_ACTTUB_GUEST_DAILY_ANALYSIS_LIMIT_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'false' || 'true' }}
           # 개인화 연습 알림(SOMA-720). dev·운영 모두 켠다. 끄면 연습 알림을 보내지 않는다. 끄려면 'false'로 바꿔 배포한다.
           SWITCH_ACTTUB_PRACTICE_REMINDER_ENABLED: 'true'
-          # 환경마다 다른 값(만료 2027-01-31): 친구 초대(SOMA-865)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따르고, 1.2.0 출시 때 운영 값을 정한다.
-          SWITCH_INVITE_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
-          # 환경마다 다른 값(만료 2027-01-31): 무료 코칭 하루 한도는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
-          SWITCH_BILLING_FREE_LIMITS_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
-          # 환경마다 다른 값(만료 2027-01-31): 「광고 보고 1회 더」(SOMA-1067)는 1.2.0 QA 동안 dev 에서만 켠다. 운영은 비워 .env 를 따른다.
-          SWITCH_COACHING_REWARDED_AD_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || '' }}
+          # 친구 초대(SOMA-865). dev·운영 모두 켠다. 끄려면 'false'로 바꿔 배포한다.
+          SWITCH_INVITE_ENABLED: 'true'
+          # 무료 코칭 하루 한도와 대본 보관 한도. dev·운영 모두 켠다. 끄려면 'false'로 바꿔 배포한다.
+          SWITCH_BILLING_FREE_LIMITS_ENABLED: 'true'
+          # 「광고 보고 1회 더」(SOMA-1067). dev·운영 모두 켠다. 서버 .env 의 COACHING_REWARDED_AD_UNITS 가 비어 있으면 켜도 꺼진 것과 같다. 끄려면 'false'로 바꿔 배포한다.
+          SWITCH_COACHING_REWARDED_AD_ENABLED: 'true'
           # dev·운영이 한 박스를 나눠 쓴다. CPU 가 모자랄 때 dev 몫을 1/4로 낮춰 운영 코칭이 먼저 쓴다(10/27). 운영은 비워 기본 1024.
           # 환경마다 다른 값(만료 2027-06-30): 동작이 아니라 컨테이너의 CPU 몫이다.
           CPU_SHARES: ${{ needs.guard.outputs.environment == 'dev' && '256' || '' }}
