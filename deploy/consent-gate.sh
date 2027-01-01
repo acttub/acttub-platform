@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 계측 키가 고지와 동의보다 앞서지 않는지 — 웹을 배포하기 전에 deploy.yml 의 build_web 잡이 부른다(dev·운영 공통).
 #
-#   POSTHOG_KEY=<이 환경의 vars.POSTHOG_KEY_WEB> deploy/consent-gate.sh
+#   POSTHOG_KEY=<저장소 변수 DEV_·PROD_POSTHOG_KEY_WEB> deploy/consent-gate.sh
 #
 # 계측 키를 넣는 것과 고지하는 것은 순서를 틀리면 되돌릴 수 없다. 키가 먼저 들어가면
 # 고지 없이 이용 기록과 화면 녹화가 수탁사로 넘어간다. 사람이 기억할 일로 두지 않고 여기서
@@ -48,7 +48,7 @@ stop() {
     echo ""
     echo "**둘 중 하나를 하세요.**"
     echo "1. 문서를 먼저 발행한다 — \`apps/api/src/main/resources/consent-docs/README.md\` 의 순서를 따르세요."
-    echo "2. 지금 배포에서 계측을 끈다 — 이 환경의 \`POSTHOG_KEY_WEB\` 변수를 비우세요."
+    echo "2. 지금 배포에서 계측을 끈다 — 이 환경의 저장소 변수(\`DEV_\`·\`PROD_POSTHOG_KEY_WEB\`)를 지우세요. 운영이면 \`deploy/require-vars.sh\`의 필수 목록에서도 빼야 합니다."
   } >> "$SUMMARY"
   exit 1
 }

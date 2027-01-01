@@ -102,7 +102,7 @@
 - 제공자 제공 범위: iOS는 넷 다. 안드로이드는 애플을 뺀 셋. 웹은 구글·네이버 둘(SOMA-834).
 - 웹 로그인(SOMA-834): 버튼은 `/v2/auth/providers` 순서를 따르되 웹 설정이 있는 제공자만 그린다.
   구글은 Google Identity Services의 ID 토큰을 웹 클라이언트(`NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID`, 기본값은
-  서버 `GOOGLE_OAUTH_CLIENT_ID`와 같은 웹 클라이언트)로 받는다. 네이버는 `NEXT_PUBLIC_NAVER_CLIENT_ID`(배포에서는 GitHub 환경 변수 `NAVER_CLIENT_ID_WEB`)가 있을 때만
+  서버 `GOOGLE_OAUTH_CLIENT_ID`와 같은 웹 클라이언트)로 받는다. 네이버는 `NEXT_PUBLIC_NAVER_CLIENT_ID`(배포에서는 GitHub 저장소 변수 `DEV_NAVER_CLIENT_ID_WEB`·`PROD_NAVER_CLIENT_ID_WEB`)가 있을 때만
   그리고, 앱과 같은 code+PKCE 흐름이되 redirect_uri는 웹 전용 `/auth/naver/web`이다(앱용 `/auth/naver/callback`은
   그대로 앱 스킴으로 넘긴다). 카카오·애플은 웹 흐름이 없어 웹에 그리지 않는다.
 - 웹에서도 가입한다. 처음 온 사람(signup_required)에게는 `/login`이든 `/signup`이든 같은 자리에서 가입 동의를 받고,

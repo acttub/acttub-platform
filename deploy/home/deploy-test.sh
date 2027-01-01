@@ -43,6 +43,10 @@ case "$1" in
       *) exit 2 ;;
     esac
     exit ;;
+  login)
+    cat > "$DOCKER_CONFIG/config.json"
+    printf '%s\n' "$DOCKER_CONFIG" > "$S/.login-dir"; call "login $2 $4"
+    [ "${TEST_LOGIN_FAILURE:-false}" != true ]; exit ;;
   rm) shift; [ "$1" != -f ] || shift; call "rm $*"; for id in "$@"; do rm -f "$S/$id"; done; exit ;;
   stop) call "stop $2"; exit ;;
   logs) printf 'user=someone@example.com\ncom.zaxxer.hikari.pool.HikariPool$PoolInitializationException: password for "db-user"\n'; exit ;;
@@ -492,7 +496,7 @@ rolled_back HUP
 # nginx.conf 를 읽는다), 성공하면 새 파일이 제자리에 있고 incoming/·previous/ 는 남지 않는다.
 incoming() {
   mkdir -p "$WORK/incoming/proxy"
-  cp "$ROOT"/deploy/home/{lib.sh,deploy.sh,restore-db.sh,db-manifest.sql} "$WORK/incoming/"
+  cp "$ROOT"/deploy/home/{lib.sh,deploy.sh,with-ghcr-login.sh,restore-db.sh,db-manifest.sql} "$WORK/incoming/"
   printf 'services: {} # new\n' > "$WORK/incoming/compose.yml"
   printf '# new\n' > "$WORK/incoming/proxy/nginx.conf"
 }
@@ -533,4 +537,36 @@ echo dump > "$WORK/dump"
 )
 [ ! -s "$WORK/calls" ]
 success TEST_HASH=h8
+# with-ghcr-login.sh: 배포가 성공하든, 실패하든, 연결이 끊기든 로그인 정보가 서버에 남지 않고 토큰이 출력에 나오지 않는다.
+mkdir "$WORK/tmp"
+logged_in_deploy() {
+  : > "$WORK/calls"; rm -f "$WORK/state/.login-dir" "$WORK/state/.pull" "$WORK/state/.running-asked"
+  local status=0
+  (cd "$WORK" && printf 'secret-token\n' | env PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" TEST_CALLS="$WORK/calls" TEST_STATE="$WORK/state" \
+    DEPLOY_PULL_POLICY=missing DEPLOY_PULL_RETRY_SECONDS=0 DEPLOY_SWITCHES= DEPLOY_CPU_SHARES= "$@" \
+    python3 -c "$PIPE_DEFAULT" ./with-ghcr-login.sh actor ./deploy.sh example/api:0123456 example/web:0123456) > "$WORK/log" 2>&1 || status=$?
+  # 로그인은 실제로 임시 폴더에 쓰였고, 끝난 뒤에는 그 폴더가 없다.
+  [[ "$(cat "$WORK/state/.login-dir")" == "$WORK"/tmp/ghcr-login.* ]] && grep -qx 'login ghcr.io actor' "$WORK/calls"
+  [ -z "$(ls -A "$WORK/tmp")" ] || { echo "로그인 정보가 남았다: $*"; exit 1; }
+  ! grep -rq secret-token "$WORK" || { echo "토큰이 서버 파일이나 출력에 남았다: $*"; exit 1; }
+  return "$status"
+}
+cp "$ROOT/deploy/home/with-ghcr-login.sh" "$WORK/"
+logged_in_deploy TEST_HASH=h8 || { cat "$WORK/log"; exit 1; }
+grep -q '^pull ' "$WORK/calls"
+if logged_in_deploy TEST_HASH=h8 TEST_PULL_FAILURE=3; then echo '실패한 배포가 성공으로 끝났다'; exit 1; fi
+grep -q '이미지를 3번 받지 못했다' "$WORK/log"
+if logged_in_deploy TEST_HASH=h9 TEST_HUP=true; then echo '연결이 끊긴 배포가 성공으로 끝났다'; exit 1; else status=$?; fi
+[ "$status" = 129 ]
+if logged_in_deploy TEST_HASH=h8 TEST_LOGIN_FAILURE=true; then echo '로그인 실패를 허용했다'; exit 1; fi
+grep -q 'GHCR 로그인이 실패했다' "$WORK/log"
+! grep -q '^pull ' "$WORK/calls" || exit 1
+if (cd "$WORK" && PATH="$WORK/bin:$PATH" ./with-ghcr-login.sh actor true < /dev/null) > "$WORK/log" 2>&1; then echo '빈 토큰을 허용했다'; exit 1; fi
+grep -q '토큰이 없다' "$WORK/log"
+# 도는 중에 감싼 스크립트가 신호를 받아도 명령이 끝난 뒤에 지운다 — 먼저 지우면 도는 배포가 이미지를 받지 못한다.
+printf '#!/usr/bin/env bash\nkill -HUP "$PPID"; sleep 0.3; [ -s "$DOCKER_CONFIG/config.json" ] && echo kept > kept\n' > "$WORK/slow.sh"; chmod +x "$WORK/slow.sh"
+if (cd "$WORK" && echo secret-token | env PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" TEST_CALLS="$WORK/calls" TEST_STATE="$WORK/state" ./with-ghcr-login.sh actor ./slow.sh) 2>/dev/null; then exit 1; fi
+grep -qx kept "$WORK/kept"
+[ -z "$(ls -A "$WORK/tmp")" ]
+echo '✔ with-ghcr-login.sh: 성공·실패·끊김 모두 로그인 정보를 남기지 않는다'
 echo '✔ deploy.sh: 연결 끊김의 되돌리기·새 설정 파일과 실패 때의 옛 파일·겹침 거부·입력 거부·이미지 받기 재시도·이미지의 커밋·backup·pron·ops 프로필·첫 배포·멱등·바뀐 서비스만 옆에 띄워 넘기기·넘기기 전후 실패의 되돌리기·스위치 대조·옛 이미지 정리 검증 통과'

@@ -41,7 +41,8 @@
 # 같은 설정·이미지로 다시 돌리면 아무것도 다시 만들지 않는다(멱등). 입력이 같은 커밋은 이미지 이름도 같아서 문서·테스트만 바뀐
 # 배포는 컨테이너를 그대로 둔다. .env 만 고쳤을 때도 같은 이미지로 다시 돌리면 바뀐 서비스만 같은 길로 갈아 끼운다 — 맨손
 # compose up 으로 적용하면 그 서비스는 끊긴다.
-# 롤백은 이전 이미지로 같은 명령을 다시 부르는 것이다. 11단계가 지운 이미지는 2단계가 GHCR 에서 다시 받는다.
+# 롤백은 이전 이미지로 같은 명령을 다시 부르는 것이다. 11단계가 지운 이미지는 2단계가 GHCR 에서 다시 받는다. 비공개 이미지를
+# 받으려면 with-ghcr-login.sh 로 감싸 부른다.
 #
 # compose 는 반드시 --env-file .env --env-file release.env 로 부른다 — 파일 안 ${API_IMAGE} 치환은
 # --env-file 로 읽은 값만 보고, env_file: 은 컨테이너 환경만 넣는다(compose.yml 머리 주석). 맨손
@@ -149,7 +150,7 @@ write_active() {
 
 # 워크플로가 보내는 파일(deploy.yml 의 「배포·복원 도구 전송」과 같다). place_files <폴더> 는 그 폴더에 있는 것을 제자리에 놓는다 —
 # 옆에 쓰고 mv 로 바꿔 도는 스크립트와 nginx 가 반쯤 쓴 파일을 읽지 않는다.
-FILES=(compose.yml proxy/nginx.conf lib.sh deploy.sh restore-db.sh db-manifest.sql schema-fingerprint.sql)
+FILES=(compose.yml proxy/nginx.conf lib.sh deploy.sh with-ghcr-login.sh restore-db.sh db-manifest.sql schema-fingerprint.sql)
 place_files() {
   local f
   for f in "${FILES[@]}"; do
