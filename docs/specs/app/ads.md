@@ -82,7 +82,7 @@
 DIRECT·HOUSE 의 노출은 한 사람·광고·한국 날짜에 한 번, 클릭은 누를 때마다 `ad_events` 에 남는다. NETWORK 의 노출·클릭은 AdMob 보고서가 센다.
 
 ## 등록·운영 (운영 토큰 Bearer, `/v2/admin`)
-ops.acttub.com 「광고 관리」 가 부른다. 지우기는 없고 끄는 것은 `status`(active·paused·ended)다.
+ops.acttub.com 「광고」 화면이 부른다. 지우기는 없고 끄는 것은 `status`(active·paused·ended)다.
 
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
