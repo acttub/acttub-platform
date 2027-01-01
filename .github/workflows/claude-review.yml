@@ -112,7 +112,8 @@ jobs:
             before="$(gh api -X GET "repos/$GITHUB_REPOSITORY/activity" -f ref="refs/heads/$branch" -f per_page=100 \
               | jq -r --arg asked "$ASKED_AT" '[.[] | select(.timestamp > $asked)] | last | .before // empty')"
             HEAD_SHA="${before:-$HEAD_SHA}"
-            git fetch --depth 1 origin "$HEAD_SHA"
+            # 체크아웃이 토큰을 남기지 않으므로(persist-credentials: false) 이 명령에만 넘긴다. 비공개 저장소는 토큰이 있어야 받는다.
+            git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --depth 1 origin "$HEAD_SHA"
             git checkout --detach "$HEAD_SHA"
           fi
           echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"

@@ -5,8 +5,8 @@ name: Deploy
 
 on:
   # 머지 즉시 반영합니다. 브랜치가 곧 환경입니다 — dev→dev, main→운영.
-  # 여기서 테스트를 다시 돌리지 않습니다. dev 로 가는 PR 은 올리기 전에 /verify 로, 릴리스는 합치기 전에
-  # ci.yml 전체 검사로 확인합니다(docs/BRANCHING-STRATEGY.md). main 머지가 곧 운영 릴리스입니다.
+  # 두 브랜치 모두 들어오는 경로는 PR뿐이고 그 PR은 ci.yml 게이트를 통과했으므로,
+  # 여기서 테스트를 다시 돌리지 않습니다. main 머지가 곧 운영 릴리스입니다.
   push:
     branches: [dev, main]
   workflow_dispatch:

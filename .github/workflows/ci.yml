@@ -55,16 +55,21 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
 
       # 문서의 링크·앵커·「절」이 살아 있는지 본다.
       - name: 문서 참조
         run: python3 .github/scripts/doc-refs.py
 
-      # 잠금 파일·docs 자리·루트 CLAUDE.md 줄 수.
+      # 잠금 파일·docs 자리·루트 CLAUDE.md 줄 수. 마이그레이션은 main 과 갈라진 커밋과 견줘, 운영에 나간 것을 고치거나 지웠는지 본다.
       - name: 저장소 배치
-        run: python3 .github/scripts/repo-rules.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          MIGRATION_BASE="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)"
+          export MIGRATION_BASE
+          git fetch --quiet --no-tags --depth=1 origin "$MIGRATION_BASE"
+          python3 .github/scripts/repo-rules.py
 
       - name: ops 에 이메일·토큰이 없는지
         run: |
@@ -387,7 +392,8 @@ jobs:
   nightly_notify:
     name: 밤 검사 실패 통지
     needs: [changes, repo, web, api, pron, smoke, smoke_monitoring, smoke_restore, mobile, ops]
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    # 시간을 넘긴 잡은 cancelled 라 failure() 로는 걸리지 않는다.
+    if: ${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:

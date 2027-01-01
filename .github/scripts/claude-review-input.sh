@@ -26,7 +26,8 @@ range="$api/compare/$(jq -r .base pr.json)...$HEAD_SHA"
 # 파일만 있으면 되므로 이력은 받지 않는다. 내용이 그대로인 채 옮긴 파일은 옮긴 경로만 나온다.
 if ! gh api -H 'Accept: application/vnd.github.diff' "$range" > pr.diff; then
   base="$(gh api "$range" --jq .merge_base_commit.sha)"
-  git fetch --quiet --no-tags --depth 1 origin "$base" "$HEAD_SHA"
+  # 체크아웃에 토큰이 없어 이 명령에만 넘긴다. 비공개 저장소는 토큰이 있어야 받는다.
+  git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --quiet --no-tags --depth 1 origin "$base" "$HEAD_SHA"
   git -C "$(git rev-parse --show-toplevel)" -c core.quotePath=false diff --no-ext-diff --no-textconv -M -l20000 "$base" "$HEAD_SHA" > pr.diff
 fi
 gh api --paginate "$api/issues/$PR/comments" | jq -s "$trusted"'

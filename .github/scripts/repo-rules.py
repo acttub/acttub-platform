@@ -8,8 +8,8 @@
 - 루트 CLAUDE.md 는 모든 세션이 늘 읽으므로 빈 줄을 포함해 200줄을 넘지 않는다.
 - 지침 문서(CLAUDE.md·AGENTS.md)에 `next dev` 가 붙이는 안내 덩어리를 두지 않는다.
 - 워크플로와 합성 액션은 바깥 액션을 태그가 아니라 커밋(40자)으로 부르고 버전을 주석에 적는다.
-- 이미 합친 DB 마이그레이션(V*.sql)을 지우거나 고치지 않는다. 기준은 CI 면 HEAD^1(합칠 브랜치의 끝), 로컬이면 origin/dev 와
-  갈라진 커밋이다. 로컬에 origin/dev 가 없으면 이 검사만 건너뛴다.
+- 이미 합친 DB 마이그레이션(V*.sql)을 지우거나 고치지 않는다. 기준은 MIGRATION_BASE 로 준 커밋이다(ci.yml 은 main 과 갈라진
+  커밋을 준다). 없으면 Actions 의 PR 실행은 HEAD^1(합칠 브랜치의 끝), 로컬은 origin/dev 와 갈라진 커밋이다. 로컬에 origin/dev 가 없으면 이 검사만 건너뛴다.
 
 추적하는 파일과 아직 추적하지 않는 새 파일(gitignore 제외)을 함께 본다. 문제가 있으면 `파일: 이유`를 찍고 1로 끝난다.
 """
@@ -84,10 +84,14 @@ def git(root, *args):
 
 def migration_problems(root):
     in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
-    base = git(root, "rev-parse", "--verify", "-q", "HEAD^1") if in_ci else git(root, "merge-base", "origin/dev", "HEAD")
+    given = os.environ.get("MIGRATION_BASE")
+    if given or in_ci:
+        base = git(root, "rev-parse", "--verify", "-q", f"{given or 'HEAD^1'}^{{commit}}")
+    else:
+        base = git(root, "merge-base", "origin/dev", "HEAD")
     if base.returncode != 0:
-        if in_ci:
-            yield "HEAD^1: 기준 커밋이 없어 마이그레이션을 견주지 못했다. 잡의 checkout 을 fetch-depth: 2 로 받는다."
+        if given or in_ci:
+            yield f"{given or 'HEAD^1'}: 기준 커밋이 없어 마이그레이션을 견주지 못했다. 잡의 checkout 을 fetch-depth: 2 로 받는다."
         return
     changed = git(root, "diff", "--name-status", "--no-renames", "--diff-filter=a", base.stdout.strip(), "--", MIGRATIONS + "V*.sql")
     changed.check_returncode()
