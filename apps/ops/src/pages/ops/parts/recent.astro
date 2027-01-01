@@ -1,0 +1,16 @@
+---
+/** 「오늘」의 방금 연습한 배우 조각. 배우 이름이 있어 첫 화면에 굽지 않는다(page-memory.ts). */
+import { readRecent } from '../../../lib/recent'
+import { whenWord } from '../../../lib/words'
+export const partial = true
+const rows = await readRecent()
+---
+<div class="sect-head"><div class="titles"><h2>방금 연습한 배우</h2></div><a class="btn text small" href="/ops/sessions">모두 보기</a></div>
+{rows?.length ? (
+  <table class="list short">
+    <thead><tr><th>배우</th><th>한 것</th><th class="num" style="width:104px">언제</th></tr></thead>
+    <tbody>
+      {rows.map((row) => <tr><td><a class="cover clip" href={row.href}>{row.name}</a></td><td><span class="clip">{row.what}</span></td><td class="num">{whenWord(row.at).replace('오늘 ', '')}</td></tr>)}
+    </tbody>
+  </table>
+) : <p class="none">{rows ? '아직 연습한 배우가 없어요' : '연습 기록을 받지 못했어요'}</p>}

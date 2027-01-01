@@ -1,0 +1,5 @@
+---
+/** 숫자 줄. 칸마다 [이름, 값, 아래 줄]. */
+interface Props { items: [label: string, value: string, note?: string | null][] }
+---
+<dl class="stats">{Astro.props.items.map(([label, value, note]) => <div><dt>{label}</dt><dd>{value}</dd>{note && <dd>{note}</dd>}</div>)}</dl>

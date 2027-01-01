@@ -18,7 +18,8 @@ export type Subscriber = z.infer<typeof subscriber>
 type Payload = z.infer<typeof payload>
 
 export const teamNames = () => new Map(teamActorsJson().actors.map((item) => [item.actor, item.who]))
-export const readSubscribers = () => adminRead('/subscribers', payload, {
+export const readSubscribers = (timeoutMs?: number) => adminRead('/subscribers', payload, {
+  timeoutMs,
   subject: '구독', query: { team_actors: [...teamNames().keys()] }, invalid: '운영 API subscribers 응답 형식이 예상과 다르다',
 })
 

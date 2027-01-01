@@ -36,7 +36,7 @@ function retime() {
   if (at) document.querySelectorAll('[data-elapsed]').forEach((clock) => { clock.textContent = elapsed(at) })
 }
 
-export function watchSnapshot() {
+export function watchSnapshot(late = () => {}) {
   const { generatedAt, requested } = document.querySelector<HTMLElement>('[data-generated-at]')?.dataset ?? {}
   if (!generatedAt) return
   // 「다시 수집」을 누른 뒤 90초까지는 5초마다 묻고, 넘으면 수집이 안 된 것으로 알린다.
@@ -44,11 +44,12 @@ export function watchSnapshot() {
   let timer: ReturnType<typeof setTimeout> | undefined
   // 탭을 숨겼다 되돌아올 때 확인이 겹쳐 돌지 않게 한다.
   let asking = false
+  let told = false
 
   const wait = () => {
     retime()
-    const state = document.querySelector('[data-reroll-state]')
-    if (state && until && Date.now() >= until) state.textContent = '수집 서버가 응답하지 않는다'
+    // 오래 걸리면 단추를 도로 누를 수 있게 하고 알린다.
+    if (until && Date.now() >= until && !told) { told = true; late() }
     clearTimeout(timer)
     if (!document.hidden) timer = setTimeout(check, Date.now() < until ? 5_000 : 30_000)
   }

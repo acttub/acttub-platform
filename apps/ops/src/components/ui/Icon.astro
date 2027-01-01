@@ -1,0 +1,7 @@
+---
+/** 피그마에서 가져온 아이콘. 모양은 styles/icons.svg 한 파일에 있다. 옆에 글이 늘 있으므로 읽어 주지 않는다. */
+import sprite from '../../styles/icons.svg?url'
+interface Props { name: string; size?: number; class?: string }
+const { name, size = 20, class: className } = Astro.props
+---
+<svg width={size} height={size} fill="currentColor" class={className} aria-hidden="true"><use href={`${sprite}#${name}`}></use></svg>

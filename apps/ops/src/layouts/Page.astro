@@ -1,0 +1,18 @@
+---
+/** 새 디자인의 화면 하나: 틀, 뒤로, 제목 줄, 내용. 제목 줄 오른쪽은 slot="actions" 다. */
+import '../styles/ui.css'
+import Icon from '../components/ui/Icon.astro'
+import Frame from './Frame.astro'
+interface Props { title: string; sub?: string | null; back?: { href: string; label: string } }
+const { title, sub, back } = Astro.props
+---
+<Frame {title}>
+  <main id="main" class="page">
+    {back && <a class="back" href={back.href}><Icon name="back" />{back.label}</a>}
+    <header class="page-head">
+      <div class="titles"><h1><slot name="title">{title}</slot></h1>{sub && <p>{sub}</p>}<slot name="sub" /></div>
+      <slot name="actions" />
+    </header>
+    <slot />
+  </main>
+</Frame>

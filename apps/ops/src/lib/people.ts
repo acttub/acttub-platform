@@ -34,8 +34,11 @@ export const actorNames = (payload: z.infer<typeof nameShape>): Map<string, stri
   .filter((row) => /^[0-9a-f]{8}$/i.test(row.actor.trim()) && row.name?.trim())
   .map((row) => [`배우 ${row.actor.trim().toLowerCase()}`, row.name!.trim()]))
 
+/** 이름이 없는 배우는 번호 앞 네 자리로 부른다. 「배우 3f9a」 */
+export const actorNumber = (actor: string): string => `배우 ${actor.slice(-8).slice(0, 4)}`
+
 /** 이름 표는 60초 동안 다시 쓴다. */
-const readActorNames = sharedRead(async () => actorNames(await adminRead('/actor-names', nameShape, {
+export const readActorNames = sharedRead(async () => actorNames(await adminRead('/actor-names', nameShape, {
   subject: '이름 표', timeoutMs: 10_000, invalid: '운영 API actor-names 응답에 actors 가 없다',
 })), 60_000)
 

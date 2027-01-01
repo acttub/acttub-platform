@@ -12,61 +12,78 @@ const container = await AstroContainer.create()
 const request = new Request('https://ops.example.com/ops')
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
-describe('개요 화면', () => {
-  const open = (core: object) => {
-    vi.mocked(readSnapshot).mockResolvedValue({ snapshot: snapshot([row({})], { core }) as never, snapshotStale: null })
-    return container.renderToString(Overview, { request })
-  }
-  const values = (html: string) => [...html.matchAll(/class="kpi-value"[^>]*>([^<]*)/g)].map(([, value]) => value)
-  const used = (feature: string, created_at: string) => ({
-    activity_id: `${feature}:1`, feature, created_at, actor: '배우 a', signup_at: '2026-09-22T00:00:00Z', platform: '앱', device: 'iOS 앱', status: 'completed', is_team: false,
+const used = (feature: string, created_at: string, actor = '배우 a') => ({
+  activity_id: `${feature}:${created_at}`, feature, created_at, actor, signup_at: '2026-09-22T00:00:00Z', platform: '앱', device: 'iOS 앱', status: 'completed', is_team: false,
+})
+const open = async (core: object, { search = '', stale = null as string | null } = {}) => {
+  vi.useFakeTimers({ now: new Date('2026-09-24T14:20:00+09:00'), toFake: ['Date'] })
+  vi.mocked(readSnapshot).mockResolvedValue({ snapshot: snapshot([row({})], { core: { as_of: '2026-09-24T14:20+09:00', source: 'live', ...core } }) as never, snapshotStale: stale })
+  return container.renderToString(Overview, { request: new Request(`https://ops.example.com/ops${search}`) }).finally(() => vi.useRealTimers())
+}
+/** 숫자 줄: 이름, 값, 앞 기간. */
+const values = (html: string) => [...html.matchAll(/<dt[^>]*>([^<]*)<\/dt><dd[^>]*>([^<]*)<\/dd><dd[^>]*>([^<]*)/g)].map(([, ...cells]) => cells.join(' / '))
+
+describe('오늘', () => {
+  const activity_rows = [
+    used('coaching', '2026-09-24T03:00:00Z'), used('reading', '2026-09-23T05:00:00Z'), used('challenge', '2026-09-20T05:00:00Z', '배우 b'), used('reading', '2026-09-15T05:00:00Z', '배우 c'),
+  ]
+  const signup_rows = [{ actor: '배우 a', signup_at: '2026-09-22T00:00:00Z' }, { actor: '배우 b', signup_at: '2026-09-12T00:00:00Z' }]
+
+  it('세 기능을 합쳐 이번 주와 앞 주를 센다. 같은 배우는 한 사람이다', async () => {
+    const html = await open({ activity_rows, signup_rows })
+    expect(values(html)).toEqual(['연습한 배우 / 2명 / 앞 주 1명', '두 번 이상 온 배우 / 1명 / 앞 주 0명', '연습 횟수 / 3번 / 앞 주 1번', '새로 가입 / 1명 / 앞 주 1명'])
+    for (const text of ['9월 24일 목요일 · 14:20에 받은 숫자', '9월 18일부터 오늘까지', '날마다 연습한 배우 수']) expect(html).toContain(text)
   })
 
-  it('여섯 숫자 칸·추이·퍼널·배우 표를 세 기능을 합친 기록으로 그린다', async () => {
-    const html = await open({ activity_rows: [used('coaching', '2026-09-23T03:00:00Z'), used('reading', '2026-09-23T05:00:00Z')] })
-    expect(values(html)).toEqual(['1', '1', '2', '—', '—%', '—'])
-    for (const id of ['trend', 'funnels', 'actors', 'alerts']) expect(html).toContain(`id="${id}-title"`)
-    for (const href of ['/ops?unit=week', '/ops/coaching', '/ops/reading', '/ops/challenges']) expect(html).toContain(`href="${href}"`)
-    expect(html).toContain('같은 배우는 기능 간에도 한 명')
-    expect(html).toContain('종합 · 이번 주 이용한 배우 · 1명')
-    expect(html).toContain('코칭 1 · 리딩 1 · 챌린지 0')
+  it('고른 기간으로 세고 바로 앞 같은 길이와 견준다', async () => {
+    expect(values(await open({ activity_rows, signup_rows }, { search: '?from=2026-09-15&to=2026-09-15' }))[0]).toBe('연습한 배우 / 1명 / 앞 1일 0명')
   })
 
-  it('통합 기록을 못 받으면 코칭 숫자로 대신하지 않고 모른다고 적는다', async () => {
+  it('이름이 나오는 칸은 굽지 않고 따로 받을 주소만 둔다', async () => {
+    const html = await open({ activity_rows, signup_rows })
+    for (const part of ['/ops/parts/todos', '/ops/parts/recent']) expect(html).toContain(`data-part="${part}"`)
+    expect(html).not.toContain('배우 a')
+  })
+
+  it('연습 기록을 못 받으면 코칭 숫자로 대신하지 않고 모른다고 적는다', async () => {
     const html = await open({})
-    expect(html).toContain('통합 지표는 —로 표시하며 코칭 숫자로 대신하지 않습니다')
-    expect(values(html)).toEqual(['—', '—', '—', '—', '—%', '—'])
-    for (const text of ['통합 이용 기록을 받지 못했습니다.', '통합 이용 기록을 읽지 못했다', '이번 주 이용한 배우 · —명']) expect(html).toContain(text)
+    expect(values(html)).toEqual(['연습한 배우 / — / 앞 주 —', '두 번 이상 온 배우 / — / 앞 주 —', '연습 횟수 / — / 앞 주 —', '새로 가입 / — / 앞 주 —'])
+    expect(html).toContain('연습 기록을 받지 못해 그리지 못했어요')
+  })
+
+  it('운영 숫자를 못 받았으면 언제 것인지 적는다. 백업은 그날이 덜 찼으므로 전날까지 센다', async () => {
+    const html = await open({ activity_rows, signup_rows, source: 'backup', as_of: '2026-09-24T04:00+09:00', live_error: 'boom' })
+    expect(html).toContain('지금 숫자를 받지 못했어요. 오늘 04:00에 받은 숫자를 보여 드려요.')
+    expect(html).toContain('9월 17일부터 어제까지')
   })
 })
 
-it('뺀 팀이 지금 목록과 다르면 숫자 대신 까닭과 다시 수집 단추만 보인다', async () => {
+it('뺀 팀이 지금 목록과 다르면 숫자 대신 까닭을 보인다', async () => {
   const { sections, ...rest } = snapshot([row({})])
   const core = { ok: false, error: '숨김', error_code: 'core_team_actor_exclusion_mismatch', data: null }
   vi.mocked(readSnapshot).mockResolvedValue({ snapshot: { ...rest, sections: { ...sections, core } } as never, snapshotStale: null })
   const html = await container.renderToString(Overview, { request })
-  for (const text of ['코어 지표 숨김', '코어 지표를 잠시 숨겼습니다', '팀 제외 목록이 백업 집계에 반영되지 않아 지표를 잠시 숨겼습니다. 운영 데이터가 복구되거나 새 백업이 수집되면 다시 표시됩니다.', '지금 다시 수집']) expect(html).toContain(text)
-  for (const text of ['kpi-value', 'id="trend', '팀 계정 제외']) expect(html).not.toContain(text)
+  expect(html).toContain('빼야 할 팀 계정이 바뀌어서')
+  expect(values(html)[0]).toBe('연습한 배우 / — / 앞 주 —')
 })
 
-describe('지금 다시 수집', () => {
-  const press = async (unit: string, collector: () => Promise<Response>) => {
+describe('다시 받기', () => {
+  const press = async (search: string, collector: () => Promise<Response>) => {
     vi.stubEnv('OPS_COLLECT_URL', 'https://collect.example.com/')
     vi.stubEnv('OPS_TRIGGER_SECRET', 'secret')
     const fetched = vi.fn(collector)
     vi.stubGlobal('fetch', fetched)
     const form = new FormData()
     form.set('action', 'refresh')
-    form.set('unit', unit)
-    const response = await container.renderToResponse(Overview, { request, locals: { form } })
+    const response = await container.renderToResponse(Overview, { request: new Request(`https://ops.example.com/ops${search}`), locals: { form } })
     expect(fetched).toHaveBeenCalledWith('https://collect.example.com/', expect.objectContaining({ method: 'POST', headers: { 'X-Ops-Secret': 'secret' }, redirect: 'error', signal: expect.any(AbortSignal) }))
     return response.headers.get('Location')
   }
 
-  it('수집기에 알리고, 고른 단위를 지킨 채 결과를 들고 돌아온다', async () => {
-    expect(await press('week', async () => new Response())).toBe('/ops?unit=week&requested=1')
-    expect(await press('day', async () => new Response(null, { status: 503 }))).toBe('/ops?requested=fail')
-    expect(await press('이상한 값', async () => { throw new Error('끊김') })).toBe('/ops?requested=fail')
+  it('수집기에 알리고, 고른 기간을 지킨 채 결과를 들고 돌아온다', async () => {
+    expect(await press('?p=28', async () => new Response())).toBe('/ops?p=28&requested=1')
+    expect(await press('', async () => new Response(null, { status: 503 }))).toBe('/ops?requested=fail')
+    expect(await press('?requested=1', async () => { throw new Error('끊김') })).toBe('/ops?requested=fail')
   })
 })
 

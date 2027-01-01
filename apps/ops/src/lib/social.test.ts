@@ -79,9 +79,7 @@ describe('마케팅 · 오가닉 채널', () => {
     expect(kstShort(null)).toBe('미확인')
   })
 
-  it('광고 화면은 건드리지 않고, 마케팅 탭은 오가닉 화면으로 간다', () => {
-    const layout = readFileSync(new URL('../layouts/Admin.astro', import.meta.url), 'utf8')
-    expect(layout).toContain("href: '/ops/social', title: '마케팅'")
+  it('우리 글 화면은 광고 숫자를 섞지 않는다', () => {
     const page = readFileSync(new URL('../pages/ops/social.astro', import.meta.url), 'utf8')
     expect(page).toContain('href="/ops/ads"')
     expect(page).not.toMatch(/sections\.ads\.data\.(spend|totals)/)

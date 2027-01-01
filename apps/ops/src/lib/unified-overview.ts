@@ -1,13 +1,12 @@
 /** 개요: 코칭·리딩·챌린지 이용을 한 사람으로 합친 추이, 이번 주 배우, 가입부터 재이용까지의 퍼널. */
-import { z } from 'astro/zod'
 import { coachOutcome } from './coaching'
 import { deriveRetention } from './cohorts'
 import { DAY, kstDate } from './days'
 import { biggestDrop, deriveFunnels, toSteps, type FunnelStep } from './funnel'
-import { at, list } from './rows'
-import { time } from './schema'
+import { list } from './rows'
 import { coreClock, dataOf, num, type Level, type SessionRow, type SnapshotLike } from './snapshot'
 import { deriveTrend, type Unit } from './trend'
+import { readUses, type Use } from './uses'
 
 const HOUR = 60 * 60 * 1000
 const FEATURE = {
@@ -39,35 +38,8 @@ type Scope = (typeof SCOPES)[number]
 const byScope = (steps: (scope: Scope) => FunnelStep[]) =>
   Object.fromEntries(SCOPES.map((scope) => [scope.key, steps(scope)])) as Record<Scope['key'], FunnelStep[]>
 
-const activity = z.object({
-  activity_id: z.string(),
-  feature: z.enum(['coaching', 'reading', 'challenge']),
-  created_at: time,
-  actor: z.string().regex(/\S/),
-  signup_at: time,
-  signup_d7: z.boolean().optional(),
-  platform: z.enum(['앱', '웹']),
-  device: z.string(),
-  status: z.string(),
-  is_team: z.literal(false),
-}).refine((row) => row.activity_id.startsWith(`${row.feature}:`) && row.activity_id.length > row.feature.length + 1)
-export type ActivityRow = z.infer<typeof activity>
-
-/** 이용 기록을 최근 것부터. 모양이 틀린 줄이 하나라도 있으면 틀린 숫자를 보이지 않게 던진다. */
-function readActivities(raw: any[], asOfMs: number): ActivityRow[] {
-  const rows = new Map<string, ActivityRow>()
-  raw.forEach((row, index) => {
-    // 팀 행, 이미 본 ID, as_of 뒤의 행은 지표에서 제외하는 정상적인 경우다.
-    if (row?.is_team === true || rows.has(row?.activity_id) || at(row?.created_at) > asOfMs) return
-    const parsed = activity.safeParse(row)
-    if (!parsed.success) throw new Error(`activity_rows[${index}] 형식이 잘못됐다`)
-    rows.set(parsed.data.activity_id, parsed.data)
-  })
-  return [...rows.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-}
-
 /** 최근 7일 이용한 배우. 마지막 이용이 최근인 사람부터다. */
-function recentActors(rows: ActivityRow[], sessions: Map<string, SessionRow>, from: number) {
+function recentActors(rows: Use[], sessions: Map<string, SessionRow>, from: number) {
   const lifetime = Map.groupBy(rows, (row) => row.actor)
   const recent = Map.groupBy(rows.filter((row) => Date.parse(row.created_at) >= from), (row) => row.actor)
   return [...recent].map(([actor, own]) => {
@@ -106,7 +78,7 @@ function recentActors(rows: ActivityRow[], sessions: Map<string, SessionRow>, fr
 }
 
 /** 가입 수는 원본 퍼널의 것을 쓰고, 그다음 단계는 이용 기록에서 센다. 셀 수 없는 범위는 비우고 까닭을 남긴다. */
-function unifiedFunnels(snapshot: SnapshotLike, rows: ActivityRow[], asOfMs: number) {
+function unifiedFunnels(snapshot: SnapshotLike, rows: Use[], asOfMs: number) {
   const recentFrom = asOfMs - 7 * DAY
   const boundaryHour = Math.floor(recentFrom / HOUR) * HOUR
   const people = Map.groupBy(rows, (row) => row.actor).values().map((own) => {
@@ -153,7 +125,7 @@ export function deriveUnifiedOverview(snapshot: SnapshotLike, unit: Unit) {
     if (!core) throw new Error('운영 DB 데이터를 읽지 못했다')
     if (!Array.isArray(core.activity_rows)) throw new Error('운영 API가 activity_rows를 주지 않았다')
     if (Number.isNaN(asOfMs)) throw new Error('운영 DB 기준 시각을 읽지 못했다')
-    const rows = readActivities(core.activity_rows, asOfMs)
+    const rows = readUses(core.activity_rows, asOfMs)
     const sessions = new Map(list(core.sessions).map((row) => [`coaching:${row.practice_session_id}`, row as SessionRow]))
     const cohorts = deriveRetention(snapshot, 'week', 28, [], 'total')
     const actors = recentActors(rows, sessions, asOfMs - 7 * DAY)

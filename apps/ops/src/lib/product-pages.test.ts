@@ -5,27 +5,6 @@ import { KINDS } from './feedback'
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
 
 describe('제품별 페이지 구조', () => {
-  it('상단 메뉴는 개요 다음 코칭·리딩·챌린지를 나란히 둔다', () => {
-    const layout = read('layouts/Admin.astro')
-    const links = ['/ops', '/ops/coaching', '/ops/reading', '/ops/challenges', '/ops/users']
-    const positions = links.map(href => layout.indexOf(`href: '${href}'`))
-    expect(positions.every(value => value >= 0)).toBe(true)
-    expect(positions).toEqual([...positions].sort((a, b) => a - b))
-    expect(layout).toContain("title: '리뷰·기타'")
-  })
-
-  it('원본 기록 메뉴에서 코칭·챌린지·리딩을 따로 모은다', () => {
-    const layout = read('layouts/Admin.astro')
-    expect(layout).toContain('aria-label="원본 기록"')
-    for (const title of ['코칭 영상·대화', '챌린지 영상', '리딩 음성·대본']) expect(layout).toContain(title)
-    const links = ['/ops/sessions', '/ops/challenge-videos', '/ops/reading-sessions']
-    const positions = links.map(href => layout.indexOf(`href: '${href}'`))
-    expect(positions.every(value => value >= 0)).toBe(true)
-    expect(positions).toEqual([...positions].sort((a, b) => a - b))
-    expect(read('pages/ops/sessions.astro')).toContain('title="코칭 영상·대화"')
-    expect(read('pages/ops/reading.astro')).toContain('href="/ops/reading-sessions"')
-  })
-
   it.each([
     ['reading', 'reading'],
     ['challenges', 'challenge'],
@@ -69,13 +48,4 @@ describe('제품별 페이지 구조', () => {
     expect(feedback).not.toContain('/ops/scripts/')
     expect(read('pages/ops/reading-sessions.astro')).toContain('detail.lines.length === 1 && <span class="badge">한 줄로 뭉친 대본</span>')
   })
-})
-
-it('고정 메뉴 높이만큼 재생 영역과 리딩 상세 이동 여백을 확보한다', () => {
-  const layout = read('layouts/Admin.astro')
-  expect(layout).toContain('justify-content: flex-start')
-  expect(layout).toContain('new ResizeObserver(updateTopbarHeight).observe(topbar)')
-  for (const name of ['reading-sessions', 'challenge-videos']) {
-    expect(read(`pages/ops/${name}.astro`)).toContain('scroll-margin-top: calc(var(--ops-topbar-height, 160px) + 16px)')
-  }
 })

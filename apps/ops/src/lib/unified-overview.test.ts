@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { deriveUnifiedOverview, type ActivityRow } from './unified-overview'
+import { deriveUnifiedOverview } from './unified-overview'
+import type { Use as ActivityRow } from './uses'
 
 const AS_OF = '2026-09-24T04:00:00+09:00'
 

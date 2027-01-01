@@ -1,40 +1,20 @@
 ---
-/**
- * 앱 광고와 블로그의 밝은 껍데기. ops 검정 대시보드와 메뉴를 쓰지 않는다.
- * 로그아웃은 /ops 로 보내면 로그인 문(lib/gate.ts)이 받는다.
- */
-import { isAdsHost } from '../lib/ads-host'
+/** 앱 광고와 블로그의 옛 껍데기. 두 화면을 새 디자인으로 바꾸면 지운다. */
+import Frame from './Frame.astro'
 interface Props { title: string; name: string }
 const { title, name } = Astro.props
 ---
-<!DOCTYPE html>
-<html lang="ko">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>{title} — ACTTUB {name}</title>
-<meta name="robots" content="noindex, nofollow" />
-</head>
-<body>
-<header class="mg-top">
-  <div class="mg-logo">ACTTUB <span>{name}</span></div>
-  <div class="mg-top-actions">
-    {!isAdsHost(Astro.url) && <a class="mg-back" href="/ops">ops로</a>}
-    <form method="post" action="/ops" class="mg-inline">
-      <input type="hidden" name="action" value="logout" />
-      <button type="submit" class="mg-btn mg-ghost">로그아웃</button>
-    </form>
-    <slot name="actions" />
-  </div>
-</header>
-<main><slot /></main>
-</body>
-</html>
+<Frame {title} theme="light">
+  <main id="main" class="mg-main">
+    <header class="mg-top"><div class="mg-logo">{name}</div><div class="mg-top-actions"><slot name="actions" /></div></header>
+    <slot />
+  </main>
+</Frame>
 
 <style is:global>
 :root { color-scheme: light; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #F2F4F6; color: #191F28; letter-spacing: -0.02em; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif; font-size: 14px; line-height: 1.45; }
+.mg-main { background: #F2F4F6; min-height: 100vh; color: #191F28; letter-spacing: -0.02em; font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif; font-size: 14px; line-height: 1.45; }
 [hidden] { display: none !important; }
 button, input, select, textarea { font: inherit; color: inherit; }
 .mg-top { height: 60px; background: #fff; border-bottom: 1px solid #E5E8EB; display: flex; align-items: center; justify-content: space-between; padding: 0 32px; position: sticky; top: 0; z-index: 5; }

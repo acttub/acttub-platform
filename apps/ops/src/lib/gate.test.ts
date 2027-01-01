@@ -26,33 +26,28 @@ async function visit(path: string, { form, signedIn = false, route = '', door = 
 }
 
 describe('로그인하지 않은 요청', () => {
-  it('그 자리에서 비밀번호를 묻는 화면은 로그인 화면으로 바꿔 그린다', async () => {
-    for (const [path, title] of [['/ops', '운영 모니터링'], ['/ops/sessions?q=1', '코칭 영상·대화'], ['/ops/subscribers/', '구독'], ['/ops/langfuse/abc', 'LLM 원문']]) {
-      const { locals } = await visit(path)
-      expect(locals.login).toEqual({ title })
+  it('어느 화면이든 그 자리에서 비밀번호를 묻는다. 주소가 달라 보여도 고른 화면이 /ops 아래면 묻는다', async () => {
+    for (const [path, route] of [['/ops'], ['/ops/sessions?q=1'], ['/ops/actors/7c21a0e1'], ['/ops/reports/'], ['/%6fps/users', '/ops/users']]) {
+      const { locals } = await visit(path, { route })
+      expect(locals.login, path).toEqual({})
       expect(new URL((page.mock.lastCall![0] as Request).url).pathname).toBe('/ops/login')
     }
   })
 
-  it('다른 화면은 /ops 로 보내고, JSON 은 401 로 답한다. 어느 쪽도 화면 코드까지 가지 않는다', async () => {
-    for (const path of ['/ops/challenge-videos', '/ops/reading-sessions', '/ops/uploads', '/ops/users']) expect((await visit(path)).to).toBe('/ops')
-    const { response } = await visit('/ops/reading-playback.json?id=x')
-    expect([response.status, await response.json()]).toEqual([401, { error: '로그인이 필요합니다.' }])
+  it('화면 안에 채울 것을 주는 주소는 401 로 답하고 화면 코드까지 가지 않는다', async () => {
+    for (const [path, route] of [['/ops/reading-playback.json?id=x'], ['/ops/parts/todos'], ['/ops/parts/recent/'], ['/x', '/ops/latest.json']]) {
+      const { response } = await visit(path, { route })
+      expect([response.status, await response.json()], path).toEqual([401, { error: '로그인이 풀렸어요. 화면을 새로 열어 주세요.' }])
+    }
     expect(page).not.toHaveBeenCalled()
   })
 
-  it('주소가 달라 보여도 고른 화면이 /ops 아래면 막는다', async () => {
-    expect((await visit('/%6fps/users', { route: '/ops/users' })).to).toBe('/ops')
-    expect((await visit('/x', { route: '/ops/latest.json' })).response.status).toBe(401)
-    expect(page).not.toHaveBeenCalled()
-  })
-
-  it('비밀번호가 맞으면 쿠키를 심고 그 화면으로, 틀리면 까닭과 함께 다시 묻는다', async () => {
+  it('비밀번호가 맞으면 쿠키를 심고 보려던 화면으로, 틀리면 까닭과 함께 다시 묻는다', async () => {
     const right = await visit('/ops/sessions?q=1', { form: { action: 'login', password: 'pw' } })
-    expect([right.response.status, right.to]).toEqual([302, '/ops/sessions'])
+    expect([right.response.status, right.to]).toEqual([302, '/ops/sessions?q=1'])
     expect(right.cookies.set).toHaveBeenCalledWith(COOKIE_NAME, expect.any(String), expect.objectContaining({ httpOnly: true, secure: true }))
     const wrong = await visit('/ops', { form: { action: 'login', password: 'no' } })
-    expect(wrong.locals.login).toMatchObject({ title: '운영 모니터링', status: 200, message: expect.any(String) })
+    expect(wrong.locals.login).toEqual({ status: 200, message: '비밀번호가 맞지 않아요. 다시 넣어 주세요.' })
     expect(wrong.cookies.set).not.toHaveBeenCalled()
   })
 
@@ -80,7 +75,7 @@ describe('기억한 화면(page-memory.ts)', () => {
     expect(await text('/ops', { signedIn: true })).toContain('운영 숫자')
     expect(page).not.toHaveBeenCalled() // 기억한 것을 받았다
     expect(await text('/ops')).toBe('로그인 화면')
-    expect((await visit('/ops/users')).to).toBe('/ops')
+    expect(await text('/ops/users')).toBe('로그인 화면')
   })
 
   it('로그인한 사람이 무엇이든 보내면 모두 잊는다. 답을 못 했어도 잊는다', async () => {
@@ -120,7 +115,7 @@ it('광고 관리 주소에서도 로그아웃된다. 로그인해도 다른 화
   const ads = (path: string, form?: Visit['form']) => visit(`https://ad.acttub.com${path}`, { signedIn: true, form, door: onRequest })
   const { cookies, to } = await ads('/ops', { action: 'logout' })
   expect([cookies.delete.mock.calls[0]?.[0], to]).toEqual([COOKIE_NAME, '/ops'])
-  for (const path of ['/ops', '/ops/users', '/ops/latest.json', '/none']) {
+  for (const path of ['/ops', '/ops/users', '/ops/latest.json', '/ops/parts/todos', '/ops/counts.json', '/ops/blog', '/none']) {
     const { response, to } = await ads(path)
     expect([to, response.headers.get('Cache-Control')], path).toEqual(['/ops/app-ads', 'private, no-store'])
   }
@@ -135,7 +130,7 @@ it('/ops 아래는 어디에도 담아 두지 않게 하고, 이름이나 서명
     expect(await header(path, 'Cache-Control')).toBe('private, no-store')
     expect(await header(path, 'X-Robots-Tag')).toBe('noindex, nofollow')
   }
-  for (const path of ['/ops/sessions', '/ops/advisors', '/ops/uploads', '/ops/upload-playback.json']) expect(await header(path, 'Referrer-Policy')).toBe('no-referrer')
+  for (const path of ['/ops/sessions', '/ops/advisors', '/ops/uploads', '/ops/upload-playback.json', '/ops/actors', '/ops/actors/7c21a0e1', '/ops/parts/todos', '/ops/reports', '/ops/inquiries']) expect(await header(path, 'Referrer-Policy')).toBe('no-referrer')
   for (const path of ['/ops', '/ops/users']) expect(await header(path, 'Referrer-Policy')).toBeNull()
   expect(await header('/', 'Cache-Control')).toBeNull()
 })
