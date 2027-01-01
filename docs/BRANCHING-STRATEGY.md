@@ -39,7 +39,7 @@
 | `dev` → `main` | Merge commit | 릴리스 경계와 포함된 개발 이력을 보존 |
 | `release/*` → `main` | Merge commit | 검증한 릴리스 후보의 경계를 보존 |
 | `release/*` → `dev` | Merge commit | 릴리스 중 수정과 조상 관계를 개발선에 그대로 반영 |
-| `hotfix/*` → `main` | Merge commit | `main` ruleset이 merge commit만 허용 |
+| `hotfix/*` → `main` | Merge commit | 운영에 나간 커밋을 그대로 `dev`에 역병합하기 위해 |
 | `main` → `dev` | Merge commit | hotfix·revert 등 운영에서 시작한 변경과 조상 관계를 보존 |
 
 `main`을 `dev`에 역병합할 때도 squash·rebase를 쓰지 않습니다. 동일한 변경을 다른
@@ -57,7 +57,7 @@ SHA로 복제하면 이후 revert와 충돌 판단이 어려워집니다.
 - 다른 사람의 PR은 모두가 검토합니다.
 - PR은 연 사람이 머지합니다.
 - 다른 사람의 PR에서 고칠 점은 리뷰 댓글로 알리고 커밋을 올리지 않습니다. 꼭 필요하면 작성자에게 알리고 올립니다.
-  마지막 push 는 push 한 사람이 승인할 수 없어서([보호 규칙](#보호-규칙)), 남이 올리면 승인할 수 있는 사람이 한 명 줄어듭니다.
+  마지막 push 는 push 한 사람이 승인하지 않으므로([보호 규칙](#보호-규칙)), 남이 올리면 승인할 수 있는 사람이 한 명 줄어듭니다.
 
 ## 일반 릴리스
 
@@ -69,7 +69,8 @@ SHA로 복제하면 이후 revert와 충돌 판단이 어려워집니다.
 3. 출시 범위가 확정되면 `dev`에서 `main`으로 릴리스 PR을 엽니다. 아래 링크로
    열면 릴리스 전용 템플릿이 붙습니다.
    <https://github.com/acttub/acttub-platform/compare/main...dev?template=release.md>
-4. CI 통과를 확인하고 릴리스 템플릿의 항목을 모두 채웁니다([PR과 Jira](#pr과-jira)).
+4. `dev` 머지를 멈추고 마지막 커밋에서 [전체 검사](#전체-검사)를 돌려 통과를 확인합니다. 릴리스 템플릿의 항목을 모두
+   채웁니다([PR과 Jira](#pr과-jira)).
 5. Merge commit으로 합칩니다. 이 시점에 운영 자동 배포가 시작됩니다.
 6. 성공한 운영 커밋에 `prod-YYYY.MM.DD.N` 형식의 annotated tag를 붙입니다.
 
@@ -93,7 +94,7 @@ SHA로 복제하면 이후 revert와 충돌 판단이 어려워집니다.
 2. 브랜치를 만든 뒤에는 새 기능을 추가하지 않습니다. QA를 막는 수정만 직접
    반영합니다.
 3. 같은 수정이 필요하다고 `dev`에 따로 다시 구현하거나 cherry-pick하지 않습니다.
-4. 검증이 끝나면 `release/*`를 `main`에 Merge commit으로 합칩니다.
+4. 마지막 커밋에서 [전체 검사](#전체-검사)를 통과하면 `release/*`를 `main`에 Merge commit으로 합칩니다.
 5. 운영 배포를 확인한 직후 같은 `release/*`를 `dev`에 Merge commit으로 합칩니다.
 6. 운영 태그를 만들고 원격 `release/*` 브랜치를 삭제합니다.
 
@@ -104,7 +105,7 @@ Actions의 수동 운영 배포에서 `release/*` ref를 골라 시험하지 않
 1. 최신 `main`에서 `hotfix/SOMA-123-short-name`을 만듭니다.
 2. 긴급 수정과 필요한 회귀 테스트만 포함한 PR을 `main`으로 엽니다. 커밋이
    여러 개면 PR을 열기 전에 로컬에서 정리합니다.
-3. Merge commit으로 합치고 운영 배포를 확인한 뒤 태그를 붙입니다.
+3. hotfix 브랜치에서 [전체 검사](#전체-검사)를 통과하면 Merge commit으로 합칩니다. 운영 배포를 확인한 뒤 태그를 붙입니다.
 4. 즉시 `main` → `dev` PR을 Merge commit으로 합칩니다.
 5. 열려 있는 `release/*`가 있다면 `main`을 해당 브랜치에도 Merge commit으로
    합치고 다시 QA합니다.
@@ -122,7 +123,7 @@ hotfix와 함께 운영에 올리지 않습니다.
 merge base 이후 `dev`가 그 파일을 건드리지 않았다면 Git은 `main` 쪽의 삭제를
 그대로 유지하기 때문입니다.
 
-1. `main`에서 revert PR을 열고 Merge commit으로 합칩니다. DB 마이그레이션 파일(`V*.sql`)은 남기고 코드만
+1. `main`에서 revert PR을 열고, 그 브랜치에서 [전체 검사](#전체-검사)를 통과하면 Merge commit으로 합칩니다. DB 마이그레이션 파일(`V*.sql`)은 남기고 코드만
    되돌립니다. 이미 적용한 DB에서 파일이 없어지거나 바뀌면 새 api가 뜨지 못합니다. 스키마를 되돌려야 하면
    새 번호로 씁니다. `repo-rules.py`가 지우거나 고친 파일을 막습니다.
 2. 운영 배포와 장애 해소를 확인합니다.
@@ -137,6 +138,8 @@ merge base 이후 `dev`가 그 파일을 건드리지 않았다면 Git은 `main`
 
 - 작업 및 hotfix 브랜치 이름과 PR 제목에는 `SOMA-123` 형식의 이슈 키를 넣습니다.
   PR 제목은 `SOMA-123 <한국어 요약>`입니다.
+- 초안 PR은 쓸 수 없습니다. 아직 합치면 안 되는 PR은 제목 앞에 `[작업 중]`을 붙입니다(`[작업 중] SOMA-123 <한국어 요약>`).
+  이 PR도 Jira에서 검토 중으로 바뀌고 Claude 리뷰가 돕니다.
 - 여러 이슈를 묶는 릴리스 브랜치는 Jira 단일 키 규칙의 예외입니다.
 - Squash merge 커밋의 제목은 저장소 설정이 PR 제목으로 채웁니다. 루트 `CLAUDE.md` 「커밋」의 형식과 "이슈 키를 넣지
   않는다"는 브랜치 안의 커밋에 적용합니다.
@@ -163,16 +166,35 @@ merge base 이후 `dev`가 그 파일을 건드리지 않았다면 Git은 `main`
 
 ## 보호 규칙
 
-- `dev`·`main`: ruleset `Require pull requests and checks (dev, main)` 하나가 삭제와 force push를 막고, PR과
-  CI 필수 검사를 요구합니다.
-- 같은 ruleset 이 **작성자가 아닌 사람 한 명의 승인**을 요구합니다. 승인 뒤 새 push 가 오면 승인이 취소되고, 마지막
-  push 는 push 한 사람이 아닌 사람이 승인해야 합니다. 승인의 목적은 모든 변경을 읽는 것이 아니라 어떤 PR 인지 사람이
+저장소가 비공개이고 무료 요금제라 GitHub이 아래를 막아 주지 않습니다. 사람과 에이전트가 지킵니다.
+
+- `dev`·`main`에는 PR로만 합칩니다. 직접 push, force push, 삭제를 하지 않습니다.
+- **작성자가 아닌 사람 한 명이 승인한 뒤** 합칩니다. 승인 뒤 새 push가 오면 다시 승인받습니다. 마지막 push는 push한 사람이
+  아닌 사람이 승인합니다. 승인해 줄 사람이 없으면 기다립니다. 승인의 목적은 모든 변경을 읽는 것이 아니라 어떤 PR 인지 사람이
   확인하는 것이라, 에이전트에게 요약(무엇을 왜 바꿨는지·위험한 곳·Claude 리뷰 결과)을 시켜 보고 승인해도 됩니다.
-- 저장소 admin 은 ruleset 을 우회해 머지할 수 있지만 `Require pull requests and checks (dev, main)`(사람 승인·CI 필수 검사)는
-  **우회하지 않습니다**. 승인해 줄 사람이 없으면 기다립니다. 우회는 아래 Sonar 규칙의 장애 때만 사람 관리자가 하고, 에이전트는
-  우회하지 않습니다(루트 `CLAUDE.md` 「커밋」).
-- `dev`: ruleset `Require SonarCloud Code Analysis (dev)`가 SonarQube Cloud 품질 게이트도 요구합니다.
-- Sonar가 잘못 막으면 이슈를 SonarQube Cloud 화면에서 Accept나 False positive로 넘깁니다. 그 권한(Administer Issues)은 Sonar 조직
-  `acttub` 멤버에게만 있습니다(지금은 황인성). 커버리지·중복 조건은 넘길 수 없어 테스트를 더하거나 중복을 없앱니다.
+- 리뷰 요청은 자동으로 가지 않습니다. PR을 연 사람이 한 명에게 직접 요청합니다. 영역별 담당은
+  [CODEOWNERS](../.github/CODEOWNERS)에 있습니다.
 - `main` 대상 PR: 운영 영향과 롤백 계획을 리뷰한 뒤 merge
 - 운영 태그: 이동하거나 재사용하지 않음
+
+### 검사
+
+PR에서는 CI가 돌지 않습니다. 언제 무엇이 도는지는 이렇습니다.
+
+| 때 | 도는 것 |
+| --- | --- |
+| PR을 올리기 전 | 올리는 사람이 [`/verify`](../.claude/commands/verify.md)로 바뀐 앱을 검사하고 결과를 PR 본문 Verification에 적습니다. |
+| `dev`로 가는 PR에 push할 때마다 | Claude 리뷰. 그 앞에서 문서 참조, 저장소 배치, 비밀값을 봅니다. 문서만 바뀐 PR에서는 돌지 않습니다. |
+| 월·목 밤(화·금 03시에 예약, 몇 시간 늦을 수 있음) | `dev`에서 마지막으로 성공한 검사 뒤에 바뀐 앱만. 스모크 셋은 배포 설정·Dockerfile·DB 구조가 바뀐 밤에만 돕니다. 실패하면 `#배포알림`으로 옵니다. |
+| `main`에 합치기 전 | [전체 검사](#전체-검사) |
+
+#### 전체 검사
+
+릴리스와 hotfix는 내용이 다 모인 뒤 그 브랜치의 **마지막 커밋에서** 한 번 시작합니다. 스모크 셋까지 모두 돕니다.
+
+```bash
+gh workflow run ci.yml --ref <브랜치>   # 일반 릴리스는 dev, hotfix 는 hotfix/…
+```
+
+그 뒤에 커밋이 더해지면 다시 돌립니다. 통과한 전체 검사가 없는 커밋은 운영 배포의 사전 점검이 거절합니다. 밤 검사는 바뀐
+앱만 보므로 초록이어도 전체 검사를 대신하지 않습니다.

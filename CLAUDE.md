@@ -7,7 +7,7 @@
    다른지 드러내고, 해결하기 전까지 그 구현 결정을 보류합니다.
 3. 명령·버전·디렉터리 목록은 문서의 복사본보다 실제 설정과 현재 트리를 확인합니다.
 4. 가장 좁은 검증부터 실행하고, 완료 전에 `.github/workflows/ci.yml`의 해당 잡과 같은 범위를
-   확인합니다.
+   확인합니다. PR에서는 CI가 돌지 않으므로 올리기 전에 `/verify`를 돌립니다([검사](docs/BRANCHING-STRATEGY.md#검사)).
 
 ## 앱 경계
 
@@ -17,7 +17,7 @@
 | `apps/api` | dev·운영이 함께 쓰는 유일한 Spring Boot 백엔드. |
 | `apps/mobile` | Expo 앱. npm/EAS로 자립하며 pnpm 워크스페이스 밖에 있습니다. |
 | `apps/ops` | 운영 대시보드(Astro, Node 서버). 읽기만 합니다([지침](apps/ops/CLAUDE.md)). |
-| `apps/pron` | 리딩 발음 채점 실험 서비스(파이썬). api만 내부망으로 부르고, compose의 `pron` 프로필로 dev·운영에 띄웁니다. 이 앱이 바뀐 PR에서 CI `smoke` 잡의 「pron 테스트」 단계가 테스트를 돌립니다([README](apps/pron/README.md)). |
+| `apps/pron` | 리딩 발음 채점 실험 서비스(파이썬). api만 내부망으로 부르고, compose의 `pron` 프로필로 dev·운영에 띄웁니다. 테스트는 CI `pron` 잡이 돌립니다([README](apps/pron/README.md)). |
 | `packages/*` | 실제 두 번째 사용처가 생긴 뒤에만 공유 패키지로 분리합니다. 웹과 앱이 함께 쓰는 규칙은 `packages/shared`에 한 벌만 둡니다([안내](packages/README.md)). |
 
 ## 조건부 정본
@@ -34,7 +34,8 @@
   함께 따릅니다.
 - **브랜치·릴리스·hotfix·revert**를 다룰 때 →
   [docs/BRANCHING-STRATEGY.md](docs/BRANCHING-STRATEGY.md). `main` 머지는 운영 배포를 시작합니다.
-- **CI 잡을 추가·삭제·개명**할 때 → `.github/workflows/ci.yml` 머리 주석대로 GitHub ruleset을 함께 고칩니다.
+- **CI 잡을 추가·삭제·개명**할 때 → `.github/workflows/ci.yml`의 `nightly_notify` 목록과 아래 「규칙과 검사」 표를 함께 고칩니다.
+  파일 이름이나 시작 방식은 그 파일의 머리 주석을 봅니다.
 - **dev·운영 배포**를 바꿀 때 → [DEPLOY-HOME.md](docs/deploy/DEPLOY-HOME.md)와
   `.github/workflows/deploy.yml`을 읽습니다.
   이전 AWS 구성의 배경이 필요할 때만 [보관 기록](https://github.com/acttub/acttub-platform/blob/c2b76b09/docs/archive/soma489/README.md)을 읽습니다.
@@ -66,7 +67,8 @@
 - PR 본문은 [PR 템플릿](.github/pull_request_template.md)의 칸을 따르고, 쓸 내용이 없는 칸은 지웁니다.
 - 에이전트는 스스로 판단해 PR 을 승인하지 않습니다. 사람 로그인으로 승인하면 사람 승인으로 남기 때문입니다. 사람이 그 PR 이
   무엇인지 확인하고 승인하라고 직접 말했을 때만 그 PR 번호에 한해 승인하고, 승인 전에 무엇을 왜 바꿨는지·위험한 곳·Claude
-  리뷰 결과를 요약해 보여 줍니다. 규칙셋을 우회하는 머지(`gh pr merge --admin`)는 하지 않습니다.
+  리뷰 결과를 요약해 보여 줍니다. GitHub이 막지 않더라도 [보호 규칙](docs/BRANCHING-STRATEGY.md#보호-규칙)을
+  지키지 않은 PR은 합치지 않고, `gh pr merge --admin`도 쓰지 않습니다.
 
 ## 규칙과 검사
 
@@ -75,17 +77,17 @@
 - 교훈 변경도 팀 리뷰를 거쳐 반영하며, 예시 규칙을 지어 넣지 않습니다.
 
 되풀이된 실수는 문장 대신 검사로 막습니다. 아래 검사가 실패하면 출력이 고칠 곳과 쓸 것을 가리킵니다. 로컬 명령은 CI와
-같습니다. 고쳐 준 실수가 표에 있는데 다시 나왔으면 더 높은 단계(구조 → 타입 → 린트·검사 → 테스트)로 막고 그 줄을
-고칩니다. 표에 없는 실수면 막는 검사와 함께 줄을 더합니다. 검사의 예외는 그 줄에 까닭과 만료일을 적습니다.
+같고, CI가 언제 도는지는 [검사](docs/BRANCHING-STRATEGY.md#검사)에 있습니다. 고쳐 준 실수가 표에 있는데 다시 나왔으면 더
+높은 단계(구조 → 타입 → 린트·검사 → 테스트)로 막고 그 줄을 고칩니다. 표에 없는 실수면 막는 검사와 함께 줄을 더합니다. 검사의 예외는 그 줄에 까닭과 만료일을 적습니다.
 
 | 규칙 | 막는 검사 |
 |---|---|
-| 파일·제목·§ 번호·ADR 번호를 지우거나 옮기면 그것을 가리키는 문서·코드의 링크·앵커·「절」·번호 인용도 고친다. 지운 번호는 비워 두고 다시 쓰지 않는다 | `python3 .github/scripts/doc-refs.py`(CI `web` 잡 「문서 참조」) |
+| 파일·제목·§ 번호·ADR 번호를 지우거나 옮기면 그것을 가리키는 문서·코드의 링크·앵커·「절」·번호 인용도 고친다. 지운 번호는 비워 두고 다시 쓰지 않는다 | `python3 .github/scripts/doc-refs.py`(CI `repo` 잡과 Claude 리뷰 앞) |
 | api 코드는 jar 안 파일(지시문·JSON·글꼴·모델)을 직접 열지 않고 `AppResources`에서 꺼낸다. 요청 중에 jar를 읽으면 서버 전체가 멈출 수 있다(SOMA-1312) | `JarResourceBoundaryTest`(CI `api` 잡) |
-| 이미 합친 DB 마이그레이션(`V*.sql`)은 지우거나 고치지 않는다. 되돌리기 PR에서도 파일은 남기고, 스키마를 되돌릴 것은 새 번호로 쓴다 | `python3 .github/scripts/repo-rules.py`(CI `web` 잡 「저장소 배치」) |
-| 워크플로는 바깥 액션을 태그가 아니라 커밋으로 부르고 버전을 주석에 적는다 | `python3 .github/scripts/repo-rules.py`(CI `web` 잡 「저장소 배치」) |
+| 이미 합친 DB 마이그레이션(`V*.sql`)은 지우거나 고치지 않는다. 되돌리기 PR에서도 파일은 남기고, 스키마를 되돌릴 것은 새 번호로 쓴다 | `python3 .github/scripts/repo-rules.py`(CI `repo` 잡과 Claude 리뷰 앞) |
+| 워크플로는 바깥 액션을 태그가 아니라 커밋으로 부르고 버전을 주석에 적는다 | `python3 .github/scripts/repo-rules.py`(CI `repo` 잡과 Claude 리뷰 앞) |
 | 예약 작업(`@Scheduled`)을 더하면 DB 복구 때 끌 스위치를 [DEPLOY-HOME §7](docs/deploy/DEPLOY-HOME.md#7-db와-호스트-복구) 표에 적는다 | `ScheduledSwitchDocTest`(CI `api` 잡) |
-| `apps/api` 밖의 파일(스펙·배포 문서 등)을 읽는 api 시험에는 `@Tag("docs")`를 붙인다. 그 파일만 바뀐 PR은 이 태그의 시험만 돈다 | `DocsTagTest`(CI `api` 잡) |
+| `apps/api` 밖의 파일(스펙·배포 문서 등)을 읽는 api 시험에는 `@Tag("docs")`를 붙인다. 그 파일만 바뀌었으면 이 태그의 시험만 돈다 | `DocsTagTest`(CI `api` 잡) |
 | api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
 | 화면·코드를 지우면 그것만 읽던 앱 번역 키도 `locales/ko.ts`·`en.ts`에서 지운다 | `apps/mobile/tests/locale-keys-used.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
 | 웹·앱 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행하거나 화면을 렌더한 결과를 단언한다 | ESLint `acttub/test-style`(CI `web` 잡의 `pnpm lint`, `mobile` 잡의 `npm run test:coverage`) |

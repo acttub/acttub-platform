@@ -4,7 +4,7 @@ Acttub 플랫폼 모노레포입니다. 웹(`apps/web`)·백엔드(`apps/api`, a
 
 - 폴더 구조: [ARCHITECTURE 「디렉토리 구조」](docs/ARCHITECTURE.md#디렉토리-구조)
 - 작업 규칙과 문서 위치: [CLAUDE.md](CLAUDE.md)
-- 검증: CI가 PR마다 돌리는 잡과 명령은 [ci.yml](.github/workflows/ci.yml)
+- 검증: 언제 무엇이 도는지는 [브랜치·릴리스 전략 「검사」](docs/BRANCHING-STRATEGY.md#검사), 잡과 명령은 [ci.yml](.github/workflows/ci.yml)
 - 브랜치·릴리스: [BRANCHING-STRATEGY](docs/BRANCHING-STRATEGY.md)
 - 배포·운영: [홈서버 배포](docs/deploy/DEPLOY-HOME.md)
 
