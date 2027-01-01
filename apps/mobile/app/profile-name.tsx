@@ -83,15 +83,15 @@ export default function ProfileNameScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const today = useRenderSnapshot(() => kstDayKey());
+  const thisYear = Number(today.slice(0, 4));
   const [birthInvalid, setBirthInvalid] = useState(false);
   const [wheelTouch, setWheelTouch] = useState(false);
   const keyboardHeight = useKeyboardHeight();
   // 생년월일 돌림판 — 연도는 오래된 해부터 올해까지, 처음 값은 스무 살 무렵의 1월 1일이다.
   const birthYears = useMemo(() => {
-    const thisYear = new Date().getFullYear();
     return Array.from({ length: 101 }, (_, i) => thisYear - 100 + i);
-  }, []);
-  const defaultBirth = useMemo<BirthParts>(() => ({ year: new Date().getFullYear() - 20, month: 1, day: 1 }), []);
+  }, [thisYear]);
+  const defaultBirth = useMemo<BirthParts>(() => ({ year: thisYear - 20, month: 1, day: 1 }), [thisYear]);
   const [discovery, setDiscovery] = useState<DiscoveryState>(EMPTY_DISCOVERY);
   const discoverySources = useMemo(() => discoveryOrder(), []);
   // Airbridge 가 이미 광고·추적 링크로 출처를 확인한 설치면 묻지 않는다(SOMA-733). 귀속을 읽기 전에는 묻는 쪽으로 둔다.

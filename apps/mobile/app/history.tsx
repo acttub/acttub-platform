@@ -57,6 +57,7 @@ export default function HistoryScreen() {
   useKeptChange(reload);
 
   // 월별 그룹 — 라벨은 "8월"처럼 짧게. 해가 바뀌면 연도를 붙인다.
+  // eslint-disable-next-line acttub/device-date -- 아래 달 이름이 기기 날짜라 올해도 같은 기준으로 센다.
   const thisYear = useRenderSnapshot(() => new Date().getFullYear());
   const monthGroups = useMemo(() => {
     // 목록에는 보일 값만 넘긴다. 묶음에 딸린 회차와 대화 정보는 줄마다 복사하지 않는다.
@@ -84,6 +85,7 @@ export default function HistoryScreen() {
     for (const row of rows) {
       const label = formatKoreanDate(
         row.at,
+        // eslint-disable-next-line acttub/device-date -- 달 이름과 같은 기기 날짜다.
         new Date(row.at).getFullYear() === thisYear ? { month: 'long' } : { year: 'numeric', month: 'long' },
       );
       const last = out.at(-1);

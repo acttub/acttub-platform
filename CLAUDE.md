@@ -102,5 +102,6 @@
 | 새 기능 스펙은 [specs/README](docs/specs/README.md) 기능 표에 넣고, 지운 스펙은 표에서도 지운다 | `SpecStructureTest`(CI `api` 잡) |
 | 뒤로 가기를 막는 화면(`usePreventRemove`·`useWaitExit`)은 막는 동안 iOS 밀어서 나가기를 끄거나(`gestureEnabled`) 막는 조건에서 iOS를 뺀다. 쓰던 내용을 버릴지 묻는 화면은 `useDiscardGuard`를 쓴다 | ESLint `acttub/ios-swipe-back`(CI `mobile` 잡, `npm run test:coverage`) |
 | 스크린리더에서 숨기는 요소는 `accessibilityElementsHidden`과 안드로이드 짝 `importantForAccessibility`를 같은 태그에 붙인다 | ESLint `acttub/screen-reader-hidden`(CI `mobile` 잡, `npm run test:coverage`) |
+| 앱 코드와 테스트에서 「오늘」·올해는 기기 날짜(`getDate()`·`getFullYear()`·`setHours()` 등)가 아니라 `lib/kst.ts`의 `kstDayKey`로 정한다. 일부러 기기 날짜를 쓰면 그 줄에서 규칙을 끄고 까닭을 적는다 | ESLint `acttub/device-date`(CI `mobile` 잡, `npm run test:coverage`) |
 | 앱에서 React Compiler가 건너뛰는 함수를 늘리지 않는다. `finally`는 `lib/run-task.ts`, 한 번 도는 효과의 린트 끄기 주석은 `hooks/use-on-mount.ts`를 쓴다. 줄었으면 그 시험의 목록에서도 지운다 | `apps/mobile/tests/react-compiler-skips.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
 | 앱 코드·테스트에 타입 오류를 남기지 않는다. 응답 타입에 없는 필드를 읽거나 없는 라우트로 보내면 실패한다 | `apps/mobile`의 `npm run typecheck`(CI `mobile` 잡 「타입 검사」) |

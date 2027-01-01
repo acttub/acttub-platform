@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import ProfileEditItemScreen from '@/app/profile-edit-item';
 import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
+import { kstDayKey } from '@/lib/kst';
 
 const mockRouter = { back: jest.fn() };
 let mockField: string;
@@ -82,7 +83,7 @@ test('생년월일을 고칠 때 없는 날·만 14세 미만을 구별하고 �
   await change('20030229');
   expect(screen.getByText('생년월일을 다시 확인해주세요.')).toBeOnTheScreen();
   expect(screen.getByText('완료')).toBeDisabled();
-  await change(String(new Date().getFullYear() - 10) + '0101');
+  await change(String(Number(kstDayKey().slice(0, 4)) - 10) + '0101');
   expect(screen.getByText('만 14세 이상만 가입 가능해요.')).toBeOnTheScreen();
   expect(screen.getByText('완료')).toBeDisabled();
   await change('20040229');

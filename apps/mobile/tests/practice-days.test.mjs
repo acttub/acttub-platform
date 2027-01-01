@@ -17,7 +17,8 @@ const { mergePracticeDays, rememberPracticeDays, rememberSessionPracticeDay, ses
 
 const KEY = 'acttub.practiceDays.v2.u1';
 const LEGACY = 'acttub.practiceDays.v1';
-const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).toISOString();
+/** 한국 시각. */
+const at = (y, m, d, h = 12) => new Date(Date.UTC(y, m - 1, d, h - 9)).toISOString();
 
 beforeEach(() => {
   storage.values.clear();
@@ -25,24 +26,36 @@ beforeEach(() => {
 });
 
 test('새 날짜만 더하고 이미 있던 날짜와 깨진 시각은 그대로 둔다', () => {
-  const stored = { '2026-10-1': at(2026, 10, 1, 9) };
+  const stored = { '2026-10-01': at(2026, 10, 1, 9) };
   assert.deepEqual(
     mergePracticeDays(stored, [{ created_at: at(2026, 10, 1, 20) }, { created_at: at(2026, 10, 2) }, { created_at: 'not a date' }]),
-    { '2026-10-1': at(2026, 10, 1, 9), '2026-10-2': at(2026, 10, 2) },
+    { '2026-10-01': at(2026, 10, 1, 9), '2026-10-02': at(2026, 10, 2) },
   );
 });
 
 test('서버 기록을 기기 누적분에 합쳐 저장하고, 지워진 날도 남겨 돌려준다', async () => {
-  storage.values.set(KEY, JSON.stringify({ '2026-9-30': at(2026, 9, 30) }));
+  storage.values.set(KEY, JSON.stringify({ '2026-09-30': at(2026, 9, 30) }));
 
   const days = await rememberPracticeDays([{ created_at: at(2026, 10, 1) }], 'u1');
 
   assert.deepEqual(days, [{ created_at: at(2026, 9, 30) }, { created_at: at(2026, 10, 1) }]);
-  assert.deepEqual(JSON.parse(storage.values.get(KEY)), { '2026-9-30': at(2026, 9, 30), '2026-10-1': at(2026, 10, 1) });
+  assert.deepEqual(JSON.parse(storage.values.get(KEY)), { '2026-09-30': at(2026, 9, 30), '2026-10-01': at(2026, 10, 1) });
+});
+
+test('기기 날짜로 적어 둔 옛 누적분은 한국 날짜로 다시 묶고 잃지 않는다', async () => {
+  // 로스앤젤레스 기기가 9월 30일 밤과 10월 1일 새벽을 두 날로 적었다. 한국 날짜로는 둘 다 10월 1일이다.
+  storage.values.set(KEY, JSON.stringify({ '2026-9-30': at(2026, 10, 1, 14), '2026-10-1': at(2026, 10, 1, 18), '2026-9-28': at(2026, 9, 28) }));
+
+  const days = await rememberPracticeDays([{ created_at: at(2026, 10, 2) }], 'u1');
+
+  assert.deepEqual(days, [{ created_at: at(2026, 10, 1, 14) }, { created_at: at(2026, 9, 28) }, { created_at: at(2026, 10, 2) }]);
+  assert.deepEqual(JSON.parse(storage.values.get(KEY)), {
+    '2026-10-01': at(2026, 10, 1, 14), '2026-09-28': at(2026, 9, 28), '2026-10-02': at(2026, 10, 2),
+  });
 });
 
 test('새 날짜가 없으면 다시 적지 않는다', async () => {
-  storage.values.set(KEY, JSON.stringify({ '2026-10-1': at(2026, 10, 1) }));
+  storage.values.set(KEY, JSON.stringify({ '2026-10-01': at(2026, 10, 1) }));
   const writes = [];
   const original = storage.setItem;
   storage.setItem = async (...args) => { writes.push(args); };
@@ -82,7 +95,7 @@ test('계정별로 따로 쌓는다 — 같은 폰의 다른 계정은 앞 계�
 });
 
 test('예전 기기 공용 값(v1)은 누구 것인지 몰라 쓰지 않고 지운다', async () => {
-  storage.values.set(LEGACY, JSON.stringify({ '2026-9-30': at(2026, 9, 30) }));
+  storage.values.set(LEGACY, JSON.stringify({ '2026-09-30': at(2026, 9, 30) }));
   assert.deepEqual(await rememberPracticeDays([], 'u1'), []);
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(storage.values.has(LEGACY), false);

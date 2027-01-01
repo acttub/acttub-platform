@@ -753,7 +753,7 @@ describe('마감 임박과 이번 주 연습', () => {
 
   test('만 19세 이하 입시생은 연기 입시 구역만 보고, 누르면 입시 일정으로 간다', async () => {
     practiced();
-    mockAuth.profile = { me: { id: 'u1', profile: { experience: 'exam_prep', birth_date: `${new Date().getFullYear() - 18}-01-01` } } };
+    mockAuth.profile = { me: { id: 'u1', profile: { experience: 'exam_prep', birth_date: `${Number(kstDayKey().slice(0, 4)) - 18}-01-01` } } };
     await render(<HomeScreen />);
     expect(await screen.findByText('연기 입시')).toBeOnTheScreen();
     await waitFor(() => expect(screen.getByText('한국예술종합학교')).toBeOnTheScreen());

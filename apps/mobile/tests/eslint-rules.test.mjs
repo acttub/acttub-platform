@@ -20,8 +20,8 @@ test('소스 글 읽기를 알아본다', async () => {
   assert.ok(!await readsSourceText("assert.ok(plugins.includes('./plugins/with-large-heap.js'));\nreadFileSync(new URL('../app.json', import.meta.url));"));
 });
 
-test('앱 코드와 시험 전체가 네 ESLint 규칙을 지킨다', async () => {
-  const results = await eslint.lintFiles(['{app,components,hooks,lib}/**/*.{ts,tsx}', 'tests/**/*.test.{mjs,tsx}']);
+test('앱 코드와 시험 전체가 acttub ESLint 규칙을 지킨다', async () => {
+  const results = await eslint.lintFiles(['{app,components,hooks,lib}/**/*.{ts,tsx}', 'tests/**/*.{mjs,ts,tsx}']);
   const errors = ESLint.getErrorResults(results);
   if (errors.length) assert.fail(await (await eslint.loadFormatter()).format(errors));
 });
@@ -54,6 +54,16 @@ test('iOS에서 막는 조건의 일부라도 밀기 조건에서 빠지거나 �
   ]) assert.deepEqual(await check(code), ['acttub/ios-swipe-back']);
   assert.deepEqual(await check("useWaitExit(phase === 'making' && Platform.OS !== 'ios', '/x');"), []);
   assert.deepEqual(await check("useWaitExit(step === 'generating', '/x'); <Stack.Screen options={{ gestureEnabled: step !== 'generating' }} />"), []);
+});
+
+test('오늘을 기기 날짜로 정하면 앱 코드와 시험 도우미 모두에서 잡는다', async () => {
+  const today = 'const now = new Date(); const year = now.getFullYear();';
+  for (const file of ['app/example.tsx', 'lib/example.ts', 'tests/helpers/example.ts', 'tests/screens/example.test.tsx']) {
+    assert.deepEqual(await violations(file, today), ['acttub/device-date'], file);
+  }
+  assert.deepEqual(await violations('lib/example.ts', 'new Date().setHours(0, 0, 0, 0);'), ['acttub/device-date']);
+  assert.deepEqual(await violations('lib/example.ts', 'const year = at.getUTCFullYear(); const today = kstDayKey();'), []);
+  assert.deepEqual(await violations('lib/time-label.ts', today), []);
 });
 
 test('소스 읽기를 그만둔 시험의 예외를 지우도록 알린다', async () => {

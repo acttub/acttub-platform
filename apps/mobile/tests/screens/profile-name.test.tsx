@@ -7,6 +7,7 @@ import { logEvent } from '@/lib/analytics';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api-request';
 import { useAuth } from '@/lib/auth';
+import { kstDayKey } from '@/lib/kst';
 import { logMetaEvent } from '@/lib/meta-events';
 import { takeProviderNameHint } from '@/lib/profile';
 import type { ServerProfile } from '@/lib/profile-form';
@@ -65,7 +66,7 @@ const checkbox = (name: string) => screen.getByRole('checkbox', { name });
 const next = () => button('다음');
 const done = () => button('완료');
 
-const THIS_YEAR = new Date().getFullYear();
+const THIS_YEAR = Number(kstDayKey().slice(0, 4));
 const WHEEL_ITEM = 44;
 /** 생년월일 돌림판을 돌려 세운다 — 연·월·일 줄마다 멈춘 자리(contentOffset)를 알린다. 연도 줄은 올해-100년부터다. */
 async function setBirth(year: number, month: number, day: number) {
@@ -299,14 +300,16 @@ describe('가입 게이트 — 한 화면에 질문 하나, 하나 고르는 질
   });
 
   test('아직 안 온 날짜는 이유를 보이고 「다음」을 막는다', async () => {
-    await start();
-    await fireEvent.press(next());
-    await setBirth(THIS_YEAR, 12, 31);
-    // 12월 31일이 이미 지났다면 이 시험은 해당 없음 — 그때는 아직 안 온 날짜가 없다.
-    if (new Date() < new Date(THIS_YEAR, 11, 31)) {
+    jest.useFakeTimers({ now: new Date(`${THIS_YEAR}-06-14T12:00:00+09:00`) });
+    try {
+      await start();
+      await fireEvent.press(next());
+      await setBirth(THIS_YEAR, 12, 31);
       expect(screen.getByText('생년월일을 다시 확인해주세요.')).toBeOnTheScreen();
       expect(next()).toBeDisabled();
       expect(screen.getByText('민지님, 생년월일을 알려 주세요')).toBeOnTheScreen();
+    } finally {
+      jest.useRealTimers();
     }
   });
 

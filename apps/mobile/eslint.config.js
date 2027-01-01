@@ -22,6 +22,12 @@ module.exports = defineConfig([
     rules: { 'acttub/ios-swipe-back': 'error' },
   },
   {
+    files: ['{app,components,hooks,lib}/**/*.{ts,tsx}', 'tests/**/*.{mjs,ts,tsx}'],
+    // 일이 일어난 때를 보는 사람의 시계로 적거나, 그 사람의 하루에 맞춰 알리고 숨기는 파일이다.
+    ignores: ['lib/{time-label,archive-format,marketing-consent,notifications,poster}.ts', 'lib/reading/script-cards.ts'],
+    rules: { 'acttub/device-date': 'error' },
+  },
+  {
     files: ['tests/**/*.test.{mjs,tsx}'],
     rules: { 'acttub/test-style': 'error' },
   },

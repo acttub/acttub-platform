@@ -3,7 +3,8 @@ import { Linking } from 'react-native';
 
 import UniversityDetailScreen from '@/app/admissions/[id]';
 import { api } from '@/lib/api';
-import { admissions, notice, todayText, university } from '../helpers/admissions';
+import { kstDayKey } from '@/lib/kst';
+import { admissions, notice, university } from '../helpers/admissions';
 
 const mockRouter = { back: jest.fn() };
 let mockParams: { id?: string } = {};
@@ -199,7 +200,7 @@ test('링크를 누르면 원문을 연다', async () => {
 
 describe('일정 표시', () => {
   test.each([
-    ['오늘 마감', { apply_start: '2020-01-01', apply_end: todayText() }, '접수 마감 D-DAY'],
+    ['오늘 마감', { apply_start: '2020-01-01', apply_end: kstDayKey() }, '접수 마감 D-DAY'],
     ['지난 전형', { apply_start: '2020-01-01', apply_end: '2020-01-10' }, '접수 마감'],
   ])('%s', async (_name, dates, label) => {
     byUniversity.mockResolvedValue(admissions({ universities: [uni], notices: [notice({ ...dates, discipline: 'dance' })] }));

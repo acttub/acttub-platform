@@ -154,9 +154,9 @@ test('소스 계약: 홈은 AnnouncementPoster 를 쓰고 옛 홍보 컴포넌�
   const seen = markShown({}, p, today);
   assert.equal(pickPoster([p], seen, { today, cloudVoice: off }), p);
   const hidden = markHiddenToday(seen, p, today);
-  assert.equal(pickPoster([p], hidden, { today, cloudVoice: off }), null);
-  assert.equal(pickPoster([{ ...p, revision: 2 }], hidden, { today, cloudVoice: off }), null);
-  assert.equal(pickPoster([p], hidden, { today: '2026-10-06', cloudVoice: off }), p);
+  assert.equal(pickPoster([p], hidden, { today, deviceDay: today, cloudVoice: off }), null);
+  assert.equal(pickPoster([{ ...p, revision: 2 }], hidden, { today, deviceDay: today, cloudVoice: off }), null);
+  assert.equal(pickPoster([p], hidden, { today: '2026-10-06', deviceDay: '2026-10-06', cloudVoice: off }), p);
   const dismissed = { notice: { revision: 1, lastShownDay: null, shownOnce: false, dismissedForever: true } };
   assert.equal(pickPoster([p], dismissed, { today, cloudVoice: off }), p);
 });

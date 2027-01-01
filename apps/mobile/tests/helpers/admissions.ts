@@ -37,10 +37,3 @@ export function admissions(overrides: Partial<AdmissionsResponse> = {}): Admissi
     ...overrides,
   };
 }
-
-/** 화면이 쓰는 것과 같은 기기 기준 오늘(YYYY-MM-DD). */
-export function todayText(): string {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}

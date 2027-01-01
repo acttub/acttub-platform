@@ -69,7 +69,7 @@ const admissionsPayload = {
     },
   ],
 };
-const year = new Date().getFullYear();
+const year = Number(kstDayKey().slice(0, 4));
 
 beforeEach(async () => {
   jest.clearAllMocks();

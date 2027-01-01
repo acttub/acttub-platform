@@ -14,8 +14,10 @@ export type PosterRecord = { revision: number; lastShownDay: string | null; show
 export type PosterState = Record<string, PosterRecord>;
 
 export type PosterContext = {
-  /** 기기 현지 날짜(YYYY-MM-DD). */
+  /** 한국 날짜(YYYY-MM-DD). `daily` 를 하루 한 번만 띄운다. */
   today: string;
+  /** 기기 현지 날짜(YYYY-MM-DD). 「오늘 하루 안 보기」는 누른 사람의 하루를 따른다. */
+  deviceDay: string;
   /** 고품질 목소리 상태. 모르면 null — 그때 cloud_voice_off 포스터는 띄우지 않는다. */
   cloudVoice: { available: boolean; enabled: boolean; consent: CloudVoiceConsent } | null;
 };
@@ -81,7 +83,8 @@ function wantsCloudVoice(ctx: PosterContext): boolean {
 
 export function isEligible(poster: Poster, state: PosterState, ctx: PosterContext): boolean {
   const record = recordFor(state, poster);
-  if (state[poster.slug]?.hiddenDay === ctx.today) return false;
+  const hiddenDay = state[poster.slug]?.hiddenDay;
+  if (hiddenDay && hiddenDay === ctx.deviceDay) return false;
   // every로 전환한 공지는 구버전의 영구 숨김 기록을 이어받지 않는다.
   if (poster.frequency !== 'every' && record.dismissedForever) return false;
   if (poster.frequency === 'once' && record.shownOnce) return false;
