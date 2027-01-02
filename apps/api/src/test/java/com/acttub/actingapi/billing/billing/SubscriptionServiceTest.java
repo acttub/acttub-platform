@@ -202,6 +202,30 @@ class SubscriptionServiceTest {
         assertThat(mails.get(1).periodStart()).isEqualTo(sub.periodEnd());
     }
 
+    @Test
+    @DisplayName("메일을 끈 동안 끝난 결제는 메일을 켠 뒤에도 보내지 않고, 그 뒤 결제부터 보낸다")
+    void turningMailOnLaterDoesNotSendTheBacklog() {
+        WebBilling silent = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com", CLIENT, SECRET),
+                repository.ledger, gateway, secrets, clock, BillingMailer.NONE, RefundNotifier.NONE);
+        RenewalWorker silentWorker = new RenewalWorker(silent.payments, repository.ledger, clock);
+        repository.emails.put(user, "actor@example.com");
+        String state = stateOf(silent.startCheckout(user, false, "subscribe", null));
+        assertThat(silent.complete(state, silent.page(state).orElseThrow().customerKey(), "auth_1")).isEqualTo(Result.DONE);
+        clock.set(repository.find(user).orElseThrow().periodEnd());
+        assertThat(silentWorker.runOnce()).isTrue();
+
+        for (int i = 0; i < 3; i++) {
+            worker.runOnce();
+            clock.advance(Duration.ofDays(1));
+        }
+        assertThat(mails).as("켜기 전에 끝난 결제 두 건").isEmpty();
+
+        Instant next = repository.find(user).orElseThrow().periodEnd();
+        clock.set(next);
+        assertThat(worker.runOnce()).isTrue();
+        assertThat(mails).singleElement().satisfies(mail -> assertThat(mail.periodStart()).isEqualTo(next));
+    }
+
     /** 결제 실패 메일을 모으거나 터뜨리는 메일러를 끼운 재시도 작업. */
     private RenewalWorker workerMailing(java.util.function.Consumer<BillingMailer.FailedMail> onFailed) {
         WebBilling billing = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, new BillingMailer() {

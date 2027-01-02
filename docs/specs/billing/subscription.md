@@ -159,7 +159,7 @@ Pro 진입점을 숨긴다.
   결제 화면이 바로 알리므로 보내지 않는다.
 - 앱 스토어 결제는 애플·구글이 영수증을 보내므로 보내지 않는다.
 - 토스 승인 요청의 `customerEmail` 도 같은 주소로 넘긴다(토스 결제내역 메일).
-- 설정: `BILLING_MAIL_ENABLED`(기본 false), `RESEND_API_KEY`(비밀), `BILLING_MAIL_FROM`(기본 `ACTTUB <no-reply@acttub.com>`).
+- 설정: `RESEND_API_KEY`(비밀)가 있으면 보낸다. 없던 동안 끝난 결제의 메일은 나중에 키를 넣어도 보내지 않는다. 보내는 이는 `BILLING_MAIL_FROM`(기본 `ACTTUB <no-reply@acttub.com>`).
 
 ## 개정: 결제 출처별 구독 (SOMA-818, 1단계)
 

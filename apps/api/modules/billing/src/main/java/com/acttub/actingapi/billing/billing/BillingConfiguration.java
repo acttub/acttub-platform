@@ -47,18 +47,14 @@ class BillingConfiguration {
     }
 
     /**
-     * 구독 메일(SOMA-961). {@code BILLING_MAIL_ENABLED=true} 이고 Resend 키가 있을 때만 보낸다. 그 밖에는 아무것도 보내지 않는다.
+     * 구독 메일(SOMA-961). Resend 키가 있을 때만 보낸다. 보내지 못한 메일을 쌓아 두지 않으므로, 키가 나중에 들어와도 그 뒤에 끝난 결제의
+     * 메일만 나간다.
      */
     @Bean
     @ConditionalOnMissingBean(BillingMailer.class)
-    BillingMailer billingMailer(@Value("${BILLING_MAIL_ENABLED:false}") boolean enabled,
-            @Value("${RESEND_API_KEY:}") String apiKey,
+    BillingMailer billingMailer(@Value("${RESEND_API_KEY:}") String apiKey,
             @Value("${BILLING_MAIL_FROM:ACTTUB <no-reply@acttub.com>}") String from) {
-        if (!enabled) {
-            return BillingMailer.NONE;
-        }
-        if (apiKey == null || apiKey.isBlank()) {
-            LOG.error("billing mail enabled but closed reason=resend_key_missing");
+        if (apiKey.isBlank()) {
             return BillingMailer.NONE;
         }
         LOG.info("billing mail enabled from={}", from);
