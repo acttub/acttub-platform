@@ -24,7 +24,6 @@ const LIVE = [{ column: 'environment', operator: 'none of', value: ['dev', 'loca
  */
 const VOICE_STAGES = [
   { stage: 'openrouter_free', name: '오픈라우터 무료', free: true },
-  { stage: 'fish_free', name: '피시오디오 무료', free: true },
   { stage: 'openrouter_paid', name: '오픈라우터 유료', free: false },
 ]
 

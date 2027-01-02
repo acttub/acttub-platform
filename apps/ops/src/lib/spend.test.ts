@@ -44,14 +44,14 @@ const FISH = { name: 'voice', level: 'DEFAULT', providedModelName: 'fish-audio/s
 const GOOGLE = { name: 'voice', level: 'DEFAULT', providedModelName: 'gemini-3.8-flash-tts', count_count: 4, sum_totalCost: 0 }
 
 it('상대역 목소리를 만든 곳별로 나눈다. 앞 기간은 나누지 않는다', async () => {
-  const [now, before] = await voices([FISH, GOOGLE], { openrouter_free: 6, fish_free: 2, openrouter_paid: 1 })
+  const [now, before] = await voices([FISH, GOOGLE], { openrouter_free: 8, openrouter_paid: 1 })
   expect(now.voices).toEqual([
-    { name: '오픈라우터 무료', free: true, won: 0, calls: 6 }, { name: '피시오디오 무료', free: true, won: 0, calls: 2 },
+    { name: '오픈라우터 무료', free: true, won: 0, calls: 8 },
     { name: '오픈라우터 유료', free: false, won: 0.5 * USD_KRW, calls: 1 }, { name: '구글', free: false, won: 0, calls: 4 },
   ])
   expect(now.jobs[0].free).toBeUndefined()
   expect(before.voices).toBeNull()
-  expect(asked).toHaveLength(7)
+  expect(asked).toHaveLength(6)
 })
 
 it('모두 무료로 만들었으면 요금을 모르는 일이 아니라 무료로 적는다', async () => {
