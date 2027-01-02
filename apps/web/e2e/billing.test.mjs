@@ -13,7 +13,7 @@ import { chromium } from "playwright-core";
 import "../tests/ts-module-loader.mjs";
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
-const BUILD_HINT = "apps/web 에서 NEXT_PUBLIC_BILLING_WEB_ENABLED=true pnpm build 를 먼저 돌린다(CI web 잡의 Build 와 같다).";
+const BUILD_HINT = "apps/web 에서 pnpm build 를 먼저 돌린다(CI web 잡의 Build 와 같다).";
 
 const STATE = "state-e2e";
 const CHECKOUT = `/v2/billing/web/checkout/${STATE}`;

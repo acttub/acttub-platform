@@ -79,8 +79,6 @@ jobs:
       # 받아 프록시를 쓰지 않습니다.
       - name: Build
         if: steps.changes.outputs.web == 'true'
-        env:
-          NEXT_PUBLIC_BILLING_WEB_ENABLED: 'true'
         run: pnpm build
 
       - name: Typecheck

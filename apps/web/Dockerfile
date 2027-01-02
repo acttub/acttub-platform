@@ -52,9 +52,6 @@ ARG NEXT_PUBLIC_POSTHOG_KEY=
 ARG NEXT_PUBLIC_APP_COMMIT=
 # 네이버 웹 로그인의 Client ID. 비면 웹에 네이버 버튼이 나오지 않는다.
 ARG NEXT_PUBLIC_NAVER_CLIENT_ID=
-# 웹 Pro 결제(SOMA-818). "true" 면 /pricing 의 구독 버튼이 토스 정기결제로, 내 계정에 구독 상태·해지가 보인다.
-# 서버 BILLING_WEB_ENABLED 가 꺼져 있으면 버튼은 "준비 중" 안내만 낸다.
-ARG NEXT_PUBLIC_BILLING_WEB_ENABLED=
 # 브라우저가 API 에 직접 가게 하는 값은 비워 둔다 — 비어 있어야 상대 경로로 나가 앞단 proxy 가 API 로 넘긴다.
 # API 는 compose 네트워크 안에만 있어 브라우저가 닿지 못한다.
 ENV NEXT_PUBLIC_API_BASE_URL=
