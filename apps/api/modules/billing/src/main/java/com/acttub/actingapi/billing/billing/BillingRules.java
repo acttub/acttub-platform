@@ -19,8 +19,7 @@ final class BillingRules {
     public static final String STORE_PRODUCT_ID = "acttub_pro_monthly";
     public static final String GOOGLE_BASE_PLAN_ID = "monthly";
     /**
-     * 연 구독. 월 3,900원 × 12개월에서 30% 할인한 연 32,500원(46,800원의 69.4%). 구글 기본 요금제는 yearly. 웹 토스 연 구독(SOMA-1068)은
-     * BILLING_WEB_YEARLY_ENABLED 뒤에 있다.
+     * 연 구독. 월 3,900원 × 12개월에서 30% 할인한 연 32,500원(46,800원의 69.4%). 구글 기본 요금제는 yearly. 웹과 앱이 같은 값으로 판다.
      */
     public static final String STORE_PRODUCT_YEARLY_ID = "acttub_pro_yearly";
     public static final long YEARLY_AMOUNT = 32500L;

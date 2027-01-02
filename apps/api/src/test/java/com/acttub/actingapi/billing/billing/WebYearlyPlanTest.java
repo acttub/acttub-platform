@@ -19,7 +19,7 @@ import com.acttub.actingapi.support.MutableClock;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 웹(토스) 연 구독(SOMA-1068) — 요금제별 첫 결제·자동결제와 BILLING_WEB_YEARLY_ENABLED 스위치. */
+/** 웹(토스) 연 구독(SOMA-1068) — 요금제별 첫 결제·자동결제. */
 class WebYearlyPlanTest {
     static final String CLIENT = "test_ck_abcdefgh12345678";
     static final String SECRET = "test_sk_abcdefgh12345678";
@@ -33,20 +33,14 @@ class WebYearlyPlanTest {
     final java.util.List<BillingMailer.PaidMail> mails = new java.util.ArrayList<>();
     final UUID user = UUID.randomUUID();
 
-    final BillingSettings base = new BillingSettings(true, false, false, "https://dev.acttub.com",
-            "https://acttub.com/pricing/result", CLIENT, SECRET);
-    final WebBilling yearlyOn = service(withWebYearly(base));
-    final WebBilling yearlyOff = service(base);
-
-    WebBilling service(BillingSettings settings) {
-        return new WebBilling(settings, repository.ledger, gateway, secrets, clock, mails::add, RefundNotifier.NONE);
-    }
+    final WebBilling service = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com", CLIENT, SECRET),
+            repository.ledger, gateway, secrets, clock, mails::add, RefundNotifier.NONE);
 
     private static String stateOf(BillingCheckout started) {
         return started.checkoutUrl().substring(started.checkoutUrl().lastIndexOf('/') + 1);
     }
 
-    private Subscription subscribe(WebBilling service, String plan) {
+    private Subscription subscribe(String plan) {
         String state = stateOf(service.startCheckout(user, false, "subscribe", plan));
         String customerKey = service.page(state).orElseThrow().customerKey();
         assertThat(service.complete(state, customerKey, "auth_1")).isEqualTo(Result.DONE);
@@ -58,22 +52,22 @@ class WebYearlyPlanTest {
     @Test
     @DisplayName("plan 을 생략하면 지금과 같은 월 구독 — 3,900원·「ACTTUB Pro 월 구독」·한 달 기간")
     void omittedPlanIsMonthly() {
-        Subscription sub = subscribe(yearlyOff, null);
+        Subscription sub = subscribe(null);
 
         assertThat(sub.plan()).isEqualTo(Plan.MONTHLY);
         assertThat(sub.amount()).isEqualTo(3900L);
         assertThat(sub.periodEnd()).isEqualTo(Instant.parse("2026-11-23T01:00:00Z"));
         assertThat(gateway.amounts).containsExactly(3900L);
         assertThat(gateway.orderNames).containsExactly("ACTTUB Pro 월 구독");
-        BillingMe view = yearlyOff.view(user);
+        BillingMe view = service.view(user);
         assertThat(view.plan()).isEqualTo("monthly");
         assertThat(view.amount()).isEqualTo(3900L);
     }
 
     @Test
-    @DisplayName("plan=monthly 는 연 구독 스위치와 상관없이 월 구독이다")
+    @DisplayName("plan=monthly 는 월 구독이다")
     void explicitMonthly() {
-        Subscription sub = subscribe(yearlyOn, "monthly");
+        Subscription sub = subscribe("monthly");
 
         assertThat(sub.plan()).isEqualTo(Plan.MONTHLY);
         assertThat(gateway.amounts).containsExactly(3900L);
@@ -82,10 +76,10 @@ class WebYearlyPlanTest {
     }
 
     @Test
-    @DisplayName("스위치가 켜져 있으면 plan=yearly 로 32,500원·「ACTTUB Pro 연 구독」을 결제하고 이용기간은 결제일부터 1년이다")
+    @DisplayName("plan=yearly 면 32,500원·「ACTTUB Pro 연 구독」을 결제하고 이용기간은 결제일부터 1년이다")
     void yearlyCheckout() {
         repository.emails.put(user, "actor@example.com");
-        Subscription sub = subscribe(yearlyOn, "yearly");
+        Subscription sub = subscribe("yearly");
 
         assertThat(sub.status()).isEqualTo(Status.ACTIVE);
         assertThat(sub.plan()).isEqualTo(Plan.YEARLY);
@@ -98,7 +92,7 @@ class WebYearlyPlanTest {
         assertThat(first.amount()).isEqualTo(32500L);
         assertThat(first.kind()).isEqualTo("first");
 
-        BillingMe view = yearlyOn.view(user);
+        BillingMe view = service.view(user);
         assertThat(view.plan()).isEqualTo("yearly");
         assertThat(view.amount()).isEqualTo(32500L);
         assertThat(view.nextBillingAt()).isEqualTo(Instant.parse("2027-10-23T01:00:00Z"));
@@ -111,24 +105,24 @@ class WebYearlyPlanTest {
     @Test
     @DisplayName("결제 창에는 고른 요금제가, 카드 바꾸기 창에는 지금 구독의 요금제가 보인다")
     void checkoutPageCarriesThePricedPlan() {
-        String yearly = stateOf(yearlyOn.startCheckout(user, false, "subscribe", "yearly"));
-        assertThat(yearlyOn.page(yearly).orElseThrow().plan()).isEqualTo(Plan.YEARLY);
-        String monthly = stateOf(yearlyOn.startCheckout(user, false, "subscribe", null));
-        assertThat(yearlyOn.page(monthly).orElseThrow().plan()).isEqualTo(Plan.MONTHLY);
+        String yearly = stateOf(service.startCheckout(user, false, "subscribe", "yearly"));
+        assertThat(service.page(yearly).orElseThrow().plan()).isEqualTo(Plan.YEARLY);
+        String monthly = stateOf(service.startCheckout(user, false, "subscribe", null));
+        assertThat(service.page(monthly).orElseThrow().plan()).isEqualTo(Plan.MONTHLY);
 
-        subscribe(yearlyOn, "yearly");
-        String card = stateOf(yearlyOn.startCheckout(user, false, "change_card", null));
-        assertThat(yearlyOn.page(card).orElseThrow().plan()).isEqualTo(Plan.YEARLY);
+        subscribe("yearly");
+        String card = stateOf(service.startCheckout(user, false, "change_card", null));
+        assertThat(service.page(card).orElseThrow().plan()).isEqualTo(Plan.YEARLY);
     }
 
     @Test
     @DisplayName("연 구독 첫 결제가 거절된 뒤 월 구독을 고르면 3,900원으로 결제한다 — 앞서 고른 요금제가 남지 않는다")
     void failedYearlyThenMonthly() {
         gateway.nextFailures.push(FakeGateway.rejected());
-        String state = stateOf(yearlyOn.startCheckout(user, false, "subscribe", "yearly"));
-        assertThat(yearlyOn.complete(state, yearlyOn.page(state).orElseThrow().customerKey(), "a")).isEqualTo(Result.FAILED);
+        String state = stateOf(service.startCheckout(user, false, "subscribe", "yearly"));
+        assertThat(service.complete(state, service.page(state).orElseThrow().customerKey(), "a")).isEqualTo(Result.FAILED);
 
-        Subscription sub = subscribe(yearlyOn, "monthly");
+        Subscription sub = subscribe("monthly");
         assertThat(sub.plan()).isEqualTo(Plan.MONTHLY);
         assertThat(sub.amount()).isEqualTo(3900L);
         assertThat(gateway.amounts).containsExactly(32500L, 3900L);
@@ -139,15 +133,15 @@ class WebYearlyPlanTest {
     void recheckFollowsThePaymentRecord() {
         repository.emails.put(user, "actor@example.com");
         gateway.nextFailures.push(FakeGateway.unknown());
-        String state = stateOf(yearlyOn.startCheckout(user, false, "subscribe", "yearly"));
-        assertThat(yearlyOn.complete(state, yearlyOn.page(state).orElseThrow().customerKey(), "a")).isEqualTo(Result.UNKNOWN);
+        String state = stateOf(service.startCheckout(user, false, "subscribe", "yearly"));
+        assertThat(service.complete(state, service.page(state).orElseThrow().customerKey(), "a")).isEqualTo(Result.UNKNOWN);
         Subscription sub = repository.find(user).orElseThrow();
         repository.subscriptions.put(sub.id(), new Subscription(sub.id(), user, sub.status(), sub.customerKey(),
                 sub.sealedBillingKey(), sub.cardCompany(), sub.cardNumber(), Plan.MONTHLY.amount(), sub.periodStart(),
                 sub.periodEnd(), sub.canceledAt(), sub.retryCount(), sub.nextRetryAt(), sub.provider(), Plan.MONTHLY));
 
         clock.set(T0.plus(RenewalWorker.UNKNOWN_QUIET).plusSeconds(1));
-        assertThat(new RenewalWorker(yearlyOn.payments, repository.ledger, clock).runOnce()).isTrue();
+        assertThat(new RenewalWorker(service.payments, repository.ledger, clock).runOnce()).isTrue();
 
         assertThat(gateway.amounts).containsExactly(32500L, 32500L);
         assertThat(gateway.orderNames).containsExactly("ACTTUB Pro 연 구독", "ACTTUB Pro 연 구독");
@@ -156,63 +150,23 @@ class WebYearlyPlanTest {
         assertThat(mails.get(0).plan()).isEqualTo(Plan.YEARLY);
     }
 
-    // ── 스위치 꺼짐 ─────────────────────────────────────────────────
-
-    @Test
-    @DisplayName("BILLING_WEB_YEARLY_ENABLED 는 기본 꺼짐이고, 웹 결제가 닫혀 있으면 켜도 연 구독은 열리지 않는다")
-    void yearlySwitchDefaultsOff() {
-        assertThat(base.webYearlyEnabled()).isFalse();
-        assertThat(base.webYearlyUsable()).isFalse();
-        assertThat(new BillingSettings(false, false, false, "", "", "", "").webYearlyUsable()).isFalse();
-        assertThat(withWebYearly(base).webYearlyUsable()).isTrue();
-        BillingSettings webClosed = withWebYearly(new BillingSettings(false, true, false, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET));
-        assertThat(webClosed.webYearlyUsable()).isFalse();
-    }
-
-    @Test
-    @DisplayName("스위치가 꺼져 있으면 yearly 창 요청은 422 plan_unavailable 이고 창도 결제도 생기지 않는다")
-    void yearlyRejectedWhenSwitchOff() {
-        assertThatThrownBy(() -> yearlyOff.startCheckout(user, false, "subscribe", "yearly"))
-                .isInstanceOfSatisfying(ApiException.class, e -> {
-                    assertThat(e.status()).isEqualTo(422);
-                    assertThat(e.getMessage()).contains("plan_unavailable");
-                });
-        assertThatThrownBy(() -> yearlyOff.startCheckout(user, false, "change_card", "yearly"))
-                .hasMessageContaining("plan_unavailable");
-        assertThat(repository.checkouts).isEmpty();
-        assertThat(gateway.idempotencyKeys).isEmpty();
-    }
-
     @Test
     @DisplayName("모르는 요금제는 422 invalid_plan")
     void unknownPlanRejected() {
-        assertThatThrownBy(() -> yearlyOn.startCheckout(user, false, "subscribe", "weekly"))
+        assertThatThrownBy(() -> service.startCheckout(user, false, "subscribe", "weekly"))
                 .isInstanceOfSatisfying(ApiException.class, e -> {
                     assertThat(e.status()).isEqualTo(422);
                     assertThat(e.getMessage()).contains("invalid_plan");
                 });
     }
 
-    @Test
-    @DisplayName("연 구독 창을 연 뒤 스위치가 꺼지면 콜백은 카드를 등록하지 않고 결제하지 않는다")
-    void yearlyWindowClosedAfterSwitchOff() {
-        String state = stateOf(yearlyOn.startCheckout(user, false, "subscribe", "yearly"));
-        String customerKey = yearlyOn.page(state).orElseThrow().customerKey();
-
-        assertThat(yearlyOff.complete(state, customerKey, "auth_1")).isEqualTo(Result.FAILED);
-        assertThat(gateway.issued).isZero();
-        assertThat(gateway.idempotencyKeys).isEmpty();
-        assertThat(repository.find(user)).isEmpty();
-    }
-
     // ── 자동결제 ───────────────────────────────────────────────────
 
     @Test
-    @DisplayName("연 구독 자동결제는 32,500원·「ACTTUB Pro 연 구독」으로 청구하고 기간을 1년 연장한다 — 스위치를 꺼도 기존 연 구독은 갱신된다")
+    @DisplayName("연 구독 자동결제는 32,500원·「ACTTUB Pro 연 구독」으로 청구하고 기간을 1년 연장한다")
     void yearlyRenewal() {
-        Subscription sub = subscribe(yearlyOn, "yearly");
-        RenewalWorker worker = new RenewalWorker(yearlyOff.payments, repository.ledger, clock);
+        Subscription sub = subscribe("yearly");
+        RenewalWorker worker = new RenewalWorker(service.payments, repository.ledger, clock);
 
         clock.set(sub.periodEnd().minusSeconds(1));
         assertThat(worker.runOnce()).isFalse();
@@ -236,8 +190,8 @@ class WebYearlyPlanTest {
     @Test
     @DisplayName("연 구독 자동결제가 거절돼 past_due 가 된 뒤 자동으로 다시 결제해도 같은 금액·1년 기간이다")
     void yearlyRetryKeepsThePlan() {
-        Subscription sub = subscribe(yearlyOn, "yearly");
-        RenewalWorker worker = new RenewalWorker(yearlyOn.payments, repository.ledger, clock);
+        Subscription sub = subscribe("yearly");
+        RenewalWorker worker = new RenewalWorker(service.payments, repository.ledger, clock);
         clock.set(sub.periodEnd().plusSeconds(60));
         gateway.nextFailures.push(FakeGateway.rejected());
         worker.runOnce();
@@ -254,8 +208,8 @@ class WebYearlyPlanTest {
     @Test
     @DisplayName("월 구독 자동결제는 지금과 같다 — 3,900원·「ACTTUB Pro 월 구독」·한 달 연장")
     void monthlyRenewalUnchanged() {
-        Subscription sub = subscribe(yearlyOn, null);
-        RenewalWorker worker = new RenewalWorker(yearlyOn.payments, repository.ledger, clock);
+        Subscription sub = subscribe(null);
+        RenewalWorker worker = new RenewalWorker(service.payments, repository.ledger, clock);
         clock.set(sub.periodEnd().plusSeconds(60));
         assertThat(worker.runOnce()).isTrue();
 
@@ -268,21 +222,15 @@ class WebYearlyPlanTest {
     @Test
     @DisplayName("연 구독을 해지해도 1년 기간이 끝날 때까지 Pro 이고, 끝나면 결제 없이 expired")
     void yearlyCancelKeepsTheYear() {
-        Subscription sub = subscribe(yearlyOn, "yearly");
-        RenewalWorker worker = new RenewalWorker(yearlyOn.payments, repository.ledger, clock);
-        assertThat(yearlyOn.cancel(user).status()).isEqualTo("canceled");
+        Subscription sub = subscribe("yearly");
+        RenewalWorker worker = new RenewalWorker(service.payments, repository.ledger, clock);
+        assertThat(service.cancel(user).status()).isEqualTo("canceled");
 
         clock.set(Instant.parse("2027-10-23T00:59:59Z"));
-        assertThat(yearlyOn.pro(user)).isTrue();
+        assertThat(service.pro(user)).isTrue();
         clock.set(sub.periodEnd());
         assertThat(worker.runOnce()).isTrue();
         assertThat(repository.find(user).orElseThrow().status()).isEqualTo(Status.EXPIRED);
         assertThat(gateway.amounts).containsExactly(32500L);
-    }
-
-    /** 같은 설정에서 웹 연 구독 스위치만 켠 것. */
-    private static BillingSettings withWebYearly(BillingSettings s) {
-        return new BillingSettings(s.enabled(), s.appEnabled(), s.freeLimitsEnabled(), s.origin(), s.returnUrl(), s.clientKey(),
-                s.secretKey(), true);
     }
 }

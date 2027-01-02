@@ -21,7 +21,7 @@ Pro 혜택으로 안내한다. 이 혜택의 구현은 이 스펙이 정하지 �
 3. 토스가 성공(`…/success?customerKey&authKey`)·실패(`…/fail?code`) 콜백으로 브라우저를 보낸다. 서버는 창을 한 번만 집어
    빌링키를 받고(AccountSecrets AES-256-GCM 암호문으로 저장) subscribe 면 고른 요금제 금액을 승인한다. change_card 는 아래
    「상태」의 결제 수단 바꾸기를 따른다. 어느 결과든
-   `BILLING_WEB_RETURN_URL?status=done|failed|unknown|canceled|invalid` 로 302 한다.
+   웹 결과 화면 `<SITE_URL>/pricing/result?status=done|failed|unknown|canceled|invalid` 로 302 한다.
 4. 웹 결과 화면(`/pricing/result`)은 `GET /v2/billing/me` 로 서버 상태를 다시 읽어 결제 완료·결제하지 못했어요를 가른다(주소의 status 는 참고만).
 
 앱은 토스 결제 창을 열지 않는다(아래 「개정: 결제 출처별 구독」).
@@ -111,7 +111,7 @@ Pro 혜택으로 안내한다. 이 혜택의 구현은 이 스펙이 정하지 �
 | 경로 | 응답·오류 |
 |---|---|
 | `GET /v2/billing/me` | `{status, pro, amount, period_end, next_billing_at, card_company, card_last4, retry_count, limits_enforced, provider, grant_ends_at, app_enabled, plan}`. `plan` 은 `monthly`·`yearly`(구독 없음은 monthly) |
-| `POST /v2/billing/checkout` | 본문 `{purpose: subscribe\|change_card, plan: monthly\|yearly}`(둘 다 생략 가능, plan 기본 monthly) → `{checkout_url, return_url, expires_at}`. 403 billing_member_required(게스트), 409 already_subscribed, 409 no_subscription, 409 payment_pending, 422 invalid_purpose, 422 invalid_plan, 422 plan_unavailable(웹 연 구독 스위치 꺼짐), 429 |
+| `POST /v2/billing/checkout` | 본문 `{purpose: subscribe\|change_card, plan: monthly\|yearly}`(둘 다 생략 가능, plan 기본 monthly) → `{checkout_url, return_url, expires_at}`. 403 billing_member_required(게스트), 409 already_subscribed, 409 no_subscription, 409 payment_pending, 422 invalid_purpose, 422 invalid_plan, 429 |
 | `POST /v2/billing/subscription/cancel` | me. 409 no_subscription |
 
 경로마다 보는 스위치가 다르다. `checkout` 은 웹 토스 설정만 본다 — 닫혀 있으면(플래그 꺼짐·키 모양이 틀림·클라이언트 키와
@@ -159,7 +159,7 @@ Pro 진입점을 숨긴다.
   결제 화면이 바로 알리므로 보내지 않는다.
 - 앱 스토어 결제는 애플·구글이 영수증을 보내므로 보내지 않는다.
 - 토스 승인 요청의 `customerEmail` 도 같은 주소로 넘긴다(토스 결제내역 메일).
-- 설정: `BILLING_MAIL_ENABLED`(기본 false), `RESEND_API_KEY`(비밀), `BILLING_MAIL_FROM`(기본 `ACTTUB <no-reply@acttub.com>`).
+- 설정: `RESEND_API_KEY`(비밀)가 있으면 보낸다. 없던 동안 끝난 결제의 메일은 나중에 키를 넣어도 보내지 않는다. 보내는 이는 `BILLING_MAIL_FROM`(기본 `ACTTUB <no-reply@acttub.com>`).
 
 ## 개정: 결제 출처별 구독 (SOMA-818, 1단계)
 
@@ -174,7 +174,7 @@ Pro 진입점을 숨긴다.
   (예: 11월 무료 한 달)이고 `billing_pro_grants`에 SQL·관리 경로로 넣는다. 자동으로 넣는 곳은 친구 초대 보상(reason `friend_invite`,
   [account.invite](../account/invite.md)) 하나다.
 - 스위치: `BILLING_WEB_ENABLED`(기본 false)가 꺼져 있으면 카드 등록 창·콜백·재시도·자동결제가 모두 막혀 토스 호출이 나가지 않는다.
-  키는 test_·live_ 둘 다 받되 두 키의 종류가 같아야 하고, 값은 환경변수로만 준다. 복귀 주소는 `BILLING_WEB_RETURN_URL`(웹 https).
+  키는 test_·live_ 둘 다 받되 두 키의 종류가 같아야 하고, 값은 환경변수로만 준다. 토스 콜백과 결과 화면의 주소는 `SITE_URL`(웹의 https 공개 주소)에서 만든다.
   `BILLING_APP_ENABLED`(기본 false)는 앱 Pro 화면을 여는 스위치(2단계 자리)이고 토스를 열지 않는다.
 - 앱은 웹 결제로 보내는 버튼·링크·문구를 두지 않는다. 웹에서 결제한 구독은 「웹에서 결제한 구독이에요」 한 줄만 보인다.
 - 웹: `/pricing`의 「Pro 구독하기」가 서버 카드 등록 창으로 간다. 서버가 웹 결제를 닫아 두었으면 준비 중이라고 알린다. 결과 화면은 `/pricing/result`. 게스트는 403 `billing_member_required`이고 웹은 로그인 화면으로 보낸다([account.login](../account/login.md#규칙제약) 웹 로그인).
@@ -186,8 +186,7 @@ Pro 진입점을 숨긴다.
 1년 자동 갱신) 둘이다. Google 은 구독 ID 가 각각 `acttub_pro_monthly`·`acttub_pro_yearly`, 기본 요금제 ID 가 `monthly`·`yearly`다. Apple 은 같은 구독
 그룹에 두 상품을 둔다. RevenueCat 에서는 entitlement `pro` 에 두 상품을 붙이고, current offering(`default`)의 `$rc_monthly`·`$rc_annual` 패키지로 판다.
 장부 amount 는 산 상품의 정가(3,900·32,500)이고 실제 청구액은 스토어가 정한다. Pro 화면은 월·연을 고르게 하고(기본 월), 오퍼링에 없는 요금제는 고를 수 없다.
-연 구독은 앱 스토어 전용이다 — 웹 토스는 계약 조건(서비스 제공 기간 1개월 이내) 때문에 월 구독만 판다. 웹 토스 결제는 이 단계 범위가 아니다.
-(웹 연 구독은 아래 「개정: 웹 연 구독」의 스위치 뒤에 있다. 스위치가 꺼져 있는 동안은 이 문단이 그대로다.)
+웹의 월·연 구독은 아래 「개정: 웹 연 구독」이 정한다.
 
 ### 앱이 사용자에게 보이는 동작
 - Pro 안내 화면은 서버가 앱 결제를 열었고(`app_enabled`) 아직 Pro 가 아닐 때만 요금제·[Pro 시작하기]·[구매 복원]을 그린다. 요금제 카드에
@@ -248,22 +247,16 @@ Pro 가 아닌 사람에 한해 RevenueCat SDK 를 그 사람으로 열고(SDK �
 
 ## 개정: 웹 연 구독 (SOMA-1068)
 
-웹(토스)에서도 연 구독(32,500원, 부가세 포함)을 판다. 두 스위치 모두 기본 꺼짐이고,
-꺼져 있으면 월 구독만 있을 때의 동작·화면·문구와 같다.
+웹(토스)에서도 연 구독(32,500원, 부가세 포함)을 판다. 따로 켜는 스위치는 없고, 웹 결제(`BILLING_WEB_ENABLED`)가 열려 있으면 월·연을 함께 판다.
 
-- 스위치: 서버 `BILLING_WEB_YEARLY_ENABLED`(기본 false, `BILLING_WEB_ENABLED` 가 열려 있어야 의미가 있다), 웹 빌드
-  `NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED`(기본 false, `NEXT_PUBLIC_BILLING_WEB_ENABLED` 처럼 Dockerfile build-arg·deploy.yml 로 넣는다).
-  환경별 값은 서버 스위치는 서버 `.env`, 웹 빌드 스위치는 `.github/workflows/deploy.yml`이 정한다(웹 빌드 스위치는 dev만 켠다).
 - 요금제: `monthly` 3,900원·주문명 「ACTTUB Pro 월 구독」·기간 1개월, `yearly` 32,500원·「ACTTUB Pro 연 구독」·기간 결제일부터 1년(한국 시간 같은 날,
   2월 29일 → 다음 해 2월 28일).
-- 결제 창: `POST /v2/billing/checkout` 의 `plan`(생략하면 monthly). 모르는 값은 422 `invalid_plan`, 서버 스위치가 꺼져 있는데 `yearly` 면 목적과
-  상관없이 422 `plan_unavailable` 이고 창을 만들지 않는다. 창(`billing_checkouts.plan`)에 고른 요금제를 적고, 창을 연 뒤 스위치가 꺼졌으면 콜백은
-  카드를 등록하지 않고 `failed` 로 돌려보낸다. 요금제는 새 구독(subscribe)에만 쓰고 카드 바꾸기는 지금 구독의 요금제 그대로다. 창 화면의
+- 결제 창: `POST /v2/billing/checkout` 의 `plan`(생략하면 monthly). 모르는 값은 422 `invalid_plan` 이고 창을 만들지 않는다.
+  창(`billing_checkouts.plan`)에 고른 요금제를 적는다. 요금제는 새 구독(subscribe)에만 쓰고 카드 바꾸기는 지금 구독의 요금제 그대로다. 창 화면의
   금액도 이 요금제의 것이다(월 3,900원·연 32,500원).
 - 첫 결제 직전에 구독 줄(아직 expired)에 요금제와 그 금액을 적는다(`billing_subscriptions.plan`·`amount`). 이용 중인 구독의 요금제는 바꾸지 않는다
   (월 ↔ 연 전환 없음).
-- 자동결제·재시도·결과 모름 재확인은 그 구독의 요금제 주문명·장부 금액·기간으로 청구·연장한다. 이미 연 구독인 사람은 서버 스위치를 꺼도
-  계속 갱신되고 해지하면 그 1년 기간 끝까지 Pro 다. 기존 줄은 V92 에서 monthly 다(스토어 연 구독 줄만 yearly 로 맞춘다).
+- 자동결제·재시도·결과 모름 재확인은 그 구독의 요금제 주문명·장부 금액·기간으로 청구·연장한다. 연 구독을 해지하면 그 1년 기간 끝까지 Pro 다. 기존 줄은 V92 에서 monthly 다(스토어 연 구독 줄만 yearly 로 맞춘다).
 - 스토어 줄의 `plan` 은 상품 ID 로 정한다(`acttub_pro_yearly` → yearly). ops 구독 화면(`/v2/admin/subscribers`)의 `plan` 은 토스 줄이면 장부의
   `plan`, 스토어 줄이면 상품 ID 를 따른다.
 - 구독 메일: 상품명이 요금제 주문명이고, 자동결제 안내가 연 구독이면 「매년 결제일에」, 월 구독이면 지금처럼 「매달 결제일에」다. 제목의 금액도
@@ -271,14 +264,12 @@ Pro 가 아닌 사람에 한해 RevenueCat SDK 를 그 사람으로 열고(SDK �
 - 환불: 운영자가 약관 제14조 제1항·제2항대로 환불액을 계산해 토스 관리자에서 환불한다. 서버에는 환불액 계산도 환불 API 도 없다.
 - 웹 카드 바꾸기: 내 계정 구독 칸은 웹(toss) 구독이 active·past_due 일 때 「카드 바꾸기」를 보인다. 돌아오는 곳은 첫 결제와 같은
   `/pricing/result`이고, 어느 쪽으로 창을 열었는지는 그 브라우저가 기억해 문구를 가른다. 창을 닫고 돌아오면(canceled) 내 계정으로 보낸다.
-- 웹 화면: 빌드 스위치가 켜졌을 때만 `/pricing` Pro 카드에 월/연 선택(월 3,900원 / 연 32,500원)이 보이고 고른 요금제로 결제 창을 연다. 내 계정 구독
+- 웹 화면: `/pricing` Pro 카드에 월/연 선택(월 3,900원 / 연 32,500원)이 보이고 고른 요금제로 결제 창을 연다. 내 계정 구독
   칸과 결제 결과 화면은 `GET /v2/billing/me` 의 `plan`·`amount` 로 월/연과 금액을 보인다.
 - 약관: 이용약관 v2·v3 는 「웹 결제는 월 구독만」이라 웹 연 구독은 이용약관 v4 로 연다(11-29 결정, 가격 그대로). v4 는 제9조 제2항(웹·앱 모두
   월·연), 제2조 제8호(연 결제주기 끝: 다음 해 같은 날, 없으면 그 달 말일), 제14조 제1항·제2항(웹 연 구독도 웹 환불 기준 그대로, 하루 이용료는
-  결제주기 전체 일수로 — 연 365일, 2월 29일이 들어 있으면 366일)을 고쳤고 `/refund` 의 연 구독 빌드 문구와 같다. 새 가입자는 배포(발행) 즉시
+  결제주기 전체 일수로 — 연 365일, 2월 29일이 들어 있으면 366일)을 고쳤고 `/refund` 의 문구와 같다. 새 가입자는 배포(발행) 즉시
   v4 에 동의하고, 기존 회원은 manifest `reconsentFrom` 2026-12-28 0시(KST, v3 와 같은 날)부터 한 번 재동의한다 — v4 때문에 팝업이 하나 더
-  뜨지 않는다. 유료 약관 변경이라 **시행 7일 전 공지**가 필요하다(제3조 제2항, 이용자에게 불리하지 않은 변경. 법률 검토 아님). 운영에서 켜는
-  순서: v4 배포 → 공지 → 서버 `.env` 의 `BILLING_WEB_YEARLY_ENABLED=true` 와 `.github/workflows/deploy.yml` 운영 웹 빌드의
-  `NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED=true`. 기존 회원은 2026-12-28 전에는 v2·v3 아래 있으므로, 공지 7일이 지나기 전에는 켜지 않는다.
+  뜨지 않는다. 유료 약관 변경이라 **시행 7일 전 공지**가 필요하다(제3조 제2항, 이용자에게 불리하지 않은 변경. 법률 검토 아님).
   결제 API 는 약관 판을 보지 않는다 — 동의 게이트(현재 판 결정 여부)만 있다.
   토스 계약 변경 경위는 팀 위키 `decisions/billing-background`에 있다.

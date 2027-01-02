@@ -43,7 +43,7 @@ apple_revoke·kakao_unlink·naver_revoke·reading_recording_delete·revenuecat_d
 불변 조건: 끝난 정리는 장부에 남지 않는다. 객체 삭제는 성공하기 전에는 대상 키를 지우지 않는다. 끝 상태는
 행 없음이다.
 
-- RevenueCat 고객 정보(SOMA-818): 서버가 RevenueCat 을 켰으면(`BILLING_REVENUECAT_ENABLED`·비밀 키) 탈퇴 트랜잭션이
+- RevenueCat 고객 정보(SOMA-818): 서버에 RevenueCat 비밀 키가 있으면 탈퇴 트랜잭션이
   `revenuecat_delete`(값은 회원 id = app_user_id)를 장부에 올리고, 커밋 뒤 `DELETE /v1/subscribers/{app_user_id}` 를 부른다.
   404(이미 없음)는 성공이다. 스토어 구독 자체는 해지하지 않는다 — 해지는 이용자가 App Store·Google Play 에서 한다(탈퇴 화면 안내).
 - 서버 해제에 필요한 값(애플 토큰, 카카오 대상 ID, 네이버 토큰)과 지울 영상·녹음 객체의 목록은 파기

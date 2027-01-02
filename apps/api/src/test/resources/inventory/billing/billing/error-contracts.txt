@@ -23,4 +23,3 @@ billing.billing.CheckoutService|409|payment_pending | 1 | billing.billing.Subscr
 billing.billing.CheckoutService|422|invalid_purpose | 1 | billing.billing.SubscriptionServiceTest
 # 웹 연 구독(SOMA-1068).
 billing.billing.CheckoutService|422|invalid_plan | 1 | billing.billing.WebYearlyPlanTest
-billing.billing.CheckoutService|422|plan_unavailable | 1 | billing.billing.WebYearlyPlanTest

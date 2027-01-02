@@ -14,7 +14,7 @@ import org.springframework.web.client.RestClientException;
  * ({@code REVENUECAT_SECRET_API_KEY}, 조회·웹훅과 같은 키)로 부른다. 200 과 404 가 성공이다(공식 문서: 다시 시도해도 안전한
  * 흐름에서는 둘 다 "지워졌다"로 본다).
  *
- * <p>켜짐은 결제 조회와 같은 스위치다 — {@code BILLING_REVENUECAT_ENABLED} 가 true 이고 비밀 키가 있을 때만. 비밀 키와 사용자 ID 는
+ * <p>결제 조회와 같이 비밀 키가 있을 때만 켜진다. 비밀 키와 사용자 ID 는
  * 로그에도 예외 메시지에도 싣지 않는다.
  */
 @Component
@@ -22,26 +22,22 @@ public class HttpRevenueCatCustomerClient implements RevenueCatCustomerClient {
     static final String BASE_URL = "https://api.revenuecat.com";
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
-    private final boolean switchedOn;
     private final String secretKey;
     private final RestClient http;
 
     @Autowired
-    public HttpRevenueCatCustomerClient(
-            @Value("${BILLING_REVENUECAT_ENABLED:false}") boolean switchedOn,
-            @Value("${REVENUECAT_SECRET_API_KEY:}") String secretKey) {
-        this(switchedOn, secretKey, RestClients.builder(Duration.ofSeconds(5), TIMEOUT));
+    public HttpRevenueCatCustomerClient(@Value("${REVENUECAT_SECRET_API_KEY:}") String secretKey) {
+        this(secretKey, RestClients.builder(Duration.ofSeconds(5), TIMEOUT));
     }
 
-    public HttpRevenueCatCustomerClient(boolean switchedOn, String secretKey, RestClient.Builder http) {
-        this.switchedOn = switchedOn;
+    public HttpRevenueCatCustomerClient(String secretKey, RestClient.Builder http) {
         this.secretKey = secretKey == null ? "" : secretKey.strip();
         this.http = http.build();
     }
 
     @Override
     public boolean enabled() {
-        return switchedOn && !secretKey.isEmpty();
+        return !secretKey.isEmpty();
     }
 
     @Override

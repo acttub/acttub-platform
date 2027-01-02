@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import com.acttub.actingapi.billing.billing.BillingDtos.BillingCheckout;
@@ -34,8 +35,7 @@ class SubscriptionServiceTest {
     final java.util.List<BillingMailer.PaidMail> mails = new java.util.ArrayList<>();
 
     WebBilling service(boolean enabled, boolean limits) {
-        return new WebBilling(new BillingSettings(enabled, false, limits, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, mails::add, RefundNotifier.NONE);
+        return new WebBilling(new BillingSettings(enabled, false, limits, "https://dev.acttub.com", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, mails::add, RefundNotifier.NONE);
     }
 
     final WebBilling service = service(true, false);
@@ -65,23 +65,32 @@ class SubscriptionServiceTest {
     @Test
     @DisplayName("라이브 키도 받는다 — 단 두 키의 종류가 같아야 하고 비밀 값은 문자열에 싣지 않는다")
     void liveKeysOpenOnlyWhenPaired() {
-        BillingSettings live = new BillingSettings(true, false, false, "https://acttub.com",
-                "https://acttub.com/pricing/result", "live_ck_abcdefgh12345678", "live_sk_abcdefgh12345678");
+        BillingSettings live = new BillingSettings(true, false, false, "https://acttub.com", "live_ck_abcdefgh12345678", "live_sk_abcdefgh12345678");
         assertThat(live.webUsable()).isTrue();
         assertThat(live.toString()).doesNotContain("live_sk", "live_ck");
-        BillingSettings mixed = new BillingSettings(true, false, false, "https://acttub.com",
-                "https://acttub.com/pricing/result", "test_ck_abcdefgh12345678", "live_sk_abcdefgh12345678");
+        BillingSettings mixed = new BillingSettings(true, false, false, "https://acttub.com", "test_ck_abcdefgh12345678", "live_sk_abcdefgh12345678");
         assertThat(mixed.invalidReason()).isEqualTo("key_mode_mismatch");
-        BillingSettings nonWebReturn = new BillingSettings(true, false, false, "https://acttub.com",
-                "actingapp://billing-result", "live_ck_abcdefgh12345678", "live_sk_abcdefgh12345678");
-        assertThat(nonWebReturn.invalidReason()).isEqualTo("return_url_invalid");
+    }
+
+    @Test
+    @DisplayName("토스 콜백과 결과 화면의 주소는 SITE_URL 에서 만들고, https 공개 주소가 아니면 웹 결제를 닫는다")
+    void addressesFollowTheSiteUrl() {
+        for (String site : List.of("https://acttub.com", "https://acttub.com/", " https://acttub.com ")) {
+            BillingSettings settings = new BillingSettings(true, false, false, site, CLIENT, SECRET);
+            assertThat(settings.webUsable()).as(site).isTrue();
+            assertThat(settings.origin()).as(site).isEqualTo("https://acttub.com");
+            assertThat(settings.returnUrl()).as(site).isEqualTo("https://acttub.com/pricing/result");
+        }
+        for (String site : List.of("", "http://acttub.com", "https://acttub.com/app", "actingapp://billing")) {
+            assertThat(new BillingSettings(true, false, false, site, CLIENT, SECRET).invalidReason())
+                    .as(site).isEqualTo("origin_invalid");
+        }
     }
 
     @Test
     @DisplayName("웹 결제 플래그가 꺼져 있으면 카드 등록 창·콜백·재시도·자동결제가 모두 막혀 토스 호출이 한 번도 나가지 않는다")
     void webFlagOffBlocksEveryCharge() {
-        WebBilling off = new WebBilling(new BillingSettings(false, true, true, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, BillingMailer.NONE, RefundNotifier.NONE);
+        WebBilling off = new WebBilling(new BillingSettings(false, true, true, "https://dev.acttub.com", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, BillingMailer.NONE, RefundNotifier.NONE);
         assertThat(off.status.available()).isTrue();
         assertThatThrownBy(() -> off.startCheckout(user, false, "subscribe", null)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getMessage()).contains("billing_unavailable"));
@@ -193,10 +202,33 @@ class SubscriptionServiceTest {
         assertThat(mails.get(1).periodStart()).isEqualTo(sub.periodEnd());
     }
 
+    @Test
+    @DisplayName("메일을 끈 동안 끝난 결제는 메일을 켠 뒤에도 보내지 않고, 그 뒤 결제부터 보낸다")
+    void turningMailOnLaterDoesNotSendTheBacklog() {
+        WebBilling silent = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com", CLIENT, SECRET),
+                repository.ledger, gateway, secrets, clock, BillingMailer.NONE, RefundNotifier.NONE);
+        RenewalWorker silentWorker = new RenewalWorker(silent.payments, repository.ledger, clock);
+        repository.emails.put(user, "actor@example.com");
+        String state = stateOf(silent.startCheckout(user, false, "subscribe", null));
+        assertThat(silent.complete(state, silent.page(state).orElseThrow().customerKey(), "auth_1")).isEqualTo(Result.DONE);
+        clock.set(repository.find(user).orElseThrow().periodEnd());
+        assertThat(silentWorker.runOnce()).isTrue();
+
+        for (int i = 0; i < 3; i++) {
+            worker.runOnce();
+            clock.advance(Duration.ofDays(1));
+        }
+        assertThat(mails).as("켜기 전에 끝난 결제 두 건").isEmpty();
+
+        Instant next = repository.find(user).orElseThrow().periodEnd();
+        clock.set(next);
+        assertThat(worker.runOnce()).isTrue();
+        assertThat(mails).singleElement().satisfies(mail -> assertThat(mail.periodStart()).isEqualTo(next));
+    }
+
     /** 결제 실패 메일을 모으거나 터뜨리는 메일러를 끼운 재시도 작업. */
     private RenewalWorker workerMailing(java.util.function.Consumer<BillingMailer.FailedMail> onFailed) {
-        WebBilling billing = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, new BillingMailer() {
+        WebBilling billing = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, new BillingMailer() {
             @Override
             public void paymentDone(PaidMail mail) {
             }
@@ -281,8 +313,7 @@ class SubscriptionServiceTest {
 
         UUID other = UUID.randomUUID();
         repository.emails.put(other, "other@example.com");
-        WebBilling exploding = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, mail -> { throw new IllegalStateException("mail down"); }, RefundNotifier.NONE);
+        WebBilling exploding = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, mail -> { throw new IllegalStateException("mail down"); }, RefundNotifier.NONE);
         String state = stateOf(exploding.startCheckout(other, false, "subscribe", null));
         String customerKey = exploding.page(state).orElseThrow().customerKey();
         assertThat(exploding.complete(state, customerKey, "auth_2")).isEqualTo(Result.DONE);
@@ -688,8 +719,7 @@ class SubscriptionServiceTest {
     @DisplayName("승인된 자동결제가 기간을 넘기지 못하면(그사이 구독이 끝남) 환불 대상으로 한 번 알리고, 스케줄러가 다시 집지 않는다")
     void approvedRenewalOfAnEndedSubscriptionIsRefundedOnce() {
         java.util.List<RefundNotifier.Refund> refunds = new java.util.ArrayList<>();
-        WebBilling alerting = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, mails::add, new RefundNotifier() {
+        WebBilling alerting = new WebBilling(new BillingSettings(true, false, false, "https://dev.acttub.com", CLIENT, SECRET), repository.ledger, gateway, secrets, clock, mails::add, new RefundNotifier() {
             @Override
             public void refundNeeded(Refund refund) {
                 refunds.add(refund);

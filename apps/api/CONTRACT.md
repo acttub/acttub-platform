@@ -954,8 +954,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   결제가 없을 때만 plan·amount 를 적고 첫 결제를 넣는다(SOMA-1281, 같은 사람의 첫 결제를 줄 세운다). 잠금 순서는 카드 저장·탈퇴와 같은
   `users` → 구독이다. 결제 INSERT 의 외래 키 확인이 `users` 행을 `FOR KEY SHARE` 로 잡으므로 구독 줄을 먼저 잡으면 그 둘과 교착한다.
   승인된 첫 결제의 done 과 active 전환은 `finishFirstPayment` 한 트랜잭션이다. `POST /v2/billing/checkout` 의 `plan`·`GET /v2/billing/me`
-  의 `plan` 은 더하기만 하는 필드이고, 새 오류 `422 invalid_plan`·`422 plan_unavailable` 은 `WebYearlyPlanTest` 가 지킨다.
-  서버 스위치 `BILLING_WEB_YEARLY_ENABLED`(기본 false).
+  의 `plan` 은 더하기만 하는 필드이고, 새 오류 `422 invalid_plan` 은 `WebYearlyPlanTest` 가 지킨다.
 - 보상형 광고 1회 더(SOMA-1067): 행동은 [app.ads 「보상형 광고」](../../docs/specs/app/ads.md#보상형-광고-soma-1067)가 정본이다. 스위치
   `COACHING_REWARDED_AD_ENABLED`(기본 false) 뒤다. V106 `coaching_rewards` 는 `CoachingRewardEntity` 가 매핑한다. 세기·확인·탈퇴 파기와
   `ON CONFLICT DO NOTHING`을 쓰는 지급은 HQL이다. `transaction_id` PK 와 `(user_id, request_id)` UNIQUE 가 멱등의 바닥이다. 지급은 회차 시작의

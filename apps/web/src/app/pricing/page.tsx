@@ -1,9 +1,8 @@
 import Link from "next/link";
 
-import { WEB_YEARLY_ENABLED } from "@/features/billing/billing-flow";
 import { FeatureList } from "@/features/billing/feature-list";
 import { CANCEL_FAQ, MONTHLY_PRICE, REFUND_SUMMARY, WEB_PLAN_NOTE, YEARLY_NOTE, YEARLY_PRICE } from "@/features/billing/plan-copy";
-import { PlanSubscribe, SubscribeButton } from "@/features/billing/subscribe-button";
+import { PlanSubscribe } from "@/features/billing/subscribe-button";
 import { FaqItem } from "@/features/help/faq-item";
 import { SiteFooter, SiteHeader } from "@/features/site/site-chrome";
 import { FOCUS } from "@/features/site/ui";
@@ -11,13 +10,10 @@ import { buildNoindexMetadata } from "@/lib/seo/site-metadata";
 
 export const metadata = buildNoindexMetadata("ACTTUB Pro 구독 안내");
 
-/** 웹 연 구독(SOMA-1068) 빌드인가에 따라 바뀌는 안내 문구. 꺼져 있으면 지금 문구 그대로다. */
-const WEB_PLANS_ANSWER = WEB_YEARLY_ENABLED ? "웹에서도 월 구독과 연 구독 중에 고를 수 있어요." : "웹은 월 구독만 있어요.";
-
 const FAQ = [
   ["언제부터 결제되나요?", "2026년 11월 1일부터 결제를 시작했어요. 무료 한도는 이 공지 뒤 가입한 회원은 11월 1일부터, 그 전에 가입한 회원은 12월 1일부터 적용해요."],
   ["10월 31일까지 가입했는데 바로 결제해야 하나요?", "아니요. 이 공지 전에 가입했다면 11월 30일까지 무료 한도 없이 무료 회원으로 쓰고, 12월 1일부터 무료 한도가 적용돼요. 카드를 등록하지 않으니 자동으로 결제되지 않아요."],
-  ["앱에서도 결제할 수 있나요?", `iOS 앱은 App Store, Android 앱은 Google Play로 월 구독(${MONTHLY_PRICE})이나 연 구독(${YEARLY_PRICE})을 결제할 수 있어요. ${WEB_PLANS_ANSWER} 한 계정은 한 곳에서만 구독할 수 있어요.`],
+  ["앱에서도 결제할 수 있나요?", `iOS 앱은 App Store, Android 앱은 Google Play로 월 구독(${MONTHLY_PRICE})이나 연 구독(${YEARLY_PRICE})을 결제할 수 있어요. 웹에서도 월 구독과 연 구독 중에 고를 수 있어요. 한 계정은 한 곳에서만 구독할 수 있어요.`],
   ["무료 이용자가 자동으로 유료가 되나요?", "현재 무료 이용자가 동의 없이 유료로 전환되지는 않아요."],
   [CANCEL_FAQ.q, CANCEL_FAQ.a],
   ["구독을 해지하면 회원 탈퇴가 되나요?", "구독 해지는 회원 탈퇴와 별개예요."],
@@ -97,11 +93,7 @@ export default function PricingPage() {
             <p className="text-[13.5px] text-[#6b7684]">{WEB_PLAN_NOTE}</p>
             <p className="text-[13.5px] text-[#6b7684]">{YEARLY_NOTE}</p>
             <FeatureList items={PRO_FEATURES} />
-            {WEB_YEARLY_ENABLED ? (
-              <PlanSubscribe className={`w-full ${SUBSCRIBE}`}>Pro 구독하기</PlanSubscribe>
-            ) : (
-              <SubscribeButton className={`w-full ${SUBSCRIBE}`}>Pro 구독하기</SubscribeButton>
-            )}
+            <PlanSubscribe className={`w-full ${SUBSCRIBE}`}>Pro 구독하기</PlanSubscribe>
             <p className="mt-3 text-[13.5px] leading-[1.6] text-[#6b7684]">
               언제든 다음 자동결제를 해지할 수 있고, 해지해도 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요. {REFUND_SUMMARY}
             </p>

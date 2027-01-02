@@ -19,7 +19,6 @@ class EnvironmentAddressTest {
 
     /** 고칠 때까지 남겨 둔 파일과 까닭. 새로 더하지 않는다. */
     private static final Map<String, String> LEFT = Map.of(
-            "billing/billing/BillingCoachPro.java", "dev 에서만 Pro 를 켜는 스위치. 만료 2027-01-31",
             "reading/reading/ReadingVoiceConfiguration.java", "리딩 녹음 코칭을 dev 에서만 켜는 스위치. 보류한 기능이라 켤지 정할 때 함께 없앤다. 만료 2027-01-31");
 
     @Test

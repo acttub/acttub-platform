@@ -133,8 +133,8 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
 
 <!-- coverage:start -->
 ```
-sync: 8842ac563
-b56b1a72ed01 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/CheckoutService.java
+sync: a15ca517b
+979030c9cd5f apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/CheckoutService.java
 af6cec61b780 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/SubscriptionService.java
 07277933af65 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/RenewalWorker.java
 6adf1a585318 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/StoreBillingService.java
@@ -144,9 +144,9 @@ af6cec61b780 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing
 6b8ebf4d05ac apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingSubscriptionJpaRepository.java
 0cfd95113636 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingPaymentJpaRepository.java
 b884f117e34d apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingCheckoutJpaRepository.java
-df5de699e5f0 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/PostgresBillingAccountErasure.java
+ab9049ac9c4e apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/PostgresBillingAccountErasure.java
 da63d66d335e apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/TossBillingGateway.java
-f561befeb243 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRules.java
-457a6f13a8aa docs/specs/billing/subscription.md
+eb33820fdd0b apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRules.java
+dc99ff4f2fe7 docs/specs/billing/subscription.md
 ```
 <!-- coverage:end -->

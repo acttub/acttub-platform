@@ -19,7 +19,7 @@ import org.springframework.stereotype.Repository;
  *   <li>앱 Pro 구독(V64)은 더 결제하지 않게 끝내고 빌링키를 지운다. Pro 지급은 지우고 열린 결제창은 닫는다. 결제 기록
  *       ({@code billing_payments})은 거래 기록이라 남긴다 — 카드 번호는 토스가 가린 값뿐이다.</li>
  *   <li>RevenueCat 고객 정보(V65)의 삭제를 장부에 올린다. 앱이 RevenueCat SDK 에 우리 user id 로 붙으므로 app_user_id 가 곧
- *       user id 다. 꺼진 서버({@code BILLING_REVENUECAT_ENABLED=false}·비밀 키 없음)는 올리지 않는다. 이미 없는 고객(404)은
+ *       user id 다. RevenueCat 비밀 키가 없는 서버는 올리지 않는다. 이미 없는 고객(404)은
  *       성공이다.</li>
  * </ul>
  *

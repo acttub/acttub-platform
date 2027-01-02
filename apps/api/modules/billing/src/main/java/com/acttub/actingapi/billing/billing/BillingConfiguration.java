@@ -8,8 +8,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * ACTTUB Pro 결제(SOMA-818) 조립. 빈은 늘 서지만 웹 토스 결제는 {@code BILLING_WEB_ENABLED=true} 이고 설정(토스 키·공개 주소·
- * 웹 복귀 주소)이 맞을 때만 열린다 — 닫혀 있으면 결제 시작이 404 {@code billing_unavailable} 이라 실결제가 나가지 않는다.
+ * ACTTUB Pro 결제(SOMA-818) 조립. 빈은 늘 서지만 웹 토스 결제는 {@code BILLING_WEB_ENABLED=true} 이고 설정(토스 키·공개 주소
+ * {@code SITE_URL})이 맞을 때만 열린다 — 닫혀 있으면 결제 시작이 404 {@code billing_unavailable} 이라 실결제가 나가지 않는다.
  * 앱의 Pro 화면은 {@code BILLING_APP_ENABLED}(스토어 결제 2단계가 붙을 자리) 뒤에 있다. 무료 한도({@code BILLING_FREE_LIMITS_ENABLED})도 기본 꺼짐이다. 닫힌 이유는 비밀 값 없이 한 줄 남긴다.
  */
 @Configuration(proxyBeanMethods = false)
@@ -21,18 +21,14 @@ class BillingConfiguration {
             @Value("${BILLING_WEB_ENABLED:false}") boolean enabled,
             @Value("${BILLING_APP_ENABLED:false}") boolean appEnabled,
             @Value("${BILLING_FREE_LIMITS_ENABLED:false}") boolean freeLimits,
-            @Value("${BILLING_PUBLIC_ORIGIN:}") String origin,
-            @Value("${BILLING_WEB_RETURN_URL:}") String returnUrl,
+            @Value("${SITE_URL:}") String siteUrl,
             @Value("${BILLING_TOSS_CLIENT_KEY:}") String clientKey,
-            @Value("${BILLING_TOSS_SECRET_KEY:}") String secretKey,
-            @Value("${BILLING_WEB_YEARLY_ENABLED:false}") boolean webYearly) {
-        BillingSettings settings = new BillingSettings(enabled, appEnabled, freeLimits, origin, returnUrl, clientKey, secretKey,
-                webYearly);
+            @Value("${BILLING_TOSS_SECRET_KEY:}") String secretKey) {
+        BillingSettings settings = new BillingSettings(enabled, appEnabled, freeLimits, siteUrl, clientKey, secretKey);
         if (enabled) {
             String reason = settings.invalidReason();
             if (reason == null) {
-                LOG.info("web billing enabled origin={} freeLimits={} yearly={}", settings.origin(), settings.limitsEnforced(),
-                        settings.webYearlyUsable());
+                LOG.info("web billing enabled origin={} freeLimits={}", settings.origin(), settings.limitsEnforced());
             } else {
                 LOG.error("web billing enabled but closed reason={}", reason);
             }
@@ -48,18 +44,14 @@ class BillingConfiguration {
     }
 
     /**
-     * 구독 메일(SOMA-961). {@code BILLING_MAIL_ENABLED=true} 이고 Resend 키가 있을 때만 보낸다. 그 밖에는 아무것도 보내지 않는다.
+     * 구독 메일(SOMA-961). Resend 키가 있을 때만 보낸다. 보내지 못한 메일을 쌓아 두지 않으므로, 키가 나중에 들어와도 그 뒤에 끝난 결제의
+     * 메일만 나간다.
      */
     @Bean
     @ConditionalOnMissingBean(BillingMailer.class)
-    BillingMailer billingMailer(@Value("${BILLING_MAIL_ENABLED:false}") boolean enabled,
-            @Value("${RESEND_API_KEY:}") String apiKey,
+    BillingMailer billingMailer(@Value("${RESEND_API_KEY:}") String apiKey,
             @Value("${BILLING_MAIL_FROM:ACTTUB <no-reply@acttub.com>}") String from) {
-        if (!enabled) {
-            return BillingMailer.NONE;
-        }
-        if (apiKey == null || apiKey.isBlank()) {
-            LOG.error("billing mail enabled but closed reason=resend_key_missing");
+        if (apiKey.isBlank()) {
             return BillingMailer.NONE;
         }
         LOG.info("billing mail enabled from={}", from);
