@@ -341,28 +341,28 @@ class BillingEndpointIT {
     }
 
     @Test
-    @DisplayName("웹 연 구독 스위치가 꺼져 있으면(기본) yearly 창은 422 plan_unavailable 이고, plan 을 생략하거나 monthly 면 월 구독 그대로다")
-    void yearlyClosedByDefault() throws Exception {
-        assertThat(LenientJson.asText(json(post("/v2/billing/checkout").content("{\"purpose\":\"subscribe\",\"plan\":\"yearly\"}"), 422)
-                .path("detail"))).contains("plan_unavailable");
+    @DisplayName("웹 결제가 열려 있으면 따로 켜지 않아도 연 구독을 판다 — 창·장부·승인 금액·상태가 모두 연 구독이고, 모르는 요금제는 422 다")
+    void yearlyIsSoldWheneverWebBillingIsOpen() throws Exception {
         assertThat(LenientJson.asText(json(post("/v2/billing/checkout").content("{\"purpose\":\"subscribe\",\"plan\":\"weekly\"}"), 422)
                 .path("detail"))).contains("invalid_plan");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM billing_checkouts", Integer.class)).isZero();
 
-        JsonNode started = json(post("/v2/billing/checkout").content("{\"purpose\":\"subscribe\",\"plan\":\"monthly\"}"), 200);
+        JsonNode started = json(post("/v2/billing/checkout").content("{\"purpose\":\"subscribe\",\"plan\":\"yearly\"}"), 200);
         String url = started.path("checkout_url").stringValue(null);
         String state = url.substring(url.lastIndexOf('/') + 1);
-        assertThat(jdbc.queryForObject("SELECT plan FROM billing_checkouts", String.class)).isEqualTo("monthly");
+        assertThat(jdbc.queryForObject("SELECT plan FROM billing_checkouts", String.class)).isEqualTo("yearly");
         String customerKey = jdbc.queryForObject("SELECT customer_key FROM billing_checkouts", String.class);
         assertThat(callback(state, customerKey)).isEqualTo("https://acttub.test/pricing/result?status=done");
 
         JsonNode active = me();
-        assertThat(active.path("plan").stringValue(null)).isEqualTo("monthly");
-        assertThat(LenientJson.longValue(active.path("amount"))).isEqualTo(3900L);
-        assertThat(jdbc.queryForObject("SELECT plan FROM billing_subscriptions", String.class)).isEqualTo("monthly");
-        assertThat(jdbc.queryForObject("SELECT amount FROM billing_payments", Integer.class)).isEqualTo(3900);
+        assertThat(active.path("plan").stringValue(null)).isEqualTo("yearly");
+        assertThat(LenientJson.longValue(active.path("amount"))).isEqualTo(32500L);
+        assertThat(jdbc.queryForObject("SELECT plan FROM billing_subscriptions", String.class)).isEqualTo("yearly");
+        assertThat(jdbc.queryForObject("SELECT amount FROM billing_payments", Integer.class)).isEqualTo(32500);
+        assertThat(jdbc.queryForObject("SELECT current_period_end = current_period_start + interval '1 year' FROM billing_subscriptions",
+                Boolean.class)).isTrue();
         org.mockito.Mockito.verify(gateway).approve(anyString(), anyString(), anyString(),
-                org.mockito.ArgumentMatchers.eq(3900L), org.mockito.ArgumentMatchers.eq("ACTTUB Pro 월 구독"), any(), anyString());
+                org.mockito.ArgumentMatchers.eq(32500L), org.mockito.ArgumentMatchers.eq("ACTTUB Pro 연 구독"), any(), anyString());
     }
 
     @Test

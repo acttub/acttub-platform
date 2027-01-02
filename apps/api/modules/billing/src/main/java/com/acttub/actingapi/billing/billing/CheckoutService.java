@@ -70,7 +70,7 @@ class CheckoutService {
      * @throws ApiException 403 {@code billing_member_required}(게스트), 409 {@code already_subscribed}(Pro 이용 중이거나
      *     자동결제 실패 중에 새 구독), 409 {@code no_subscription}(구독 없이 카드 바꾸기), 409
      *     {@code payment_pending}(앞선 결제의 결과를 아직 모름), 422 {@code invalid_purpose}, 422 {@code invalid_plan}(모르는
-     *     요금제), 422 {@code plan_unavailable}(웹 연 구독 스위치 {@code BILLING_WEB_YEARLY_ENABLED} 가 꺼져 있는데 yearly)
+     *     요금제)
      */
     public BillingCheckout startCheckout(UUID userId, boolean guest, String purposeValue, String planValue) {
         refuseIf(!settings.webUsable(), 404, "billing_unavailable");
@@ -79,7 +79,6 @@ class CheckoutService {
         refuseIf(purpose == null, 422, "invalid_purpose");
         Plan plan = Plan.of(planValue == null ? Plan.MONTHLY.db() : planValue);
         refuseIf(plan == null, 422, "invalid_plan");
-        refuseIf(plan == Plan.YEARLY && !settings.webYearlyUsable(), 422, "plan_unavailable");
         Optional<Subscription> existing = repository.find(userId);
         Status status = existing.map(Subscription::status).orElse(Status.EXPIRED);
         refuseIf(purpose == Purpose.SUBSCRIBE && status != Status.EXPIRED, 409, "already_subscribed");
@@ -172,10 +171,6 @@ class CheckoutService {
     private Result register(Checkout checkout, String customerKey, String authKey, Instant now) {
         if (authKey == null || authKey.isBlank() || authKey.length() > 300
                 || !checkout.customerKey().equals(customerKey)) {
-            return Result.FAILED;
-        }
-        if (checkout.purpose() == Purpose.SUBSCRIBE && checkout.plan() == Plan.YEARLY && !settings.webYearlyUsable()) {
-            // 창을 연 뒤 연 구독 스위치가 꺼졌다. 카드도 등록하지 않고 결제하지 않는다.
             return Result.FAILED;
         }
         AppBillingGateway.IssuedKey issued;

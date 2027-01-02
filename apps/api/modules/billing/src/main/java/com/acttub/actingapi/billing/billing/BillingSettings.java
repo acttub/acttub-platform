@@ -7,11 +7,9 @@ import java.util.regex.Pattern;
  * ACTTUB Pro 결제의 설정(SOMA-818). 스위치가 둘이다.
  *
  * <ul>
- *   <li>{@code BILLING_WEB_ENABLED}(기본 false) — 웹 토스 정기결제(카드 등록·첫 결제·자동결제 스케줄러). 값이 하나라도 틀리면
+ *   <li>{@code BILLING_WEB_ENABLED}(기본 false) — 웹 토스 정기결제(월·연 구독의 카드 등록·첫 결제·자동결제 스케줄러). 값이 하나라도 틀리면
  *       {@link #invalidReason()} 이 이유를 돌려주고 닫힌다. 토스 키는 테스트·라이브 둘 다 받되 두 키의 종류가 같아야 한다.
  *       이 플래그가 꺼져 있으면 결제는 단 한 건도 나가지 않는다.</li>
- *   <li>{@code BILLING_WEB_YEARLY_ENABLED}(기본 false, SOMA-1068) — 웹 토스 연 구독(32,500원) 새 결제. 꺼져 있으면 yearly 결제 창 요청을
- *       거절하고 웹은 월 구독만 판다. 이미 연 구독인 사람의 자동결제·해지는 이 스위치와 상관없다.</li>
  *   <li>{@code BILLING_APP_ENABLED}(기본 false) — 앱이 Pro 화면·구독 상태를 보게 하는 스위치. 스토어 결제(2단계)가 이 뒤에 붙는다.
  *       토스를 열지는 않는다.</li>
  * </ul>
@@ -28,17 +26,10 @@ record BillingSettings(
         boolean freeLimitsEnabled,
         String origin,
         String clientKey,
-        String secretKey,
-        boolean webYearlyEnabled) {
+        String secretKey) {
     private static final Pattern CLIENT_KEY = Pattern.compile("(test|live)_ck_[A-Za-z0-9_-]{8,}");
     /** 토스 API 개별 연동 시크릿 키의 모양. {@link TossBillingGateway} 가 호출 직전에 다시 본다. */
     static final Pattern SECRET_KEY = Pattern.compile("(test|live)_sk_[A-Za-z0-9_-]{8,}");
-
-    /** 웹 연 구독을 끈 설정(기본). */
-    public BillingSettings(boolean enabled, boolean appEnabled, boolean freeLimitsEnabled, String origin,
-            String clientKey, String secretKey) {
-        this(enabled, appEnabled, freeLimitsEnabled, origin, clientKey, secretKey, false);
-    }
 
     public BillingSettings {
         origin = strip(origin);
@@ -83,11 +74,6 @@ record BillingSettings(
         return invalidReason() == null;
     }
 
-    /** 웹에서 연 구독을 새로 팔 수 있는가 — 웹 결제가 열려 있고 {@code BILLING_WEB_YEARLY_ENABLED} 도 켜졌을 때. 이미 있는 연 구독의 자동결제와는 무관하다. */
-    public boolean webYearlyUsable() {
-        return webYearlyEnabled && webUsable();
-    }
-
     /** 구독 상태를 보여 주고 Pro 를 판정하는가 — 웹 결제가 열렸거나 앱 스위치가 켜졌을 때. */
     public boolean usable() {
         return webUsable() || appEnabled;
@@ -117,7 +103,7 @@ record BillingSettings(
 
     @Override
     public String toString() {
-        return "BillingSettings[web=" + enabled + ", webYearly=" + webYearlyEnabled + ", app=" + appEnabled
+        return "BillingSettings[web=" + enabled + ", app=" + appEnabled
                 + ", freeLimitsEnabled=" + freeLimitsEnabled
                 + ", origin=" + origin + ", secrets=redacted]";
     }

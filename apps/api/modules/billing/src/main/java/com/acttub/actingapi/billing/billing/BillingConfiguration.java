@@ -23,15 +23,12 @@ class BillingConfiguration {
             @Value("${BILLING_FREE_LIMITS_ENABLED:false}") boolean freeLimits,
             @Value("${SITE_URL:}") String siteUrl,
             @Value("${BILLING_TOSS_CLIENT_KEY:}") String clientKey,
-            @Value("${BILLING_TOSS_SECRET_KEY:}") String secretKey,
-            @Value("${BILLING_WEB_YEARLY_ENABLED:false}") boolean webYearly) {
-        BillingSettings settings = new BillingSettings(enabled, appEnabled, freeLimits, siteUrl, clientKey, secretKey,
-                webYearly);
+            @Value("${BILLING_TOSS_SECRET_KEY:}") String secretKey) {
+        BillingSettings settings = new BillingSettings(enabled, appEnabled, freeLimits, siteUrl, clientKey, secretKey);
         if (enabled) {
             String reason = settings.invalidReason();
             if (reason == null) {
-                LOG.info("web billing enabled origin={} freeLimits={} yearly={}", settings.origin(), settings.limitsEnforced(),
-                        settings.webYearlyUsable());
+                LOG.info("web billing enabled origin={} freeLimits={}", settings.origin(), settings.limitsEnforced());
             } else {
                 LOG.error("web billing enabled but closed reason={}", reason);
             }
