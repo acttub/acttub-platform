@@ -31,18 +31,18 @@ const slot = (preset: VoicePreset, ko: string, en: string, file: string, device_
 const BUILT_IN: Record<VoiceEngine, Omit<VoiceSet, 'engine'>> = {
   cloud: {
     female: [
-      slot('F2', '부드러운', 'Gentle', 'gemini-aoede.m4a', 'F2'),
-      slot('F3', '명랑한', 'Cheerful', 'gemini-leda.m4a', 'F5'),
-      slot('F1', '단정한', 'Composed', 'gemini-kore.m4a', 'F1'),
-      slot('F4', '밝은', 'Bright', 'gemini-zephyr.m4a', 'F4'),
-      slot('F5', '차분한', 'Calm', 'gemini-callirrhoe.m4a', 'F3'),
+      slot('F1', '부드러운', 'Gentle', 'fish-yuna.mp3', 'F1'),
+      slot('F2', '명랑한', 'Cheerful', 'fish-seoyun.mp3', 'F2'),
+      slot('F3', '단정한', 'Composed', 'fish-seoyeon.mp3', 'F5'),
+      slot('F4', '밝은', 'Bright', 'fish-hyesu.mp3', 'F4'),
+      slot('F5', '차분한', 'Calm', 'fish-mikyeong.mp3', 'F3'),
     ],
     male: [
-      slot('M5', '따뜻한', 'Warm', 'gemini-enceladus.m4a', 'M3'),
-      slot('M2', '밝은', 'Bright', 'gemini-puck.m4a', 'M1'),
-      slot('M3', '묵직한', 'Deep', 'gemini-orus.m4a', 'M5'),
-      slot('M1', '담백한', 'Clean', 'gemini-charon.m4a', 'M4'),
-      slot('M4', '활기찬', 'Lively', 'gemini-fenrir.m4a', 'M2'),
+      slot('M1', '따뜻한', 'Warm', 'fish-dohyeon.mp3', 'M4'),
+      slot('M2', '밝은', 'Bright', 'fish-doyun.mp3', 'M1'),
+      slot('M3', '묵직한', 'Deep', 'fish-minsu.mp3', 'M5'),
+      slot('M4', '담백한', 'Clean', 'fish-taeo.mp3', 'M2'),
+      slot('M5', '활기찬', 'Lively', 'fish-jihoon.mp3', 'M3'),
     ],
   },
   device: {

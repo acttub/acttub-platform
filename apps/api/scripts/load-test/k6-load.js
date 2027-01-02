@@ -16,7 +16,7 @@ const STAGES = (__ENV.STAGES || '10:1m,25:1m,50:1m,100:1m').split(',').map((s) =
   return { target: Number(target), duration };
 });
 const HEADERS = { 'X-Acttub-Client': 'app/0.1.0', 'Content-Type': 'application/json' };
-// 늘 같은 문장·목소리라 캐시에 있으면 Gemini를 부르지 않는다. 처음 한 번만 setup에서 합성된다.
+// 늘 같은 문장·목소리라 캐시에 있으면 목소리 엔진을 부르지 않는다. 처음 한 번만 setup에서 합성된다.
 const VOICE = { text: '부하 테스트 대사입니다.', voice: 'M1' };
 // 서버는 Content-Type만 보고 audio/mp4면 변환 없이 저장한다(앱이 보내는 형식). 1,000바이트 미만은 422.
 const AUDIO = new Uint8Array(4096).buffer;
@@ -143,7 +143,7 @@ export function setup() {
     accounts.push(prepare(n, voiceDocument && voiceDocument.id));
     sleep(1.1); // 로그인·가입은 IP마다 분당 60회
   }
-  // 캐시를 채운다. 캐시에 없을 때만 Gemini를 한 번 부른다.
+  // 캐시를 채운다. 캐시에 없을 때만 목소리 엔진을 한 번 부른다.
   if (__ENV.WITH_VOICE === '1') call('POST', '/v2/reading/voice', accounts[0].token, VOICE);
   return { accounts };
 }

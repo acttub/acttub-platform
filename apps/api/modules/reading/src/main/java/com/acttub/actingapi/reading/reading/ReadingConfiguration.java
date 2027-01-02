@@ -3,7 +3,6 @@ package com.acttub.actingapi.reading.reading;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.List;
 
 import com.acttub.actingapi.integration.document.DocumentText;
@@ -14,9 +13,7 @@ import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.platform.observability.LlmTelemetry;
 import com.acttub.actingapi.platform.web.CanonicalJson;
 import tools.jackson.databind.ObjectMapper;
-import com.google.genai.Client;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -48,32 +45,18 @@ class ReadingConfiguration {
     }
 
     /**
-     * 고품질 목소리 엔진(cloud-voice.md 「엔진과 단계」). S3 Pro 키가 하나라도 있으면 S3 Pro, 둘 다 없으면 Gemini 다. 따로 켜는
-     * 스위치는 없다 — 서버에 키를 넣는 것이 그 서버의 엔진을 바꾸는 일이고, dev 와 운영이 같은 규칙을 따른다.
+     * 고품질 목소리 엔진(cloud-voice.md 「엔진과 단계」). 따로 켜는 스위치는 없다 — 키가 없는 서버는 고품질 목소리를 쓰지 않고, dev 와
+     * 운영이 같은 규칙을 따른다.
      */
     @Bean
-    VoiceEngine voiceEngine(@Qualifier("geminiTtsClient") Client client,
-            @Value("${GEMINI_TTS_MODEL:}") String model,
-            @Value("${GEMINI_TTS_API_KEY:}") String ttsKey,
-            @Value("${GEMINI_API_KEY:}") String legacyKey,
-            @Value("${OPENROUTER_TTS_API_KEY:}") String openRouterKey,
-            @Value("${FISH_AUDIO_API_KEY:}") String fishKey,
-            ObjectMapper json, Clock clock) {
-        if (openRouterKey.isBlank() && fishKey.isBlank()) {
-            return new GeminiVoiceEngine(new GeminiVoiceSynthesizer(client, model), model,
-                    com.acttub.actingapi.integration.llm.ApiKeys.firstNonBlank(ttsKey, legacyKey));
-        }
+    VoiceEngine voiceEngine(@Value("${OPENROUTER_TTS_API_KEY:}") String key, ObjectMapper json, Clock clock) {
         SpeechCall call = new SpeechCall(HttpClient.newHttpClient(), clock, FfmpegMp3::decode);
-        return new S3ProVoiceEngine(s3ProStages(openRouterKey, fishKey, json, call), clock);
+        return new VoiceEngine(voiceStages(key.strip(), json, call), clock);
     }
 
-    /** S3 Pro 단계를 부를 순서대로(cloud-voice.md 「엔진과 단계」의 표). 키가 없는 단계는 뺀다. */
-    static List<VoiceStage> s3ProStages(String openRouterKey, String fishKey, ObjectMapper json, SpeechCall call) {
-        List<VoiceStage> stages = new ArrayList<>();
-        if (!openRouterKey.isBlank()) stages.add(OpenRouterVoiceStage.free(openRouterKey.strip(), json, call));
-        if (!fishKey.isBlank()) stages.add(new FishVoiceStage(fishKey.strip(), json, call));
-        if (!openRouterKey.isBlank()) stages.add(OpenRouterVoiceStage.paid(openRouterKey.strip(), json, call));
-        return stages;
+    /** 단계를 부를 순서대로(cloud-voice.md 「엔진과 단계」의 표). 키가 없으면 비어 있다. */
+    static List<VoiceStage> voiceStages(String key, ObjectMapper json, SpeechCall call) {
+        return key.isEmpty() ? List.of() : List.of(VoiceStage.free(key, json, call), VoiceStage.paid(key, json, call));
     }
 
     @Bean

@@ -47,7 +47,7 @@ class VoiceController {
             @RequestParam(name = "cloud_voice", required = false) String cloudVoice, HttpServletRequest request) {
         var status = voices.status(member(request).id(), uuid(scriptId), uuid(sessionId));
         return new StatusResponse(status.available(), status.freeUntil(), status.consent(), status.dailyLimit(), status.dailyUsed(),
-                status.reason(), status.proOnly(), status.model(), voiceSets.set(status.engine("off".equals(cloudVoice))));
+                status.reason(), status.proOnly(), VoiceEngine.MODEL, voiceSets.set(status.engine("off".equals(cloudVoice))));
     }
 
     @Operation(operationId = "synthesize", summary = "Synthesize a reading line")

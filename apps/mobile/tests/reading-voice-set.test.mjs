@@ -26,11 +26,10 @@ const serverSet = (over = {}) => ({ engine: 'cloud', female: slots('F'), male: s
 
 test('앱에 넣어 둔 목록은 서버 voice-sets.json 과 같다 — 한쪽만 고치면 여기서 걸린다', () => {
   const server = JSON.parse(readFileSync(SERVER_FILE, 'utf8'));
-  assert.deepEqual(Object.keys(server).sort(), ['device', 'gemini', 's3-pro']);
-  // 서버는 엔진마다 고품질 목록을 두고, 넣어 둔 고품질 목록은 gemini 의 사본이다(cast.md 「목소리 목록」).
-  for (const [engine, list] of [['cloud', 'gemini'], ['device', 'device']]) {
+  assert.deepEqual(Object.keys(server).sort(), ['cloud', 'device']);
+  for (const engine of ['cloud', 'device']) {
     const { female, male } = voiceSetFor(engine);
-    assert.deepEqual({ female, male }, server[list], engine);
+    assert.deepEqual({ female, male }, server[engine], engine);
   }
 });
 
@@ -40,8 +39,8 @@ test('R3 메뉴는 목록 순서다 — 고품질 목소리도 느낌을 말하�
   assert.deepEqual(names('device', 'm'), ['따뜻한', '밝은', '묵직한', '담백한', '활기찬']);
   assert.deepEqual(names('cloud', 'f'), ['부드러운', '명랑한', '단정한', '밝은', '차분한']);
   assert.deepEqual(names('cloud', 'm'), ['따뜻한', '밝은', '묵직한', '담백한', '활기찬']);
-  assert.deepEqual(slotsOf(voiceSetFor('cloud'), 'f').map((s) => s.preset), ['F2', 'F3', 'F1', 'F4', 'F5']);
-  assert.deepEqual(slotsOf(voiceSetFor('cloud'), 'm').map((s) => s.preset), ['M5', 'M2', 'M3', 'M1', 'M4']);
+  assert.deepEqual(slotsOf(voiceSetFor('cloud'), 'f').map((s) => s.preset), ['F1', 'F2', 'F3', 'F4', 'F5']);
+  assert.deepEqual(slotsOf(voiceSetFor('cloud'), 'm').map((s) => s.preset), ['M1', 'M2', 'M3', 'M4', 'M5']);
 });
 
 test('서버 목록을 받으면 같은 엔진에서는 그 목록을, 다른 엔진에서는 넣어 둔 목록을 쓴다', () => {
@@ -69,7 +68,7 @@ test('목록 모양 검사 — 성별마다 그 성별 자리 다섯이 하나�
   for (const [why, value] of [
     ['없음', undefined],
     ['배열', []],
-    ['모르는 엔진', serverSet({ engine: 'gemini' })],
+    ['모르는 엔진', serverSet({ engine: 'other' })],
     ['자리 넷', serverSet({ female: slots('F').slice(0, 4) })],
     ['다른 성별 자리', serverSet({ female: swapped })],
     ['겹친 자리', serverSet({ male: dup })],

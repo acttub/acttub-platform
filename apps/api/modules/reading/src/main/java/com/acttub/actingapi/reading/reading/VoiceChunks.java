@@ -9,11 +9,11 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
- * 화면의 한 줄을 엔진에 보낼 조각으로 나눈다(cloud-voice.md 「규칙·제약」). 두 엔진이 같은 규칙을 쓴다. 조각이 짧아야 긴 줄도 앱의
- * 요청 제한 시간(30초) 안에 온다. 캐시·사용량은 줄 하나로 본다.
+ * 화면의 한 줄을 엔진에 보낼 조각으로 나눈다(cloud-voice.md 「규칙·제약」). 조각이 짧아야 긴 줄도 앱의 요청 제한 시간(30초) 안에 온다.
+ * 캐시·사용량은 줄 하나로 본다.
  */
 final class VoiceChunks {
-    /** 한 번에 보내는 길이. 2026-10-21 Gemini 실측: 200자 조각을 동시에 보내면 1,199자 줄이 10초, 370자 조각이면 743자 줄이 29~47초. */
+    /** 한 번에 보내는 길이. 늘리면 이 길이의 시간 제한(11초)에 맞춘 {@link CloudVoiceService#PAID_RESERVE} 도 함께 늘려야 한다. */
     static final int CHARS = 200;
     private static final List<String> BREAKS = List.of(".!?…。！？\n", ",，、;", " ");
 
@@ -34,7 +34,7 @@ final class VoiceChunks {
 
     /**
      * 조각마다 {@code make} 를 동시에 부르고 조각 순서대로 모은다. 실패한 조각이 있으면 앞 조각의 실패를 그대로 던진다. 그때 돈을 쓰고
-     * 만든 조각이 있으면 {@link VoiceEngine.Spent} 로 싸서 던진다.
+     * 만든 조각이 있으면 {@link Spent} 로 싸서 던진다.
      *
      * @param paid 만든 조각이 돈을 썼는지
      */
@@ -53,7 +53,7 @@ final class VoiceChunks {
                 }
             }
             if (failure == null) return out;
-            throw out.stream().anyMatch(paid) ? new VoiceEngine.Spent(failure) : failure;
+            throw out.stream().anyMatch(paid) ? new Spent(failure) : failure;
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(error);
@@ -67,5 +67,19 @@ final class VoiceChunks {
             }
         }
         return Character.isHighSurrogate(text.charAt(CHARS - 1)) ? CHARS - 1 : CHARS;
+    }
+
+    /** 줄은 만들지 못했지만 유료로 만든 조각이 있다. 까닭은 {@link #failure}. */
+    static final class Spent extends RuntimeException {
+        private final RuntimeException failure;
+
+        Spent(RuntimeException failure) {
+            super("voice engine made only a part of the line", failure);
+            this.failure = failure;
+        }
+
+        RuntimeException failure() {
+            return failure;
+        }
     }
 }

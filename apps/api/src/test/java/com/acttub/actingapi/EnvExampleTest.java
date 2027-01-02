@@ -116,7 +116,7 @@ class EnvExampleTest {
                 .containsEntry("ACTTUB_SAMPLE_SCRIPT_MODEL", Kind.DEFAULT) // ${KEY:값}
                 .containsEntry("ANALYSIS_WORKER_ENABLED", Kind.DEFAULT) // matchIfMissing = true
                 .containsEntry("AUDITION_ENABLED", Kind.NO_DEFAULT) // @ConditionalOnProperty
-                .containsEntry("GEMINI_TTS_API_KEY", Kind.NO_DEFAULT) // static final String
+                .containsEntry("GEMINI_CHALLENGE_API_KEY", Kind.NO_DEFAULT) // static final String
                 .containsEntry("LANGFUSE_HOST", Kind.NO_DEFAULT); // value(environment, "KEY")
 
         Map<String, Kind> compose = composeVariables();

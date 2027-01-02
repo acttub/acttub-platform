@@ -30,7 +30,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import com.acttub.actingapi.platform.json.LenientJson;
 
-@SpringBootTest(properties = {"JWT_SECRET=test-secret", "GEMINI_TTS_MODEL=test-tts-model",
+@SpringBootTest(properties = {"JWT_SECRET=test-secret",
         "READING_VOICE_MODEL_PREFIX=reading-model/supertonic3-fp16-v1",
         // 무료 기간은 설정하지 않는다(기본 없음). Pro 판정은 결제 도메인이 하고, 결제 기능이 열려 있어야 Pro 를 본다.
         "BILLING_APP_ENABLED=true"})
@@ -77,7 +77,7 @@ class CloudVoiceIT {
         assertThat(body.path("available").booleanValue(false)).isTrue();
         assertThat(body.path("reason").stringValue(null)).isEqualTo("pro");
         assertThat(body.path("pro_only").booleanValue(false)).isFalse();
-        assertThat(body.path("voice_model").stringValue(null)).as("저장본 열쇠에 쓰는 이름").isEqualTo("test-tts-model");
+        assertThat(body.path("voice_model").stringValue(null)).as("저장본 열쇠에 쓰는 이름").isEqualTo("fish-audio/s3-pro");
         assertThat(body.path("free_until").isNull()).isTrue();
         assertThat(body.path("consent").stringValue(null)).isEqualTo("granted");
         // Pro 에게 daily_limit 칸은 계정별 월 한도를 담는다(SOMA-949).
@@ -95,9 +95,9 @@ class CloudVoiceIT {
     void reading_cast_voicesFollowTheEngineTheMemberWillHear() throws Exception {
         JsonNode cloud = status("/v2/reading/voice/status").path("voices");
         assertThat(cloud.path("engine").stringValue(null)).isEqualTo("cloud");
-        assertThat(cloud.path("female")).extracting(slot -> slot.path("preset").stringValue(null)).containsExactly("F2", "F3", "F1", "F4", "F5");
+        assertThat(cloud.path("female")).extracting(slot -> slot.path("preset").stringValue(null)).containsExactly("F1", "F2", "F3", "F4", "F5");
         assertThat(cloud.path("female").get(0).path("sample_url").stringValue(null))
-                .isEqualTo("/v2/public/reading/voice-samples/gemini-aoede.m4a");
+                .isEqualTo("/v2/public/reading/voice-samples/fish-yuna.mp3");
 
         JsonNode off = status("/v2/reading/voice/status?cloud_voice=off").path("voices");
         assertThat(off.path("engine").stringValue(null)).isEqualTo("device");
@@ -252,7 +252,7 @@ class CloudVoiceIT {
         assertThat(LenientJson.intValue(mapper.readTree(status.getContentAsString()).path("daily_used"))).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM reading_voice_cache", Long.class)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT stage FROM reading_voice_cache", String.class))
-                .as("만든 단계를 저장 기록에 남긴다").isEqualTo(GeminiVoiceEngine.ID);
+                .as("만든 단계를 저장 기록에 남긴다").isEqualTo("openrouter_free");
     }
 
     @Test
@@ -387,7 +387,7 @@ class CloudVoiceIT {
                     start.await();
                     return voices.recordSuccessWithinMonthlyCap(user, today,
                             new CloudVoices.CacheEntry(hash, "reading-voice/" + hash + ".wav"),
-                            "test-model", "Kore", "gemini", 40, Instant.now(), 10_000);
+                            "test-model", "voice", "openrouter_free", 40, Instant.now(), 10_000);
                 }));
             }
             start.countDown();
@@ -407,7 +407,10 @@ class CloudVoiceIT {
             };
         }
         @Bean @Primary VoiceEngine fakeVoiceEngine() {
-            return new GeminiVoiceEngine((text, voice) -> new byte[] {1, 2}, "test-tts-model", "test-key");
+            return new VoiceEngine(List.of(new VoiceStage(VoiceStage.BASE, "openrouter_free", "", false, "", null, null) {
+                @Override
+                byte[] synthesize(String text, String voice, java.time.Duration timeout) { return new byte[] {1, 2}; }
+            }), java.time.Clock.systemUTC());
         }
         @Bean @Primary CloudVoiceStorage fakeCloudVoiceStorage() {
             return new CloudVoiceStorage() {

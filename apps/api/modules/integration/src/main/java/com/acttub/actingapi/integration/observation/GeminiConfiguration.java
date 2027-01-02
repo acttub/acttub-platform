@@ -24,9 +24,8 @@ import org.springframework.context.annotation.Primary;
 @Configuration(proxyBeanMethods = false)
 class GeminiConfiguration {
 
-    /** 키 변수: 코칭(직접 영상 A/B·관찰·영상 기록·음성 전사)은 COACH, 리딩 음성은 TTS, 챌린지 비교는 CHALLENGE. */
+    /** 키 변수: 코칭(직접 영상 A/B·관찰·영상 기록·음성 전사)은 COACH, 챌린지 비교는 CHALLENGE. */
     static final String COACH_KEY = "GEMINI_COACH_API_KEY";
-    static final String TTS_KEY = "GEMINI_TTS_API_KEY";
     static final String CHALLENGE_KEY = "GEMINI_CHALLENGE_API_KEY";
     static final String LEGACY_KEY = "GEMINI_API_KEY";
 
@@ -43,17 +42,9 @@ class GeminiConfiguration {
     }
 
     /**
-     * 리딩 음성(TTS) 전용. GEMINI_TTS_API_KEY → GEMINI_API_KEY. 둘 다 비면 코칭 키로 돌리지 않고 기동을 멈춘다
+     * 챌린지 비교 전용. GEMINI_CHALLENGE_API_KEY → GEMINI_API_KEY. 둘 다 비면 코칭 키로 돌리지 않고 기동을 멈춘다
      * (기능 키를 몰래 다른 기능이 쓰지 않게 한다). 메시지에는 변수 이름만 적고 값은 적지 않는다.
      */
-    @Bean(destroyMethod = "close")
-    Client geminiTtsClient(
-            @Value("${GEMINI_TTS_API_KEY:}") String ttsKey,
-            @Value("${GEMINI_API_KEY:}") String legacyKey) {
-        return Client.builder().apiKey(requiredKey(TTS_KEY, ttsKey, legacyKey)).build();
-    }
-
-    /** 챌린지 비교 전용. GEMINI_CHALLENGE_API_KEY → GEMINI_API_KEY. 둘 다 비면 기동을 멈춘다. */
     @Bean(destroyMethod = "close")
     Client geminiChallengeClient(
             @Value("${GEMINI_CHALLENGE_API_KEY:}") String challengeKey,

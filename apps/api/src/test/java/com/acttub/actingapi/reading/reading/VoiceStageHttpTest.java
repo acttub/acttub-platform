@@ -24,8 +24,8 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** S3 Pro 단계 어댑터의 요청 모양과 응답 처리(cloud-voice.md 「엔진과 단계」). 상대는 이 시험이 띄운 로컬 HTTP 서버다. */
-class S3ProStageHttpTest {
+/** S3 Pro 단계의 요청 모양과 응답 처리(cloud-voice.md 「엔진과 단계」). 상대는 이 시험이 띄운 로컬 HTTP 서버다. */
+class VoiceStageHttpTest {
     private static final String KEY = "test-only-key-1234";
     private static final Instant NOW = Instant.parse("2026-12-16T03:00:30Z");
     private static final byte[] MP3 = {'I', 'D', '3', 4, 0};
@@ -80,35 +80,20 @@ class S3ProStageHttpTest {
 
     @Test
     void theTwoOpenRouterStagesDifferOnlyInNameModelAndPaid() {
-        OpenRouterVoiceStage free = openRouterFree();
-        OpenRouterVoiceStage paid = new OpenRouterVoiceStage(base, "openrouter_paid", "fish-audio/s3-pro", true, KEY, json, call());
-        assertThat(List.of(free.name(), free.paid(), free.maxInFlight())).containsExactly("openrouter_free", false, 0);
-        assertThat(List.of(paid.name(), paid.paid(), paid.maxInFlight())).containsExactly("openrouter_paid", true, 0);
+        VoiceStage free = openRouterFree();
+        VoiceStage paid = new VoiceStage(base, "openrouter_paid", "fish-audio/s3-pro", true, KEY, json, call());
+        assertThat(List.of(free.name(), free.paid())).containsExactly("openrouter_free", false);
+        assertThat(List.of(paid.name(), paid.paid())).containsExactly("openrouter_paid", true);
         paid.synthesize("하나", "v", Duration.ofSeconds(5));
         assertThat(received.getFirst().body().path("model").asString()).isEqualTo("fish-audio/s3-pro");
 
         // 운영 조립이 쓰는 이름·모델·주소.
         var call = call();
-        OpenRouterVoiceStage realFree = OpenRouterVoiceStage.free(KEY, json, call);
-        OpenRouterVoiceStage realPaid = OpenRouterVoiceStage.paid(KEY, json, call);
+        VoiceStage realFree = VoiceStage.free(KEY, json, call);
+        VoiceStage realPaid = VoiceStage.paid(KEY, json, call);
         assertThat(List.of(realFree.name(), realFree.paid(), realPaid.name(), realPaid.paid()))
                 .containsExactly("openrouter_free", false, "openrouter_paid", true);
-        assertThat(OpenRouterVoiceStage.BASE).isEqualTo(URI.create("https://openrouter.ai"));
-    }
-
-    @Test
-    void fishSendsTheLineAndReferenceIdWithTheFreeModelHeader() {
-        FishVoiceStage fish = new FishVoiceStage(base, KEY, json, call());
-        assertThat(List.of(fish.name(), fish.paid(), fish.maxInFlight())).containsExactly("fish_free", false, 5);
-        assertThat(fish.synthesize("가지 마.", "3d31499f0e13438bbce8dcce7b7c4298", Duration.ofSeconds(5))).isEqualTo(PCM);
-        Received request = received.getFirst();
-        assertThat(request.method()).isEqualTo("POST");
-        assertThat(request.path()).isEqualTo("/v1/tts");
-        assertThat(header(request, "Authorization")).isEqualTo("Bearer " + KEY);
-        assertThat(header(request, "Model")).isEqualTo("s3-pro-free");
-        assertThat(fields(request.body())).isEqualTo(Map.of("text", "가지 마.", "reference_id", "3d31499f0e13438bbce8dcce7b7c4298",
-                "format", "mp3"));
-        assertThat(FishVoiceStage.BASE).isEqualTo(URI.create("https://api.fish.audio"));
+        assertThat(VoiceStage.BASE).isEqualTo(URI.create("https://openrouter.ai"));
     }
 
     // ── 응답 처리 ──
@@ -171,10 +156,10 @@ class S3ProStageHttpTest {
         assertFailure(0, null);
 
         reply = exchange -> send(exchange, 200, Map.of(), MP3);
-        var broken = new OpenRouterVoiceStage(base, "openrouter_free", "m", false, KEY, json,
+        var broken = new VoiceStage(base, "openrouter_free", "m", false, KEY, json,
                 new SpeechCall(HttpClient.newHttpClient(), clock(), mp3 -> { throw new IllegalStateException("ffmpeg exited with status 1"); }));
         assertThatThrownBy(() -> broken.synthesize("하나", "v", Duration.ofSeconds(5)))
-                .isInstanceOfSatisfying(VoiceStage.Failure.class, failure -> assertThat(failure.status()).isZero());
+                .isInstanceOfSatisfying(SpeechCall.Failure.class, failure -> assertThat(failure.status()).isZero());
 
         server.stop(0);
         assertFailure(0, null);
@@ -184,7 +169,7 @@ class S3ProStageHttpTest {
     void theKeyNeverAppearsInFailures() {
         reply = exchange -> send(exchange, 401, Map.of(), ("{\"error\":\"bad key " + KEY + "\"}").getBytes());
         assertThatThrownBy(() -> openRouterFree().synthesize("하나", "v", Duration.ofSeconds(5)))
-                .isInstanceOfSatisfying(VoiceStage.Failure.class, failure -> {
+                .isInstanceOfSatisfying(SpeechCall.Failure.class, failure -> {
                     for (Throwable t = failure; t != null; t = t.getCause()) assertThat(String.valueOf(t)).doesNotContain(KEY);
                     assertThat(failure.getMessage()).isEqualTo("openrouter_free failed with status 401");
                 });
@@ -192,8 +177,8 @@ class S3ProStageHttpTest {
 
     // ── 도우미 ──
 
-    private OpenRouterVoiceStage openRouterFree() {
-        return new OpenRouterVoiceStage(base, "openrouter_free", "fish-audio/s3-pro:free", false, KEY, json, call());
+    private VoiceStage openRouterFree() {
+        return new VoiceStage(base, "openrouter_free", "fish-audio/s3-pro:free", false, KEY, json, call());
     }
 
     private SpeechCall call() {
@@ -213,13 +198,11 @@ class S3ProStageHttpTest {
     }
 
     private void assertFailure(int status, Instant resetAt, Duration timeout) {
-        for (VoiceStage stage : List.of(openRouterFree(), new FishVoiceStage(base, KEY, json, call()))) {
-            assertThatThrownBy(() -> stage.synthesize("하나", "v", timeout)).as(stage.name())
-                    .isInstanceOfSatisfying(VoiceStage.Failure.class, failure -> {
-                        assertThat(failure.status()).as(stage.name()).isEqualTo(status);
-                        assertThat(failure.resetAt()).as(stage.name()).isEqualTo(resetAt);
-                    });
-        }
+        assertThatThrownBy(() -> openRouterFree().synthesize("하나", "v", timeout))
+                .isInstanceOfSatisfying(SpeechCall.Failure.class, failure -> {
+                    assertThat(failure.status()).isEqualTo(status);
+                    assertThat(failure.resetAt()).isEqualTo(resetAt);
+                });
     }
 
     private static String header(Received request, String name) {

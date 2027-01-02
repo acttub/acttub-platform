@@ -24,7 +24,7 @@ class VoiceSetCatalogTest {
     @Test
     @DisplayName("reading.cast: 기기 목록은 여자 「부드러운·명랑한·단정한·밝은·차분한」, 남자 「따뜻한·밝은·묵직한·담백한·활기찬」이고 남자 자리 1은 스타일 M4다")
     void theRealFileHasTheDeviceMenu() {
-        VoiceSet device = new VoiceSetCatalog(MAPPER, S3ProVoiceEngine.ID).set(Engine.DEVICE);
+        VoiceSet device = new VoiceSetCatalog(MAPPER).set(Engine.DEVICE);
         assertThat(device.engine()).isEqualTo("device");
         assertThat(device.female()).extracting(slot -> slot.name().ko()).containsExactly("부드러운", "명랑한", "단정한", "밝은", "차분한");
         assertThat(device.male()).extracting(slot -> slot.name().ko()).containsExactly("따뜻한", "밝은", "묵직한", "담백한", "활기찬");
@@ -35,23 +35,12 @@ class VoiceSetCatalogTest {
     }
 
     @Test
-    @DisplayName("reading.cloud-voice: Gemini 서버의 고품질 목록은 느낌을 말하는 이름이고 메뉴가 여자 F2·F3·F1·F4·F5, 남자 M5·M2·M3·M1·M4 순서다")
-    void theRealFileHasTheGeminiMenu() {
-        VoiceSet cloud = new VoiceSetCatalog(MAPPER, GeminiVoiceEngine.ID).set(Engine.CLOUD);
-        assertThat(cloud.engine()).isEqualTo("cloud");
-        assertThat(cloud.female()).extracting(VoiceSlot::preset).containsExactly("F2", "F3", "F1", "F4", "F5");
-        assertThat(cloud.male()).extracting(VoiceSlot::preset).containsExactly("M5", "M2", "M3", "M1", "M4");
-        assertThat(cloud.female()).extracting(slot -> slot.name().ko()).containsExactly("부드러운", "명랑한", "단정한", "밝은", "차분한");
-        assertThat(cloud.male()).extracting(slot -> slot.name().ko()).containsExactly("따뜻한", "밝은", "묵직한", "담백한", "활기찬");
-    }
-
-    @Test
-    @DisplayName("reading.cloud-voice: S3 Pro 서버의 고품질 목록은 기기 목록과 이름·순서·스타일이 같고 샘플만 Fish 목소리다")
-    void theRealFileHasTheS3ProMenu() {
-        VoiceSetCatalog catalog = new VoiceSetCatalog(MAPPER, S3ProVoiceEngine.ID);
+    @DisplayName("reading.cloud-voice: 고품질 목록은 기기 목록과 이름·순서·스타일이 같고 샘플만 Fish 목소리다")
+    void theRealFileHasTheCloudMenu() {
+        VoiceSetCatalog catalog = new VoiceSetCatalog(MAPPER);
         VoiceSet cloud = catalog.set(Engine.CLOUD);
         VoiceSet device = catalog.set(Engine.DEVICE);
-        assertThat(cloud.engine()).as("응답의 엔진 값은 목록 이름이 아니라 cloud 다").isEqualTo("cloud");
+        assertThat(cloud.engine()).isEqualTo("cloud");
         for (var gender : java.util.List.of(java.util.List.of(cloud.female(), device.female()), java.util.List.of(cloud.male(), device.male()))) {
             assertThat(gender.get(0)).extracting(VoiceSlot::preset, slot -> slot.name(), VoiceSlot::deviceStyle)
                     .containsExactlyElementsOf(gender.get(1).stream()
@@ -65,28 +54,38 @@ class VoiceSetCatalogTest {
     @Test
     @DisplayName("reading.cast: 목록의 sample_url 은 모두 그 파일의 소리를 주고, 목록에 없는 이름은 없다")
     void everyListedSampleIsServedAndNothingElse() throws IOException {
-        for (String list : java.util.List.of(GeminiVoiceEngine.ID, S3ProVoiceEngine.ID)) {
-            VoiceSetCatalog catalog = new VoiceSetCatalog(MAPPER, list);
-            for (Engine engine : Engine.values()) {
-                VoiceSet set = catalog.set(engine);
-                for (VoiceSlot slot : java.util.stream.Stream.concat(set.female().stream(), set.male().stream()).toList()) {
-                    String file = slot.sampleUrl().substring(VoiceSetCatalog.SAMPLE_PATH.length());
-                    VoiceSetCatalog.Sample sample = catalog.sample(file);
-                    assertThat(sample).as(file).isNotNull();
-                    assertThat(sample.body().getByteArray()).as(file).isEqualTo(classpath("reading/voice-samples/" + file));
-                    assertThat(sample.type().toString()).as(file).isEqualTo(file.endsWith(".m4a") ? "audio/mp4" : "audio/mpeg");
-                }
+        VoiceSetCatalog catalog = new VoiceSetCatalog(MAPPER);
+        for (Engine engine : Engine.values()) {
+            VoiceSet set = catalog.set(engine);
+            for (VoiceSlot slot : java.util.stream.Stream.concat(set.female().stream(), set.male().stream()).toList()) {
+                assertServed(catalog, slot.sampleUrl().substring(VoiceSetCatalog.SAMPLE_PATH.length()), "audio/mpeg");
             }
-            assertThat(catalog.sample("voice-sets.json")).isNull();
-            assertThat(catalog.sample("../voice-sets.json")).isNull();
         }
+        assertThat(catalog.sample("voice-sets.json")).isNull();
+        assertThat(catalog.sample("../voice-sets.json")).isNull();
     }
 
     @Test
-    @DisplayName("SOMA-1265·1266: 자리가 다섯이 아니거나, 겹치거나, 모르는 스타일·목록마다 다른 스타일·빈 이름·목록 밖 주소·없는 샘플·목록이 빠진 자료, 서버 엔진의 목록이 없는 경우는 부팅을 막는다")
+    @DisplayName("reading.cloud-voice: 1.2.0·1.2.1 앱에 넣어 둔 목록이 부르는 옛 샘플 열 개를 계속 준다")
+    void samplesBuiltIntoOldAppsAreStillServed() throws IOException {
+        VoiceSetCatalog catalog = new VoiceSetCatalog(MAPPER);
+        for (String name : java.util.List.of("aoede", "leda", "kore", "zephyr", "callirrhoe", "enceladus", "puck", "orus", "charon", "fenrir")) {
+            assertServed(catalog, "gemini-" + name + ".m4a", "audio/mp4");
+        }
+    }
+
+    private static void assertServed(VoiceSetCatalog catalog, String file, String type) throws IOException {
+        VoiceSetCatalog.Sample sample = catalog.sample(file);
+        assertThat(sample).as(file).isNotNull();
+        assertThat(sample.body().getByteArray()).as(file).isEqualTo(classpath("reading/voice-samples/" + file));
+        assertThat(sample.type().toString()).as(file).isEqualTo(type);
+    }
+
+    @Test
+    @DisplayName("SOMA-1265·1266: 자리가 다섯이 아니거나, 겹치거나, 모르는 스타일·목록마다 다른 스타일·빈 이름·목록 밖 주소·없는 샘플·목록이 빠진 자료는 부팅을 막는다")
     void brokenFilesFailTheBoot() throws IOException {
         assertBroken(root -> ((tools.jackson.databind.node.ArrayNode) root.path("device").path("female")).remove(4), "device.female");
-        assertBroken(root -> slot(root, "gemini", "male", 1).put("preset", "M5"), "gemini.male[1].preset=M5");
+        assertBroken(root -> slot(root, "cloud", "male", 1).put("preset", "M1"), "cloud.male[1].preset=M1");
         assertBroken(root -> slot(root, "device", "female", 0).put("preset", "M1"), "device.female[0].preset=M1");
         assertBroken(root -> slot(root, "device", "male", 2).put("device_style", "M6"), "device.male[2].device_style=M6");
         assertBroken(root -> ((ObjectNode) slot(root, "device", "female", 3).path("name")).put("en", " "), "device.female[3].name");
@@ -94,17 +93,13 @@ class VoiceSetCatalogTest {
                 "device.female[0].sample_url");
         assertBroken(root -> slot(root, "device", "female", 0).put("sample_url", "https://example.test/supertonic-F1.mp3"),
                 "device.female[0].sample_url");
-        assertBroken(root -> root.remove("gemini"), "gemini");
-        assertBroken(root -> root.remove("s3-pro"), "s3-pro");
-        assertBroken(root -> slot(root, "gemini", "male", 3).put("device_style", "M1"), "M1 의 device_style 이 목록마다 다르다");
-        assertBroken(root -> slot(root, "s3-pro", "female", 2).put("device_style", "F3"), "F3 의 device_style 이 목록마다 다르다");
-        assertThatThrownBy(() -> VoiceSetCatalog.parse(realFile(), ANY_SAMPLE, "device"))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("device");
-        assertThatThrownBy(() -> VoiceSetCatalog.parse(realFile(), ANY_SAMPLE, "s4"))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("s4");
-        assertThatThrownBy(() -> VoiceSetCatalog.parse(realFile(), file -> file.equals("supertonic-M2.mp3") ? null : new byte[] {1}, GeminiVoiceEngine.ID))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("supertonic-M2.mp3");
-        assertThat(VoiceSetCatalog.parse(realFile(), ANY_SAMPLE, S3ProVoiceEngine.ID).set(Engine.DEVICE).female()).as("고치지 않은 자료는 통과한다").hasSize(5);
+        assertBroken(root -> root.remove("cloud"), "cloud");
+        assertBroken(root -> slot(root, "cloud", "female", 2).put("device_style", "F3"), "F3 의 device_style 이 목록마다 다르다");
+        for (String file : java.util.List.of("supertonic-M2.mp3", "gemini-kore.m4a")) {
+            assertThatThrownBy(() -> new VoiceSetCatalog(realFile(), asked -> asked.equals(file) ? null : new byte[] {1}))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining(file);
+        }
+        assertThat(new VoiceSetCatalog(realFile(), ANY_SAMPLE).set(Engine.DEVICE).female()).as("고치지 않은 자료는 통과한다").hasSize(5);
     }
 
     private interface Breakage {
@@ -114,7 +109,7 @@ class VoiceSetCatalogTest {
     private static void assertBroken(Breakage breakage, String problem) throws IOException {
         ObjectNode root = realFile();
         breakage.apply(root);
-        assertThatThrownBy(() -> VoiceSetCatalog.parse(root, ANY_SAMPLE, GeminiVoiceEngine.ID))
+        assertThatThrownBy(() -> new VoiceSetCatalog(root, ANY_SAMPLE))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining(problem);
     }
 

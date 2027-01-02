@@ -9,33 +9,27 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
-/** 엔진은 키로 정한다 — S3 Pro 키가 하나라도 있으면 S3 Pro, 없으면 Gemini. 따로 켜는 스위치는 없다(cloud-voice.md 「엔진과 단계」). */
+/** 키 하나가 두 단계를 연다. 키가 없으면 고품질 목소리를 쓰지 않는다(cloud-voice.md 「엔진과 단계」). */
 class VoiceEngineConfigurationTest {
     private final ReadingConfiguration configuration = new ReadingConfiguration();
     private final ObjectMapper json = new ObjectMapper();
     private final SpeechCall call = new SpeechCall(HttpClient.newHttpClient(), Clock.systemUTC(), mp3 -> mp3);
 
     @Test
-    void stagesFollowTheSpecOrderAndKeylessStagesAreLeftOut() {
-        assertThat(describe(ReadingConfiguration.s3ProStages("or-key", "fish-key", json, call)))
-                .containsExactly("openrouter_free/free", "fish_free/free", "openrouter_paid/paid");
-        assertThat(describe(ReadingConfiguration.s3ProStages("or-key", " ", json, call)))
+    void theKeyOpensTheStagesInTheSpecOrder() {
+        assertThat(describe(ReadingConfiguration.voiceStages("or-key", json, call)))
                 .containsExactly("openrouter_free/free", "openrouter_paid/paid");
-        assertThat(describe(ReadingConfiguration.s3ProStages("", "fish-key", json, call))).containsExactly("fish_free/free");
-        assertThat(ReadingConfiguration.s3ProStages("", "", json, call)).isEmpty();
     }
 
     @Test
-    void anyS3ProKeyPicksS3ProAndNoneKeepsGemini() {
-        assertThat(engine("", "").id()).isEqualTo("gemini");
-        assertThat(engine("", "").model()).isEqualTo("gemini-tts");
-        assertThat(engine("or-key", "").id()).isEqualTo("s3-pro");
-        assertThat(engine("", "fish-key").id()).isEqualTo("s3-pro");
-        assertThat(engine("or-key", "fish-key").model()).isEqualTo("fish-audio/s3-pro");
+    void withoutTheKeyTheVoiceIsUnavailable() {
+        assertThat(engine("").configured()).isFalse();
+        assertThat(engine(" ").configured()).isFalse();
+        assertThat(engine("or-key").configured()).isTrue();
     }
 
-    private VoiceEngine engine(String openRouterKey, String fishKey) {
-        return configuration.voiceEngine(null, "gemini-tts", "tts-key", "", openRouterKey, fishKey, json, Clock.systemUTC());
+    private VoiceEngine engine(String key) {
+        return configuration.voiceEngine(key, json, Clock.systemUTC());
     }
 
     private static List<String> describe(List<VoiceStage> stages) {
