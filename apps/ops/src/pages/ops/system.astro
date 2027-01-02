@@ -77,9 +77,15 @@ const OUTSIDE = [
   ['Grafana', '서버가 살아 있는지, 느린 곳, 백업', 'https://nimbleimpatiens1951.grafana.net'],
   ['Sentry', '앱과 웹에서 난 오류', 'https://acttub.sentry.io/issues/'],
   ['Langfuse', 'AI가 받은 글과 쓴 글', langfuse ? `${langfuse}${project ? `/project/${project}` : ''}` : 'https://langfuse.com'],
+  ['PostHog', '배우가 앱과 웹에서 한 일, 화면 녹화', 'https://us.posthog.com/project/657925'],
+  ['Firebase', '앱이 꺼진 오류', 'https://console.firebase.google.com/project/acttub-ac5be/overview'],
+  ['Google Analytics', '웹과 앱에 온 사람', 'https://analytics.google.com/'],
+  ['Cloudflare', '웹 방문, 앱 내려받기 단추를 누른 횟수', 'https://dash.cloudflare.com/'],
+  ['Search Console', '어떤 검색어로 들어왔는지', 'https://search.google.com/search-console'],
   ['App Store Connect', '설치, 멈춘 횟수, 리뷰에 답하기', 'https://appstoreconnect.apple.com/apps/6793056855'],
   ['Play Console', '설치, 멈춘 횟수, 리뷰에 답하기', 'https://play.google.com/console'],
-  ['Google Analytics', '웹과 앱에 온 사람', 'https://analytics.google.com/'],
+  ['OpenAI', 'AI에 실제로 낸 돈', 'https://platform.openai.com/'],
+  ['Google Cloud', 'AI에 실제로 낸 돈', 'https://console.cloud.google.com/'],
 ]
 ---
 <Page title="시스템" sub={ai ? rangeWord(ai.period.from, ai.period.to, today) : `${whenWord(new Date(now).toISOString(), now).replace('오늘 ', '')}에 확인`}>
