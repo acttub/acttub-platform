@@ -1,6 +1,7 @@
 package com.acttub.actingapi.reading.reading;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -26,90 +27,54 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 목소리 목록(reading.cast 「목소리 목록」, cloud-voice.md). voice-sets.json 에는 고품질 엔진마다 목록 하나({@code gemini}·
- * {@code s3-pro})와 기기 목록({@code device})이 있다. 기동 때 셋 다 검사하고, 고품질({@link Engine#CLOUD})로는 이 서버의 엔진
- * 목록을 준다. 응답의 {@code engine} 값은 목록 이름이 아니라 {@code cloud}·{@code device} 다.
+ * 목소리 목록(reading.cast 「목소리 목록」, cloud-voice.md). voice-sets.json 에 {@link Engine} 마다 목록이 하나씩 있다. 기동 때 모두
+ * 검사한다.
  */
 @Component
 class VoiceSetCatalog {
     static final String SAMPLE_PATH = "/v2/public/reading/voice-samples/";
-    private static final String DEVICE = "device";
-    private static final List<String> LISTS = List.of(GeminiVoiceEngine.ID, S3ProVoiceEngine.ID, DEVICE);
     private static final String RESOURCE = "/reading/voice-sets.json";
     private static final String SAMPLE_FOLDER = "/reading/voice-samples/";
+    /**
+     * 목록에 없어도 주는 샘플. 1.2.0·1.2.1 앱은 상태 응답의 목록이 없을 때 앱에 넣어 둔 목록으로 이 주소를 부른다. 그 버전을 쓰는 사람이
+     * 없어지면 파일과 함께 지운다.
+     */
+    static final List<String> OLD_APP_SAMPLES = Stream.of("aoede", "leda", "kore", "zephyr", "callirrhoe", "enceladus", "puck", "orus",
+            "charon", "fenrir").map(name -> "gemini-" + name + ".m4a").toList();
     private static final List<String> FEMALE = List.of("F1", "F2", "F3", "F4", "F5");
     private static final List<String> MALE = List.of("M1", "M2", "M3", "M4", "M5");
     private static final Set<String> DEVICE_STYLES = Set.of("F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5");
-    private static final Pattern SAMPLE_FILE = Pattern.compile("[A-Za-z0-9-]+\\.(m4a|mp3)");
+    private static final Pattern SAMPLE_FILE = Pattern.compile("[A-Za-z0-9-]+\\.mp3");
     private static final MediaType AUDIO_MP4 = MediaType.parseMediaType("audio/mp4");
     private static final MediaType AUDIO_MPEG = MediaType.parseMediaType("audio/mpeg");
 
     record Sample(ByteArrayResource body, MediaType type) {
     }
 
-    private final VoiceSet cloud;
-    private final VoiceSet device;
+    private final Map<Engine, VoiceSet> sets;
     private final Map<String, Sample> samples;
 
     @Autowired
-    VoiceSetCatalog(ObjectMapper mapper, VoiceEngine engine) {
-        this(mapper, engine.id());
+    VoiceSetCatalog(ObjectMapper mapper) {
+        this(read(mapper), VoiceSetCatalog::sampleBytes);
     }
 
-    /** @param cloudList 고품질로 줄 목록 — 이 서버 엔진의 {@link VoiceEngine#id()} */
-    VoiceSetCatalog(ObjectMapper mapper, String cloudList) {
-        this(read(mapper, cloudList));
-    }
-
-    private VoiceSetCatalog(VoiceSetCatalog parsed) {
-        this(parsed.cloud, parsed.device, parsed.samples);
-    }
-
-    private VoiceSetCatalog(VoiceSet cloud, VoiceSet device, Map<String, Sample> samples) {
-        this.cloud = cloud;
-        this.device = device;
-        this.samples = samples;
-    }
-
-    VoiceSet set(Engine engine) {
-        return engine == Engine.CLOUD ? cloud : device;
-    }
-
-    Sample sample(String file) {
-        return samples.get(file);
-    }
-
-    private static VoiceSetCatalog read(ObjectMapper mapper, String cloudList) {
-        try {
-            return parse(mapper.readTree(AppResources.open(RESOURCE)), VoiceSetCatalog::sampleBytes, cloudList);
-        } catch (JacksonException error) {
-            throw new IllegalStateException("cannot load " + RESOURCE, error);
+    VoiceSetCatalog(JsonNode root, Function<String, byte[]> readSample) {
+        if (!root.isObject() || root.size() != Engine.values().length) {
+            throw invalid("목록은 " + String.join("·", Stream.of(Engine.values()).map(VoiceSetCatalog::listName).toList()) + " 둘이어야 한다");
         }
-    }
-
-    private static byte[] sampleBytes(String file) {
-        String path = SAMPLE_FOLDER + file;
-        return AppResources.exists(path) ? AppResources.bytes(path) : null;
-    }
-
-    static VoiceSetCatalog parse(JsonNode root, Function<String, byte[]> readSample, String cloudList) {
-        if (!root.isObject() || root.size() != LISTS.size()) {
-            throw invalid("목록은 " + String.join("·", LISTS) + " 셋이어야 한다");
-        }
-        if (DEVICE.equals(cloudList) || !LISTS.contains(cloudList)) throw invalid("엔진 " + cloudList + " 의 고품질 목록이 없다");
-        Map<String, VoiceSet> sets = new HashMap<>();
+        Map<Engine, VoiceSet> sets = new EnumMap<>(Engine.class);
         Map<String, Sample> samples = new HashMap<>();
-        for (String list : LISTS) {
+        for (Engine engine : Engine.values()) {
+            String list = listName(engine);
             JsonNode set = root.path(list);
             if (!set.isObject()) throw invalid(list + " 가 없다");
-            String engine = (DEVICE.equals(list) ? Engine.DEVICE : Engine.CLOUD).name().toLowerCase(Locale.ROOT);
-            sets.put(list, new VoiceSet(engine,
+            sets.put(engine, new VoiceSet(list,
                     slots(list + ".female", set.path("female"), FEMALE, samples, readSample),
                     slots(list + ".male", set.path("male"), MALE, samples, readSample)));
         }
         Map<String, String> deviceStyles = new HashMap<>();
-        for (String list : LISTS) {
-            VoiceSet set = sets.get(list);
+        for (VoiceSet set : sets.values()) {
             for (VoiceSlot slot : Stream.concat(set.female().stream(), set.male().stream()).toList()) {
                 String other = deviceStyles.putIfAbsent(slot.preset(), slot.deviceStyle());
                 if (other != null && !other.equals(slot.deviceStyle())) {
@@ -117,7 +82,35 @@ class VoiceSetCatalog {
                 }
             }
         }
-        return new VoiceSetCatalog(sets.get(cloudList), sets.get(DEVICE), Map.copyOf(samples));
+        for (String file : OLD_APP_SAMPLES) addSample("옛 앱 샘플", file, samples, readSample);
+        this.sets = sets;
+        this.samples = samples;
+    }
+
+    VoiceSet set(Engine engine) {
+        return sets.get(engine);
+    }
+
+    Sample sample(String file) {
+        return samples.get(file);
+    }
+
+    private static JsonNode read(ObjectMapper mapper) {
+        try {
+            return mapper.readTree(AppResources.open(RESOURCE));
+        } catch (JacksonException error) {
+            throw new IllegalStateException("cannot load " + RESOURCE, error);
+        }
+    }
+
+    /** 자료의 목록 이름이자 응답의 {@code engine} 값. */
+    private static String listName(Engine engine) {
+        return engine.name().toLowerCase(Locale.ROOT);
+    }
+
+    private static byte[] sampleBytes(String file) {
+        String path = SAMPLE_FOLDER + file;
+        return AppResources.exists(path) ? AppResources.bytes(path) : null;
     }
 
     private static List<VoiceSlot> slots(String where, JsonNode array, List<String> presets, Map<String, Sample> samples,
@@ -138,16 +131,19 @@ class VoiceSetCatalog {
             String url = text(slot, "sample_url");
             Matcher file = SAMPLE_FILE.matcher(url.startsWith(SAMPLE_PATH) ? url.substring(SAMPLE_PATH.length()) : "");
             if (!file.matches()) throw invalid(at + ".sample_url=" + url);
-            if (!samples.containsKey(file.group())) {
-                byte[] bytes = readSample.apply(file.group());
-                if (bytes == null || bytes.length == 0) throw invalid(at + ": 샘플 파일이 없다 " + SAMPLE_FOLDER + file.group());
-                samples.put(file.group(), new Sample(new ByteArrayResource(bytes), "m4a".equals(file.group(1)) ? AUDIO_MP4 : AUDIO_MPEG));
-            }
+            addSample(at, file.group(), samples, readSample);
             String style = text(slot, "device_style");
             if (!DEVICE_STYLES.contains(style)) throw invalid(at + ".device_style=" + style);
             slots.add(new VoiceSlot(preset, new VoiceName(ko, en), url, style));
         }
         return List.copyOf(slots);
+    }
+
+    private static void addSample(String at, String file, Map<String, Sample> samples, Function<String, byte[]> readSample) {
+        if (samples.containsKey(file)) return;
+        byte[] bytes = readSample.apply(file);
+        if (bytes == null || bytes.length == 0) throw invalid(at + ": 샘플 파일이 없다 " + SAMPLE_FOLDER + file);
+        samples.put(file, new Sample(new ByteArrayResource(bytes), file.endsWith(".m4a") ? AUDIO_MP4 : AUDIO_MPEG));
     }
 
     private static String text(JsonNode node, String field) {

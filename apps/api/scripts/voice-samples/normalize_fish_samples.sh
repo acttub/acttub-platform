@@ -10,7 +10,7 @@ OUT="$HERE/../../src/main/resources/reading/voice-samples"
 TARGET=-16
 CEILING=-1
 
-# 자리 → 리소스 이름(voice-sets.json 의 s3-pro 목록이 가리키는 파일)
+# 자리 → 리소스 이름(voice-sets.json 의 cloud 목록이 가리키는 파일)
 NAMES="F1:yuna F2:seoyun F3:seoyeon F4:hyesu F5:mikyeong M1:dohyeon M2:doyun M3:minsu M4:taeo M5:jihoon"
 
 for pair in $NAMES; do

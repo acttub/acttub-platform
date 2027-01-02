@@ -51,7 +51,7 @@ class VoiceChunksTest {
         };
         String line = "가".repeat(199) + "." + "나".repeat(100);
         assertThatThrownBy(() -> VoiceChunks.each(line, firstFails, piece -> true))
-                .isInstanceOfSatisfying(VoiceEngine.Spent.class, spent -> assertThat(spent.failure()).isSameAs(failure));
+                .isInstanceOfSatisfying(VoiceChunks.Spent.class, spent -> assertThat(spent.failure()).isSameAs(failure));
         assertThatThrownBy(() -> VoiceChunks.each(line, firstFails, piece -> false)).as("무료로 만든 조각뿐").isSameAs(failure);
     }
 }

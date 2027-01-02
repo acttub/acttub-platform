@@ -120,13 +120,13 @@ public final class CloudVoiceService {
             int lines = replayableLines(userId, sessionId);
             if (lines > 0) {
                 return new Status(true, null, repository.consent(userId), Math.max(settings.dailyLineCap(), lines), 0,
-                        REPLAY, false, engine.model());
+                        REPLAY, false);
             }
         }
         return new Status(access.available(), inFreePeriod() ? settings.freeUntil() : null, repository.consent(userId),
                 pro ? settings.proMonthlyLineCap() : settings.dailyLineCap(),
                 pro ? repository.monthlyUsage(userId, YearMonth.from(today)) : repository.dailyUsage(userId, today),
-                access.reason(), access == Access.PRO_ONLY, engine.model());
+                access.reason(), access == Access.PRO_ONLY);
     }
 
     /** 글과 목소리 자리로 요청한 줄. {@code sessionId} 가 있으면 회차에서 글이 같은 줄을 찾아 자리를 안다. */
@@ -151,7 +151,7 @@ public final class CloudVoiceService {
 
     private Result synthesize(UUID userId, SessionLines.Line line, Reading reading, Instant deadline) {
         String text = line.text();
-        String voice = engine.voice(line.preset());
+        String voice = VoiceEngine.voice(line.preset());
         if (text.isEmpty() || text.length() > MAX_CHARS || voice == null) throw invalid();
         UUID sessionId = reading.sessionId;
         boolean pro = plan.pro(userId);
@@ -160,7 +160,7 @@ public final class CloudVoiceService {
         boolean replayOnly = access == Access.PRO_ONLY && sessionId != null;
         if (!access.available() && !replayOnly) throw unavailable();
         refuseIf(!"granted".equals(repository.consent(userId)), 403, "cloud_voice_consent_required");
-        String hash = hash(engine.model(), voice, text);
+        String hash = hash(voice, text);
         CacheEntry cached = repository.findCache(hash);
         if (replayOnly) {
             if (cached == null) throw unavailable();
@@ -310,10 +310,10 @@ public final class CloudVoiceService {
                 storage.upload(entry.objectKey(), voiced.wav());
                 LocalDate today = LocalDate.now(clock.withZone(SEOUL));
                 // Pro는 월 한도 안에서만 기록한다 — 동시에 들어온 요청이 한도를 넘기지 않게 DB가 가른다(SOMA-949).
-                if (pro) recorded = repository.recordSuccessWithinMonthlyCap(userId, today, entry, engine.model(), voice,
+                if (pro) recorded = repository.recordSuccessWithinMonthlyCap(userId, today, entry, VoiceEngine.MODEL, voice,
                         voiced.stage(), voiced.wav().length, clock.instant(), settings.proMonthlyLineCap());
                 else {
-                    repository.recordSuccess(userId, today, entry, engine.model(), voice, voiced.stage(), voiced.wav().length,
+                    repository.recordSuccess(userId, today, entry, VoiceEngine.MODEL, voice, voiced.stage(), voiced.wav().length,
                             clock.instant());
                     recorded = true;
                 }
@@ -342,27 +342,28 @@ public final class CloudVoiceService {
 
     /**
      * 엔진을 부르고 줄 하나를 계량 기록으로 남긴다(SOMA-1331). usage 는 보낸 글의 글자 수·UTF-8 바이트다. 처리방침이 이 기능의 원문
-     * 기록을 적지 않아 글은 싣지 않는다. 무료 단계만 쓴 줄은 비용 0 으로 적어 Langfuse 단가가 붙지 않게 한다. 무료 단계가 지금 못
-     * 만든 미리 만들기({@link VoiceEngine.NotYet})는 다시 오므로 남기지 않는다. 그 밖의 실패는 종류만 남기고 다시 던진다. 끝내지 못했어도
-     * 유료로 만든 조각이 있으면({@link VoiceEngine.Spent}) 사용량에 한 줄로 적는다.
+     * 기록을 적지 않아 글은 싣지 않는다. 무료 단계만 쓴 줄은 비용 0 으로 적어 Langfuse 단가가 붙지 않게 한다. 모델은 만든
+     * 단계가 부른 이름이라 무료와 유료가 갈린다. 못 만든 줄은 {@link VoiceEngine#MODEL} 로 적는다. 무료 단계가 지금 못 만든 미리
+     * 만들기({@link VoiceEngine.NotYet})는 다시 오므로 남기지 않는다. 그 밖의 실패는 종류만 남기고 다시 던진다. 끝내지 못했어도
+     * 유료로 만든 조각이 있으면({@link VoiceChunks.Spent}) 사용량에 한 줄로 적는다.
      */
     private Voiced synthesize(UUID userId, String text, String voice, Purpose purpose, Instant until) {
         Instant started = clock.instant();
         long start = System.nanoTime();
         try {
             Voiced voiced = engine.synthesize(text, voice, purpose, until);
-            telemetry.record(new LlmCall(LlmStep.VOICE, null, userId, engine.model(), "", "", LlmTokens.ofText(text), started,
+            telemetry.record(new LlmCall(LlmStep.VOICE, null, userId, voiced.model(), "", "", LlmTokens.ofText(text), started,
                     Duration.ofNanos(System.nanoTime() - start), null, Map.of("stage", voiced.stage()), null,
                     voiced.paid() ? null : 0.0));
             return voiced;
         } catch (RuntimeException thrown) {
             RuntimeException failure = thrown;
-            if (thrown instanceof VoiceEngine.Spent spent) {
+            if (thrown instanceof VoiceChunks.Spent spent) {
                 failure = spent.failure();
                 repository.recordSpent(userId, LocalDate.now(clock.withZone(SEOUL)));
             }
             if (failure instanceof VoiceEngine.NotYet) throw failure;
-            telemetry.record(new LlmCall(LlmStep.VOICE, null, userId, engine.model(), "", "", LlmTokens.unknown(), started,
+            telemetry.record(new LlmCall(LlmStep.VOICE, null, userId, VoiceEngine.MODEL, "", "", LlmTokens.unknown(), started,
                     Duration.ofNanos(System.nanoTime() - start), failure.getClass().getSimpleName(), Map.of()));
             throw failure;
         }
@@ -483,9 +484,9 @@ public final class CloudVoiceService {
     private void prepare(UUID userId, Reading reading, SessionLines.Line line) {
         try {
             String text = line.text();
-            String voice = engine.voice(line.preset());
+            String voice = VoiceEngine.voice(line.preset());
             if (text.length() > MAX_CHARS) return;
-            String hash = hash(engine.model(), voice, text);
+            String hash = hash(voice, text);
             if (making.containsKey(hash) || repository.findCache(hash) != null) return;
             boolean pro = plan.pro(userId);
             make(userId, hash, line, voice, reading, pro, Purpose.AHEAD, clock.instant().plus(REQUEST_DEADLINE));
@@ -520,7 +521,7 @@ public final class CloudVoiceService {
             List<SessionLines.Line> lines = session == null ? null : session.partners();
             if (lines == null || lines.isEmpty()) return 0;
             List<String> hashes = new ArrayList<>(lines.size());
-            for (SessionLines.Line line : lines) hashes.add(hash(engine.model(), engine.voice(line.preset()), line.text()));
+            for (SessionLines.Line line : lines) hashes.add(hash(VoiceEngine.voice(line.preset()), line.text()));
             return repository.allCached(hashes) ? lines.size() : 0;
         } catch (RuntimeException error) {
             return 0;
@@ -566,17 +567,13 @@ public final class CloudVoiceService {
      * 캐시 키. 끝의 {@link #CACHE_FORMAT}은 저장 파일 형식의 판이다 — 2026-10-01~02에 WAV를 두 번 싸서
      * 저장한 파일(틱·지지직)을 다시 내주지 않으려고 올렸다.
      */
-    static String hash(String model, String voice, String text) {
-        return Hashing.sha256Hex(model + "\n" + voice + "\n" + text + "\n" + CACHE_FORMAT);
+    static String hash(String voice, String text) {
+        return Hashing.sha256Hex(VoiceEngine.MODEL + "\n" + voice + "\n" + text + "\n" + CACHE_FORMAT);
     }
 
-    /**
-     * dailyLimit/dailyUsed는 구버전 호환 필드다. Pro에게는 한국 달력 월의 한도·사용량을 담는다.
-     *
-     * @param model 서버가 지금 쓰는 엔진의 모델 이름. 저장본 열쇠에 쓰는 이름과 같다({@link VoiceEngine#model()})
-     */
+    /** dailyLimit/dailyUsed는 구버전 호환 필드다. Pro에게는 한국 달력 월의 한도·사용량을 담는다. */
     public record Status(boolean available, java.time.OffsetDateTime freeUntil, String consent, int dailyLimit, int dailyUsed,
-            String reason, boolean proOnly, String model) {
+            String reason, boolean proOnly) {
 
         /**
          * 이 사람이 상대 대사를 들을 엔진 (reading.cast 「목소리 목록」). 쓸 수 있고 동의했고 남은 한도가 있으면 고품질, 아니면

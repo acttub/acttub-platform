@@ -140,7 +140,7 @@ class LangfuseTelemetryTest {
     @DisplayName("제공자가 알려 준 비용은 cost_details 의 total 로 나가고, 모르면 속성이 없다")
     void providerCostGoesToCostDetails() throws Exception {
         java.util.function.Function<Double, LlmCall> costing = cost -> new LlmCall(
-                LlmStep.VOICE, PRACTICE, null, "google/chirp3-hd",
+                LlmStep.VOICE, PRACTICE, null, "fish-audio/s3-pro",
                 "질문", "", LlmTokens.of(373, 31, 404), STARTED, Duration.ofMillis(10), null, Map.of(), null, cost);
 
         Map<String, String> priced = attributes(telemetry(enabledEnvironment()).tracePayload(costing.apply(0.000015666), null, null)

@@ -30,15 +30,16 @@ class VoiceSampleIT {
     ObjectMapper mapper;
 
     @Test
-    @DisplayName("reading.cast: 목록의 sample_url 을 로그인·앱 판 헤더 없이 받으면 200 오디오(m4a 는 audio/mp4, mp3 는 audio/mpeg)이고 하루 캐시한다")
+    @DisplayName("reading.cast: 목록의 sample_url 과 옛 앱이 부르는 샘플을 로그인·앱 판 헤더 없이 받으면 200 오디오(m4a 는 audio/mp4, mp3 는 audio/mpeg)이고 하루 캐시한다")
     void everyListedSampleIsServedWithoutHeaders() throws Exception {
         List<String> urls = new ArrayList<>();
         JsonNode sets = mapper.readTree(classpath("reading/voice-sets.json"));
-        for (String list : List.of("gemini", "s3-pro", "device")) {
+        for (String list : List.of("cloud", "device")) {
             for (String gender : List.of("female", "male")) {
                 sets.path(list).path(gender).forEach(slot -> urls.add(slot.path("sample_url").stringValue(null)));
             }
         }
+        VoiceSetCatalog.OLD_APP_SAMPLES.forEach(file -> urls.add(VoiceSetCatalog.SAMPLE_PATH + file));
         assertThat(urls).hasSize(30);
         for (String url : urls) {
             var response = mvc.perform(get(url)).andReturn().getResponse();
