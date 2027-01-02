@@ -19,7 +19,7 @@ export function fetchBillingMe(signal?: AbortSignal) {
 
 /**
  * 일회용 카드 등록 창 주소를 받는다. 게스트는 403 billing_member_required 다. plan 은 새 구독에만 쓰고, 주지 않으면
- * 서버가 월 구독으로 연다. 바꿀 구독이 없으면 change_card 는 409 no_subscription 이다. 서버 연 구독 스위치가 꺼져 있으면 yearly 는 422 plan_unavailable 이다.
+ * 서버가 월 구독으로 연다. 바꿀 구독이 없으면 change_card 는 409 no_subscription 이다.
  * 새 판 문서를 결정하지 않은 회원은 403 consent_required 라서 시트를 띄우고, 결정하면 같은 요청을 다시 보낸다.
  * 창 주소를 받을 뿐 결제는 아직 일어나지 않으므로 다시 보내도 해롭지 않다.
  */

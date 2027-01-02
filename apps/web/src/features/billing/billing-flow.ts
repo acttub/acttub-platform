@@ -1,15 +1,6 @@
 // ACTTUB Pro 웹 결제의 순수 규칙 (SOMA-818). 화면 없이 테스트한다.
 import type { BillingMe, BillingPlan } from "@/lib/api/v2/billing";
 
-/** 웹 결제를 연 빌드인가. 결제 창은 서버 BILLING_WEB_ENABLED 가 따로 연다. */
-const WEB_BILLING_ENABLED = process.env.NEXT_PUBLIC_BILLING_WEB_ENABLED === "true";
-
-/**
- * 웹 연 구독(SOMA-1068)을 고르게 하는 빌드인가. 웹 결제 빌드이고 NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED 도 켜졌을 때만.
- * 꺼져 있으면 /pricing·내 계정·결과 화면은 월 구독만 말한다.
- */
-export const WEB_YEARLY_ENABLED = WEB_BILLING_ENABLED && process.env.NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED === "true";
-
 /** 웹에서 고를 수 있는 요금제. 값은 서버 BillingRules 와 같다(부가세 포함). */
 export const PLAN_OPTIONS: readonly { plan: BillingPlan; label: string; amount: number }[] = [
   { plan: "monthly", label: "월", amount: 3900 },
@@ -20,9 +11,9 @@ export function won(amount: number): string {
   return `${amount.toLocaleString("ko-KR")}원`;
 }
 
-/** 「월 3,900원」·「연 32,500원」. 연 구독 빌드가 아니면 언제나 「월」이다(꺼져 있을 때 문구가 바뀌지 않게). */
-export function planPrice(plan: BillingPlan | undefined, amount: number, yearly = WEB_YEARLY_ENABLED): string {
-  return `${yearly && plan === "yearly" ? "연" : "월"} ${won(amount)}`;
+/** 「월 3,900원」·「연 32,500원」. */
+export function planPrice(plan: BillingPlan | undefined, amount: number): string {
+  return `${plan === "yearly" ? "연" : "월"} ${won(amount)}`;
 }
 
 /** 시각을 한국 날짜(2026년 10월 28일)로. 읽지 못하면 null. */
@@ -41,7 +32,6 @@ const START_MESSAGE = {
   already_subscribed: "이미 Pro를 이용하고 있어요.",
   payment_pending: "앞선 결제의 결과를 확인하고 있어요. 잠시 뒤 다시 시도해 주세요.",
   no_subscription: "이용 중인 구독이 없어요. 요금 안내에서 다시 구독해 주세요.",
-  plan_unavailable: "연 구독은 아직 웹에서 결제할 수 없어요. 월 구독으로 시작해 주세요.",
   consent_required: `${CONSENT_REQUIRED_MESSAGE} 다시 누르면 동의 문서를 볼 수 있어요.`,
   error: "결제 창을 열지 못했어요. 잠시 뒤 다시 시도해 주세요.",
 };
@@ -66,8 +56,8 @@ export function startOutcomeOf(error: unknown): StartOutcome {
   if (status === 401 || reason === "billing_member_required") return { kind: "login_required" };
   if (status === 404 || reason === "billing_unavailable") return { kind: "unavailable" };
   if (isConsentRequired(error)) return { kind: "consent_required" };
-  // 아래 넷은 서버의 사유 코드가 곧 상태 이름이다.
-  const named = (["already_subscribed", "payment_pending", "no_subscription", "plan_unavailable"] as const).find((kind) => kind === reason);
+  // 아래 셋은 서버의 사유 코드가 곧 상태 이름이다.
+  const named = (["already_subscribed", "payment_pending", "no_subscription"] as const).find((kind) => kind === reason);
   return { kind: named ?? "error" };
 }
 
@@ -97,15 +87,14 @@ type ResultView = {
 };
 const result = (tone: ResultView["tone"], title: string, body: string): ResultView => ({ tone, title, body });
 
-/** 첫 결제의 결과 화면. paid 는 서버 /v2/billing/me 의 요금제·금액이고, 연 구독 빌드에서만 본문 앞에 붙인다. */
+/** 첫 결제의 결과 화면. paid 는 서버 /v2/billing/me 의 요금제·금액이고 본문 앞에 붙인다. */
 export function resultViewOf(
   status: ReturnStatus | null,
   pro: boolean,
   paid: Pick<BillingMe, "plan" | "amount"> | null = null,
-  yearly = WEB_YEARLY_ENABLED,
 ): ResultView {
   if (pro) {
-    const plan = yearly && paid ? `${planPrice(paid.plan, paid.amount, yearly)} 구독이에요. ` : "";
+    const plan = paid ? `${planPrice(paid.plan, paid.amount)} 구독이에요. ` : "";
     return result("ok", "ACTTUB Pro 결제가 완료됐어요", `${plan}코칭과 대본 보관에 제한 없이 Pro를 이용해요.`);
   }
   switch (status) {
@@ -187,9 +176,9 @@ const STORES = {
   google: { store: "Google Play", where: "Google Play 앱 › 프로필 › 결제 및 정기 결제 › 정기 결제" },
 };
 
-/** 서버 /v2/billing/me 를 화면 문장으로만 바꾼다. yearly 는 연 구독 빌드인가이고, 꺼져 있으면 문장이 월 그대로다. */
-export function subscriptionViewOf(me: BillingMe, yearly = WEB_YEARLY_ENABLED): SubscriptionView {
-  const price = planPrice(me.plan, me.amount, yearly);
+/** 서버 /v2/billing/me 를 화면 문장으로만 바꾼다. */
+export function subscriptionViewOf(me: BillingMe): SubscriptionView {
+  const price = planPrice(me.plan, me.amount);
   const until = koreanDate(me.period_end);
   const nextDate = koreanDate(me.next_billing_at);
   const next = nextDate && `다음 결제일 ${nextDate}`;
@@ -233,7 +222,7 @@ export function subscriptionViewOf(me: BillingMe, yearly = WEB_YEARLY_ENABLED): 
   if (me.pro && grant)
     return subscription("Pro 무료 이용 중", [`${grant}까지 Pro를 무료로 써요. 카드는 등록되지 않아요.`], { showPricing: true });
   const prices = PLAN_OPTIONS.map((option) => `${option.label} ${won(option.amount)}`).join(", ");
-  return subscription("무료로 쓰고 있어요", [yearly ? `Pro는 ${prices}이에요.` : `Pro는 월 ${won(me.amount)}예요.`], { showPricing: true });
+  return subscription("무료로 쓰고 있어요", [`Pro는 ${prices}이에요.`], { showPricing: true });
 }
 
 /** 해지를 누르기 전 확인 문장. past_due 를 해지하면 바로 expired 다(billing.subscription). */

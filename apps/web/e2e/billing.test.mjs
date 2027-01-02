@@ -93,7 +93,7 @@ async function memberStorage() {
 }
 
 function fakeApi(origin) {
-  const api = { subscription: FREE, calls: [], external: [] };
+  const api = { subscription: FREE, paid: PAID, calls: [], external: [] };
   const routes = {
     "GET /v2/me": () => ({ json: { ...MEMBER, account_type: "member", profile_complete: true, profile: { name: "배우" } } }),
     "GET /v2/billing/me": () => ({ json: api.subscription }),
@@ -109,7 +109,7 @@ function fakeApi(origin) {
 </body></html>`,
     }),
     [`GET ${CHECKOUT}/success`]: () => {
-      api.subscription = PAID;
+      api.subscription = api.paid;
       return { status: 302, headers: { location: `${origin}/pricing/result?status=done` } };
     },
     [`GET ${CHECKOUT}/fail`]: () => ({ status: 302, headers: { location: `${origin}/pricing/result?status=failed` } }),
@@ -168,9 +168,10 @@ afterEach(async () => {
   await page.context().close();
 });
 
-async function subscribe(choice) {
+async function subscribe(choice, plan = "월 구독") {
   // 정적 HTML 의 버튼은 하이드레이션 전에는 눌러도 아무 일도 없다.
   await page.goto(`${web.origin}/pricing`, { waitUntil: "networkidle" });
+  await page.getByText(plan, { exact: true }).click();
   await page.getByRole("button", { name: "Pro 구독하기" }).click();
   await page.waitForURL(`${web.origin}${CHECKOUT}`);
   await page.getByRole("link", { name: choice }).click();
@@ -187,23 +188,32 @@ async function subscriptionLines(title) {
   return card.getByRole("listitem").allTextContents();
 }
 
-test("카드 등록과 첫 결제가 되면 결과 화면이 결제 완료를, 내 계정이 Pro 이용 중을 보인다", async () => {
-  assert.equal(await subscribe("카드 등록하기"), "ACTTUB Pro 결제가 완료됐어요");
-  assert.equal(new URL(page.url()).search, "?status=done");
+for (const [choice, plan, amount, price] of [
+  ["월 구독", "monthly", 3900, "월 3,900원"],
+  ["연 구독", "yearly", 32500, "연 32,500원"],
+]) {
+  test(`${choice}을 골라 카드 등록과 첫 결제가 되면 결과 화면이 결제 완료를, 내 계정이 Pro 이용 중을 보인다`, async () => {
+    api.paid = { ...PAID, plan, amount };
+    assert.equal(await subscribe("카드 등록하기", choice), "ACTTUB Pro 결제가 완료됐어요");
+    assert.equal(new URL(page.url()).search, "?status=done");
+    await page.getByText(`${price} 구독이에요.`).waitFor();
 
-  assert.deepEqual(await subscriptionLines("Pro 이용 중"), ["월 3,900원 자동결제", "다음 결제일 2027년 1월 18일", "현대 끝자리 1234"]);
+    assert.deepEqual(await subscriptionLines("Pro 이용 중"), [`${price} 자동결제`, "다음 결제일 2027년 1월 18일", "현대 끝자리 1234"]);
 
-  const checkout = api.calls.filter((call) => call.key === "POST /v2/billing/checkout");
-  assert.deepEqual(checkout, [{ key: "POST /v2/billing/checkout", body: '{"purpose":"subscribe"}', authorization: "Bearer member-access" }]);
-  assert.deepEqual(api.external, []);
-  assert.deepEqual(pageErrors, []);
-});
+    const checkout = api.calls.filter((call) => call.key === "POST /v2/billing/checkout");
+    assert.deepEqual(checkout, [
+      { key: "POST /v2/billing/checkout", body: JSON.stringify({ purpose: "subscribe", plan }), authorization: "Bearer member-access" },
+    ]);
+    assert.deepEqual(api.external, []);
+    assert.deepEqual(pageErrors, []);
+  });
+}
 
 test("토스가 실패 콜백으로 보내면 결과 화면이 결제하지 못했어요를, 내 계정이 무료 이용을 보인다", async () => {
   assert.equal(await subscribe("카드사가 거절했어요"), "결제하지 못했어요");
   assert.equal(new URL(page.url()).search, "?status=failed");
 
-  assert.deepEqual(await subscriptionLines("무료로 쓰고 있어요"), ["Pro는 월 3,900원예요."]);
+  assert.deepEqual(await subscriptionLines("무료로 쓰고 있어요"), ["Pro는 월 3,900원, 연 32,500원이에요."]);
   assert.equal(api.subscription, FREE);
   assert.deepEqual(api.external, []);
   assert.deepEqual(pageErrors, []);

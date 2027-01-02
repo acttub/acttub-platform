@@ -46,11 +46,8 @@ test("요금 안내는 무료와 Pro의 차이를 같은 말로 보인다", () =
   assert.match(pro.textContent, /월 3,900원/);
   assert.match(pro.textContent, /리딩 발음 보고서 \(Pro 전용\)/);
   assert.match(pro.textContent, /구독 표시이며 배우의 실력이나 자격을 인증하는 표시는 아니에요\./);
-  // 웹 연 구독 스위치(SOMA-1068)는 기본 꺼짐 — 월/연 선택이 없고 안내 문구도 지금 그대로다.
-  assert.match(pro.textContent, /웹은 월 구독 · 결제일부터 1개월마다 자동결제/);
-  assert.match(pro.textContent, /앱\(App Store·Google Play\)에서는 연 32,500원\(부가세 포함\) 연 구독도 있어요/);
-  assert.equal(within(pro).queryByRole("radio"), null);
-  assert.match(document.body.textContent, /웹은 월 구독만 있어요\./);
+  assert.match(pro.textContent, /월 구독은 결제일부터 1개월마다, 연 구독은 1년마다 자동결제/);
+  assert.deepEqual(within(pro).getAllByRole("radio").map((radio) => [radio.value, radio.checked]), [["monthly", true], ["yearly", false]]);
   const table = screen.getByRole("table");
   assert.deepEqual(
     within(table).getByRole("rowheader", { name: "AI 연기 코칭" }).closest("tr").textContent,
@@ -92,7 +89,7 @@ test("Pro 구독하기 바로 아래에 해지·환불 기준을 짧게 알리�
   assert.equal(screen.getByRole("link", { name: "해지·환불 정책 전문 →" }).getAttribute("href"), "/refund");
 });
 
-test("요금 안내는 11월 1일 결제 시작, 앱 연 구독, 고품질 목소리 Pro 혜택을 같은 말로 보인다(SOMA-818)", () => {
+test("요금 안내는 11월 1일 결제 시작, 연 구독, 고품질 목소리 Pro 혜택을 같은 말로 보인다(SOMA-818)", () => {
   render(h(PricingPage));
 
   assert.equal(screen.queryByText(/11월 시작을 준비/), null);
@@ -108,16 +105,16 @@ test("요금 안내는 11월 1일 결제 시작, 앱 연 구독, 고품질 목�
   assert.equal(screen.queryByText(/딕션/), null);
 });
 
-test("환불정책은 앱 결제의 스토어 환불, 앱 전용 연 구독, 탈퇴와 스토어 해지가 별개임을 알린다(SOMA-818)", () => {
+test("환불정책은 앱 결제의 스토어 환불, 웹과 앱의 연 구독, 탈퇴와 스토어 해지가 별개임을 알린다(SOMA-818)", () => {
   render(h(RefundPage));
 
   assert.equal(screen.queryByText("판매 시작 전"), null);
   const app = screen.getByRole("heading", { name: "앱에서 결제한 구독은 스토어 절차를 따라요" }).closest("section");
-  assert.match(app.textContent, /연 구독은 앱에서만 팔고/);
+  assert.match(app.textContent, /앱에서도 월 구독\(3,900원\)과 연 구독\(32,500원\)을 팔아요/);
   assert.match(app.textContent, /회사는 Apple 결제를 직접 환불할 수 없어서/);
   assert.match(app.textContent, /Google Play가 허용하는 범위에서 회사가 처리해요/);
   assert.match(app.textContent, /회원을 탈퇴해도 스토어 구독은 해지되지 않아요/);
-  assert.match(screen.getByRole("heading", { name: "자동결제 해지와 즉시 종료는 달라요" }).closest("section").textContent, /결제주기는 결제일부터 1개월\(다음 달 같은 날까지\)이에요\./);
+  assert.match(screen.getByRole("heading", { name: "자동결제 해지와 즉시 종료는 달라요" }).closest("section").textContent, /월 구독이 결제일부터 1개월\(다음 달 같은 날까지\), 연 구독이 결제일부터 1년\(다음 해 같은 날까지\)이에요\./);
 });
 
 test("요금 안내 푸터와 환불정책 하단은 개인정보 처리방침을 /privacy 로, 이용약관을 /terms 로 보낸다", () => {

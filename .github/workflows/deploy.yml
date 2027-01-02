@@ -170,10 +170,6 @@ jobs:
           # 웹 Pro 결제 화면(SOMA-818). dev·운영 모두 켠다. 실제 결제는 서버 BILLING_WEB_ENABLED 가 따로 연다 —
           # 서버가 닫혀 있으면 구독 버튼은 "준비 중" 안내만 내고 결제 창을 열지 않는다.
           NEXT_PUBLIC_BILLING_WEB_ENABLED: 'true'
-          # 웹 연 구독 선택(SOMA-1068). 토스 승인됨(11/9), 약관 v3 공지·시행 후 운영을 켠다. 그때까지 dev 만 켠다.
-          # 켜도 서버 BILLING_WEB_YEARLY_ENABLED 가 꺼져 있으면 연 구독 결제 창은 열리지 않는다.
-          # 환경마다 다른 값(만료 2027-01-31): 약관 v3 시행 전까지 운영 화면에 연 구독을 내지 않는다. 시행 뒤 둘 다 'true'로 맞춘다.
-          NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED: ${{ needs.guard.outputs.environment == 'dev' && 'true' || 'false' }}
         run: |
           set -euo pipefail
           build_args=(
@@ -184,7 +180,6 @@ jobs:
             NEXT_PUBLIC_POSTHOG_KEY="$NEXT_PUBLIC_POSTHOG_KEY"
             NEXT_PUBLIC_NAVER_CLIENT_ID="$NEXT_PUBLIC_NAVER_CLIENT_ID"
             NEXT_PUBLIC_BILLING_WEB_ENABLED="$NEXT_PUBLIC_BILLING_WEB_ENABLED"
-            NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED="$NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED"
           )
           printf '%s\n' "${build_args[@]}" > "$RUNNER_TEMP/web-build-args"
           tag="$(deploy/image-tag.sh web "${build_args[@]}")"

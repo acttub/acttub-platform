@@ -57,7 +57,7 @@ export function SubscribeButton({
 }
 
 /**
- * 월/연 선택과 구독 버튼(SOMA-1068). WEB_YEARLY_ENABLED 빌드의 /pricing Pro 카드에서만 쓴다. 기본은 월이고, 고른 요금제로 결제 창을 연다.
+ * 월/연 선택과 구독 버튼(SOMA-1068). /pricing Pro 카드에서 쓴다. 기본은 월이고, 고른 요금제로 결제 창을 연다.
  * 새 창·시트 없이 카드 안의 두 칸 라디오다.
  */
 export function PlanSubscribe({ className, children }: { className: string; children: React.ReactNode }) {

@@ -7,10 +7,6 @@ import "./ts-module-loader.mjs";
 import { react } from "./dom-setup.mjs";
 import "./fixtures/features-next-shims.mjs";
 
-// 연 구독을 켠 빌드에서만 바뀌는 문장을 본다. 끈 빌드의 문장은 pro-ui.test.mjs 가 본다.
-process.env.NEXT_PUBLIC_BILLING_WEB_ENABLED = "true";
-process.env.NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED = "true";
-
 const { cleanup, render } = await import("@testing-library/react");
 const { PLAN_OPTIONS } = await import("../src/features/billing/billing-flow.ts");
 const { CANCEL_FAQ } = await import("../src/features/billing/plan-copy.ts");
@@ -32,7 +28,7 @@ test("화면에 적는 금액은 서버가 결제하는 금액과 같다", () =>
   );
 });
 
-test("웹 연 구독을 켜면 고객센터·요금·환불 화면이 모두 웹에도 연 구독이 있다고 말한다", () => {
+test("고객센터·요금·환불 화면이 모두 웹에도 연 구독이 있다고 말한다", () => {
   const help = [...NOTICES.map((notice) => notice.body), ...FAQ.flatMap((category) => category.items.map((item) => item.a))].join("\n");
   const pricing = render(react.createElement(PricingPage)).container.textContent;
   cleanup();
