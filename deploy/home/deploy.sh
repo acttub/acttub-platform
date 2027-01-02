@@ -62,7 +62,7 @@ PULL_RETRY_SECONDS="${DEPLOY_PULL_RETRY_SECONDS:-15}"
 # 기능 스위치 「이름=true|false」를 빈칸으로 잇는다(예: 'INVITE_ENABLED=true'). 이름은 compose.yml 이 치환하는 이름이다. 주지 않은
 # 스위치는 .env 를 따른다.
 SWITCHES="${DEPLOY_SWITCHES:-}"
-# CPU 가 모자랄 때의 몫(compose 의 *_CPU_SHARES). dev 는 낮춰 운영 코칭이 먼저 쓰게 한다. 비우면 compose 기본(1024).
+# CPU 가 모자랄 때의 몫(compose 의 *_CPU_SHARES). dev 는 낮춰 운영 코칭이 먼저 쓰게 한다. 비우면 compose 기본값.
 CPU_SHARES="${DEPLOY_CPU_SHARES:-}"
 # 옛 nginx worker 를 기다리는 상한. proxy/nginx.conf 의 worker_shutdown_timeout(120s)에 여유를 더한다.
 DRAIN_SECONDS=130

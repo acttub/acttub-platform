@@ -186,7 +186,7 @@ services:
       resources:
         limits:
           # CPU 상한은 두지 않는다 — 홈서버 전환 계획(2ae7ad568)이 web 에는 메모리만 정했다(api 는 1.5cpu).
-          memory: ${WEB_MEM_LIMIT:-512m}
+          memory: ${WEB_MEM_LIMIT:-1g}
     logging: *logging
 
   # 앞단 프록시(SOMA-700, proxy/nginx.conf). 배포는 이것을 다시 만들지 않고 reload 만 한다 — 터널과 web 이 붙는 상대가
@@ -289,7 +289,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 120s
-    cpu_shares: ${PRON_CPU_SHARES:-1024}
+    cpu_shares: ${PRON_CPU_SHARES:-256}
     deploy:
       resources:
         limits:
