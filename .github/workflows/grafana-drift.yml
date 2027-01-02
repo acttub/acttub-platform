@@ -1,6 +1,5 @@
 # 매일 Grafana Cloud 설정이 레포(deploy/monitoring/cloud)와 같은지 확인합니다. 같으면 조용히 끝나고, 다르거나 확인이
 # 실패하면 #운영-장애에 보냅니다. 절차는 docs/deploy/MONITORING-CLOUD.md 「매일 차이 확인」에 있습니다.
-# PR 게이트가 아니라 ruleset 의 required check 에 넣지 않습니다.
 name: Grafana 설정 차이
 
 on:
@@ -14,7 +13,7 @@ permissions:
 jobs:
   drift:
     name: Cloud 설정 확인
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

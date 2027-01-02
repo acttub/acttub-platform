@@ -1,5 +1,7 @@
 # 매일 09:00 KST 에 전날 dev 로 머지된 PR 목록을 #개발-소식에 보냅니다. 머지가 없으면 보내지 않습니다.
-# 규칙은 .github/scripts/dev-merge-digest.sh 머리말에 있습니다. PR 게이트가 아니라 ruleset 의 required check 에 넣지 않습니다.
+# 규칙은 .github/scripts/dev-merge-digest.sh 머리말에 있습니다.
+# 같은 실행에서 이번 달 Actions 사용량도 보고, 11달러를 넘으면 #운영-배포에 알립니다(actions-usage-alert.sh). 잡을 나누면 분을 따로
+# 세므로 한 잡에 둡니다. 토큰과 만료일은 docs/BRANCHING-STRATEGY.md 「Actions 사용량」에 있습니다.
 name: dev 머지 요약
 
 on:
@@ -14,7 +16,7 @@ permissions:
 jobs:
   digest:
     name: Slack 통지
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,3 +27,12 @@ jobs:
           WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEV_NEWS }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/dev-merge-digest.sh
+      - name: Actions 사용량 확인
+        if: ${{ !cancelled() }}
+        env:
+          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEPLOY }}
+          GH_TOKEN: ${{ secrets.ACTIONS_USAGE_TOKEN }}
+          ORG: ${{ github.repository_owner }}
+          ALERT_USD: "11"
+          COUNT_FROM: ${{ vars.ACTIONS_COUNT_FROM }}
+        run: .github/scripts/actions-usage-alert.sh

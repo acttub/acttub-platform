@@ -13,8 +13,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@code apps/api} 밖의 파일(기능 스펙, 구조·배포 문서, 앱의 예시 대본)을 읽는 시험에는 {@code @Tag("docs")} 가 있다. 그 파일만 바뀐
- * PR 에서 CI 는 이 태그가 붙은 시험만 돌린다({@code .github/scripts/ci-changes.sh} 의 api_docs).
+ * {@code apps/api} 밖의 파일(기능 스펙, 구조·배포 문서, 앱의 예시 대본)을 읽는 시험에는 {@code @Tag("docs")} 가 있다. 그 파일만
+ * 바뀌었으면 /verify 는 이 태그가 붙은 시험만 돌린다({@code .github/scripts/ci-changes.sh} 의 api_docs).
  */
 class DocsTagTest {
 

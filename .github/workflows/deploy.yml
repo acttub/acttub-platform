@@ -95,13 +95,14 @@ jobs:
       - uses: ./.github/actions/setup-java-gradle
         if: ${{ steps.exists.outputs.exists != 'true' }}
 
-      # docker build 의 type=gha 캐시가 쓸 러너 토큰을 셸 스텝에 내놓는다. 캐시는 ci.yml 의 매일 smoke 가 쓰고(범위
-      # acttub-api) 여기서는 apt 레이어를 읽기만 한다 — 바뀌는 jar 레이어까지 올리면 아낀 만큼 느려진다(SOMA-1076).
+      # docker build 의 type=gha 캐시가 쓸 러너 토큰을 셸 스텝에 내놓는다. 캐시는 dev 에서 손으로 돌린 ci.yml 의 smoke 가
+      # 쓰고(범위 acttub-api) 여기서는 apt 레이어를 읽기만 한다 — 바뀌는 jar 레이어까지 올리면 아낀 만큼 느려진다(SOMA-1076).
+      # 7일 동안 아무도 읽지 않거나 바탕 이미지가 바뀌면 다음 전체 검사까지 캐시 없이 굽는다. 30초쯤 더 걸린다.
       - uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124 # v3
         if: ${{ steps.exists.outputs.exists != 'true' }}
 
       # jar 는 러너에서 만들고 Dockerfile 은 COPY 만 합니다(apps/api/Dockerfile 머리 주석). 테스트는
-      # PR 의 ci.yml 이 이미 돌렸으므로 여기서 다시 돌리지 않습니다.
+      # 여기서 돌리지 않습니다(위 on: push 주석).
       # GIT_COMMIT 은 지문에 들지 않는다 — 이 이름을 처음 구운 커밋으로 남는다(apps/api/Dockerfile).
       - name: bootJar → docker build → push
         if: ${{ steps.exists.outputs.exists != 'true' }}

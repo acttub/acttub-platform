@@ -93,6 +93,33 @@ check_migration "V1__a.sql: 이미 합친 마이그레이션을 지웠다" "되�
 check_migration "V2__b.sql: 이미 합친 마이그레이션을 고쳤다" "합친 마이그레이션의 내용을 고친다" 'echo changed > V2__b.sql'
 check_migration "V2__b.sql: 이미 합친 마이그레이션을 지웠다" "합친 마이그레이션의 이름을 바꾼다" 'mv V2__b.sql V3__b.sql'
 
+# 전체 검사(ci.yml)는 main 과 갈라진 커밋을 MIGRATION_BASE 로 준다. 앞 커밋이 지운 것도, 이 브랜치에서 만들고 다듬은 것도 제대로 가른다.
+# check_base <기대> <설명> <첫 커밋의 명령> <둘째 커밋의 명령>
+check_base() {
+  local repo out code=0
+  repo="$(mktemp -d "$WORK/repo.XXXXXX")"
+  (
+    cd "$repo"
+    git init -q
+    git config user.name t && git config user.email t@example.test
+    mkdir -p apps/api/src/main/resources/db/migration
+    cd apps/api/src/main/resources/db/migration
+    echo one > V1__a.sql
+    git add . && git commit -qm base && git tag base
+    eval "$3"; git add -A . && git commit -qm first
+    eval "$4"; git add -A . && git commit -qm second
+  )
+  out="$(cd "$repo" && GITHUB_ACTIONS=true MIGRATION_BASE="$(git rev-parse base)" python3 "$SCRIPT" 2>/dev/null)" || code=$?
+  if { [ "$1" = 통과 ] && [ "$code" = 0 ]; } || { [ "$1" != 통과 ] && [ "$code" = 1 ] && grep -qF -- "$1" <<< "$out"; }; then
+    printf 'ok    %s (전체 검사)\n' "$2"
+  else
+    printf 'FAIL  %s (전체 검사)\n      기대 [%s] 실제 끝 코드 %s, 출력 [%s]\n' "$2" "$1" "$code" "$out"
+    failures=$((failures + 1))
+  fi
+}
+check_base "V1__a.sql: 이미 합친 마이그레이션을 지웠다" "첫 커밋이 지우고 둘째 커밋은 다른 파일을 고친다" 'rm V1__a.sql' 'echo x > note.txt'
+check_base 통과 "새로 만든 마이그레이션을 다음 커밋에서 다듬는다" 'echo two > V2__b.sql' 'echo better > V2__b.sql'
+
 if [ "$failures" -ne 0 ]; then
   printf '\n✗ %s 경우가 기대와 다르다\n' "$failures" >&2
   exit 1

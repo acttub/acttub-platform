@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 // 커버리지는 파일마다 한 러너만 잰다. node --test(test:coverage)와 jest(test:screens)가 같은 파일을 재면 분기 번호
-// 체계가 달라 Sonar 에서 분기가 두 벌로 잡힌다. node --test 는 타입 스트리핑이라 .tsx 를 불러오지 못하므로 .ts 만 잰다.
+// 체계가 달라 보고서를 합칠 때 분기가 두 벌로 잡힌다. node --test 는 타입 스트리핑이라 .tsx 를 불러오지 못하므로 .ts 만 잰다.
 const appRoot = path.resolve(import.meta.dirname, '..');
 const pkg = JSON.parse(readFileSync(path.join(appRoot, 'package.json'), 'utf8'));
 const nodeExcludes = [...pkg.scripts['test:coverage'].matchAll(/--test-coverage-exclude='([^']+)'/g)].map((m) => m[1]);

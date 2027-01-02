@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude 리뷰가 읽을 PR 정보·diff·지난 댓글을 작업 폴더 안 .claude-review/ 에 받아 둔다. claude-review.yml 이 부른다.
-# 저장소가 공개라 PR 에는 누구나 글을 쓸 수 있다. 팀원과 리뷰 자신이 쓴 글만 담는다. 테스트는 claude-review-input-test.sh.
+# PR 의 글에는 지시처럼 읽히는 바깥 글이 섞일 수 있다. 팀원과 리뷰 자신이 쓴 글만 담는다. 테스트는 claude-review-input-test.sh.
 #   env: GH_TOKEN, GITHUB_REPOSITORY, PR(번호), HEAD_SHA(리뷰할 커밋)
 set -euo pipefail
 
@@ -26,7 +26,8 @@ range="$api/compare/$(jq -r .base pr.json)...$HEAD_SHA"
 # 파일만 있으면 되므로 이력은 받지 않는다. 내용이 그대로인 채 옮긴 파일은 옮긴 경로만 나온다.
 if ! gh api -H 'Accept: application/vnd.github.diff' "$range" > pr.diff; then
   base="$(gh api "$range" --jq .merge_base_commit.sha)"
-  git fetch --quiet --no-tags --depth 1 origin "$base" "$HEAD_SHA"
+  # 체크아웃에 토큰이 없어 이 명령에만 넘긴다. 비공개 저장소는 토큰이 있어야 받는다.
+  git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --quiet --no-tags --depth 1 origin "$base" "$HEAD_SHA"
   git -C "$(git rev-parse --show-toplevel)" -c core.quotePath=false diff --no-ext-diff --no-textconv -M -l20000 "$base" "$HEAD_SHA" > pr.diff
 fi
 gh api --paginate "$api/issues/$PR/comments" | jq -s "$trusted"'

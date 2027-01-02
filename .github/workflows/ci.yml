@@ -1,73 +1,91 @@
-# PR 게이트 CI — dev·main으로 향하는 PR에서 웹·API·모바일·ops·pron을 검증합니다.
-# 이 잡들을 ruleset 의 required status check 로 넣어야 초록불이어야만 머지가 됩니다.
-# check 의 context 는 잡 id 가 아니라 `name:` 전체라, 잡 이름을 바꾸면 ruleset
-# "Require pull requests and checks (dev, main)" 의 필수 검사 목록도 고칩니다.
-# dev 로 가는 PR 은 ruleset "Require SonarCloud Code Analysis (dev)" 가 검사 "SonarCloud Code Analysis" 도 요구합니다.
-# 이 검사는 아래 sonar 잡의 분석이 끝나면 SonarQube Cloud 앱이 답니다. main 으로 가는 PR 은 요구하지 않습니다.
+# 전체 검사 CI. 손으로 시작할 때만 돌고, 시작하면 전부 돈다: gh workflow run ci.yml --ref <브랜치>
+# 릴리스·hotfix 는 합치기 전 마지막 커밋에서 한 번 돌린다. PR 에서는 돌지 않으므로 올리기 전에 각자
+# /verify(.claude/commands/verify.md)로 바뀐 앱을 검사한다.
+# 운영 배포의 사전 점검이 이 파일 이름과 손으로 시작한(workflow_dispatch) 실행을 찾는다. 바꾸면 거기도 고친다.
 name: CI
 
 on:
-  pull_request:
-    branches: [dev, main]
-  # PR 에서 경로로 건너뛴 배포·모니터링 검증을 기본 브랜치(dev)에서 매일 전부 돌립니다(SOMA-552).
-  # 앱 변경이 모니터링·복원을 깨도 다음 릴리스 PR 전에 하루 안에 드러납니다. 03:00 KST.
-  schedule:
-    - cron: "0 18 * * *"
   workflow_dispatch:
 
-# 같은 PR에 새 커밋이 올라오면 진행 중이던 오래된 실행은 취소.
+# 같은 브랜치에서 다시 시작하면 앞선 것을 취소한다.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  # web 이 읽지 않는 경로만 바뀐 dev PR 은 단계를 건너뜁니다(규칙은 ci-changes.sh 머리말). 잡은 초록으로
-  # 끝나야 required check 가 옵니다. main 으로 가는 PR·매일 schedule·수동 실행은 항상 돕니다.
-  web:
-    name: web (lint · typecheck · test · build)
-    runs-on: ubuntu-latest
+  # 몇 초면 끝나는 저장소 검사. /verify 는 무엇이 바뀌었든 이 잡의 검사를 모두 돌린다.
+  repo:
+    name: repo (문서 참조 · 배치 · 스크립트)
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
 
-      # 문서의 링크·앵커·「절」이 살아 있는지 본다. 문서만 바뀐 PR 에서도 돌도록 판정과 상관없이 돈다.
+      # 문서의 링크·앵커·「절」이 살아 있는지 본다.
       - name: 문서 참조
         run: python3 .github/scripts/doc-refs.py
 
-      # 잠금 파일·docs 자리·루트 CLAUDE.md 줄 수. 문서만 바뀐 PR 에서도 돌도록 판정과 상관없이 돈다.
+      # 잠금 파일·docs 자리·루트 CLAUDE.md 줄 수. 마이그레이션은 main 과 갈라진 커밋과 견줘, 운영에 나간 것을 고치거나 지웠는지 본다.
       - name: 저장소 배치
-        run: python3 .github/scripts/repo-rules.py
-
-      - name: 변경 범위 판정
-        id: changes
         env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-        run: .github/scripts/ci-changes.sh
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          MIGRATION_BASE="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)"
+          export MIGRATION_BASE
+          git fetch --quiet --no-tags --depth=1 origin "$MIGRATION_BASE"
+          python3 .github/scripts/repo-rules.py
+
+      - name: ops 에 이메일·토큰이 없는지
+        run: |
+          hits="$(git grep -nIE '@[a-z0-9.-]+\.(com|kr|io)|github_pat_|ghp_|sk-lf-|pk-lf-|AKIA' -- apps/ops \
+            | grep -vE '@example\.(com|test)' || true)"
+          if [ -n "$hits" ]; then
+            printf '%s\n' "$hits"
+            echo "::error::apps/ops 에 이메일·토큰 모양의 값이 있습니다."
+            exit 1
+          fi
+
+      - name: 스크립트 시험
+        run: |
+          .github/scripts/ci-changes-test.sh
+          .github/scripts/dev-merge-digest-test.sh
+          .github/scripts/actions-usage-alert-test.sh
+          .github/scripts/doc-refs-test.sh
+          .github/scripts/grafana-drift-notify-test.sh
+          .github/scripts/repo-rules-test.sh
+          .github/scripts/claude-review-input-test.sh
+          .github/scripts/jira-status-test.sh
+
+      # 모델을 부르지 않는 단위 테스트다. 평가 자체는 손으로 돌린다(apps/api/coach-eval/README.md).
+      - name: 코치 평가 도구 시험
+        run: python3 -m unittest discover -s apps/api/coach-eval
+
+  web:
+    name: web (lint · typecheck · test · build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # pnpm을 먼저 깔아야 setup-node의 cache:pnpm이 동작합니다.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: steps.changes.outputs.web == 'true'
         with:
           version: 11.1.2
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.changes.outputs.web == 'true'
         with:
           node-version: 24
           cache: pnpm
 
       # pnpm-workspace.yaml가 apps/mobile(Expo)을 제외하므로 웹과 ops만 설치됩니다.
       - name: Install
-        if: steps.changes.outputs.web == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Lint
-        if: steps.changes.outputs.web == 'true'
         run: pnpm lint
 
       # 빌드 모드는 하나뿐이고(standalone), 이것이 실제 배포 산출물입니다
@@ -78,102 +96,50 @@ jobs:
       # API_ORIGIN은 빌드 시점에 굳지만 기본값을 씁니다. 이 빌드를 띄우는 「결제 e2e」도 /v2 를 브라우저 안의 가짜 api 로
       # 받아 프록시를 쓰지 않습니다.
       - name: Build
-        if: steps.changes.outputs.web == 'true'
         env:
           NEXT_PUBLIC_BILLING_WEB_ENABLED: 'true'
         run: pnpm build
 
       - name: Typecheck
-        if: steps.changes.outputs.web == 'true'
         run: pnpm typecheck
 
       - name: Test
-        if: steps.changes.outputs.web == 'true'
         run: pnpm --filter web test:coverage
 
       # 러너에 깔린 Google Chrome 을 쓴다.
       - name: 결제 e2e
-        if: steps.changes.outputs.web == 'true'
         run: pnpm --filter web test:e2e
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: steps.changes.outputs.web == 'true'
-        with:
-          name: coverage-web
-          retention-days: 1
-          path: apps/web/coverage/lcov.info
-
-  # 백엔드 테스트를 러너 둘에서 나눠 돌립니다. API 계약 테스트도 이 안에서 돕니다. 무엇이 1·2 에 드는지는
-  # apps/api/build.gradle.kts 의 testHalf 가 정합니다. 필수 검사는 둘을 모으는 아래 api 잡입니다.
-  api_test:
-    name: api-test ${{ matrix.half }}/2
+  # API 계약 테스트도 이 안에서 돈다. 비공개 저장소의 러너는 2코어·8GB 라 테스트 실행기를 하나만 띄운다.
+  api:
+    name: api (gradle test · Testcontainers)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        half: [1, 2]
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-
-      # apps/api 가 바뀌지 않은 dev PR 은 테스트를 건너뜁니다(SOMA-552). 테스트가 읽는 문서만 바뀌었으면(api_docs)
-      # 2 에서 그 테스트만 돌립니다. main 으로 가는 PR·매일 schedule·수동 실행은 항상 전부 돕니다.
-      - name: 변경 범위 판정
-        id: changes
-        working-directory: ${{ github.workspace }}
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-        run: .github/scripts/ci-changes.sh
 
       - uses: ./.github/actions/setup-java-gradle
-        if: steps.changes.outputs.api == 'true' || (steps.changes.outputs.api_docs == 'true' && matrix.half == 2)
 
       - uses: ./.github/actions/setup-ffmpeg
-        if: steps.changes.outputs.api == 'true'
 
-      # Test 단계 시간은 러너 CPU에 따라 515~923초로 퍼집니다(SOMA-1215). 실행끼리 견줄 수 있게 CPU를 남깁니다.
+      # Test 단계 시간은 러너 CPU에 따라 퍼진다(SOMA-1215). 실행끼리 견줄 수 있게 CPU를 남긴다.
       - name: 러너 CPU
-        if: steps.changes.outputs.api == 'true'
         run: |
           echo "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//') · $(nproc)코어"
 
       # Testcontainers가 postgres:18-alpine을 띄웁니다(홈서버 PostgreSQL과 같은 메이저).
       # 러너에 Docker가 기본 탑재돼 있고, DOCKER_API_VERSION은 build.gradle.kts가 채웁니다.
       - name: Test
-        if: steps.changes.outputs.api == 'true'
-        run: ./gradlew test jacocoTestReport -PtestHalf=${{ matrix.half }} --no-daemon
-
-      - name: Test (저장소 문서를 읽는 것만)
-        if: steps.changes.outputs.api != 'true' && steps.changes.outputs.api_docs == 'true' && matrix.half == 2
-        run: ./gradlew test -PtestTag=docs --no-daemon
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: steps.changes.outputs.api == 'true'
-        with:
-          name: coverage-api-${{ matrix.half }}
-          retention-days: 1
-          path: apps/api/build/reports/jacoco/test/jacocoTestReport.xml
-
-      # sonar 잡이 다시 컴파일하지 않게 넘깁니다. 두 러너의 결과가 같아 하나만 올립니다.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: steps.changes.outputs.api == 'true' && matrix.half == 2
-        with:
-          name: api-classes
-          retention-days: 1
-          path: |
-            apps/api/build/classes
-            apps/api/modules/*/build/classes
+        run: ./gradlew test -PtestForks=1 --no-daemon
 
       # 성공한 실행에서도 클래스·메서드별 시간과 Spring 기동 로그를 볼 수 있게 JUnit XML 을 남깁니다(SOMA-1215).
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && steps.changes.outputs.api == 'true'
+        if: always()
         with:
-          name: api-test-results-${{ matrix.half }}
+          name: api-test-results
           retention-days: 3
           path: apps/api/build/test-results/test/*.xml
 
@@ -181,78 +147,49 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: api-test-report-${{ matrix.half }}
+          name: api-test-report
+          retention-days: 3
           path: apps/api/build/reports/tests/test
 
-  # 두 묶음의 결과를 필수 검사 하나로 모읍니다. 앞 잡이 실패해도 돌아야 합니다 — 건너뛴 잡은 필수 검사에서 통과로 셉니다.
-  api:
-    name: api (gradle test · Testcontainers)
-    needs: api_test
-    if: always()
+  # 발음 채점 앱(apps/pron)의 규칙 테스트. 모델 없이 돈다. ffmpeg 준비가 Docker 를 쓰므로 slim 러너에서는 못 돈다.
+  pron:
+    name: pron (pytest)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: 두 묶음이 모두 통과했는지
-        env:
-          RESULT: ${{ needs.api_test.result }}
-        run: |
-          echo "api-test: $RESULT"
-          [ "$RESULT" = success ]
-
-  # 배포 산출물 검증입니다. api 잡의 Gradle 테스트와 동시에 돌도록 따로 뗐습니다(SOMA-552).
-  # 모니터링·복원 검증은 smoke-monitoring·smoke-restore 잡으로 나눠 동시에 돕니다(SOMA-1079).
-  smoke:
-    name: smoke (docker build · deploy.sh · compose)
-    runs-on: ubuntu-latest
-    steps:
-      # pull_request 의 체크아웃은 base 위의 merge commit 이라 HEAD^1 이 base 입니다 — 2커밋이면 변경 파일을 셉니다.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
 
-      # smoke 가 읽지 않는 경로(apps/mobile·ops 화면 코드·deploy/monitoring·문서)만 바뀐 dev PR 은 단계를 건너뜁니다.
-      # restore 판정은 그와 따로 restore-db.sh 왕복만, pron 판정은 「pron 테스트」만 켭니다.
-      - name: 변경 범위 판정
-        id: changes
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-        run: .github/scripts/ci-changes.sh
-
-      # apps/pron 의 규칙 테스트(모델 없이 돈다). 파이썬 버전은 apps/pron/Dockerfile 의 FROM 과 같게 둔다.
+      # 파이썬 버전은 apps/pron/Dockerfile 의 FROM 과 같게 둔다.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.changes.outputs.pron == 'true'
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: apps/pron/requirements.txt
 
       - name: Install pron
-        if: steps.changes.outputs.pron == 'true'
         run: pip install -r apps/pron/requirements.txt pytest==9.2.0
 
       # 녹음 형식을 바꾸는 시험이 ffmpeg 를 부른다(apps/pron/Dockerfile 도 ffmpeg 를 깐다).
       - uses: ./.github/actions/setup-ffmpeg
-        if: steps.changes.outputs.pron == 'true'
 
       - name: pron 테스트
-        if: steps.changes.outputs.pron == 'true'
         working-directory: apps/pron
         run: python -m pytest tests
 
+  # 배포 산출물 검증입니다. api 잡의 Gradle 테스트와 동시에 돌도록 따로 뗐습니다(SOMA-552).
+  # 모니터링·복원 검증은 smoke-monitoring·smoke-restore 잡으로 나눠 동시에 돕니다(SOMA-1079).
+  smoke:
+    name: smoke (docker build · deploy.sh · compose)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       # smoke.sh 가 bootJar 를 직접 굽습니다.
       - uses: ./.github/actions/setup-java-gradle
-        if: steps.changes.outputs.smoke == 'true'
 
       - name: Deploy guard tests
-        if: steps.changes.outputs.smoke == 'true'
         run: |
-          .github/scripts/ci-changes-test.sh
-          .github/scripts/dev-merge-digest-test.sh
-          .github/scripts/doc-refs-test.sh
-          .github/scripts/grafana-drift-notify-test.sh
-          .github/scripts/repo-rules-test.sh
-          .github/scripts/claude-review-input-test.sh
-          .github/scripts/jira-status-test.sh
           deploy/guard-test.sh
           deploy/home/deploy-test.sh
           node --test deploy/maintenance/maintenance.test.mjs
@@ -260,57 +197,38 @@ jobs:
       # docker build 의 --cache-to/--cache-from type=gha 가 쓸 러너 토큰(ACTIONS_RUNTIME_TOKEN·ACTIONS_RESULTS_URL)을
       # 셸 스텝에 내놓는다. 이 토큰은 원래 action 에만 보인다(SOMA-1076).
       - uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124 # v3
-        if: steps.changes.outputs.smoke == 'true'
 
       # 배포 산출물 검증(SOMA-489)입니다. api·web·ops 컨테이너 이미지를 굽고(push 없음) deploy/home/compose.yml 을
       # 실제 배포 스크립트(deploy/home/deploy.sh)로 임시 프로젝트에 띄워 web·proxy 경유 /·/health 와 commit 대조,
       # 같은 sha 재실행의 멱등성(두 번 돌려도 결과가 같음), 부하를 건 채 다른 sha 로 재배포할 때 실패 0(무중단),
-      # healthy 실패·commit 불일치에서 옛 판으로 되돌리기까지 판정합니다.
-      # 실제 앱 위의 restore-db.sh 왕복은 restore 판정일 때만 돕니다(SMOKE_RESTORE).
+      # healthy 실패·commit 불일치에서 옛 판으로 되돌리기, 실제 앱 위의 restore-db.sh 왕복까지 판정합니다.
       # 웹·ops 이미지는 Docker 안에서 빌드되므로 이 잡에 node 가 없어도 됩니다. 프로필은 ops 만 켜고 cloudflared·backup·pron 은 빠집니다.
       - name: Smoke (docker build ×3 · deploy.sh · compose)
-        if: steps.changes.outputs.smoke == 'true'
         env:
-          # API 이미지 apt 레이어 캐시. PR 은 읽기만 하고 매일 dev schedule·수동 실행이 dev 범위에 쓴다(deploy.yml 은 읽기만).
-          SMOKE_BUILD_CACHE: ${{ github.event_name == 'pull_request' && 'read' || 'write' }}
-          SMOKE_RESTORE: ${{ steps.changes.outputs.restore }}
+          # API 이미지 apt 레이어 캐시. dev 에서 돈 실행만 쓴다. 다른 브랜치와 deploy.yml 은 그것을 읽는다.
+          SMOKE_BUILD_CACHE: ${{ github.ref == 'refs/heads/dev' && 'write' || 'read' }}
         run: deploy/home/smoke.sh
 
-  # 모니터링 검증은 관련 파일이 바뀐 PR 에서만 돕니다(SOMA-552, 규칙은 스크립트 머리말). 건너뛴 PR 에서도
-  # 잡은 초록으로 끝나야 required check 가 옵니다. 앱 이미지는 smoke 잡을 기다리지 않고 이 잡이 직접 굽습니다
-  # — 넘겨받는 것보다 빠릅니다(SOMA-1079 측정은 PR 본문).
+  # 앱 이미지는 smoke 잡을 기다리지 않고 이 잡이 직접 굽습니다 — 넘겨받는 것보다 빠릅니다(SOMA-1079 측정은 PR 본문).
   smoke_monitoring:
     name: smoke-monitoring (collectors · grafana · scrape)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-
-      - name: 변경 범위 판정
-        id: changes
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-        run: .github/scripts/ci-changes.sh
 
       - name: Monitoring collectors and configuration
-        if: steps.changes.outputs.monitoring == 'true'
         run: python3 -m unittest discover -s deploy/monitoring/tests -v
 
       - name: Grafana configuration and alert rules
-        if: steps.changes.outputs.monitoring == 'true'
         run: deploy/monitoring/cloud/check.sh
 
       - uses: ./.github/actions/setup-java-gradle
-        if: steps.changes.outputs.monitoring == 'true'
 
       # 캐시 쓰기는 smoke 잡만 합니다 — 같은 범위에 두 잡이 동시에 쓰지 않게 이 잡은 읽기만 합니다.
       - uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124 # v3
-        if: steps.changes.outputs.monitoring == 'true'
 
       - name: App images (docker build ×2)
-        if: steps.changes.outputs.monitoring == 'true'
         env:
           SMOKE_BUILD_ONLY: "1"
           SMOKE_BUILD_CACHE: read
@@ -319,390 +237,97 @@ jobs:
         run: deploy/home/smoke.sh
 
       - name: Monitoring (scrape · isolation · persistence · independent deploy)
-        if: steps.changes.outputs.monitoring == 'true'
         env:
           MONITORING_SMOKE_API_IMAGE: acttub-api:monitoring-ci
           MONITORING_SMOKE_WEB_IMAGE: acttub-web:monitoring-ci
         run: deploy/monitoring/smoke.sh
 
-  # 복원·백업 검증은 restore 판정일 때만 돕니다. 앱 이미지가 필요 없습니다.
+  # 복원·백업 검증입니다. 앱 이미지가 필요 없습니다.
   smoke_restore:
     name: smoke-restore (restore · backup)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-
-      - name: 변경 범위 판정
-        id: changes
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-        run: .github/scripts/ci-changes.sh
 
       - name: Restore (data · sequences · schema)
-        if: steps.changes.outputs.restore == 'true'
         run: deploy/home/restore-test.sh
 
       - name: Backup (PostgreSQL dump · restore · scheduler · failures)
-        if: steps.changes.outputs.restore == 'true'
         run: deploy/home/backup-smoke.sh
 
-  # ops 가 읽지 않는 경로만 바뀐 dev PR 은 단계를 건너뜁니다(규칙은 ci-changes.sh 머리말). 공개 저장소 점검은
-  # 판정과 상관없이 돕니다.
   ops:
     name: ops (test · build · smoke)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-
-      - name: 공개 저장소 점검
-        run: |
-          hits="$(git grep -nIE '@[a-z0-9.-]+\.(com|kr|io)|github_pat_|ghp_|sk-lf-|pk-lf-|AKIA' -- apps/ops \
-            | grep -vE '@example\.(com|test)' || true)"
-          if [ -n "$hits" ]; then
-            printf '%s\n' "$hits"
-            echo "::error::apps/ops 에 이메일·토큰 모양의 값이 있습니다."
-            exit 1
-          fi
-
-      - name: 변경 범위 판정
-        id: changes
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-        run: .github/scripts/ci-changes.sh
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: steps.changes.outputs.ops == 'true'
         with:
           version: 11.1.2
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.changes.outputs.ops == 'true'
         with:
           node-version: 24
           cache: pnpm
 
       - name: Install
-        if: steps.changes.outputs.ops == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Type check
-        if: steps.changes.outputs.ops == 'true'
         run: pnpm --filter ops check
 
       - name: Test
-        if: steps.changes.outputs.ops == 'true'
         run: pnpm --filter ops test
 
       - name: Build
-        if: steps.changes.outputs.ops == 'true'
         run: pnpm --filter ops build
 
       - name: Smoke
-        if: steps.changes.outputs.ops == 'true'
         run: apps/ops/scripts/smoke.sh
 
   # 모바일은 pnpm 워크스페이스 밖이라(pnpm-workspace.yaml 의 !apps/mobile) 위 web
   # 잡이 설치조차 하지 않습니다. apps/mobile 은 이 잡만 검증합니다.
-  # mobile 이 읽지 않는 경로만 바뀐 dev PR 은 단계를 건너뛰고 초록으로 끝납니다(규칙은 ci-changes.sh 머리말).
   #
   # 테스트는 두 갈래입니다. node --test 는 lib 의 .ts 를 설치 없이 타입 스트리핑으로 돌리고,
   # jest(jest-expo)는 화면·컴포넌트·훅과 lib 의 .tsx 를 React Native 렌더러로 돌립니다(SOMA-750).
-  # 같은 파일을 두 러너가 함께 재면 분기 번호 체계가 달라 Sonar 에서 분기가 두 벌로 잡히므로,
+  # 같은 파일을 두 러너가 함께 재면 분기 번호 체계가 달라 보고서를 합칠 때 분기가 두 벌로 잡히므로,
   # 커버리지는 파일마다 한 러너만 잽니다(package.json 의 test:coverage 제외 목록과 jest.collectCoverageFrom).
   #
   # ⚠ expo lint 는 일부러 뺐습니다. Expo 전체 트리 설치가 필요해 20초짜리 잡을 몇 분으로 늘립니다.
   mobile:
     name: mobile (node --test)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-
-      - name: 변경 범위 판정
-        id: changes
-        working-directory: ${{ github.workspace }}
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-        run: .github/scripts/ci-changes.sh
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.changes.outputs.mobile == 'true'
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/mobile/package-lock.json
 
       - name: Install
-        if: steps.changes.outputs.mobile == 'true'
         run: npm ci
 
       # 화면·lib·테스트 전체를 tsc 로 본다. typedRoutes 타입(.expo/types)은 gitignore 라 클린 체크아웃에 없고,
       # 없으면 라우트 문자열 검사가 오류 없이 꺼진다. 그래서 expo customize 로 dev server 없이 먼저 만든다.
       - name: 타입 검사
-        if: steps.changes.outputs.mobile == 'true'
         run: npm run typecheck
 
       # .ts 를 그대로 import 합니다(Node 타입 스트리핑). 웹과 달리 커스텀 로더가 없습니다.
       - name: Test
-        if: steps.changes.outputs.mobile == 'true'
         run: npm run test:coverage
 
       - name: Test screens
-        if: steps.changes.outputs.mobile == 'true'
         run: npm run test:screens
 
       # DESIGN.md 가 Google DESIGN.md 형식을 지키는지 본다. 오류만 실패로 치고 경고는 통과시킨다.
       # 값이 코드와 같은지는 위 Test 의 design-system.test.mjs 가 본다.
       - name: DESIGN.md 형식
-        if: steps.changes.outputs.mobile == 'true'
         run: npx --yes --package @google/design.md@0.5.0 designmd lint DESIGN.md
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: steps.changes.outputs.mobile == 'true'
-        with:
-          name: coverage-mobile
-          retention-days: 1
-          path: |
-            apps/mobile/coverage/lcov.info
-            apps/mobile/coverage/jest.lcov.info
-
-  # 세 잡의 커버리지 리포트를 모아 SonarQube Cloud 로 한 번에 보냅니다(SOMA-702). 설정은 sonar-project.properties.
-  # dev 대시보드는 매일 schedule 실행이 갱신합니다(CI 가 dev push 에는 돌지 않습니다).
-  # 이 잡은 필수 검사가 아니지만, 이 잡이 올린 분석으로 앱이 다는 "SonarCloud Code Analysis" 는 dev PR 의 필수 검사입니다.
-  # 토큰이 없으면(fork PR 포함) 스캔을 건너뛰고 그 검사가 생기지 않아, dev PR 은 관리자 우회로만 머지됩니다.
-  # 매일 schedule 실행은 품질 게이트 결과를 기다려 실패면 잡도 실패하고, nightly_notify 가 알립니다.
-  sonar:
-    name: sonar (SonarQube Cloud)
-    needs: [web, api, mobile]
-    runs-on: ubuntu-latest
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-    steps:
-      - name: 토큰 확인
-        if: env.SONAR_TOKEN == ''
-        run: echo "SONAR_TOKEN 이 없어 스캔을 건너뜁니다."
-
-      # 새 코드 판정과 blame 에 전체 이력이 필요합니다.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.SONAR_TOKEN != ''
-        with:
-          fetch-depth: 0
-
-      # Java 분석은 컴파일된 클래스와 그 클래스가 쓰는 jar 가 있어야 타입을 풉니다. 클래스는 api_test 가 만든 것을 받고,
-      # api 테스트를 건너뛴 PR 처럼 받을 것이 없을 때만 여기서 컴파일합니다(pattern 으로 받으면 없어도 실패하지 않습니다).
-      - uses: ./.github/actions/setup-java-gradle
-        if: env.SONAR_TOKEN != ''
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: env.SONAR_TOKEN != ''
-        with:
-          pattern: api-classes
-          merge-multiple: true
-          path: apps/api
-
-      - name: api 클래스와 라이브러리
-        if: env.SONAR_TOKEN != ''
-        working-directory: apps/api
-        run: |
-          tasks=(sonarLibraries)
-          [ -d build/classes/java/test ] || tasks+=(classes testClasses)
-          ./gradlew "${tasks[@]}" --no-daemon
-
-      # JS·TS 분석도 web·mobile 의존성이 깔려 있어야 tsconfig 의 extends 와 라이브러리 타입을 풀고,
-      # 타입에 기대는 규칙(처리 안 한 Promise 등)을 돌립니다. web·mobile 잡과 같은 lockfile 로 설치합니다.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: env.SONAR_TOKEN != ''
-        with:
-          version: 11.1.2
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: env.SONAR_TOKEN != ''
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install web
-        if: env.SONAR_TOKEN != ''
-        run: pnpm install --frozen-lockfile
-
-      # mobile 의 npm ci 는 내려받기 캐시가 있어도 1분 가까이 걸려 node_modules 를 통째로 캐시합니다.
-      # lockfile 이나 patch-package 의 patches 가 바뀌면 키가 달라져 새로 설치합니다.
-      - name: mobile node_modules 캐시
-        id: mobile-modules
-        if: env.SONAR_TOKEN != ''
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/mobile/node_modules
-          key: mobile-node-modules-${{ runner.os }}-${{ hashFiles('apps/mobile/package-lock.json', 'apps/mobile/patches/**') }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: env.SONAR_TOKEN != '' && steps.mobile-modules.outputs.cache-hit != 'true'
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: apps/mobile/package-lock.json
-
-      - name: Install mobile
-        if: env.SONAR_TOKEN != '' && steps.mobile-modules.outputs.cache-hit != 'true'
-        working-directory: apps/mobile
-        run: npm ci
-
-      # API 타입은 커밋하지 않는다. 없으면 응답 타입이 모두 any 가 되어 타입에 기대는 규칙이 약해진다.
-      - name: API 타입
-        if: env.SONAR_TOKEN != ''
-        run: |
-          pnpm --filter web generate:v2-schema
-          npm --prefix apps/mobile run generate:v2-schema
-
-      # 단계를 건너뛴 web·api·mobile 잡은 커버리지 파일을 올리지 않습니다. Sonar 는 PR 에서 바뀐 줄만 보므로 괜찮습니다.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: env.SONAR_TOKEN != ''
-        with:
-          pattern: coverage-*
-          path: coverage-reports
-
-      # node --test 와 jest 의 lcov 경로는 앱 디렉터리 기준이라 저장소 루트 기준으로 바꿉니다.
-      # 세 잡이 모두 건너뛰면 내려받은 파일이 없어 폴더도 생기지 않으므로 먼저 만듭니다.
-      - name: lcov 경로 보정
-        if: env.SONAR_TOKEN != ''
-        run: |
-          mkdir -p coverage-reports
-          for app in web mobile; do
-            for f in "coverage-reports/coverage-$app"/*lcov.info; do
-              [ -f "$f" ] && sed -i -e "s#^SF:#SF:apps/$app/#" -e 's#^SF:apps/[a-z]*/\.\./\.\./#SF:#' "$f"
-            done
-          done
-          find coverage-reports -type f
-
-      # jdkHome 이 없으면 Sonar 는 스캐너가 싣고 온 JRE 로 JDK 타입을 풉니다. 거기에는 api 시험이 쓰는
-      # com.sun.source(jdk.compiler 모듈)가 없어서, 위에서 컴파일에 쓴 JDK 25 를 넘깁니다.
-      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
-        if: env.SONAR_TOKEN != ''
-        with:
-          args: >-
-            -Dsonar.java.jdkHome=${{ env.JAVA_HOME }}
-            ${{ github.event_name == 'schedule' && '-Dsonar.qualitygate.wait=true' || '' }}
-
-  # 매일 schedule 실행이 실패하면 #배포알림 으로 보냅니다. PR 실행은 PR 화면이 알리므로 건너뜁니다.
-  # required check 가 아니고 PR 에서는 skipped 라 ruleset 과 무관합니다.
-  nightly_notify:
-    name: 매일 전체 검증 실패 통지
-    needs: [web, api, smoke, smoke_monitoring, smoke_restore, mobile, ops, sonar]
-    if: ${{ failure() && github.event_name == 'schedule' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Slack 통지
-        env:
-          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEV_CHECK }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULTS: web=${{ needs.web.result }} api=${{ needs.api.result }} smoke=${{ needs.smoke.result }} smoke-monitoring=${{ needs.smoke_monitoring.result }} smoke-restore=${{ needs.smoke_restore.result }} mobile=${{ needs.mobile.result }} ops=${{ needs.ops.result }} sonar=${{ needs.sonar.result }}
-        run: |
-          set -euo pipefail
-          text=":rotating_light: *dev 매일 전체 검증 실패* — ${RESULTS}"$'\n'"<${RUN_URL}|실행 로그> · \`${GITHUB_SHA:0:7}\`"
-          .github/scripts/slack-post.sh danger <<< "$text"
-
-  # 코치 프롬프트(apps/api/src/main/resources/coaching/**)가 바뀐 PR 에서 평가 장면이 읽는 프롬프트가 달라졌는지 보고,
-  # 달라진 장면만 바꾸기 전·후 프롬프트로 불러 견준 결과를 PR 댓글·잡 요약에 남깁니다(SOMA-1318).
-  # 평가 묶음·기준·비용은 apps/api/coach-eval/README.md. 규칙 위반이 있어도 잡은 초록입니다(경보) — ruleset 의 필수 검사에 넣지 않았습니다.
-  # 달라진 장면이 없으면 모델을 부르지 않고 잡 요약에만 적습니다. GEMINI_COACH_API_KEY 시크릿이 없거나 포크 PR 이면 「키 없음으로 건너뜀」만 남깁니다.
-  coach-eval:
-    name: coach-eval (프롬프트 변경 PR 의 코치 응답 평가)
-    if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    # 최대 32회를 차례로 부른다. 답 하나는 보통 4~10초이고 가끔 90초(호출 제한 시간)까지 멈춘다.
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-
-      - name: 변경 범위 판정
-        id: scope
-        run: |
-          set -euo pipefail
-          files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"
-          printf '%s\n' "$files" > "$RUNNER_TEMP/changed-files.txt"
-          prompts=false; tooling=false
-          if grep -q '^apps/api/src/main/resources/coaching/' <<< "$files"; then prompts=true; fi
-          if grep -q '^apps/api/coach-eval/' <<< "$files"; then tooling=true; fi
-          echo "prompts=$prompts tooling=$tooling"
-          echo "prompts=$prompts" >> "$GITHUB_OUTPUT"
-          echo "tooling=$tooling" >> "$GITHUB_OUTPUT"
-          if [ "$prompts" = false ]; then
-            echo "코치 프롬프트가 바뀌지 않아 평가를 건너뜁니다." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      # 모델 없이 도는 러너 테스트. 평가 도구 파일이 바뀐 PR 에서도 돈다.
-      - name: 평가 러너 테스트
-        if: steps.scope.outputs.prompts == 'true' || steps.scope.outputs.tooling == 'true'
-        run: python3 -m unittest discover -s apps/api/coach-eval
-
-      # 바꾸기 전 프롬프트(HEAD^1)를 임시 폴더에 풀어 지금 것과 견준다. 전에 없던 파일은 「전 없음」이 된다.
-      - name: 코치 응답 평가
-        id: eval
-        if: steps.scope.outputs.prompts == 'true'
-        env:
-          GEMINI_COACH_API_KEY: ${{ secrets.GEMINI_COACH_API_KEY }}
-          GEMINI_MODEL: ${{ vars.COACH_EVAL_MODEL }}
-          COACH_EVAL_JUDGE_MODEL: ${{ vars.COACH_EVAL_JUDGE_MODEL }}
-          COACH_EVAL_MAX_SCENARIOS: ${{ vars.COACH_EVAL_MAX_SCENARIOS }}
-          COACH_EVAL_CASES: ${{ vars.COACH_EVAL_CASES }}
-        run: |
-          set -euo pipefail
-          prompts=apps/api/src/main/resources/coaching
-          before="$RUNNER_TEMP/before"
-          mkdir -p "$before"
-          if git cat-file -e "HEAD^1:$prompts" 2> /dev/null; then
-            git archive HEAD^1 "$prompts" | tar -x -C "$before"
-          fi
-          python3 apps/api/coach-eval/run_eval.py --before "$before/$prompts/direct-video" \
-            --changed-files "$RUNNER_TEMP/changed-files.txt" \
-            --summary "$RUNNER_TEMP/coach-eval.md" --json "$RUNNER_TEMP/coach-eval.json" > /dev/null
-          cat "$RUNNER_TEMP/coach-eval.md" >> "$GITHUB_STEP_SUMMARY"
-          echo "changed=$(jq '.changed | length > 0' "$RUNNER_TEMP/coach-eval.json")" >> "$GITHUB_OUTPUT"
-
-      # 달라진 장면이 없으면 새 댓글을 달지 않는다. 앞선 커밋의 결과가 댓글로 남아 있을 때만 그 댓글을 고친다.
-      - name: PR 댓글에 결과 남기기
-        if: steps.scope.outputs.prompts == 'true' && github.event.pull_request.head.repo.full_name == github.repository
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-          CHANGED: ${{ steps.eval.outputs.changed }}
-        run: |
-          set -euo pipefail
-          { echo '<!-- coach-eval -->'; cat "$RUNNER_TEMP/coach-eval.md"; } > "$RUNNER_TEMP/comment.md"
-          ids="$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- coach-eval -->"))) | .id')"
-          id="${ids%%$'\n'*}"
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
-          elif [ "$CHANGED" = true ]; then
-            gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
-          fi
-
-      - name: 평가 원자료 저장
-        if: steps.scope.outputs.prompts == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: coach-eval-results
-          retention-days: 7
-          if-no-files-found: ignore
-          path: ${{ runner.temp }}/coach-eval.json

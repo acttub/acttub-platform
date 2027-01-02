@@ -1,6 +1,6 @@
 # Jira 상태 전환: 브랜치를 올리면 진행 중, PR을 열면 검토 중, 머지하면 완료로 옮깁니다(SOMA-1213).
 # 예전에는 Jira 자동화 흐름 셋이 하던 일인데, Free 플랜의 자동화 한도(월 200단계)를 매달 초에 다 써서 여기로 옮겼습니다.
-# 판정 규칙은 .github/scripts/jira-status.sh 머리말에 있습니다. PR 게이트가 아니라 ruleset 의 required check 에 넣지 않습니다.
+# 판정 규칙은 .github/scripts/jira-status.sh 머리말에 있습니다.
 # Secrets: JIRA_EMAIL, JIRA_API_TOKEN(이 계정 이름으로 상태가 바뀝니다).
 name: Jira 상태
 
@@ -20,7 +20,7 @@ jobs:
   sync:
     name: Jira 상태 옮기기
     if: github.event_name == 'pull_request' || github.event.ref_type == 'branch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
