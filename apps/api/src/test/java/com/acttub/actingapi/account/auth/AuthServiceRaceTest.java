@@ -53,7 +53,7 @@ class AuthServiceRaceTest {
 
     private AuthService service(ProviderVerifier... verifiers) {
         return new AuthService(
-                new ProviderRegistry(List.of(verifiers), "google,apple,kakao,naver"),
+                new ProviderRegistry(List.of(verifiers)),
                 mock(AppleTokenClient.class), kakao, naver, accounts, consents, signupTokens,
                 new AccountSecrets("jwt-secret", null, null), new RecordingFailureReporter(), CLOCK);
     }

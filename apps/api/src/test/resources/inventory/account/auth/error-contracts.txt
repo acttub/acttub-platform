@@ -13,4 +13,4 @@ account.auth.SessionTokens|401|guest_transferred | 1 | account.transfer.GuestTra
 account.auth.AuthService|502|provider_unavailable | 1 | account.auth.AccountProvidersIT
 account.auth.ProviderDisconnectController|401|invalid_provider_signature | 1 | account.auth.ProviderDisconnectCallbackIT
 account.auth.ProviderDisconnectController|413|upload_too_large | 1 | account.auth.ProviderDisconnectCallbackIT
-account.auth.ProviderDisconnectController|503|provider_not_configured | 1 | account.auth.AccountDisabledProvidersIT
+account.auth.ProviderDisconnectController|503|provider_not_configured | 1 | account.auth.AccountUnconfiguredProvidersIT

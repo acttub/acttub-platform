@@ -91,7 +91,7 @@ class AccountProvidersIT {
     }
 
     @Test
-    @DisplayName("account.login: 제공자 목록 조회 — 켜 둔 제공자가 늘 같은 순서로 나오고 토큰이 만료돼 있어도 열린다")
+    @DisplayName("account.login: 제공자 목록 조회 — 간편 로그인 제공자 넷이 늘 같은 순서로 나오고 토큰이 만료돼 있어도 열린다")
     void accountLogin_providerListIsPublic() throws Exception {
         var response = mvc.perform(get("/v2/auth/providers").header("Authorization", "Bearer expired.token.value"))
                 .andReturn().getResponse();

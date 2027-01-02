@@ -42,7 +42,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 | 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`. `COMPOSE_PROFILES`는 운영 `edge,backup,pron`(대시보드를 켜면 `ops`도), dev `edge,backup`이다. dev의 `pron`·`ops`는 [필요할 때만 띄운다](#dev에서-필요할-때만-띄우기) |
 | 방문자 IP | `CLIENT_IP_TRUSTED_PROXIES`(선택, 보통 비움). 전제는 [CONTRACT §6-13](../../apps/api/CONTRACT.md#6-13-방문자-ip)이다. 배포 뒤 한 번 확인한다: 한 회선에서 공개 포트폴리오 조회를 분당 한도([account.portfolio](../specs/account/portfolio.md#규칙제약))보다 한 번 더 부르면 마지막이 429이고, 직후 다른 회선에서는 404여야 한다 |
 | 운영 절차 | 보관 동의 철회 요청은 [RETENTION-REVOCATION.md](RETENTION-REVOCATION.md)대로 처리한다 |
-| 로그인 제공자 | 카카오·네이버는 검수 승인 뒤에만 `AUTH_ENABLED_PROVIDERS`에 켜고, 그때 두 개발자 콘솔에 연결 끊기 콜백 주소를 등록한다(카카오는 POST·기본 어드민 키, [account.login](../specs/account/login.md#규칙제약)) |
+| 로그인 제공자 | 카카오·네이버의 두 개발자 콘솔에 연결 끊기 콜백 주소를 등록한다(카카오는 POST·기본 어드민 키, [account.login](../specs/account/login.md#규칙제약)) |
 | AI 키 | 이름과 쓰임은 `.env.example`을 따른다. 값은 서버 `.env` 에만 두고 저장소·로그·문서에 적지 않는다 |
 | 모니터링 | `MONITORING_TOKEN`·`MONITORING_ENVIRONMENT`(선택). 값과 짝은 [수집 구성 「최초 준비」](../../deploy/monitoring/README.md#최초-준비)를 따른다 |
 | 파일 저장소 | Cloudflare R2. 값의 모양은 `.env.example`, 토큰 권한은 §5를 따른다 |

@@ -245,7 +245,7 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
 
 ### 6-7. 제공자와 연결 끊기 알림
 
-> 제품 규칙의 정본: [account.login](../../docs/specs/account/login.md)(켜 둔 제공자와 400·503, 제공자 목록, 이메일 검증 근거, 네이버·애플의 토큰 교환, 연결 끊기 알림의 응답·401·503)
+> 제품 규칙의 정본: [account.login](../../docs/specs/account/login.md)(모르는 제공자와 설정이 빠진 제공자의 400·503, 제공자 목록, 이메일 검증 근거, 네이버·애플의 토큰 교환, 연결 끊기 알림의 응답·401·503)
 
 - **애플 팀 이전**: 일괄로 바꾼 신원은 보내는 팀 토큰을 그대로 두고, 그 사람이 로그인할 때 받는 팀 토큰으로 바꾼다
   (`AuthService.keepProviderToken`).
