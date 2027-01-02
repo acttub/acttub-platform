@@ -43,12 +43,13 @@
     "required": false
   },
   {
-    "file": "cloud_voice_v1.md",
+    "file": "cloud_voice_v2.md",
     "type": "cloud_voice",
-    "version": "v1",
+    "version": "v2",
     "locale": "ko",
     "title": "대본 리딩 고품질 목소리(선택)",
-    "required": false
+    "required": false,
+    "reconsentFrom": "2027-02-01T00:00:00+09:00"
   },
   {
     "file": "script_split_v5.md",
@@ -119,12 +120,13 @@
     "required": false
   },
   {
-    "file": "cloud_voice_v1_en.md",
+    "file": "cloud_voice_v2_en.md",
     "type": "cloud_voice",
-    "version": "v1",
+    "version": "v2",
     "locale": "en",
     "title": "Premium reading voice (optional)",
-    "required": false
+    "required": false,
+    "reconsentFrom": "2027-02-01T00:00:00+09:00"
   },
   {
     "file": "script_split_v5_en.md",
