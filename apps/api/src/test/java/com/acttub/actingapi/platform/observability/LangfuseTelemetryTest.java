@@ -91,7 +91,6 @@ class LangfuseTelemetryTest {
     @DisplayName("호출 하나가 OTLP 한 건으로 조립된다")
     void callBecomesOneOtlpSpan() throws Exception {
         JsonNode payload = telemetry(Map.of(
-                "LANGFUSE_HOST", "http://langfuse-web:3000",
                 "LANGFUSE_PUBLIC_KEY", "pk",
                 "LANGFUSE_SECRET_KEY", "sk"))
                 .tracePayload(call(LlmStep.COACH_TURN, null), null, null);
@@ -206,9 +205,9 @@ class LangfuseTelemetryTest {
 
     /** 키만 빠져도 꺼진다 — 반쯤 켜진 채로 인증 실패를 반복하지 않는다. */
     @Test
-    @DisplayName("주소만 있고 키가 없으면 꺼진다")
-    void hostWithoutKeysIsDisabled() {
-        assertThat(telemetry(Map.of("LANGFUSE_HOST", "http://langfuse-web:3000")).isEnabled())
+    @DisplayName("키가 하나만 있으면 꺼진다")
+    void oneKeyAloneIsDisabled() {
+        assertThat(telemetry(Map.of("LANGFUSE_PUBLIC_KEY", "pk")).isEnabled())
                 .isFalse();
     }
 
@@ -236,7 +235,7 @@ class LangfuseTelemetryTest {
         List<Runnable> submitted = new ArrayList<>();
         var telemetry = new LangfuseTelemetry(MAPPER, enabledEnvironment()::get,
                 submitted::add, builder::build);
-        server.expect(requestTo("http://langfuse-web:3000/api/public/otel/v1/traces"))
+        server.expect(requestTo(LangfuseTelemetry.HOST + "/api/public/otel/v1/traces"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Basic cGs6c2s="))
                 .andExpect(header("x-langfuse-ingestion-version", "4"))
@@ -245,7 +244,7 @@ class LangfuseTelemetryTest {
                         .value("11112222333344445555666677778888"))
                 .andExpect(jsonPath("$.resourceSpans[0].scopeSpans[0].spans[0].name").value("coach.turn"))
                 .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
-        server.expect(requestTo("http://langfuse-web:3000/api/public/scores"))
+        server.expect(requestTo(LangfuseTelemetry.HOST + "/api/public/scores"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Basic cGs6c2s="))
                 .andExpect(headerDoesNotExist("x-langfuse-ingestion-version"))
@@ -270,9 +269,9 @@ class LangfuseTelemetryTest {
         var server = MockRestServiceServer.bindTo(builder).build();
         var telemetry = new LangfuseTelemetry(MAPPER, enabledEnvironment()::get,
                 Runnable::run, builder::build);
-        server.expect(requestTo("http://langfuse-web:3000/api/public/otel/v1/traces"))
+        server.expect(requestTo(LangfuseTelemetry.HOST + "/api/public/otel/v1/traces"))
                 .andRespond(withServerError().body("응답에 섞인 민감값 표식"));
-        server.expect(requestTo("http://langfuse-web:3000/api/public/scores"))
+        server.expect(requestTo(LangfuseTelemetry.HOST + "/api/public/scores"))
                 .andRespond(withException(new IOException("예외에 섞인 민감값 표식")));
 
         assertThatCode(() -> telemetry.record(call(LlmStep.COACH_TURN, null))).doesNotThrowAnyException();
@@ -291,7 +290,7 @@ class LangfuseTelemetryTest {
         var builder = RestClients.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         var telemetry = new LangfuseTelemetry(MAPPER, enabledEnvironment()::get, submitted::add, builder::build);
-        server.expect(requestTo("http://langfuse-web:3000/api/public/scores")).andRespond(withSuccess());
+        server.expect(requestTo(LangfuseTelemetry.HOST + "/api/public/scores")).andRespond(withSuccess());
         telemetry.record(new LlmCall(LlmStep.LINE_NOTE, PRACTICE, USER, "model", "입력", "출력",
                 null, STARTED, Duration.ofSeconds(Long.MAX_VALUE), null, Map.of()));
         telemetry.score(LlmScore.number(PRACTICE, "observation.count", 1));
@@ -373,8 +372,8 @@ class LangfuseTelemetryTest {
 
     // --- 프롬프트 버전 연결 (SOMA-585) -----------------------------------------
 
-    private static final String PROMPTS = "http://langfuse-web:3000/api/public/v2/prompts";
-    private static final String TRACES = "http://langfuse-web:3000/api/public/otel/v1/traces";
+    private static final String PROMPTS = LangfuseTelemetry.HOST + "/api/public/v2/prompts";
+    private static final String TRACES = LangfuseTelemetry.HOST + "/api/public/otel/v1/traces";
     private static final LlmPrompt LOOP = new LlmPrompt("coach.practice-loop", "템플릿 본문");
 
     @Test
@@ -562,7 +561,6 @@ class LangfuseTelemetryTest {
 
     private static Map<String, String> enabledEnvironment() {
         return Map.of(
-                "LANGFUSE_HOST", "http://langfuse-web:3000",
                 "LANGFUSE_PUBLIC_KEY", "pk",
                 "LANGFUSE_SECRET_KEY", "sk");
     }

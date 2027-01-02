@@ -113,18 +113,18 @@ class EnvExampleTest {
     void everyReadingFormIsFound() throws IOException {
         Map<String, Kind> api = apiReads().reads();
         assertThat(api).containsEntry("ADMIN_OPS_EXCLUDE_EMAILS", Kind.NO_DEFAULT) // ${KEY:}
-                .containsEntry("ACTTUB_SAMPLE_SCRIPT_MODEL", Kind.DEFAULT) // ${KEY:값}
+                .containsEntry("AUDITION_SOURCES", Kind.DEFAULT) // ${KEY:값}
                 .containsEntry("ANALYSIS_WORKER_ENABLED", Kind.DEFAULT) // matchIfMissing = true
-                .containsEntry("AUDITION_ENABLED", Kind.NO_DEFAULT) // @ConditionalOnProperty
+                .containsEntry("BILLING_WEB_ENABLED", Kind.NO_DEFAULT) // @ConditionalOnProperty
                 .containsEntry("GEMINI_CHALLENGE_API_KEY", Kind.NO_DEFAULT) // static final String
-                .containsEntry("LANGFUSE_HOST", Kind.NO_DEFAULT); // value(environment, "KEY")
+                .containsEntry("LANGFUSE_PUBLIC_KEY", Kind.NO_DEFAULT); // value(environment, "KEY")
 
         Map<String, Kind> compose = composeVariables();
         assertThat(compose).containsEntry("JWT_SECRET", Kind.NO_DEFAULT) // ${KEY:?…}
                 .containsEntry("S3_ENDPOINT", Kind.NO_DEFAULT) // ${KEY:-}
                 .containsEntry("API_MEM_LIMIT", Kind.DEFAULT); // ${KEY:-값}
         assertThat(apiEnvironmentValues()).containsKeys("JWT_SECRET", "PRACTICE_REMINDER_ENABLED");
-        assertThat(exampleKeys()).contains("POSTGRES_PASSWORD", "GEMINI_API_KEY", "API_IMAGE");
+        assertThat(exampleKeys()).contains("POSTGRES_PASSWORD", "GEMINI_COACH_API_KEY", "API_IMAGE");
     }
 
     /**

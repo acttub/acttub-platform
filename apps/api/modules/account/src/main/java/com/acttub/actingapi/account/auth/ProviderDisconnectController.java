@@ -84,7 +84,6 @@ class ProviderDisconnectController {
         Map<String, String> notice = parameters(request);
         auth.identityDisconnected("kakao", verified(() -> kakao.unlinkedUserId(
                 request.getHeader("Authorization"),
-                notice.get("app_id"),
                 notice.get("user_id"))));
         return ResponseEntity.ok().build();
     }

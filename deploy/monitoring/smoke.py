@@ -84,10 +84,11 @@ def main():
         (directory / "proxy").mkdir()
         shutil.copyfile(REPO / "deploy/home/proxy/nginx.conf", directory / "proxy/nginx.conf")
         required = ["POSTGRES_PASSWORD", "JWT_SECRET", "ACCOUNT_IDENTITY_HASH_KEY", "ACCOUNT_TOKEN_ENCRYPTION_KEY", "SITE_URL",
-                    "ADMIN_OPS_TOKEN", "GEMINI_API_KEY", "OPENAI_API_KEY",
+                    "ADMIN_OPS_TOKEN", "GEMINI_COACH_API_KEY", "GEMINI_CHALLENGE_API_KEY",
+                    "OPENAI_SCRIPT_SPLIT_API_KEY", "OPENAI_MEMORY_API_KEY",
                     "S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "TUNNEL_TOKEN"]
         values = {key: "smoke-only-unused" for key in required}
-        values.update(COMPOSE_PROJECT_NAME=projects[env], AWS_REGION="ap-northeast-2", ANALYSIS_WORKER_ENABLED="false",
+        values.update(COMPOSE_PROJECT_NAME=projects[env], AWS_REGION="ap-northeast-2", ANALYSIS_WORKER_ENABLED="false", AUDITION_ENABLED="false",
                       MONITORING_TOKEN="monitoring-smoke-only-" + env + "-token", MONITORING_ENVIRONMENT=env)
         (directory / ".env").write_text("\n".join(key + "=" + val for key, val in values.items()) + "\n")
         deploy(env)

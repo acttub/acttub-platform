@@ -22,9 +22,8 @@ AI 코치가 듣고 들린 것 하나를 짚는다.
 - 웹 녹음의 형식 변환([reading.recording](recording.md#규칙제약)).
 - 기기 받아쓰기가 빈 녹음의 다시 받아쓰기(`READING_RETRANSCRIBE_ENABLED`, [reading.recording](recording.md#규칙제약) 「다시 받아쓰기」).
 - 고품질 목소리를 켠 사람의 상대 대사 합성([reading.cloud-voice](cloud-voice.md), 동의 cloud_voice).
-- Pro의 발음 보고서(`PRON_REPORT_ENABLED`, 기본 꺼짐. 채점 서비스 주소 `PRON_SCORER_URL`도 있어야 돈다. 채점 서비스는 compose `pron` 프로필로
-  따로 띄운다. `GET /v2/reading/sessions/{session_id}/pronunciation`):
-  켠 서버에서 Pro 회원과 허용 사용자 목록의 회원이 받는다. 끝난 회차의 녹음을 발음 채점 서비스(`apps/pron`)로 보낸다
+- Pro의 발음 보고서(채점 서비스 주소 `PRON_SCORER_URL`이 있어야 돈다. 채점 서비스는 compose `pron` 프로필로 따로 띄운다. `GET /v2/reading/sessions/{session_id}/pronunciation`):
+  Pro 회원이 받는다. 끝난 회차의 녹음을 발음 채점 서비스(`apps/pron`)로 보낸다
   ([reading.pronunciation](pronunciation.md)).
 - 리딩 녹음으로 코칭 받기([reading.voice-coaching](voice-coaching.md)).
 

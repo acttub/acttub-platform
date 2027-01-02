@@ -22,8 +22,8 @@ import org.junit.jupiter.api.Test;
 /**
  * DB 복구 때 끌 스위치 표(docs/deploy/DEPLOY-HOME.md §7 「스위치 | 끄는 작업」)가 예약 작업과 같다.
  *
- * <p>{@code src/main/java} 에서 {@code @Scheduled} 를 단 클래스마다 그 클래스의 {@code @ConditionalOnProperty} 이름 가운데
- * 하나가 표에 있어야 한다. 이름이 여럿이면 모두 켜져야 뜨므로 하나만 꺼도 멈춘다. 표의 스위치는 모두 그런 클래스의 것이어야 한다.
+ * <p>{@code src/main/java} 에서 {@code @Scheduled} 를 단 클래스마다 그 클래스가 뜨는 조건({@code @ConditionalOnProperty}·
+ * {@code @ConditionalOnExpression})의 설정 이름 가운데 하나가 표에 있어야 한다. 이름이 여럿이면 모두 켜져야 뜨므로 하나만 꺼도 멈춘다. 표의 스위치는 모두 그런 클래스의 것이어야 한다.
  * 표에 두지 않는 클래스는 {@code scheduled-switch-exceptions.txt} 에 까닭과 만료일을 적는다.
  */
 @Tag("docs")
@@ -37,9 +37,9 @@ class ScheduledSwitchDocTest {
 
     private static final Pattern SCHEDULED = Pattern.compile("(?m)^\\s*@Scheduled\\b");
 
-    private static final Pattern CONDITION = Pattern.compile("@ConditionalOnProperty\\s*\\(([^)]*)\\)");
+    private static final Pattern CONDITION = Pattern.compile("@ConditionalOn(?:Property|Expression)\\s*\\(([^)]*)\\)");
 
-    private static final Pattern NAME = Pattern.compile("\"([A-Z][A-Z0-9_]*)\"");
+    private static final Pattern NAME = Pattern.compile("(?:\"|\\$\\{)([A-Z][A-Z0-9_]*)");
 
     private static final Pattern TABLE_HEADER = Pattern.compile("^\\s*\\|\\s*스위치\\s*\\|\\s*끄는 작업\\s*\\|\\s*$");
 
@@ -60,7 +60,7 @@ class ScheduledSwitchDocTest {
         });
 
         assertThat(missing)
-                .as("DEPLOY-HOME.md §7 스위치 표에 없는 예약 작업(클래스=@ConditionalOnProperty 이름). 옛 DB 로 돌 때 바깥에 영향을 주거나"
+                .as("DEPLOY-HOME.md §7 스위치 표에 없는 예약 작업(클래스=뜨는 조건의 설정 이름). 옛 DB 로 돌 때 바깥에 영향을 주거나"
                         + " 데이터를 바꾸면 표에 스위치와 끄는 작업을 적는다. 스위치가 없거나 표에 둘 까닭이 없으면"
                         + " scheduled-switch-exceptions.txt 에 까닭과 만료일을 적는다.")
                 .isEmpty();
@@ -100,11 +100,12 @@ class ScheduledSwitchDocTest {
         assertThat(scheduledClasses())
                 .containsEntry("AccountCleanupScheduler", Set.of("ACCOUNT_CLEANUP_ENABLED")) // 한 줄
                 .containsEntry("VideoPosterScheduler", Set.of("ANALYSIS_WORKER_ENABLED", "VIDEO_POSTER_ENABLED")) // 여러 줄·여러 이름
-                .containsEntry("AirbridgeLookupScheduler", Set.of()); // 스위치 없음
+                .containsEntry("PronunciationWorkerScheduler", Set.of("PRON_SCORER_URL")) // 식
+                .containsEntry("AiJobWaitScheduler", Set.of()); // 스위치 없음
         assertThat(table()).contains("ANALYSIS_WORKER_ENABLED", "AUDITION_ENABLED");
     }
 
-    /** 단순 클래스 이름 → {@code @ConditionalOnProperty} 이름. 주석의 {@code @Scheduled} 는 세지 않는다. */
+    /** 단순 클래스 이름 → 뜨는 조건의 설정 이름. 주석의 {@code @Scheduled} 는 세지 않는다. */
     private static Map<String, Set<String>> scheduledClasses() throws IOException {
         Map<String, Set<String>> classes = new TreeMap<>();
         for (Path file : MainSources.appFiles().values()) {

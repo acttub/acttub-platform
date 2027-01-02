@@ -141,7 +141,10 @@ cmd_up() {
       DEVELOPMENT_AUTH_PROVIDER=1 RENDER_GIT_COMMIT="$marker" \
       JWT_SECRET=drive-jwt-secret ACCOUNT_IDENTITY_HASH_KEY=drive-identity-hash-key \
       ACCOUNT_TOKEN_ENCRYPTION_KEY=drive-token-encryption-key ADMIN_OPS_TOKEN=drive-admin-token \
-      SITE_URL="http://127.0.0.1:$web_port" GEMINI_API_KEY=drive-fake-gemini-key OPENAI_API_KEY=drive-fake-openai-key \
+      SITE_URL="http://127.0.0.1:$web_port" \
+      GEMINI_COACH_API_KEY=drive-fake-gemini-key GEMINI_CHALLENGE_API_KEY=drive-fake-gemini-key \
+      OPENAI_SCRIPT_SPLIT_API_KEY=drive-fake-openai-key OPENAI_MEMORY_API_KEY=drive-fake-openai-key \
+      AUDITION_ENABLED=false \
       "$java" -Dacttub.dotenv.enabled=false -jar "$API_DIR/build/libs/acting-api.jar" ) > "$STATE/logs/api.log" 2>&1 &
   st_set api_pid "$!"
   wait_for 180 "$(st_get api_pid)" "API /health" curl -fsS "http://127.0.0.1:$api_port/health"

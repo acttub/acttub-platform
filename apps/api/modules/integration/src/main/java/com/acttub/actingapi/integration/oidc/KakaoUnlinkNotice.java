@@ -14,30 +14,25 @@ import org.springframework.stereotype.Component;
  * 없다 — <b>어드민 키의 일치가 검증의 전부다.</b> (SET 서명을 쓰는 것은 "계정 상태 변경 웹훅"이고
  * 0.1.0 은 그것을 받지 않는다.)
  *
- * <p>{@code KAKAO_APP_ID} 가 설정돼 있으면 {@code app_id} 도 맞춰 본다. 어드민 키가 앱마다 다르므로
- * 없어도 검증은 성립한다.
+ * <p>어드민 키가 앱마다 다르므로 {@code app_id} 는 보지 않는다.
  */
 @Component
 public class KakaoUnlinkNotice {
     private static final String SCHEME = "KakaoAK ";
 
     private final String adminKey;
-    private final String appId;
 
-    public KakaoUnlinkNotice(
-            @Value("${KAKAO_ADMIN_KEY:}") String adminKey,
-            @Value("${KAKAO_APP_ID:}") String appId) {
+    public KakaoUnlinkNotice(@Value("${KAKAO_ADMIN_KEY:}") String adminKey) {
         this.adminKey = adminKey == null ? "" : adminKey.strip();
-        this.appId = appId == null ? "" : appId.strip();
     }
 
     /**
      * 헤더를 확인하고 끊긴 이용자의 카카오 회원번호를 돌려준다.
      *
      * @throws ProviderConfigurationError 어드민 키가 없다
-     * @throws InvalidProviderNotice 헤더가 없거나 키가 다르거나, 우리 앱의 알림이 아니거나, 회원번호가 없다
+     * @throws InvalidProviderNotice 헤더가 없거나 키가 다르거나, 회원번호가 없다
      */
-    public String unlinkedUserId(String authorization, String noticeAppId, String userId) {
+    public String unlinkedUserId(String authorization, String userId) {
         if (adminKey.isEmpty()) {
             throw new ProviderConfigurationError("KAKAO_ADMIN_KEY not configured");
         }
@@ -47,8 +42,7 @@ public class KakaoUnlinkNotice {
                         adminKey.getBytes(StandardCharsets.UTF_8),
                         authorization.substring(SCHEME.length()).strip().getBytes(StandardCharsets.UTF_8))
                 || userId == null
-                || userId.isBlank()
-                || (!appId.isEmpty() && !appId.equals(noticeAppId))) {
+                || userId.isBlank()) {
             throw new InvalidProviderNotice();
         }
         return userId.strip();

@@ -31,7 +31,7 @@
 
 ## 규칙·제약
 - 대본은 생성한 글만 쓴다 — 사용자 대본이나 기존 작품을 프롬프트에 넣지 않는다.
-- 모델: 코칭 키 Gemini 클라이언트, `ACTTUB_SAMPLE_SCRIPT_MODEL`(기본 gemini-4-argon). 프롬프트는 2026-10-19 인계본의 생성·수정·걸린
+- 모델: 코칭 키 Gemini 클라이언트의 gemini-3-flash-preview. 프롬프트는 2026-10-19 인계본의 생성·수정·걸린
   줄 고치기 셋이고 독백판만 더했다(`apps/api/src/main/resources/reading/sample-script/`).
 - 검사: 구조(배역 수·내 배역 하나·모르는 배역·대사 없는 배역·분량·대화의 내 비중 25~60%), 줄(길이·괄호·감정 이름·글 같은
   어미·안전 금지어·지문 25자·표정 지문). 줄 문제는 고치기 프롬프트로 한 번 고친다. 구조·안전·연속 발화가 남으면 다른 결말·소품으로
@@ -88,7 +88,7 @@
 ## 검증 방법
 `CocreateRulesTest`·`ScriptCocreateServiceTest`(인계본 회귀 테스트의 검사·과금·실패 유지, 하루 한도, 실패 한도, 자리표시자), `ScriptCocreateIT`(HTTP·Postgres, 확정 뒤
 리딩 대본 조회), `ScriptCocreateLimitIT`(무료 3개·Pro 전환·Pro 20개·한국 시간 자정 초기화·오늘 남은 수), 모바일 `tests/screens/script-cocreate.test.tsx`·`tests/script-cocreate.test.mjs`. 실제 모델은
-`ScriptCocreateLiveTest`(ACTTUB_SAMPLE_SCRIPT_LIVE_TEST=1, GEMINI_API_KEY)로 세 편을 만든다.
+`ScriptCocreateLiveTest`(ACTTUB_SAMPLE_SCRIPT_LIVE_TEST=1, GEMINI_COACH_API_KEY)로 세 편을 만든다.
 
 ## 범위 밖
 리딩 탭의 「대본 같이 만들기」 입구, 액터브 추천 대본 고르기, 스트리밍 미리보기, 하루 한도 밖의 Pro 과금, 실제 낭독 시간 보정, 영상 코칭에 대본

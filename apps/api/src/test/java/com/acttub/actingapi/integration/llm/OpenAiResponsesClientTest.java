@@ -21,6 +21,7 @@ import com.acttub.actingapi.integration.ai.AiGateway;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 class OpenAiResponsesClientTest {
+    private static final String KEY = "OPENAI_MEMORY_API_KEY";
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
@@ -29,7 +30,7 @@ class OpenAiResponsesClientTest {
         StubTransport transport = new StubTransport(response(200, """
                 {"output_text":"  답변  ","usage":{"input_tokens":11,"output_tokens":7,"total_tokens":18}}
                 """));
-        OpenAiResponsesClient client = client(transport, Map.of("OPENAI_API_KEY", "secret"));
+        OpenAiResponsesClient client = client(transport, Map.of(KEY, "secret"));
 
         GeneratedText generated = client.generate("시스템", "입력 문자열");
 
@@ -57,13 +58,13 @@ class OpenAiResponsesClientTest {
                   {"type":"output_text","text":"둘째"}
                 ]}]}
                 """));
-        assertThat(client(transport, Map.of("OPENAI_API_KEY", "k")).generate("s", "p").text())
+        assertThat(client(transport, Map.of(KEY, "k")).generate("s", "p").text())
                 .isEqualTo("첫째 둘째");
 
         StubTransport refusal = new StubTransport(response(200, """
                 {"output":[{"content":[{"type":"refusal","refusal":"정책상 거절"}]}]}
                 """));
-        assertThatThrownBy(() -> client(refusal, Map.of("OPENAI_API_KEY", "k")).generate("s", "p"))
+        assertThatThrownBy(() -> client(refusal, Map.of(KEY, "k")).generate("s", "p"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("OpenAI 평문 응답이 비었습니다 (정책상 거절).");
     }
@@ -76,8 +77,8 @@ class OpenAiResponsesClientTest {
         List<Duration> sleeps = new ArrayList<>();
 
         GeneratedText result = new OpenAiResponsesClient(
-                OBJECT_MAPPER, transport, new AiGateway(sleeps::add),
-                name -> "OPENAI_API_KEY".equals(name) ? "k" : null).generate("s", "p");
+                OBJECT_MAPPER, transport, transport, timeout -> transport, new AiGateway(sleeps::add),
+                Map.of(KEY, "k")::get, KEY).generate("s", "p");
 
         assertThat(result.text()).isEqualTo("성공");
         assertThat(transport.requests).hasSize(4);
@@ -88,14 +89,14 @@ class OpenAiResponsesClientTest {
     @Test
     void doesNotRetryOtherHttpStatusesAndUsesExactErrors() {
         StubTransport other = new StubTransport(response(500, "{}"));
-        assertThatThrownBy(() -> client(other, Map.of("OPENAI_API_KEY", "k")).generate("s", "p"))
+        assertThatThrownBy(() -> client(other, Map.of(KEY, "k")).generate("s", "p"))
                 .hasMessage("OpenAI 생성 실패: OpenAI가 HTTP 500로 응답했습니다.");
         assertThat(other.requests).hasSize(1);
 
         StubTransport busy = new StubTransport(
                 response(429, "{}"), response(429, "{}"),
                 response(429, "{}"), response(429, "{}"));
-        assertThatThrownBy(() -> client(busy, Map.of("OPENAI_API_KEY", "k")).generate("s", "p"))
+        assertThatThrownBy(() -> client(busy, Map.of(KEY, "k")).generate("s", "p"))
                 .hasMessage("OpenAI 생성 실패: 지금 AI가 붐빕니다. 잠시 뒤 다시 시도해 주세요.");
         assertThat(busy.requests).hasSize(4);
     }
@@ -106,7 +107,7 @@ class OpenAiResponsesClientTest {
                 new IOException("one"), new IOException("two"),
                 new IOException("three"), new IOException("four"));
 
-        assertThatThrownBy(() -> client(transport, Map.of("OPENAI_API_KEY", "k")).generate("s", "p"))
+        assertThatThrownBy(() -> client(transport, Map.of(KEY, "k")).generate("s", "p"))
                 .isInstanceOf(OpenAiConnectionException.class)
                 .hasCauseInstanceOf(IOException.class)
                 .hasRootCauseMessage("four");
@@ -120,7 +121,7 @@ class OpenAiResponsesClientTest {
 
         assertThatThrownBy(() -> client.generate("s", "p"))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("OpenAI 호출에는 OPENAI_API_KEY 환경변수가 필요합니다.");
+                .hasMessage("OpenAI 호출에는 OPENAI_MEMORY_API_KEY 환경변수가 필요합니다.");
         assertThat(transport.requests).isEmpty();
     }
 
@@ -131,8 +132,11 @@ class OpenAiResponsesClientTest {
         OpenAiResponsesClient client = new OpenAiResponsesClient(
                 OBJECT_MAPPER,
                 transport,
+                transport,
+                timeout -> transport,
                 new AiGateway(duration -> {}),
-                name -> "OPENAI_API_KEY".equals(name) ? key.get() : "ignored-model");
+                name -> KEY.equals(name) ? key.get() : "ignored-model",
+                KEY);
         key.set("late-key");
 
         client.generate("s", "p");
@@ -144,14 +148,14 @@ class OpenAiResponsesClientTest {
     private static OpenAiResponsesClient client(
             StubTransport transport, Map<String, String> environment) {
         return new OpenAiResponsesClient(
-                OBJECT_MAPPER, transport, new AiGateway(duration -> {}), environment::get);
+                OBJECT_MAPPER, transport, transport, timeout -> transport, new AiGateway(duration -> {}), environment::get, KEY);
     }
 
     @Test
     void stageOptionsPinLunaAndUseStrictRouteSchemaWithoutChangingDefaultModel() {
         StubTransport transport = new StubTransport(response(200, "{\"status\":\"completed\",\"output_text\":\"{}\"}"),
                 response(200, "{\"output_text\":\"regular\"}"));
-        var client = client(transport, Map.of("OPENAI_API_KEY", "secret", "OPENAI_CHAT_MODEL", "ignored-model"));
+        var client = client(transport, Map.of(KEY, "secret", "OPENAI_CHAT_MODEL", "ignored-model"));
         var schema = StructuredJson.parse("{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{},\"required\":[]}");
         var routed = client.generate("classifier", "data", new GenerationOptions("gpt-5.6-luna", "low", 512, "route", schema));
         client.generate("regular", "data");
@@ -169,10 +173,10 @@ class OpenAiResponsesClientTest {
     void boundedStagesDoNotHideIncompleteOutputOrMultiplyRetries() {
         var options = new GenerationOptions("gpt-5.6-luna", "low", 512, null, null);
         StubTransport partial = new StubTransport(response(200, "{\"status\":\"incomplete\",\"output_text\":\"{\\\"route\\\":\\\"understand_scene\\\"}\"}"));
-        assertThatThrownBy(() -> client(partial, Map.of("OPENAI_API_KEY", "secret")).generate("s", "i", options))
+        assertThatThrownBy(() -> client(partial, Map.of(KEY, "secret")).generate("s", "i", options))
                 .hasMessageContaining("did not complete");
         StubTransport busy = new StubTransport(response(503, "{}"));
-        assertThatThrownBy(() -> client(busy, Map.of("OPENAI_API_KEY", "secret")).generate("s", "i", options))
+        assertThatThrownBy(() -> client(busy, Map.of(KEY, "secret")).generate("s", "i", options))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(busy.requests).hasSize(1);
     }
@@ -186,7 +190,7 @@ class OpenAiResponsesClientTest {
         OpenAiResponsesClient client = new OpenAiResponsesClient(OBJECT_MAPPER, bounded, bounded, timeout -> {
             built.add(timeout);
             return slow;
-        }, new AiGateway(duration -> {}), name -> "OPENAI_API_KEY".equals(name) ? "k" : null);
+        }, new AiGateway(duration -> {}), Map.of(KEY, "k")::get, KEY);
         var patient = new GenerationOptions("gpt-6-luna", "low", 128_000, null, null, Duration.ofSeconds(90));
 
         assertThat(client.generate("s", "i", new GenerationOptions("gpt-5.6-luna", "low", 512, null, null)).text()).isEqualTo("짧게");
@@ -202,7 +206,7 @@ class OpenAiResponsesClientTest {
         var options = new GenerationOptions("gpt-6-luna", "low", 512, null, null, Duration.ofSeconds(90));
         StubTransport transport = new StubTransport(response(503, "{}"), response(429, "{}"), response(400, "{}"));
         OpenAiResponsesClient client = new OpenAiResponsesClient(OBJECT_MAPPER, transport, transport, timeout -> transport,
-                new AiGateway(duration -> {}), name -> "OPENAI_API_KEY".equals(name) ? "k" : null);
+                new AiGateway(duration -> {}), Map.of(KEY, "k")::get, KEY);
 
         assertThatThrownBy(() -> client.generate("s", "i", options)).isInstanceOfSatisfying(OpenAiStatusException.class, failure -> {
             assertThat(failure.retryable()).isTrue();

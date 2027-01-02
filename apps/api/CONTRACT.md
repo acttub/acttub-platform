@@ -245,7 +245,7 @@ jq -r '.components.schemas | to_entries[] | .key as $s | .value as $v | ($v.requ
 
 ### 6-7. 제공자와 연결 끊기 알림
 
-> 제품 규칙의 정본: [account.login](../../docs/specs/account/login.md)(켜 둔 제공자와 400·503, 제공자 목록, 이메일 검증 근거, 네이버·애플의 토큰 교환, 연결 끊기 알림의 응답·401·503)
+> 제품 규칙의 정본: [account.login](../../docs/specs/account/login.md)(모르는 제공자와 설정이 빠진 제공자의 400·503, 제공자 목록, 이메일 검증 근거, 네이버·애플의 토큰 교환, 연결 끊기 알림의 응답·401·503)
 
 - **애플 팀 이전**: 일괄로 바꾼 신원은 보내는 팀 토큰을 그대로 두고, 그 사람이 로그인할 때 받는 팀 토큰으로 바꾼다
   (`AuthService.keepProviderToken`).
@@ -494,7 +494,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 
 **고품질 목소리 (SOMA-500)** — 제품 규칙의 정본: [reading.cloud-voice](../../docs/specs/reading/cloud-voice.md)(두 경로의 입력·출력·오류, 한도, 동의)
 
-- 고품질 음성은 모델·저장소 설정과 동의를 공통으로 지킨다. 무료 기간·Pro·무료 첫 리딩 판정, 일·월 한도, 호환 필드
+- 고품질 음성은 모델·저장소 설정과 동의를 공통으로 지킨다. Pro·무료 첫 리딩 판정, 일·월 한도, 호환 필드
   `daily_limit`·`daily_used` 의 뜻은 제품 정본을 따른다.
 - Pro 성공 차감은 계정별 advisory transaction lock 안에서 월 합계를 재검사한다. 외부 합성·업로드는 트랜잭션 밖이다.
 - 캐시 키는 `sha256(model + "\n" + voice + "\n" + text + "\n" + CACHE_FORMAT)`(`CloudVoiceService.hash`, `CACHE_FORMAT`=`wav2`) 이고 객체 키는 `reading-voice/{hash}.wav` 다. 캐시 적중은
@@ -877,7 +877,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   같은 제목으로 겹쳐 올라온 공지를 앞(새것) 하나만 남긴다.
 - 스케줄은 `content/audition/AuditionCollectScheduler` — `AUDITION_COLLECT_CRON`(기본 `0 0 7,19 * * *`, Asia/Seoul)과 기동
   `AUDITION_COLLECT_STARTUP_DELAY_MS`(기본 2분) 뒤 한 번(`collectIfStale`: 한 번도 모으지 않았거나 마지막이 12시간보다
-  오래됐을 때만). 빈은 `AUDITION_ENABLED=true` 일 때만 선다. 꺼진 기동은 수집 자리가 없고 `GET /v2/auditions` 는
+  오래됐을 때만). `AUDITION_ENABLED=false` 면 빈이 서지 않는다(기본은 켜짐). 꺼진 기동은 수집 자리가 없고 `GET /v2/auditions` 는
   `{"items":[],"collected_at":null}` 이다. 출처 목록 `AUDITION_SOURCES` 의 모르는 코드는 무시한다.
 - `GET /v2/auditions` 는 로그인 무관이다 — 핸들러 표시가 `AccessLevel.OUTSIDE_GATE` 이고
   `AccessTokenFilter#shouldNotFilter` 에 입시(`/v2/admissions`)와 나란히 있다. `X-Acttub-Client` 는 다른 `/v2` 처럼
@@ -908,7 +908,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 - 표 `script_cocreations`(V56)는 `ScriptCocreationEntity` 가 매핑하고 문장은 `ScriptCocreationJpaRepository` 에 있다(`users` 잠금만 native). (user_id, request_id) 유일 — 만드는 중 줄(versions NULL)을 먼저
   넣어 겹친 생성이 모델을 두 번 부르지 않게 한다. 수정은 `current_version`·`revisions_used`·`busy_since`를 조건으로 건 UPDATE 한 문장으로
   잡는다. 사람에 ON DELETE CASCADE, 확정한 대본(`script_id`)에 ON DELETE SET NULL. 탈퇴의 리딩 파기가 행을 지운다.
-- 모델 호출은 트랜잭션 밖이다(§5-4). 모델은 @Primary 코칭 키 클라이언트와 `ACTTUB_SAMPLE_SCRIPT_MODEL`(기본 gemini-4-argon)이다.
+- 모델 호출은 트랜잭션 밖이다(§5-4). 모델은 @Primary 코칭 키 클라이언트의 gemini-3-flash-preview(`GeminiScriptCocreateModel`)이다.
 - 확정은 `ScriptService.create`를 그대로 부른다(출처 `typed`, 요청 id 는 생성 기록 id). 리딩 대본 계약은 바뀌지 않는다.
 
 ### 6-30. 배우 일지 (SOMA-720)

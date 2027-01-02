@@ -36,13 +36,12 @@ import tools.jackson.databind.ObjectMapper;
 class LangfuseRetentionSchedulerTest {
     private static final Instant NOW = Instant.parse("2026-12-01T19:50:00Z");
     /** NOW 에서 28일 전. 쿼리 문자열에서는 {@code :} 가 {@code %3A} 가 된다. */
-    private static final String OBSERVATIONS = "http://langfuse-web:3000/api/public/v2/observations"
+    private static final String OBSERVATIONS = LangfuseTelemetry.HOST + "/api/public/v2/observations"
             + "?fields=core&limit=1000&toStartTime=2026-11-03T19%3A50%3A00Z";
-    private static final String TRACES = "http://langfuse-web:3000/api/public/traces";
+    private static final String TRACES = LangfuseTelemetry.HOST + "/api/public/traces";
     private static final List<LlmFeature> METERED = Arrays.stream(LlmFeature.values())
             .filter(feature -> !feature.recordsContent()).toList();
     private static final Map<String, String> ENABLED = Map.of(
-            "LANGFUSE_HOST", "http://langfuse-web:3000",
             "LANGFUSE_PUBLIC_KEY", "pk",
             "LANGFUSE_SECRET_KEY", "sk");
 
@@ -116,7 +115,7 @@ class LangfuseRetentionSchedulerTest {
     @Test
     void reportsAListThatRepeatsTheSamePage() {
         expectMeterLookups();
-        server.expect(times(2), requestTo(Matchers.startsWith("http://langfuse-web:3000/api/public/v2/observations")))
+        server.expect(times(2), requestTo(Matchers.startsWith(LangfuseTelemetry.HOST + "/api/public/v2/observations")))
                 .andRespond(json(observations(1, 1, "next")));
 
         scheduler(ENABLED).run();
@@ -215,7 +214,7 @@ class LangfuseRetentionSchedulerTest {
     }
 
     private static String meterLookup(LlmFeature feature) {
-        return "http://langfuse-web:3000/api/public/v2/observations?fields=core&limit=1&traceId=" + meterTrace(feature);
+        return LangfuseTelemetry.HOST + "/api/public/v2/observations?fields=core&limit=1&traceId=" + meterTrace(feature);
     }
 
     /** 계량 기능마다 그날 기록이 있는지 묻는다. {@code present} 만 있다고 답한다. */

@@ -12,6 +12,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.acttub.actingapi.coaching.memory.ActorMemoryUpdateWorker;
@@ -85,7 +86,8 @@ class OpenAiRetryTelemetryTest {
     /** 배우 기억 갱신 하나를 돌린다. */
     private void updateMemory(StubTransport transport) {
         OpenAiResponsesClient client = new OpenAiResponsesClient(
-                MAPPER, transport, new AiGateway(waits::add), name -> "OPENAI_API_KEY".equals(name) ? "k" : null);
+                MAPPER, transport, transport, timeout -> transport, new AiGateway(waits::add),
+                Map.of("OPENAI_MEMORY_API_KEY", "k")::get, "OPENAI_MEMORY_API_KEY");
         var reporter = new RecordingFailureReporter();
         ActorMemoryUpdates updates = mock(ActorMemoryUpdates.class);
         when(updates.claim(any(), any(), any())).thenReturn(new ActorMemoryUpdates.Claimed(UUID.randomUUID(), USER, PRACTICE, 0));

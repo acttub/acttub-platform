@@ -46,7 +46,7 @@ class LangfuseTelemetryWireBytesTest {
     private static final UUID PRACTICE = UUID.fromString("11112222-3333-4444-5555-666677778888");
     private static final UUID USER = UUID.fromString("99990000-1111-2222-3333-444455556666");
     private static final Instant STARTED = Instant.ofEpochSecond(1_700_000_000L, 123_456_789);
-    private static final String HOST = "http://langfuse-web:3000";
+    private static final String HOST = LangfuseTelemetry.HOST;
     private static final Pattern SPAN_ID = Pattern.compile("\"spanId\":\"([0-9a-f]{16})\"");
 
     @Autowired
@@ -58,7 +58,6 @@ class LangfuseTelemetryWireBytesTest {
 
     private LangfuseTelemetry telemetry() {
         return new LangfuseTelemetry(objectMapper, Map.of(
-                "LANGFUSE_HOST", HOST,
                 "LANGFUSE_PUBLIC_KEY", "pk-not-real",
                 "LANGFUSE_SECRET_KEY", "sk-not-real",
                 "LANGFUSE_TRACING_ENVIRONMENT", "dev")::get, Runnable::run, builder::build);

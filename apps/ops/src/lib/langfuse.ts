@@ -9,15 +9,16 @@ export const stepLabels: Record<string, string> = {
   observation: '관찰(영상)', transcription: '받아쓰기', 'coach.turn': '코치 1차', 'coach.regeneration': '코치 재생성', report: '코칭 노트', 'memory.extraction': '기억 추출',
 }
 
-function links() {
-  const host = env('LANGFUSE_HOST')?.replace(/\/+$/, '') || null
+/** Langfuse Cloud 일본 지역. api 가 보내는 곳(LangfuseTelemetry.HOST)과 같다. */
+const HOST = 'https://jp.cloud.langfuse.com'
+function projectUrl() {
   const projectId = env('LANGFUSE_PROJECT_ID')
-  return { host, projectUrl: host && projectId ? `${host}/project/${projectId}` : null }
+  return projectId ? `${HOST}/project/${projectId}` : null
 }
 const traceId = (practiceSessionId: string) => practiceSessionId.replaceAll('-', '')
 export function langfuseTraceUrl(practiceSessionId: string): string | null {
-  const { projectUrl } = links()
-  return projectUrl && `${projectUrl}/traces/${traceId(practiceSessionId)}`
+  const url = projectUrl()
+  return url && `${url}/traces/${traceId(practiceSessionId)}`
 }
 
 /** 까닭을 정해진 문구로 적은 실패. */
@@ -25,14 +26,13 @@ class Failure extends Error {}
 
 /** 연결 값이 없거나 읽지 못하면 까닭만 돌려준다. 외부 예외에는 주소나 인증값이 섞일 수 있어 정해진 문구만 내보낸다. */
 async function read<T>(kind: 'metrics' | 'observations', fetchImpl: typeof fetch, run: (get: (query: Record<string, string>) => Promise<Row>) => Promise<T>) {
-  const { host } = links()
   const [publicKey, secretKey] = [env('LANGFUSE_PUBLIC_KEY'), env('LANGFUSE_SECRET_KEY')]
-  if (!host || !publicKey || !secretKey) return { ok: false as const, error: 'LANGFUSE_HOST · LANGFUSE_PUBLIC_KEY · LANGFUSE_SECRET_KEY 환경변수가 없다' }
+  if (!publicKey || !secretKey) return { ok: false as const, error: 'LANGFUSE_PUBLIC_KEY · LANGFUSE_SECRET_KEY 환경변수가 없다' }
   const headers = { Authorization: `Basic ${Buffer.from(`${publicKey}:${secretKey}`).toString('base64')}` }
   async function get(query: Record<string, string>): Promise<Row> {
     const signal = AbortSignal.timeout(5000)
     try {
-      const response = await fetchImpl(`${host}/api/public/v2/${kind}?${new URLSearchParams(query)}`, { headers, signal })
+      const response = await fetchImpl(`${HOST}/api/public/v2/${kind}?${new URLSearchParams(query)}`, { headers, signal })
       if (!response.ok) throw new Failure(`HTTP ${response.status}`)
       const reply = await response.json()
       if (!Array.isArray(reply?.data) || reply.data.some((row: unknown) => !row || typeof row !== 'object')) throw new Error()
@@ -94,7 +94,7 @@ export async function readLangfuse({ now = new Date(), fetchImpl = fetch }: { no
     const [h24, d7] = await Promise.all([window(1), window(7)])
     return { asOf: toTimestamp, h24, d7 }
   })
-  return { projectUrl: links().projectUrl, ...result }
+  return { projectUrl: projectUrl(), ...result }
 }
 
 /** 모델 응답은 JSON 을 한 줄 문자열로 담아 오는 일이 많아, JSON 으로 읽히면 들여써서 보인다. */

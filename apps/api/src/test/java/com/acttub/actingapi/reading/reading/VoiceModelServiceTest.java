@@ -24,7 +24,7 @@ class VoiceModelServiceTest {
 
     @Test
     void listsEightFilesWithSignedUrlsUnderThePrefix() {
-        var model = new VoiceModelService(storage(true), "reading-model/supertonic3-fp16-v1/").current();
+        var model = new VoiceModelService(storage(true)).current();
         assertThat(model.version()).isEqualTo("supertonic3-fp16-v1");
         assertThat(model.expiresIn()).isEqualTo(3600);
         assertThat(model.files()).hasSize(8);
@@ -39,10 +39,8 @@ class VoiceModelServiceTest {
     }
 
     @Test
-    void unavailableWithoutPrefixOrStorage() {
-        assertUnavailable(new VoiceModelService(storage(true), ""));
-        assertUnavailable(new VoiceModelService(storage(true), null));
-        assertUnavailable(new VoiceModelService(storage(false), "reading-model/supertonic3-fp16-v1"));
+    void unavailableWithoutStorage() {
+        assertUnavailable(new VoiceModelService(storage(false)));
         assertThat(signed).isEmpty();
     }
 

@@ -47,8 +47,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
             "JWT_SECRET=test-secret",
             "NAVER_OAUTH_CLIENT_ID=naver-client-id",
             "NAVER_OAUTH_CLIENT_SECRET=naver-client-secret",
-            "KAKAO_ADMIN_KEY=kakao-admin-key",
-            "KAKAO_APP_ID=1234"
+            "KAKAO_ADMIN_KEY=kakao-admin-key"
         })
 class ProviderDisconnectCallbackIT {
     private static final String NAVER_ID = "naver-client-id";

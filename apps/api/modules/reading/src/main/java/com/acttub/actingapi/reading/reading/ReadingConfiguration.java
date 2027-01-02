@@ -2,7 +2,6 @@ package com.acttub.actingapi.reading.reading;
 
 import java.net.http.HttpClient;
 import java.time.Clock;
-import java.time.OffsetDateTime;
 import java.util.List;
 
 import com.acttub.actingapi.integration.document.DocumentText;
@@ -29,19 +28,15 @@ class ReadingConfiguration {
 
     @Bean
     CloudVoiceSettings cloudVoiceSettings(
-            @Value("${READING_VOICE_FREE_UNTIL:}") String freeUntil,
             @Value("${READING_VOICE_DAILY_LINE_CAP:300}") int dailyCap,
             @Value("${READING_VOICE_MONTHLY_LINE_CAP:75000}") int monthlyCap,
             @Value("${READING_VOICE_PRO_MONTHLY_LINE_CAP:10000}") int proMonthlyCap) {
-        return new CloudVoiceSettings(freeUntil == null || freeUntil.isBlank() ? null : OffsetDateTime.parse(freeUntil),
-                dailyCap, monthlyCap, proMonthlyCap);
+        return new CloudVoiceSettings(dailyCap, monthlyCap, proMonthlyCap);
     }
 
-    /** 리딩 기기 목소리 모델 fp16 묶음 위치(SOMA-747). 비우면 앱은 원본 fp32 를 받는다. */
     @Bean
-    VoiceModelService voiceModelService(VoiceModelStorage storage,
-            @Value("${READING_VOICE_MODEL_PREFIX:}") String prefix) {
-        return new VoiceModelService(storage, prefix);
+    VoiceModelService voiceModelService(VoiceModelStorage storage) {
+        return new VoiceModelService(storage);
     }
 
     /**

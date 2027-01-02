@@ -26,7 +26,7 @@ class ProviderNoticeTest {
     private static final String CLIENT_SECRET = "naver-client-secret";
 
     private final NaverDisconnectNotice naver = new NaverDisconnectNotice(CLIENT_ID, CLIENT_SECRET);
-    private final KakaoUnlinkNotice kakao = new KakaoUnlinkNotice("kakao-admin-key", "1234");
+    private final KakaoUnlinkNotice kakao = new KakaoUnlinkNotice("kakao-admin-key");
 
     @Test
     @DisplayName("account.login: 네이버 문서의 규격대로 서명한 알림에서 끊긴 이용자의 식별자를 꺼낸다")
@@ -72,23 +72,21 @@ class ProviderNoticeTest {
     @Test
     @DisplayName("account.login: 카카오 알림은 헤더의 어드민 키가 맞아야 받고 회원번호를 꺼낸다")
     void kakaoNoticeCarryingTheAdminKeyYieldsTheUserId() {
-        assertThat(kakao.unlinkedUserId("KakaoAK kakao-admin-key", "1234", "987654321")).isEqualTo("987654321");
+        assertThat(kakao.unlinkedUserId("KakaoAK kakao-admin-key", "987654321")).isEqualTo("987654321");
     }
 
     @Test
-    @DisplayName("account.login: 어드민 키가 다르거나 헤더가 없거나 다른 앱의 알림이면 카카오 알림을 거절한다")
+    @DisplayName("account.login: 어드민 키가 다르거나 헤더가 없거나 회원번호가 비면 카카오 알림을 거절한다")
     void kakaoNoticeThatDoesNotVerifyIsRejected() {
-        assertThatThrownBy(() -> kakao.unlinkedUserId("KakaoAK wrong-key", "1234", "987654321"))
+        assertThatThrownBy(() -> kakao.unlinkedUserId("KakaoAK wrong-key", "987654321"))
                 .isInstanceOf(InvalidProviderNotice.class);
-        assertThatThrownBy(() -> kakao.unlinkedUserId(null, "1234", "987654321"))
+        assertThatThrownBy(() -> kakao.unlinkedUserId(null, "987654321"))
                 .isInstanceOf(InvalidProviderNotice.class);
-        assertThatThrownBy(() -> kakao.unlinkedUserId("Bearer kakao-admin-key", "1234", "987654321"))
+        assertThatThrownBy(() -> kakao.unlinkedUserId("Bearer kakao-admin-key", "987654321"))
                 .isInstanceOf(InvalidProviderNotice.class);
-        assertThatThrownBy(() -> kakao.unlinkedUserId("KakaoAK kakao-admin-key", "9999", "987654321"))
+        assertThatThrownBy(() -> kakao.unlinkedUserId("KakaoAK kakao-admin-key", " "))
                 .isInstanceOf(InvalidProviderNotice.class);
-        assertThatThrownBy(() -> kakao.unlinkedUserId("KakaoAK kakao-admin-key", "1234", " "))
-                .isInstanceOf(InvalidProviderNotice.class);
-        assertThatThrownBy(() -> new KakaoUnlinkNotice("", "").unlinkedUserId("KakaoAK ", "1234", "1"))
+        assertThatThrownBy(() -> new KakaoUnlinkNotice("").unlinkedUserId("KakaoAK ", "1"))
                 .isInstanceOf(ProviderConfigurationError.class);
     }
 

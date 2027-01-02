@@ -37,7 +37,6 @@ class LangfuseTelemetryFeatureTest {
     private static final UUID USER = UUID.fromString("99990000-1111-2222-3333-444455556666");
     private static final Instant STARTED = Instant.parse("2026-12-18T03:00:00Z");
     private static final Map<String, String> ENABLED = Map.of(
-            "LANGFUSE_HOST", "http://langfuse-web:3000",
             "LANGFUSE_PUBLIC_KEY", "pk",
             "LANGFUSE_SECRET_KEY", "sk");
 
@@ -144,11 +143,11 @@ class LangfuseTelemetryFeatureTest {
         List<Runnable> submitted = new ArrayList<>();
         var builder = RestClients.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
-        server.expect(requestTo("http://langfuse-web:3000/api/public/otel/v1/traces"))
+        server.expect(requestTo(LangfuseTelemetry.HOST + "/api/public/otel/v1/traces"))
                 .andExpect(request -> assertThat(request.getBody().toString())
                         .contains("\"langfuse.observation.metadata.pro\"").contains("\"stringValue\":\"true\""))
                 .andRespond(withSuccess());
-        server.expect(requestTo("http://langfuse-web:3000/api/public/otel/v1/traces"))
+        server.expect(requestTo(LangfuseTelemetry.HOST + "/api/public/otel/v1/traces"))
                 .andExpect(request -> assertThat(request.getBody().toString())
                         .doesNotContain("langfuse.observation.metadata.pro"))
                 .andRespond(withSuccess());

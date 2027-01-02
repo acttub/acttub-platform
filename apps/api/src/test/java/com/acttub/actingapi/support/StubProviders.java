@@ -17,7 +17,6 @@ import com.acttub.actingapi.integration.oidc.ProviderIdentity;
 import com.acttub.actingapi.integration.oidc.ProviderRegistry;
 import com.acttub.actingapi.integration.oidc.ProviderUnavailable;
 import com.acttub.actingapi.integration.oidc.ProviderVerifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -40,18 +39,15 @@ import org.springframework.context.annotation.Primary;
  * {@code reset()} 한다.
  *
  * <p>레지스트리를 {@code @Primary} 로 갈아 끼우는 것은 실물 검증기와 이름이 겹치기 때문이다 — 같은
- * 이름의 검증기가 둘이면 어느 쪽이 이길지 빈 등록 순서에 달린다. 켜 둔 제공자는 실물과 같은 설정
- * ({@code AUTH_ENABLED_PROVIDERS})을 따르되, 테스트의 기본은 넷 다 켜짐이다.
+ * 이름의 검증기가 둘이면 어느 쪽이 이길지 빈 등록 순서에 달린다.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class StubProviders {
 
     @Bean
     @Primary
-    ProviderRegistry stubProviderRegistry(
-            @Value("${AUTH_ENABLED_PROVIDERS:google,apple,kakao,naver}") String enabled) {
-        return new ProviderRegistry(
-                List.of(stub("google"), stub("apple"), stub("kakao"), stub("naver")), enabled);
+    ProviderRegistry stubProviderRegistry() {
+        return new ProviderRegistry(List.of(stub("google"), stub("apple"), stub("kakao"), stub("naver")));
     }
 
     @Bean

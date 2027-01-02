@@ -152,14 +152,20 @@ tasks.withType<Test>().configureEach {
     // 없으면 실 API 키가 흘러들어, 스텁을 쓰는 줄 알았던 테스트가 진짜 호출을 하게 된다.
     systemProperty("acttub.dotenv.enabled", "false")
     // Langfuse 설정은 프로세스 환경에서만 읽는다(LangfuseTelemetry). 셸에 키가 있어도 테스트가 진짜 Langfuse 에 보내거나
-    // 기록을 지우지 않게 주소를 비운다(BackgroundSchedulesIT 가 지우기 작업을 매초 돌린다).
-    environment("LANGFUSE_HOST", "")
+    // 기록을 지우지 않게 키를 비운다(BackgroundSchedulesIT 가 지우기 작업을 매초 돌린다).
+    environment("LANGFUSE_PUBLIC_KEY", "")
+    environment("LANGFUSE_SECRET_KEY", "")
 
     testLogging {
         events("passed", "skipped", "failed")
         showStandardStreams = false
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+}
+
+// 오디션 공고 수집은 기본이 켜짐이고 기동 2분 뒤 바깥 사이트를 읽는다. 로컬 실행은 끈다. 켜 보려면 환경 변수로 true 를 준다.
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    environment("AUDITION_ENABLED", System.getenv("AUDITION_ENABLED") ?: "false")
 }
 
 // `./gradlew test jacocoTestReport` → build/reports/jacoco/test/ (html, Sonar 가 읽는 xml).

@@ -10,7 +10,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
@@ -53,7 +52,7 @@ class CloudVoiceServiceTest {
     void statusReflectsConsentAndUsage() {
         repository.consent = "granted";
         repository.daily = 12;
-        var status = service(settings()).status(USER, null, null);
+        var status = service(settings()).status(USER, null, UUID.randomUUID());
         assertThat(status.available()).isTrue();
         assertThat(status.consent()).isEqualTo("granted");
         assertThat(status.dailyUsed()).isEqualTo(12);
@@ -64,17 +63,17 @@ class CloudVoiceServiceTest {
         repository.consent = "granted";
         repository.daily = 299;
         CloudVoiceService service = service(settings());
-        assertThat(service.status(USER, null, null).engine(false)).isEqualTo(CloudVoiceService.Engine.CLOUD);
-        assertThat(service.status(USER, null, null).engine(true)).as("앱 스위치를 끈 cloud_voice=off").isEqualTo(CloudVoiceService.Engine.DEVICE);
+        assertThat(service.status(USER, null, UUID.randomUUID()).engine(false)).isEqualTo(CloudVoiceService.Engine.CLOUD);
+        assertThat(service.status(USER, null, UUID.randomUUID()).engine(true)).as("앱 스위치를 끈 cloud_voice=off").isEqualTo(CloudVoiceService.Engine.DEVICE);
 
         repository.daily = 300;
-        assertThat(service.status(USER, null, null).engine(false)).as("남은 한도가 없다").isEqualTo(CloudVoiceService.Engine.DEVICE);
+        assertThat(service.status(USER, null, UUID.randomUUID()).engine(false)).as("남은 한도가 없다").isEqualTo(CloudVoiceService.Engine.DEVICE);
         repository.daily = 0;
         repository.consent = "undecided";
-        assertThat(service.status(USER, null, null).engine(false)).as("동의 전").isEqualTo(CloudVoiceService.Engine.DEVICE);
+        assertThat(service.status(USER, null, UUID.randomUUID()).engine(false)).as("동의 전").isEqualTo(CloudVoiceService.Engine.DEVICE);
         repository.consent = "granted";
-        CloudVoiceSettings ended = new CloudVoiceSettings(OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000);
-        assertThat(service(ended).status(USER, null, null).engine(false)).as("무료 기간이 끝난 무료 배우").isEqualTo(CloudVoiceService.Engine.DEVICE);
+        repository.everySessionIsFirst = false;
+        assertThat(service.status(USER, null, UUID.randomUUID()).engine(false)).as("첫 리딩이 아닌 무료 배우").isEqualTo(CloudVoiceService.Engine.DEVICE);
     }
 
     @Test
@@ -87,7 +86,7 @@ class CloudVoiceServiceTest {
         repository.consent = "granted";
         repository.daily = 300;
         repository.cached = true;
-        var result = service(settings()).synthesize(USER, " hello ", "F1", null);
+        var result = service(settings()).synthesize(USER, " hello ", "F1", UUID.randomUUID());
         assertThat(result.cached()).isTrue();
         assertThat(calls).hasValue(0);
         assertThat(repository.increments).isZero();
@@ -103,7 +102,7 @@ class CloudVoiceServiceTest {
     @Test
     void cacheMissSynthesizesOnceStoresWavAndIncrementsUsage() {
         repository.consent = "granted";
-        var result = service(settings()).synthesize(USER, " hello ", "F1", null);
+        var result = service(settings()).synthesize(USER, " hello ", "F1", UUID.randomUUID());
         assertThat(result.cached()).isFalse();
         assertThat(calls).hasValue(1);
         assertThat(repository.increments).isEqualTo(1);
@@ -116,7 +115,7 @@ class CloudVoiceServiceTest {
         repository.consent = "granted";
         String sentence = "가".repeat(79) + ". ";
         String text = sentence.repeat(5).trim();
-        var result = service(settings()).synthesize(USER, text, "F1", null);
+        var result = service(settings()).synthesize(USER, text, "F1", UUID.randomUUID());
         assertThat(result.cached()).isFalse();
         assertThat(asked).hasSize(3).allSatisfy(part -> assertThat(part).hasSizeBetween(1, VoiceChunks.CHARS).endsWith("."));
         assertThat(String.join(" ", asked)).isEqualTo(text);
@@ -134,50 +133,36 @@ class CloudVoiceServiceTest {
         repository.consent = "granted";
         var target = service(settings());
         for (String text : List.of("  ", "가".repeat(CloudVoiceService.MAX_CHARS + 1))) {
-            assertThatThrownBy(() -> target.synthesize(USER, text, "F1", null))
+            assertThatThrownBy(() -> target.synthesize(USER, text, "F1", UUID.randomUUID()))
                     .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getMessage()).isEqualTo("invalid_voice_request"));
         }
         assertThat(calls).hasValue(0);
     }
 
     @Test
-    void unavailableWithoutAVoiceKeyFreePeriodEndedOrMonthlyCapReached() {
+    void unavailableWithoutAVoiceKeyOrWhenTheMonthlyCapIsReached() {
         repository.consent = "granted";
         assertDetail(new CloudVoiceService(repository, storage, new VoiceEngine(List.of(), Clock.systemUTC()), settings(),
                 Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), VoicePlan.NONE, NO_SESSION, null, telemetry), 503, "cloud_voice_unavailable");
-        assertDetail(service(new CloudVoiceSettings(OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000)), 503, "cloud_voice_unavailable");
         repository.monthly = 75_000;
         assertDetail(service(settings()), 503, "cloud_voice_unavailable");
     }
 
     @Test
-    void afterFreePeriodOnlyProCanUseAndStatusHidesFreeDate() {
+    void withoutAReadingSessionOnlyProCanUse() {
         repository.consent = "granted";
-        CloudVoiceSettings ended = new CloudVoiceSettings(OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000);
-        CloudVoiceService free = new CloudVoiceService(repository, storage, engine(synthesizer), ended, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), userId -> false, NO_SESSION, null, telemetry);
-        assertThat(free.status(USER, null, null).available()).isFalse();
-        assertThat(free.status(USER, null, null).freeUntil()).isNull();
-        assertDetail(free, 503, "cloud_voice_unavailable");
+        assertThat(service(settings()).status(USER, null, null).available()).isFalse();
+        assertThatThrownBy(() -> service(settings()).synthesize(USER, "안녕하세요.", "F1", null))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error).hasMessage("cloud_voice_unavailable"));
 
-        CloudVoiceService pro = new CloudVoiceService(repository, storage, engine(synthesizer), ended, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), userId -> true, NO_SESSION, null, telemetry);
-        assertThat(pro.status(USER, null, null).available()).isTrue();
-        assertThat(pro.status(USER, null, null).freeUntil()).isNull();
-        assertThat(pro.synthesize(USER, "안녕하세요.", "F1", null)).isNotNull();
-    }
-
-    @Test
-    void duringFreePeriodEveryoneCanUseAndStatusShowsFreeDate() {
-        CloudVoiceService target = new CloudVoiceService(repository, storage, engine(synthesizer), settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), userId -> false, NO_SESSION, null, telemetry);
-        assertThat(target.status(USER, null, null).available()).isTrue();
-        assertThat(target.status(USER, null, null).freeUntil()).isEqualTo(OffsetDateTime.parse("2026-11-30T23:59:59+09:00"));
+        assertThat(pro().status(USER, null, null).available()).isTrue();
+        assertThat(pro().synthesize(USER, "안녕하세요.", "F1", null)).isNotNull();
     }
 
     @Test
     void proIsNotBlockedByServiceWideMonthlyCap() {
         repository.monthly = 75_000;
-        CloudVoiceSettings ended = new CloudVoiceSettings(OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000);
-        CloudVoiceService pro = new CloudVoiceService(repository, storage, engine(synthesizer), ended, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), userId -> true, NO_SESSION, null, telemetry);
-        assertThat(pro.status(USER, null, null).available()).isTrue();
+        assertThat(pro().status(USER, null, null).available()).isTrue();
     }
 
     private CloudVoiceService pro() {
@@ -185,7 +170,7 @@ class CloudVoiceServiceTest {
     }
 
     @Test
-    void proUsesAccountMonthEvenDuringFreePeriodAndIgnoresDailyAndGlobalCaps() {
+    void proUsesAccountMonthAndIgnoresDailyAndGlobalCaps() {
         repository.consent = "granted";
         repository.daily = 300;
         repository.monthly = 90_000;
@@ -233,9 +218,10 @@ class CloudVoiceServiceTest {
         assertThat(repository.queriedMonth).isEqualTo(java.time.YearMonth.of(2026, 11));
     }
 
-    private CloudVoiceService endedFree() {
-        CloudVoiceSettings ended = new CloudVoiceSettings(OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000);
-        return new CloudVoiceService(repository, storage, engine(synthesizer), ended, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), userId -> false, NO_SESSION, null, telemetry);
+    /** 첫 리딩 회차로 정해 준 것만 쓸 수 있는 무료 배우. */
+    private CloudVoiceService freeActor() {
+        repository.everySessionIsFirst = false;
+        return new CloudVoiceService(repository, storage, engine(synthesizer), settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), userId -> false, NO_SESSION, null, telemetry);
     }
 
     @Test
@@ -244,25 +230,25 @@ class CloudVoiceServiceTest {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         repository.firstSessions.add(first);
-        var firstStatus = endedFree().status(USER, null, first);
+        var firstStatus = freeActor().status(USER, null, first);
         assertThat(firstStatus.available()).isTrue();
         assertThat(firstStatus.reason()).isEqualTo("first_reading");
         assertThat(firstStatus.proOnly()).isFalse();
-        assertThat(endedFree().synthesize(USER, "안녕하세요.", "F1", first)).isNotNull();
+        assertThat(freeActor().synthesize(USER, "안녕하세요.", "F1", first)).isNotNull();
 
-        var secondStatus = endedFree().status(USER, null, second);
+        var secondStatus = freeActor().status(USER, null, second);
         assertThat(secondStatus.available()).isFalse();
         assertThat(secondStatus.reason()).isNull();
         assertThat(secondStatus.proOnly()).isTrue();
-        assertThatThrownBy(() -> endedFree().synthesize(USER, "처음 듣는 줄.", "F1", second))
+        assertThatThrownBy(() -> freeActor().synthesize(USER, "처음 듣는 줄.", "F1", second))
                 .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(503));
     }
 
     // ── SOMA-1056: 무료 재연습 회차는 이미 만든 목소리만으로 연다 ──
 
-    private CloudVoiceService endedFreeWith(UpcomingVoiceLines upcoming) {
-        CloudVoiceSettings ended = new CloudVoiceSettings(OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000);
-        return new CloudVoiceService(repository, storage, engine(synthesizer), ended, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
+    private CloudVoiceService freeActorWith(UpcomingVoiceLines upcoming) {
+        repository.everySessionIsFirst = false;
+        return new CloudVoiceService(repository, storage, engine(synthesizer), settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
                 userId -> false, upcoming, Runnable::run, telemetry);
     }
 
@@ -277,7 +263,7 @@ class CloudVoiceServiceTest {
         repository.daily = 300;
         saved("하나", "M1");
         saved("둘", "F1");
-        var service = endedFreeWith(session(line("하나", "M1"), line("둘", "F1")));
+        var service = freeActorWith(session(line("하나", "M1"), line("둘", "F1")));
         UUID again = UUID.randomUUID();
 
         var status = service.status(USER, null, again);
@@ -297,18 +283,18 @@ class CloudVoiceServiceTest {
     void replayStaysClosedWhenAnyLineIsMissing() {
         repository.consent = "granted";
         saved("하나", "M1");
-        var service = endedFreeWith(session(line("하나", "M1"), line("둘", "F1")));
+        var service = freeActorWith(session(line("하나", "M1"), line("둘", "F1")));
         var status = service.status(USER, null, UUID.randomUUID());
         assertThat(status.available()).isFalse();
         assertThat(status.proOnly()).isTrue();
 
         // 목소리를 바꾸면 저장본이 없다.
-        var changed = endedFreeWith(session(line("하나", "M2")));
+        var changed = freeActorWith(session(line("하나", "M2")));
         assertThat(changed.status(USER, null, UUID.randomUUID()).available()).isFalse();
         // 없는 회차·상대 대사 없는 회차·조회 실패도 열지 않는다.
-        assertThat(endedFreeWith(NO_SESSION).status(USER, null, UUID.randomUUID()).available()).isFalse();
-        assertThat(endedFreeWith(session()).status(USER, null, UUID.randomUUID()).available()).isFalse();
-        var broken = endedFreeWith(brokenSession());
+        assertThat(freeActorWith(NO_SESSION).status(USER, null, UUID.randomUUID()).available()).isFalse();
+        assertThat(freeActorWith(session()).status(USER, null, UUID.randomUUID()).available()).isFalse();
+        var broken = freeActorWith(brokenSession());
         assertThat(broken.status(USER, null, UUID.randomUUID()).proOnly()).isTrue();
     }
 
@@ -321,8 +307,8 @@ class CloudVoiceServiceTest {
             public void upload(String key, byte[] wav) {}
             public String playbackUrl(String key, int expiresInSeconds) { throw new IllegalStateException("s3 down"); }
         };
-        CloudVoiceSettings ended = new CloudVoiceSettings(OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000);
-        var service = new CloudVoiceService(repository, down, engine(synthesizer), ended, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
+        repository.everySessionIsFirst = false;
+        var service = new CloudVoiceService(repository, down, engine(synthesizer), settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
                 userId -> false, session(line("하나", "M1")), Runnable::run, telemetry);
         assertThatThrownBy(() -> service.synthesize(USER, "하나", "M1", UUID.randomUUID()))
                 .isInstanceOfSatisfying(ApiException.class, error -> {
@@ -334,7 +320,7 @@ class CloudVoiceServiceTest {
     @Test
     void replaySessionNeverSynthesizesNewLines() {
         repository.consent = "granted";
-        var service = endedFreeWith(session(line("둘", "F1")));
+        var service = freeActorWith(session(line("둘", "F1")));
         assertThatThrownBy(() -> service.synthesize(USER, "둘", "F1", UUID.randomUUID()))
                 .isInstanceOfSatisfying(ApiException.class, error -> {
                     assertThat(error.status()).isEqualTo(503);
@@ -347,7 +333,7 @@ class CloudVoiceServiceTest {
     @Test
     void replayStillNeedsConsentAndIgnoresOldAppsWithoutSession() {
         saved("하나", "M1");
-        var service = endedFreeWith(session(line("하나", "M1")));
+        var service = freeActorWith(session(line("하나", "M1")));
         UUID again = UUID.randomUUID();
         assertThat(service.status(USER, null, again).consent()).isEqualTo("undecided");
         assertThatThrownBy(() -> service.synthesize(USER, "하나", "M1", again))
@@ -362,41 +348,37 @@ class CloudVoiceServiceTest {
     void scriptWithoutAnySessionYetCountsAsFirstReadingForStatus() {
         UUID script = UUID.randomUUID();
         repository.freshScripts.add(script);
-        assertThat(endedFree().status(USER, script, null).reason()).isEqualTo("first_reading");
-        assertThat(endedFree().status(USER, UUID.randomUUID(), null).available()).isFalse();
+        assertThat(freeActor().status(USER, script, null).reason()).isEqualTo("first_reading");
+        assertThat(freeActor().status(USER, UUID.randomUUID(), null).available()).isFalse();
     }
 
     @Test
     void oldAppRequestsWithoutScriptInfoBehaveAsBefore() {
         repository.firstSessions.add(UUID.randomUUID());
-        var status = endedFree().status(USER, null, null);
+        var status = freeActor().status(USER, null, null);
         assertThat(status.available()).isFalse();
         assertThat(status.reason()).isNull();
-        assertDetail(endedFree(), 503, "cloud_voice_unavailable");
     }
 
     @Test
     void firstReadingStillNeedsConsentAndRespectsLimits() {
         UUID first = UUID.randomUUID();
         repository.firstSessions.add(first);
-        assertThatThrownBy(() -> endedFree().synthesize(USER, "안녕하세요.", "F1", first))
+        assertThatThrownBy(() -> freeActor().synthesize(USER, "안녕하세요.", "F1", first))
                 .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getMessage()).isEqualTo("cloud_voice_consent_required"));
         repository.consent = "granted";
         repository.daily = 300;
-        assertThatThrownBy(() -> endedFree().synthesize(USER, "안녕하세요.", "F1", first))
+        assertThatThrownBy(() -> freeActor().synthesize(USER, "안녕하세요.", "F1", first))
                 .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(429));
         repository.monthly = 75_000;
-        assertThat(endedFree().status(USER, null, first).available()).isFalse();
-        assertThat(endedFree().status(USER, null, first).proOnly()).isFalse();
+        assertThat(freeActor().status(USER, null, first).available()).isFalse();
+        assertThat(freeActor().status(USER, null, first).proOnly()).isFalse();
     }
 
     @Test
-    void reasonIsProOrFreePeriod() {
-        CloudVoiceSettings ended = new CloudVoiceSettings(OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000);
-        var pro = new CloudVoiceService(repository, storage, engine(synthesizer), ended, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), userId -> true, NO_SESSION, null, telemetry);
-        assertThat(pro.status(USER, null, null).reason()).isEqualTo("pro");
-        assertThat(pro.status(USER, null, null).proOnly()).isFalse();
-        assertThat(service(settings()).status(USER, null, null).reason()).isEqualTo("free_period");
+    void reasonIsPro() {
+        assertThat(pro().status(USER, null, null).reason()).isEqualTo("pro");
+        assertThat(pro().status(USER, null, null).proOnly()).isFalse();
     }
 
     // ── SOMA-949: 회차의 다음 상대 대사를 서버가 미리 만들고, 같은 줄은 한 번만 만든다 ──
@@ -437,7 +419,8 @@ class CloudVoiceServiceTest {
     void requestsWithoutSessionDoNotLookAhead() {
         repository.consent = "granted";
         FakeSession lines = session(line("하나", "F1"), line("둘", "M1"));
-        withUpcoming(lines, Runnable::run).synthesize(USER, "하나", "F1", null);
+        new CloudVoiceService(repository, storage, engine(synthesizer), settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
+                id -> true, lines, Runnable::run, telemetry).synthesize(USER, "하나", "F1", null);
         assertThat(lines.loads).hasValue(0);
         assertThat(asked).containsExactly("하나");
     }
@@ -452,10 +435,8 @@ class CloudVoiceServiceTest {
         // 리딩 도중 하루 한도에 닿아도 이 회차는 끝까지 고품질 목소리다 — 미리 만들기도, 다음 요청도.
         repository.daily = 300;
         assertThat(asked).containsExactly("하나", "둘", "셋", "넷");
-        // 새 회차·회차 없는 요청은 한도를 지킨다.
+        // 새 회차는 한도를 지킨다.
         assertThatThrownBy(() -> service.synthesize(USER, "다섯", "M1", UUID.randomUUID()))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(429));
-        assertThatThrownBy(() -> service.synthesize(USER, "다섯", "M1", null))
                 .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(429));
         assertThat(service.synthesize(USER, "다섯", "M1", started).cached()).isFalse();
         assertThat(asked).containsExactly("하나", "둘", "셋", "넷", "다섯");
@@ -478,9 +459,9 @@ class CloudVoiceServiceTest {
         var service = new CloudVoiceService(repository, storage, engine(slow), settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
                 VoicePlan.NONE, NO_SESSION, null, telemetry);
         try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-            var last = pool.submit(() -> service.synthesize(USER, "하나", "F1", null));
+            var last = pool.submit(() -> service.synthesize(USER, "하나", "F1", UUID.randomUUID()));
             assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            assertThatThrownBy(() -> service.synthesize(USER, "둘", "F1", null))
+            assertThatThrownBy(() -> service.synthesize(USER, "둘", "F1", UUID.randomUUID()))
                     .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error).hasMessage("cloud_voice_daily_limit"));
             release.countDown();
             assertThat(last.get().cached()).isFalse();
@@ -497,11 +478,11 @@ class CloudVoiceServiceTest {
         };
         var service = new CloudVoiceService(repository, storage, engine(secondPieceFails, true), settings(),
                 Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), VoicePlan.NONE, NO_SESSION, null, telemetry);
-        assertThatThrownBy(() -> service.synthesize(USER, "가".repeat(199) + "." + "나".repeat(100), "F1", null))
+        assertThatThrownBy(() -> service.synthesize(USER, "가".repeat(199) + "." + "나".repeat(100), "F1", UUID.randomUUID()))
                 .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error).hasMessage("cloud_voice_temporarily_unavailable"));
         assertThat(repository.spent).isEqualTo(1);
         assertThat(repository.increments).as("저장본은 없다").isZero();
-        assertThatThrownBy(() -> service.synthesize(USER, "나", "F1", null)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.synthesize(USER, "나", "F1", UUID.randomUUID())).isInstanceOf(ApiException.class);
         assertThat(repository.spent).as("한 조각도 만들지 못했으면 세지 않는다").isEqualTo(1);
     }
 
@@ -529,9 +510,9 @@ class CloudVoiceServiceTest {
         repository.monthly = 0;
         UUID first = UUID.randomUUID();
         repository.firstSessions.add(first);
-        // 무료 기간이 끝났고 Pro 가 아니어도 첫 리딩 회차는 쓴다 — 미리 만들기도 같은 조건을 따른다.
-        CloudVoiceSettings ended = new CloudVoiceSettings(OffsetDateTime.parse("2026-09-30T23:59:59+09:00"), 300, 75_000, 10_000);
-        var service = new CloudVoiceService(repository, storage, engine(synthesizer), ended, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
+        repository.everySessionIsFirst = false;
+        // Pro 가 아니어도 첫 리딩 회차는 쓴다 — 미리 만들기도 같은 조건을 따른다.
+        var service = new CloudVoiceService(repository, storage, engine(synthesizer), settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
                 VoicePlan.NONE, session(line("하나", "F1"), line("둘", "M1")), Runnable::run, telemetry);
         service.synthesize(USER, "하나", "F1", first);
         assertThat(asked).containsExactly("하나", "둘");
@@ -559,9 +540,9 @@ class CloudVoiceServiceTest {
         };
         var service = new CloudVoiceService(repository, storage, engine(slow), settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), VoicePlan.NONE, NO_SESSION, null, telemetry);
         try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-            var a = pool.submit(() -> service.synthesize(USER, "하나", "F1", null));
+            var a = pool.submit(() -> service.synthesize(USER, "하나", "F1", UUID.randomUUID()));
             assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            var b = pool.submit(() -> service.synthesize(USER, "하나", "F1", null));
+            var b = pool.submit(() -> service.synthesize(USER, "하나", "F1", UUID.randomUUID()));
             Thread.sleep(100);
             release.countDown();
             assertThat(a.get().audioUrl()).isEqualTo(b.get().audioUrl());
@@ -584,9 +565,9 @@ class CloudVoiceServiceTest {
         };
         var service = new CloudVoiceService(repository, storage, engine(failing), settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), VoicePlan.NONE, NO_SESSION, null, telemetry);
         try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-            var a = pool.submit(() -> service.synthesize(USER, "하나", "F1", null));
+            var a = pool.submit(() -> service.synthesize(USER, "하나", "F1", UUID.randomUUID()));
             assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            var b = pool.submit(() -> service.synthesize(USER, "하나", "F1", null));
+            var b = pool.submit(() -> service.synthesize(USER, "하나", "F1", UUID.randomUUID()));
             Thread.sleep(100);
             release.countDown();
             for (var f : List.of(a, b)) {
@@ -657,7 +638,7 @@ class CloudVoiceServiceTest {
     }
 
     private CloudVoiceSettings settings() {
-        return new CloudVoiceSettings(OffsetDateTime.parse("2026-11-30T23:59:59+09:00"), 300, 75_000, 10_000);
+        return new CloudVoiceSettings(300, 75_000, 10_000);
     }
 
     private CloudVoiceService service(CloudVoiceSettings settings) {
@@ -779,7 +760,7 @@ class CloudVoiceServiceTest {
     void savedLineIsGivenRightAwayEvenFarAhead() {
         repository.consent = "granted";
         var maker = withUpcoming(NO_SESSION, Runnable::run);
-        maker.synthesize(USER, "하나", "F1", null);
+        maker.synthesize(USER, "하나", "F1", UUID.randomUUID());
         List<Long> slept = new CopyOnWriteArrayList<>();
         var service = withUpcoming(aheadSequence("하나", List.of(), 30), Runnable::run).pausingWith(slept::add);
         var result = service.synthesize(USER, "하나", "F1", UUID.randomUUID());
@@ -795,7 +776,8 @@ class CloudVoiceServiceTest {
         unknown.synthesize(USER, "하나", "F1", UUID.randomUUID());
         var failing = withUpcoming(brokenSession(), Runnable::run).pausingWith(slept::add);
         failing.synthesize(USER, "둘", "F1", UUID.randomUUID());
-        var noSession = withUpcoming(aheadSequence("셋", List.of(), 30), Runnable::run).pausingWith(slept::add);
+        var noSession = new CloudVoiceService(repository, storage, engine(synthesizer), settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")),
+                id -> true, aheadSequence("셋", List.of(), 30), Runnable::run, telemetry).pausingWith(slept::add);
         noSession.synthesize(USER, "셋", "F1", null);
         assertThat(slept).isEmpty();
         assertThat(asked).containsExactly("하나", "둘", "셋");
@@ -918,7 +900,7 @@ class CloudVoiceServiceTest {
         repository.consent = "granted";
         ScriptedEngine s3 = new ScriptedEngine();
         s3.answer = (text, purpose) -> new Voiced(new byte[] {'R', 'I', 'F', 'F'}, "openrouter_paid", "fish-audio/s3-pro", true);
-        withEngine(s3, NO_SESSION, Runnable::run).synthesize(USER, "하나", "F1", null);
+        withEngine(s3, NO_SESSION, Runnable::run).synthesize(USER, "하나", "F1", UUID.randomUUID());
         assertThat(savedStage("하나", "F1")).isEqualTo("openrouter_paid");
 
         // Pro 는 월 한도 안의 기록으로 같은 칸을 적는다.
@@ -934,11 +916,11 @@ class CloudVoiceServiceTest {
         ScriptedEngine s3 = new ScriptedEngine();
         s3.answer = (text, purpose) -> new Voiced(new byte[] {'R', 'I', 'F', 'F'}, "openrouter_paid", "fish-audio/s3-pro", true);
         CloudVoiceService service = withEngine(s3, NO_SESSION, Runnable::run);
-        service.synthesize(USER, "안녕 hi", "F1", null);
+        service.synthesize(USER, "안녕 hi", "F1", UUID.randomUUID());
         s3.answer = (text, purpose) -> new Voiced(new byte[] {'R', 'I', 'F', 'F'}, "openrouter_free", "fish-audio/s3-pro:free", false);
-        service.synthesize(USER, "둘", "F1", null);
+        service.synthesize(USER, "둘", "F1", UUID.randomUUID());
         // 저장본을 준 줄은 엔진을 부르지 않았으니 남기지 않는다.
-        service.synthesize(USER, "둘", "F1", null);
+        service.synthesize(USER, "둘", "F1", UUID.randomUUID());
 
         assertThat(telemetry.calls()).hasSize(2).allSatisfy(call -> {
             assertThat(call.step()).isEqualTo(LlmStep.VOICE);
@@ -965,7 +947,7 @@ class CloudVoiceServiceTest {
         ScriptedEngine s3 = new ScriptedEngine();
         s3.answer = (text, purpose) -> { throw new SpeechCall.Failure(503, null); };
         // 이 줄만 못 만든 것이라 「이 회차는 못 쓴다」(cloud_voice_unavailable)와 코드가 다르다.
-        assertThatThrownBy(() -> withEngine(s3, NO_SESSION, Runnable::run).synthesize(USER, "하나", "F1", null))
+        assertThatThrownBy(() -> withEngine(s3, NO_SESSION, Runnable::run).synthesize(USER, "하나", "F1", UUID.randomUUID()))
                 .isInstanceOfSatisfying(ApiException.class, error -> {
                     assertThat(error.status()).isEqualTo(503);
                     assertThat(error.getMessage()).isEqualTo("cloud_voice_temporarily_unavailable");
@@ -980,7 +962,7 @@ class CloudVoiceServiceTest {
     void reading_cloudVoice_aLineNoStageCanMakeIsRecordedAsAnError() {
         repository.consent = "granted";
         VoiceEngine down = engine((text, voice) -> { throw new SpeechCall.Failure(503, null); }, true);
-        assertThatThrownBy(() -> withEngine(down, NO_SESSION, Runnable::run).synthesize(USER, "하나", "F1", null))
+        assertThatThrownBy(() -> withEngine(down, NO_SESSION, Runnable::run).synthesize(USER, "하나", "F1", UUID.randomUUID()))
                 .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.status()).isEqualTo(503));
         assertThat(telemetry.calls()).singleElement().satisfies(call -> {
             assertThat(call.errorMessage()).isEqualTo("Exhausted");
@@ -994,7 +976,7 @@ class CloudVoiceServiceTest {
         repository.consent = "granted";
         ScriptedEngine s3 = new ScriptedEngine();
         s3.answer = (text, purpose) -> { throw new VoiceEngine.Rejected(new SpeechCall.Failure(400, null)); };
-        assertThatThrownBy(() -> withEngine(s3, NO_SESSION, Runnable::run).synthesize(USER, "하나", "F1", null))
+        assertThatThrownBy(() -> withEngine(s3, NO_SESSION, Runnable::run).synthesize(USER, "하나", "F1", UUID.randomUUID()))
                 .isInstanceOfSatisfying(ApiException.class, error -> {
                     assertThat(error.status()).isEqualTo(400);
                     assertThat(error.getMessage()).isEqualTo("invalid_voice_request");
@@ -1007,7 +989,7 @@ class CloudVoiceServiceTest {
     void reading_cloudVoice_eachRequestGetsTwentyFiveSecondsFromWhenItArrived() {
         repository.consent = "granted";
         ScriptedEngine s3 = new ScriptedEngine();
-        withEngine(s3, NO_SESSION, Runnable::run).synthesize(USER, "하나", "F1", null);
+        withEngine(s3, NO_SESSION, Runnable::run).synthesize(USER, "하나", "F1", UUID.randomUUID());
         assertThat(s3.calls).singleElement().extracting(ScriptedEngine.Call::deadline).isEqualTo(NOW.plusSeconds(25));
     }
 
@@ -1018,7 +1000,8 @@ class CloudVoiceServiceTest {
         withEngine(s3, aheadSequence("영", List.of(), 0), Runnable::run).synthesize(USER, "영", "F1", UUID.randomUUID());
         withEngine(s3, aheadSequence("하나", List.of(), 1), Runnable::run).synthesize(USER, "하나", "F1", UUID.randomUUID());
         withEngine(s3, aheadSequence("모름", List.of(), (Integer) null), Runnable::run).synthesize(USER, "모름", "F1", UUID.randomUUID());
-        withEngine(s3, aheadSequence("둘", List.of(), 2), Runnable::run).synthesize(USER, "둘", "F1", null);
+        new CloudVoiceService(repository, storage, s3, settings(), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")), id -> true,
+                aheadSequence("둘", List.of(), 2), Runnable::run, telemetry).synthesize(USER, "둘", "F1", null);
         assertThat(s3.purposes()).containsExactly(VoiceEngine.Purpose.NOW, VoiceEngine.Purpose.NOW, VoiceEngine.Purpose.NOW,
                 VoiceEngine.Purpose.NOW);
 
@@ -1212,9 +1195,9 @@ class CloudVoiceServiceTest {
         };
         var service = withEngine(s3, NO_SESSION, (java.util.concurrent.Executor) null);
         try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-            var a = pool.submit(() -> service.synthesize(USER, "하나", "F1", null));
+            var a = pool.submit(() -> service.synthesize(USER, "하나", "F1", UUID.randomUUID()));
             assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            var b = pool.submit(() -> service.synthesize(USER, "하나", "F1", null));
+            var b = pool.submit(() -> service.synthesize(USER, "하나", "F1", UUID.randomUUID()));
             Thread.sleep(100);
             release.countDown();
             for (var f : List.of(a, b)) {
@@ -1227,7 +1210,7 @@ class CloudVoiceServiceTest {
     }
 
     private void assertDetail(CloudVoiceService target, int status, String detail) {
-        assertThatThrownBy(() -> target.synthesize(USER, "hello", "F1", null))
+        assertThatThrownBy(() -> target.synthesize(USER, "hello", "F1", UUID.randomUUID()))
                 .isInstanceOfSatisfying(ApiException.class, error -> {
                     assertThat(error.status()).isEqualTo(status);
                     assertThat(error.getMessage()).isEqualTo(detail);
@@ -1257,9 +1240,11 @@ class CloudVoiceServiceTest {
         final Map<String, CacheEntry> rows = new java.util.concurrent.ConcurrentHashMap<>();
         /** 캐시 열쇠 → 저장한 단계. */
         final Map<String, String> stages = new java.util.concurrent.ConcurrentHashMap<>();
+        /** 기본은 어느 회차든 첫 리딩이라 무료 배우도 쓴다. 끄면 {@code firstSessions} 만 첫 리딩이다. */
+        boolean everySessionIsFirst = true;
         final java.util.Set<UUID> firstSessions = new java.util.HashSet<>();
         final java.util.Set<UUID> freshScripts = new java.util.HashSet<>();
-        public boolean firstReadingSession(UUID userId, UUID sessionId) { return firstSessions.contains(sessionId); }
+        public boolean firstReadingSession(UUID userId, UUID sessionId) { return everySessionIsFirst || firstSessions.contains(sessionId); }
         public boolean firstReadingScript(UUID userId, UUID scriptId, LocalDate today) { return freshScripts.contains(scriptId); }
         public String consent(UUID userId) { return consent; }
         public int dailyUsage(UUID userId, LocalDate day) { return daily; }

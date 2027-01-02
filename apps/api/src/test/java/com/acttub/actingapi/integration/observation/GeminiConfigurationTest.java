@@ -1,7 +1,6 @@
 package com.acttub.actingapi.integration.observation;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.support.RecordingFailureReporter;
@@ -22,17 +21,20 @@ class GeminiConfigurationTest {
             .withBean(LlmTelemetry.class, RecordingLlmTelemetry::new);
 
     @Test
-    void missingOrBlankGeminiApiKeyFailsStartup() {
-        assertThatThrownBy(() -> new GeminiConfiguration().geminiClient("", " "))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("GEMINI_COACH_API_KEY or GEMINI_API_KEY must be set.");
-        runner.withPropertyValues("GEMINI_API_KEY=")
-                .run(context -> assertThat(context).hasFailed());
+    void missingOrBlankCoachKeyFailsStartup() {
+        for (String blank : new String[] {"GEMINI_COACH_API_KEY=", "GEMINI_COACH_API_KEY= "}) {
+            runner.withPropertyValues(blank, "GEMINI_CHALLENGE_API_KEY=challenge-key")
+                    .run(context -> {
+                        assertThat(context).hasFailed();
+                        assertThat(rootMessages(context.getStartupFailure()))
+                                .contains("GEMINI_COACH_API_KEY must be set.").doesNotContain("challenge-key");
+                    });
+        }
     }
 
     @Test
     void configuredApiKeyCreatesTheObservationLayer() {
-        runner.withPropertyValues("GEMINI_API_KEY=not-a-real-key")
+        runner.withPropertyValues("GEMINI_COACH_API_KEY=coach-key", "GEMINI_CHALLENGE_API_KEY=challenge-key")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     // 코칭·챌린지 클라이언트 둘, 한정자 없는 주입은 @Primary 코칭 클라이언트다.
@@ -44,17 +46,8 @@ class GeminiConfigurationTest {
     }
 
     @Test
-    void coachKeyWinsOverLegacyAndLegacyIsTheMigrationFallback() {
-        runner.withPropertyValues("GEMINI_COACH_API_KEY=coach-key", "GEMINI_API_KEY=legacy-key")
-                .run(context -> assertThat(context.getBean("geminiClient", Client.class).apiKey()).isEqualTo("coach-key"));
-        runner.withPropertyValues("GEMINI_COACH_API_KEY=", "GEMINI_API_KEY=legacy-key")
-                .run(context -> assertThat(context.getBean("geminiClient", Client.class).apiKey()).isEqualTo("legacy-key"));
-    }
-
-    @Test
-    void challengeClientUsesItsOwnKeyAndNeverTheCoachKeyWhenLegacyExists() {
-        runner.withPropertyValues("GEMINI_COACH_API_KEY=coach-key",
-                        "GEMINI_CHALLENGE_API_KEY=challenge-key", "GEMINI_API_KEY=legacy-key")
+    void challengeClientUsesItsOwnKeyAndNeverTheCoachKey() {
+        runner.withPropertyValues("GEMINI_COACH_API_KEY=coach-key", "GEMINI_CHALLENGE_API_KEY=challenge-key")
                 .run(context -> {
                     assertThat(context.getBean("geminiClient", Client.class).apiKey()).isEqualTo("coach-key");
                     assertThat(context.getBean("geminiChallengeClient", Client.class).apiKey()).isEqualTo("challenge-key");
@@ -66,37 +59,14 @@ class GeminiConfigurationTest {
     }
 
     @Test
-    void unsetChallengeKeyFallsBackToLegacyKey() {
-        runner.withPropertyValues("GEMINI_API_KEY=legacy-key", "GEMINI_CHALLENGE_API_KEY= ")
-                .run(context -> {
-                    assertThat(context.getBean("geminiClient", Client.class).apiKey()).isEqualTo("legacy-key");
-                    assertThat(context.getBean("geminiChallengeClient", Client.class).apiKey()).isEqualTo("legacy-key");
-                });
-    }
-
-    @Test
-    void scopedKeysAloneBootWithoutTheLegacyKey() {
-        runner.withPropertyValues("GEMINI_COACH_API_KEY=coach-key",
-                        "GEMINI_CHALLENGE_API_KEY=challenge-key")
-                .run(context -> {
-                    assertThat(context).hasNotFailed();
-                    assertThat(context.getBean("geminiClient", Client.class).apiKey()).isEqualTo("coach-key");
-                    assertThat(context.getBean("geminiChallengeClient", Client.class).apiKey()).isEqualTo("challenge-key");
-                });
-    }
-
-    @Test
     void challengeNeverBorrowsTheCoachKey() {
-        // 코칭 키만 있고 챌린지 키도 공용 키도 없으면 조용히 코칭 키를 쓰지 않고 기동이 멈춘다.
+        // 코칭 키만 있고 챌린지 키가 없으면 조용히 코칭 키를 쓰지 않고 기동이 멈춘다.
         runner.withPropertyValues("GEMINI_COACH_API_KEY=coach-key", "GEMINI_CHALLENGE_API_KEY= ")
                 .run(context -> {
                     assertThat(context).hasFailed();
                     assertThat(rootMessages(context.getStartupFailure()))
-                            .contains("GEMINI_CHALLENGE_API_KEY or GEMINI_API_KEY").doesNotContain("coach-key");
+                            .contains("GEMINI_CHALLENGE_API_KEY must be set.").doesNotContain("coach-key");
                 });
-        assertThatThrownBy(() -> GeminiConfiguration.requiredKey("GEMINI_CHALLENGE_API_KEY", " ", ""))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("GEMINI_CHALLENGE_API_KEY or GEMINI_API_KEY must be set.");
     }
 
     private static String rootMessages(Throwable failure) {

@@ -119,11 +119,11 @@ public final class CloudVoiceService {
             // 하루 한도를 쓰지 않는다 — 앱은 남은 한도와 회차 줄 수를 비교하므로 쓴 양을 0으로 알린다.
             int lines = replayableLines(userId, sessionId);
             if (lines > 0) {
-                return new Status(true, null, repository.consent(userId), Math.max(settings.dailyLineCap(), lines), 0,
+                return new Status(true, repository.consent(userId), Math.max(settings.dailyLineCap(), lines), 0,
                         REPLAY, false);
             }
         }
-        return new Status(access.available(), inFreePeriod() ? settings.freeUntil() : null, repository.consent(userId),
+        return new Status(access.available(), repository.consent(userId),
                 pro ? settings.proMonthlyLineCap() : settings.dailyLineCap(),
                 pro ? repository.monthlyUsage(userId, YearMonth.from(today)) : repository.dailyUsage(userId, today),
                 access.reason(), access == Access.PRO_ONLY);
@@ -496,16 +496,14 @@ public final class CloudVoiceService {
     }
 
     /**
-     * 무료 기간({@code READING_VOICE_FREE_UNTIL}) 안에는 누구나, 그 뒤에는 Pro 만 쓴다(2026-11-01부터 Pro 혜택).
-     * 무료 배우도 계정에서 가장 먼저 시작한 리딩 회차 하나는 쓴다(SOMA-917) — 서버가 회차와 목소리 사용량으로 가리고 앱 값은 믿지 않는다.
+     * Pro 혜택이다. 무료 배우도 계정에서 가장 먼저 시작한 리딩 회차 하나는 쓴다(SOMA-917) — 서버가 회차와 목소리 사용량으로 가리고 앱 값은 믿지 않는다.
      * Pro는 계정별 월 한도를 따로 적용하고, 일반 계정만 기존 서비스 전체 월 한도를 지킨다.
      */
     private Access access(UUID userId, UUID scriptId, UUID sessionId, boolean pro) {
         if (!engine.configured() || !storage.configured()) return Access.NONE;
-        if (pro) return inFreePeriod() ? Access.FREE_PERIOD : Access.PRO;
+        if (pro) return Access.PRO;
         LocalDate today = LocalDate.now(clock.withZone(SEOUL));
         if (repository.monthlyUsage(YearMonth.from(today)) >= settings.monthlyLineCap()) return Access.NONE;
-        if (inFreePeriod()) return Access.FREE_PERIOD;
         boolean first = sessionId != null ? repository.firstReadingSession(userId, sessionId)
                 : scriptId != null && repository.firstReadingScript(userId, scriptId, today);
         return first ? Access.FIRST_READING : Access.PRO_ONLY;
@@ -529,15 +527,11 @@ public final class CloudVoiceService {
     }
 
     private enum Access {
-        NONE(null), FREE_PERIOD("free_period"), PRO("pro"), FIRST_READING("first_reading"), PRO_ONLY(null);
+        NONE(null), PRO("pro"), FIRST_READING("first_reading"), PRO_ONLY(null);
         private final String reason;
         Access(String reason) { this.reason = reason; }
         String reason() { return reason; }
         boolean available() { return reason != null; }
-    }
-
-    private boolean inFreePeriod() {
-        return settings.freeUntil() != null && !clock.instant().isAfter(settings.freeUntil().toInstant());
     }
 
     /** 저장한 음성의 재생 주소. 주소를 만들지 못하면 이 줄만 못 준다. */
@@ -572,7 +566,7 @@ public final class CloudVoiceService {
     }
 
     /** dailyLimit/dailyUsed는 구버전 호환 필드다. Pro에게는 한국 달력 월의 한도·사용량을 담는다. */
-    public record Status(boolean available, java.time.OffsetDateTime freeUntil, String consent, int dailyLimit, int dailyUsed,
+    public record Status(boolean available, String consent, int dailyLimit, int dailyUsed,
             String reason, boolean proOnly) {
 
         /**

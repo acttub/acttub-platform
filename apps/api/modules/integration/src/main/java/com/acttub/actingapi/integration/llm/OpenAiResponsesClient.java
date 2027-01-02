@@ -14,14 +14,11 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 import com.acttub.actingapi.integration.ai.AiCallKind;
 import com.acttub.actingapi.integration.ai.AiGateway;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /** Python {@code acting_llm.openai_client.generate_text}의 Responses REST 동형 이식. */
-@Component
 public class OpenAiResponsesClient implements TextGenerator {
 
     private static final URI RESPONSES_URI =
@@ -39,19 +36,10 @@ public class OpenAiResponsesClient implements TextGenerator {
     private final ConcurrentHashMap<Duration, OpenAiHttpTransport> byTimeout = new ConcurrentHashMap<>();
     private final AiGateway gateway;
     private final Function<String, String> environment;
-    /** 이 클라이언트가 읽는 키 변수. 앞이 기능 전용 키, 뒤는 옛 공용 키(마이그레이션 대체). */
-    private final String featureKeyName;
+    /** 이 클라이언트가 읽는 기능 전용 키 변수. */
+    private final String keyName;
 
-    static final String LEGACY_KEY = "OPENAI_API_KEY";
-
-    /** 공용 키(OPENAI_API_KEY) 클라이언트. 기능은 {@link OpenAiTextGenerators} 가 내주는 전용 키 클라이언트로 부른다. */
-    @Autowired
-    public OpenAiResponsesClient(ObjectMapper objectMapper, AiGateway gateway) {
-        this(objectMapper, LEGACY_KEY, gateway);
-    }
-
-    /** 기능 전용 키 변수를 지정한 클라이언트. 비어 있으면 OPENAI_API_KEY 로 대체한다. */
-    OpenAiResponsesClient(ObjectMapper objectMapper, String featureKeyName, AiGateway gateway) {
+    OpenAiResponsesClient(ObjectMapper objectMapper, String keyName, AiGateway gateway) {
         this(
                 objectMapper,
                 new RestClientOpenAiTransport(AiCallKind.OPENAI_DEFAULT.attemptTimeout()),
@@ -59,25 +47,7 @@ public class OpenAiResponsesClient implements TextGenerator {
                 readTimeout -> new RestClientOpenAiTransport(BOUNDED_TIMEOUT, readTimeout),
                 gateway,
                 System::getenv,
-                featureKeyName);
-    }
-
-    OpenAiResponsesClient(
-            ObjectMapper objectMapper,
-            OpenAiHttpTransport transport,
-            AiGateway gateway,
-            Function<String, String> environment) {
-        this(objectMapper, transport, transport, timeout -> transport, gateway, environment, LEGACY_KEY);
-    }
-
-    OpenAiResponsesClient(
-            ObjectMapper objectMapper,
-            OpenAiHttpTransport transport,
-            OpenAiHttpTransport boundedTransport,
-            Function<Duration, OpenAiHttpTransport> timedTransports,
-            AiGateway gateway,
-            Function<String, String> environment) {
-        this(objectMapper, transport, boundedTransport, timedTransports, gateway, environment, LEGACY_KEY);
+                keyName);
     }
 
     OpenAiResponsesClient(
@@ -87,8 +57,8 @@ public class OpenAiResponsesClient implements TextGenerator {
             Function<Duration, OpenAiHttpTransport> timedTransports,
             AiGateway gateway,
             Function<String, String> environment,
-            String featureKeyName) {
-        this.featureKeyName = featureKeyName;
+            String keyName) {
+        this.keyName = keyName;
         this.objectMapper = objectMapper;
         this.transport = transport;
         this.boundedTransport = boundedTransport;
@@ -182,18 +152,11 @@ public class OpenAiResponsesClient implements TextGenerator {
     }
 
     private String requiredApiKey() {
-        String key = ApiKeys.firstNonBlank(value(featureKeyName), value(LEGACY_KEY));
-        if (key.isEmpty()) {
-            throw new IllegalStateException(
-                    "OpenAI 호출에는 " + (LEGACY_KEY.equals(featureKeyName) ? "" : featureKeyName + " 또는 ") + LEGACY_KEY
-                            + " 환경변수가 필요합니다.");
+        String key = environment.apply(keyName);
+        if (key == null || key.isBlank()) {
+            throw new IllegalStateException("OpenAI 호출에는 " + keyName + " 환경변수가 필요합니다.");
         }
-        return key;
-    }
-
-    private String value(String name) {
-        String value = environment.apply(name);
-        return value == null ? "" : value.strip();
+        return key.strip();
     }
 
     private static OpenAiStatusException apiError(int status, String context) {

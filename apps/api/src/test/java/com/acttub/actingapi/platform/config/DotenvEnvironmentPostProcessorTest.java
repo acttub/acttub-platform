@@ -77,9 +77,9 @@ class DotenvEnvironmentPostProcessorTest {
 
     @Test
     void acceptsExportPrefix() {
-        Map<String, Object> values = DotenvEnvironmentPostProcessor.parse(List.of("export OPENAI_API_KEY=sk-test"));
+        Map<String, Object> values = DotenvEnvironmentPostProcessor.parse(List.of("export OPENAI_MEMORY_API_KEY=sk-test"));
 
-        assertThat(values).containsExactly(entry("OPENAI_API_KEY", "sk-test"));
+        assertThat(values).containsExactly(entry("OPENAI_MEMORY_API_KEY", "sk-test"));
     }
 
     @Test

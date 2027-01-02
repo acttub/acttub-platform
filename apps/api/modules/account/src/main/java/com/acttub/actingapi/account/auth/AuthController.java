@@ -63,12 +63,11 @@ class AuthController {
 
     @Operation(summary = "Enabled Providers",
             description = """
-                    운영에서 켜 둔 간편 로그인 제공자. 앱은 이 목록으로 로그인 버튼을 그린다 — 카카오·네이버는
-                    검수 승인 뒤 서버 설정만 바꾸면 버튼이 나온다. 안드로이드에서 애플을 빼는 것은 앱이 한다.""")
+                    간편 로그인 제공자. 앱은 이 목록으로 로그인 버튼을 그린다. 안드로이드에서 애플을 빼는 것은 앱이 한다.""")
     @SecurityRequirements
     @GetMapping("/providers")
     AuthProvidersResponse providers() {
-        return new AuthProvidersResponse(auth.enabledProviders());
+        return new AuthProvidersResponse(auth.socialProviders());
     }
 
     @SecurityRequirements

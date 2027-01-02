@@ -44,21 +44,20 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import com.acttub.actingapi.platform.json.LenientJson;
 
 /**
- * reading.pronunciation(실험, SOMA-606) — 허용 사용자가 끝낸 회차를 조회하면 큐에 들고, 일꾼이 줄 녹음을 채점해 보고서로
+ * reading.pronunciation(실험, SOMA-606) — Pro 회원이 끝낸 회차를 조회하면 큐에 들고, 일꾼이 줄 녹음을 채점해 보고서로
  * 닫는 것을 HTTP 와 실제 Postgres 로 본다. 채점 서비스와 스토리지는 가짜다. 예약 일꾼은 한 시간에 한 번이라 테스트가 직접 돌린다.
  */
 @SpringBootTest(properties = {
     "JWT_SECRET=test-secret",
-    "PRON_REPORT_ENABLED=true",
     "PRON_SCORER_URL=http://pron.test",
-    "PRON_REPORT_ALLOWED_USERS=" + ReadingPronunciationIT.OWNER + ", " + ReadingPronunciationIT.OTHER,
+    "BILLING_APP_ENABLED=true",
     "PRON_REPORT_MAX_ATTEMPTS=2",
     "PRON_REPORT_POLL_MS=3600000"})
 @AutoConfigureMockMvc
 @Import({MutableClock.Fixture.class, ReadingPronunciationIT.Fakes.class})
 class ReadingPronunciationIT {
-    static final String OWNER = "11111111-1111-4111-8111-111111111111";
-    static final String OTHER = "22222222-2222-4222-8222-222222222222";
+    private static final String OWNER = "11111111-1111-4111-8111-111111111111";
+    private static final String OTHER = "22222222-2222-4222-8222-222222222222";
     private static final OffsetDateTime PUBLISHED = OffsetDateTime.of(2026, 10, 1, 0, 0, 0, 0, ZoneOffset.UTC);
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -145,8 +144,8 @@ class ReadingPronunciationIT {
         Fakes.failing = false;
         Fakes.down = false;
         Fakes.downAt = null;
-        member(UUID.fromString(OWNER));
-        member(UUID.fromString(OTHER));
+        proMember(UUID.fromString(OWNER));
+        proMember(UUID.fromString(OTHER));
         bearer = bearer(UUID.fromString(OWNER));
         session = startSession(bearer);
     }
@@ -313,7 +312,7 @@ class ReadingPronunciationIT {
     }
 
     @Test
-    @DisplayName("reading.pronunciation: 허용 목록 밖이면 404 pronunciation_not_available, 남의 회차는 404 session_not_found")
+    @DisplayName("reading.pronunciation: Pro 가 아니면 404 pronunciation_not_available, 남의 회차는 404 session_not_found")
     void accessIsLimited() throws Exception {
         complete();
         UUID stranger = UUID.randomUUID();
@@ -379,6 +378,14 @@ class ReadingPronunciationIT {
         JsonNode started = json(post("/v2/reading/scripts/{id}/sessions", scriptId).content(start.toString()),
                 authorization, 201);
         return UUID.fromString(started.path("id").stringValue(null));
+    }
+
+    private void proMember(UUID id) {
+        member(id);
+        jdbc.update("""
+                INSERT INTO billing_pro_grants(id,user_id,starts_at,ends_at,reason)
+                VALUES (?,?,?,?,'test')
+                """, UUID.randomUUID(), id, PUBLISHED, PUBLISHED.plusYears(1));
     }
 
     private void member(UUID id) {

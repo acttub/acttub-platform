@@ -18,7 +18,7 @@
 | `GET /v2/reading/scripts/{script_id}` | `script_id` | `ReadingScript` 200(배역의 voice_preset·voice·gender·age_band·대사 수, `last_session`의 내 배역이 기본 선택) | `script_not_found` 404 |
 | `PATCH /v2/reading/scripts/{script_id}`(목소리) | `ReadingScriptPatch`의 `characters[{id, voice_preset}]`, 키가 있을 때만 바꾸고 null은 자동 | `ReadingScript` 200 | 33자 이상 값·이 대본에 없는 배역 id `invalid_characters` 422, `script_not_found` 404 |
 | `POST /v2/reading/scripts/{script_id}/sessions`(내 배역) | `ReadingSessionCreateRequest`의 `my_character_ids` | `ReadingSession` 201 | 비었거나 겹치거나 다른 대본의 배역 `invalid_characters` 422. 나머지는 reading.session |
-| `GET /v2/reading/voice-model` | 로그인(게스트 포함) | `{version, files[{name, bytes, sha256, url}], expires_in}` 200 — fp16 묶음 8개 파일의 1시간 임시 주소 | 위치(`READING_VOICE_MODEL_PREFIX`)·스토리지 없음 `voice_model_unavailable` 503 |
+| `GET /v2/reading/voice-model` | 로그인(게스트 포함) | `{version, files[{name, bytes, sha256, url}], expires_in}` 200 — fp16 묶음 8개 파일의 1시간 임시 주소 | 스토리지 없음 `voice_model_unavailable` 503 |
 | `GET /v2/reading/voice/status`의 `voices` | [reading.cloud-voice](cloud-voice.md#입력출력)의 상태 요청 | `VoiceSet` — 아래 「목소리 목록」 | 상태 요청의 오류 |
 | `GET /v2/public/reading/voice-samples/{file}` | 로그인·앱 판 헤더 없음, `voices`의 `sample_url`이 가리키는 파일 이름 | 미리 듣기 샘플 200(`audio/mp4`·`audio/mpeg`, 하루 캐시) | 목록에 없는 파일 `voice_sample_not_found` 404 |
 
@@ -88,7 +88,7 @@
 - 내 배역의 목소리 값은 그 회차에서 쓰이지 않지만 남아 있다. 다음 회차에서 상대역이 되면 그대로 쓴다.
 - 상대역 목소리 모델(Supertonic 3)은 처음 한 번 기기에 내려받는다. 앱은 서버가 주는 fp16 묶음(약 200MB,
   `GET /v2/reading/voice-model`의 1시간 임시 주소)을 받아 기기에서 fp32로 풀어 쓴다. 서버에 묶음이 없으면(옛 서버 404,
-  위치 미설정 `voice_model_unavailable`, 목록에 파일이 빠짐) 원본 fp32(약 380MB)를 받는다. 네트워크 실패나 서버의 일시 오류로는 원본으로
+  스토리지 미설정 `voice_model_unavailable`, 목록에 파일이 빠짐) 원본 fp32(약 380MB)를 받는다. 네트워크 실패나 서버의 일시 오류로는 원본으로
   바꾸지 않고 R9.7에서 다시 시도하게 한다. 이미 원본을 받은 기기는 그대로 쓴다(SOMA-747). 앱은 Wi-Fi가
   아니면 받을 용량을 보여 주고 확인을 받는다(R9.4). 원본으로 바뀌면 그 용량으로 다시 묻는다. 웹은 묻지 않고 바로 받되 용량을 함께 보여 준다.
 - 앱은 구간·배역 화면에서 모델을 미리 준비한다. 받아 둔 모델은 바로 메모리에 올린다. 없으면 이 대본을 기기 목소리로 읽을 때만 Wi-Fi에서

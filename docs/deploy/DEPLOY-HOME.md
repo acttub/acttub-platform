@@ -42,7 +42,7 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 | 프로젝트 / 프로필 | `COMPOSE_PROJECT_NAME=acttub-<env>`. `COMPOSE_PROFILES`는 운영 `edge,backup,pron`(대시보드를 켜면 `ops`도), dev `edge,backup`이다. dev의 `pron`·`ops`는 [필요할 때만 띄운다](#dev에서-필요할-때만-띄우기) |
 | 방문자 IP | `CLIENT_IP_TRUSTED_PROXIES`(선택, 보통 비움). 전제는 [CONTRACT §6-13](../../apps/api/CONTRACT.md#6-13-방문자-ip)이다. 배포 뒤 한 번 확인한다: 한 회선에서 공개 포트폴리오 조회를 분당 한도([account.portfolio](../specs/account/portfolio.md#규칙제약))보다 한 번 더 부르면 마지막이 429이고, 직후 다른 회선에서는 404여야 한다 |
 | 운영 절차 | 보관 동의 철회 요청은 [RETENTION-REVOCATION.md](RETENTION-REVOCATION.md)대로 처리한다 |
-| 로그인 제공자 | 카카오·네이버는 검수 승인 뒤에만 `AUTH_ENABLED_PROVIDERS`에 켜고, 그때 두 개발자 콘솔에 연결 끊기 콜백 주소를 등록한다(카카오는 POST·기본 어드민 키, [account.login](../specs/account/login.md#규칙제약)) |
+| 로그인 제공자 | 카카오·네이버의 두 개발자 콘솔에 연결 끊기 콜백 주소를 등록한다(카카오는 POST·기본 어드민 키, [account.login](../specs/account/login.md#규칙제약)) |
 | AI 키 | 이름과 쓰임은 `.env.example`을 따른다. 값은 서버 `.env` 에만 두고 저장소·로그·문서에 적지 않는다 |
 | 모니터링 | `MONITORING_TOKEN`·`MONITORING_ENVIRONMENT`(선택). 값과 짝은 [수집 구성 「최초 준비」](../../deploy/monitoring/README.md#최초-준비)를 따른다 |
 | 파일 저장소 | Cloudflare R2. 값의 모양은 `.env.example`, 토큰 권한은 §5를 따른다 |
@@ -147,7 +147,7 @@ docker compose --env-file .env --env-file release.env rm -sf pron               
   채점 서비스 이미지는 수 GB지만 운영과 입력이 같으면 이미 있다. `--no-deps`는 ops가 기대는 proxy를 건드리지 않게 둔다.
 - 떠 있는 동안 배포가 돌면 켠 프로필과 같이 새 이미지로 바꾼다. 내린 것은 배포가 다시 띄우지 않는다. 내리지 않으면
   다음 배포 뒤에도 떠 있으므로 다 쓰면 내린다.
-- pron이 내려 있으면 dev의 리딩 발음 보고서는 채점 서비스에 닿지 못해 `PRON_REPORT_MAX_ATTEMPTS`번 시도한 뒤 실패로 끝나고,
+- pron이 내려 있으면 dev의 리딩 발음 보고서는 채점 서비스에 닿지 못해 쉬어 가며 열 번 되돌린 뒤 `PRON_REPORT_MAX_ATTEMPTS`번 시도하고 실패로 끝나고,
   시도마다 Sentry(dev)에 오류가 남는다. 리딩 녹음 코칭은 소리를 재지 않고 대본으로만 묻는다. 둘을 볼 때는 먼저 띄운다.
 - ops가 내려 있으면 §1 표의 dev 대시보드 주소는 터널 오류를 낸다.
 
@@ -300,7 +300,7 @@ Docker 기동·복원 검사와 실제 서버 검증은 구분해서 기록한�
    `node deploy/maintenance/maintenance.mjs on prod --until <끝나는 예정 시각, 예: 2026-12-02T03:00+09:00>`를 실행한다
    (`--message`로 안내 문구를 바꾼다. 토큰 파일과 권한은 `--help`). 스크립트가 API와 페이지의 응답이 점검으로 바뀐 것을
    여러 번 확인하고 `점검 켜짐`을 찍으면 넘어간다. 앱·웹이 받는 응답은 [common 「점검」](../specs/common.md#점검)이다.
-   진행 중인 요청·작업이 끝났는지 확인한다. `.env`에 아래 스위치를 모두 `false`로 두고
+   진행 중인 요청·작업이 끝났는지 확인한다. `.env`에 아래 스위치를 모두 `false`로 두고(`PRON_SCORER_URL`은 `false`가 아니라 빈 값)
    `api`를 재생성해 적용한다. 옛 시점의 DB로 돌면 실제 사용자에게 바깥 영향을 주거나 데이터를 바꾸는 예약 작업들이다.
    기본값이 꺼짐인 스위치도 `.env`나 배포가 켤 수 있어 표에 있다. 표는 `ScheduledSwitchDocTest`가 예약 작업의 스위치와 견준다.
    복원 중에는 `backup`도 중지한다. `restore-db.sh`는 API를 다시 올리므로 유입 차단과 이 조건을 먼저 갖춘다.
@@ -320,7 +320,7 @@ Docker 기동·복원 검사와 실제 서버 검증은 구분해서 기록한�
    | `UPLOAD_METADATA_CLEANUP_ENABLED` | 이미 올라간 사진과 영상의 촬영 정보 지우기(객체 덮어쓰기, 영상 예약의 검증값 변경). 기본 꺼짐, 켜는 법은 [위](#이미-올라간-사진과-영상의-촬영-정보-지우기) |
    | `SCRIPT_UPLOAD_SWEEP_ENABLED` | 대본에 연결되지 않은 원본 파일의 객체 삭제 |
    | `READING_RETRANSCRIBE_ENABLED` | 리딩 녹음 다시 받아쓰기(모델 호출) |
-   | `PRON_REPORT_ENABLED` | 리딩 발음 보고서(채점 서비스 호출) |
+   | `PRON_SCORER_URL` | 리딩 발음 보고서(채점 서비스 호출). 주소를 비운다. 리딩 녹음 코칭의 소리 재기도 함께 멈춘다 |
    | `CHALLENGE_SETTLEMENT_ENABLED` | 챌린지 마감 집계·보관 기간 정리(DB만 바꾸지만 복원 검증 중 데이터가 바뀐다) |
    | `AUDITION_ENABLED` | 오디션 공고 수집(바깥 출처에 요청, 공고 행 갱신·삭제) |
    | `LANGFUSE_RETENTION_ENABLED` | 28일이 지난 Langfuse 기록 지우기(바깥 서비스의 기록 삭제. DB는 읽지 않지만 검증용 스택이 같은 키로 함께 지운다) |

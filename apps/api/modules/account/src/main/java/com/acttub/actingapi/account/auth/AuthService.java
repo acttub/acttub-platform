@@ -73,9 +73,9 @@ class AuthService {
 
     private static final SecureRandom GUEST_UIDS = new SecureRandom();
 
-    /** 운영에서 켜 둔 간편 로그인 제공자. 앱이 이 목록으로 로그인 버튼을 그린다. */
-    public List<String> enabledProviders() {
-        return providers.enabledProviders();
+    /** 간편 로그인 제공자. 앱이 이 목록으로 로그인 버튼을 그린다. */
+    public List<String> socialProviders() {
+        return providers.socialProviders();
     }
 
     /**
@@ -97,9 +97,9 @@ class AuthService {
      */
     public LoginOutcome login(String rawProvider, LoginCredentials credentials) {
         String provider = rawProvider.strip().toLowerCase(Locale.ROOT);
-        // 꺼 둔 제공자에는 코드 교환 같은 바깥 호출을 하지 않는다. 그래서 자격 값을 보기 전에 가른다.
+        // 모르는 제공자에는 코드 교환 같은 바깥 호출을 하지 않는다. 그래서 자격 값을 보기 전에 가른다.
         translated(() -> {
-            providers.requireEnabled(provider);
+            providers.requireSupported(provider);
             return null;
         });
         // 애플 토큰은 탈퇴 때 폐기 API 에 쓴다(App Store 필수). 코드는 5분 동안 한 번만 쓸 수 있어
@@ -254,7 +254,6 @@ class AuthService {
         try {
             return provider.get();
         } catch (UnsupportedProviderError unsupported) {
-            // 모르는 제공자이거나 운영에서 꺼 둔 제공자다.
             throw new ApiException(400, "unsupported_provider", unsupported);
         } catch (InvalidIdentityToken invalid) {
             throw new ApiException(401, "invalid_provider_token", invalid);

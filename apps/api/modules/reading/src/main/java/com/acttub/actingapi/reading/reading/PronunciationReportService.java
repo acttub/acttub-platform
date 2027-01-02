@@ -14,8 +14,8 @@ import com.acttub.actingapi.reading.reading.PronunciationReports.ReportState;
  * 리딩 발음 보고서 조회(SOMA-606, 실험). 끝난 회차를 처음 조회하면 채점을 큐에 넣는다 — 리딩 흐름(진행 저장)은 건드리지 않는다.
  * 앱은 리딩이 끝나면 이 조회를 부르고 {@code queued}·{@code running} 이면 잠시 뒤 다시 부른다.
  *
- * <p>발음 보고서는 Pro 혜택이다. 결제했거나 서버가 준 Pro 기간 안인 회원과, 허용 사용자 목록에 있는
- * 사람만 받는다. 그 밖은 404 {@code pronunciation_not_available}.
+ * <p>발음 보고서는 Pro 혜택이다. 결제했거나 서버가 준 Pro 기간 안인 회원만 받는다.
+ * 그 밖은 404 {@code pronunciation_not_available}.
  *
  * <p><b>만드는 중이면 답을 잠시 붙잡는다</b>(SOMA-1169). 앱(1.1.x)은 4초마다 45번(약 3분)만 묻고 멈추는데, 긴 리딩은 채점이
  * 9분 가까이 걸린다(11/25 운영, 88줄 넘는 회차 528초). 그래서 {@code queued}·{@code running} 이면 1초마다 다시 보며
@@ -51,7 +51,7 @@ class PronunciationReportService {
     }
 
     public ReportState find(UUID userId, UUID sessionId) {
-        refuseIf(!settings.running() || !(settings.allows(userId) || pro.test(userId)),
+        refuseIf(!settings.running() || !pro.test(userId),
                 404, "pronunciation_not_available");
         ReportState state = existing(reports.findOrEnqueue(userId, sessionId, clock.instant()));
         Instant deadline = clock.instant().plus(hold);

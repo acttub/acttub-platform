@@ -32,7 +32,7 @@ class OpenAiResponsesClientPayloadTest {
             return new OpenAiHttpResponse(200, (String) result);
         };
         return new OpenAiResponsesClient(JSON, transport, transport, timeout -> transport, new AiGateway(duration -> { }),
-                Map.of("OPENAI_API_KEY", "k", "OPENAI_CHAT_MODEL", "ignored-model")::get);
+                Map.of("OPENAI_MEMORY_API_KEY", "k", "OPENAI_CHAT_MODEL", "ignored-model")::get, "OPENAI_MEMORY_API_KEY");
     }
 
     @Test
