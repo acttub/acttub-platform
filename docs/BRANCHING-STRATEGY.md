@@ -197,3 +197,14 @@ gh workflow run ci.yml --ref <브랜치>   # 일반 릴리스는 dev, hotfix 는
 ```
 
 그 뒤에 커밋이 더해지면 다시 돌립니다. 통과한 전체 검사가 없는 커밋은 운영 배포의 사전 점검이 거절합니다.
+
+#### Actions 사용량
+
+비공개 저장소의 Actions는 조직 전체가 한 달 12달러어치까지 무료입니다. 다 쓰면 다음 달까지 검사와 함께 배포도 멈춥니다. 매일
+09:00에 [`dev-merge-digest.yml`](../.github/workflows/dev-merge-digest.yml)이 이번 달 쓴 금액을 보고, 11달러를 넘으면
+`#운영-배포`에 알립니다.
+
+- 비밀값 `ACTIONS_USAGE_TOKEN`: 조직 Administration 읽기만 가진 토큰 `acttub-actions-usage`이고 **2028-01-04에 만료됩니다.**
+  만료되면 사용량을 읽지 못했다는 알림이 옵니다. 같은 권한으로 다시 만들어 넣고 이 날짜를 고칩니다.
+- 변수 `ACTIONS_COUNT_FROM`: 저장소를 비공개로 바꾼 날짜(`YYYY-MM-DD`, UTC)입니다. 공개일 때 쓴 것을 세지 않으려고 둡니다. 그달이
+  지나면 지워도 됩니다.

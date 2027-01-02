@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Slack 웹훅으로 글 하나를 보낸다. 웹훅이 비면(시크릿이 없는 포크 등) 건너뛰고 성공한다. Slack 이 거절하면 실패한다.
-# 테스트는 이 스크립트를 부르는 grafana-drift-notify-test.sh·dev-merge-digest-test.sh 가 함께 한다.
+# 테스트는 이 스크립트를 부르는 grafana-drift-notify-test.sh·dev-merge-digest-test.sh·actions-usage-alert-test.sh 가 함께 한다.
 #   <글> | WEBHOOK=<주소> slack-post.sh [색]     색(danger·good·#rrggbb)을 주면 그 색의 띠를 붙인다
 set -euo pipefail
 

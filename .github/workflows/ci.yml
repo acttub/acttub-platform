@@ -53,6 +53,7 @@ jobs:
         run: |
           .github/scripts/ci-changes-test.sh
           .github/scripts/dev-merge-digest-test.sh
+          .github/scripts/actions-usage-alert-test.sh
           .github/scripts/doc-refs-test.sh
           .github/scripts/grafana-drift-notify-test.sh
           .github/scripts/repo-rules-test.sh
