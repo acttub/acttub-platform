@@ -117,7 +117,7 @@ class EnvExampleTest {
                 .containsEntry("ANALYSIS_WORKER_ENABLED", Kind.DEFAULT) // matchIfMissing = true
                 .containsEntry("AUDITION_ENABLED", Kind.NO_DEFAULT) // @ConditionalOnProperty
                 .containsEntry("GEMINI_CHALLENGE_API_KEY", Kind.NO_DEFAULT) // static final String
-                .containsEntry("LANGFUSE_HOST", Kind.NO_DEFAULT); // value(environment, "KEY")
+                .containsEntry("LANGFUSE_PUBLIC_KEY", Kind.NO_DEFAULT); // value(environment, "KEY")
 
         Map<String, Kind> compose = composeVariables();
         assertThat(compose).containsEntry("JWT_SECRET", Kind.NO_DEFAULT) // ${KEY:?…}

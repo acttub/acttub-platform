@@ -70,6 +70,8 @@ import com.acttub.actingapi.platform.json.LenientJson;
 public class LangfuseTelemetry implements LlmTelemetry {
 
     private static final Logger LOG = LoggerFactory.getLogger(LangfuseTelemetry.class);
+    /** Langfuse Cloud 일본 지역. dev·운영이 한 프로젝트를 쓴다. */
+    static final String HOST = "https://jp.cloud.langfuse.com";
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
     /** 큐 길이. 넘치면 버린다 — 관측이 밀렸다고 메모리를 먹으면 안 된다. */
@@ -83,7 +85,6 @@ public class LangfuseTelemetry implements LlmTelemetry {
      */
     private static final Pattern TRACING_ENVIRONMENT = Pattern.compile("[a-z0-9_-]{1,40}");
 
-    private final String host;
     private final String authorization;
     private final boolean enabled;
     private final RestClient client;
@@ -120,18 +121,16 @@ public class LangfuseTelemetry implements LlmTelemetry {
         this.mapper = mapper;
         this.sender = sender;
         this.proStatus = proStatus;
-        String configuredHost = value(environment, "LANGFUSE_HOST");
         String publicKey = value(environment, "LANGFUSE_PUBLIC_KEY");
         String secretKey = value(environment, "LANGFUSE_SECRET_KEY");
-        this.host = trimTrailingSlash(configuredHost);
-        this.enabled = !host.isEmpty() && !publicKey.isEmpty() && !secretKey.isEmpty();
+        this.enabled = !publicKey.isEmpty() && !secretKey.isEmpty();
         this.authorization = enabled ? basic(publicKey, secretKey) : "";
         this.client = enabled ? clientFactory.get() : null;
         this.tracingEnvironment = tracingEnvironment(value(environment, "LANGFUSE_TRACING_ENVIRONMENT"));
         if (!enabled) {
-            // 설정이 비면 통째로 꺼진다. dev 나 로컬에서 관측 없이 돌리는 정상 상태이므로
+            // 키가 비면 통째로 꺼진다. dev 나 로컬에서 관측 없이 돌리는 정상 상태이므로
             // 경고가 아니라 알림으로 남긴다.
-            LOG.info("LLM 관측이 꺼져 있다 (LANGFUSE_HOST·키가 비었다)");
+            LOG.info("LLM 관측이 꺼져 있다 (LANGFUSE_PUBLIC_KEY·LANGFUSE_SECRET_KEY 가 비었다)");
         }
     }
 
@@ -191,7 +190,7 @@ public class LangfuseTelemetry implements LlmTelemetry {
     private void post(String path, JsonNode body) {
         try {
             client.post()
-                    .uri(host + path)
+                    .uri(HOST + path)
                     .header("Authorization", authorization)
                     .header("Content-Type", "application/json")
                     // v4 수집 경로를 고른다. 속성 매핑은 공식 OTel 문서가 정본이다.
@@ -277,7 +276,7 @@ public class LangfuseTelemetry implements LlmTelemetry {
         ObjectNode request = mapper.createObjectNode();
         traceIds.forEach(request.putArray("traceIds")::add);
         client.method(HttpMethod.DELETE)
-                .uri(URI.create(host + "/api/public/traces"))
+                .uri(URI.create(HOST + "/api/public/traces"))
                 .header("Authorization", authorization)
                 .header("Content-Type", "application/json")
                 .body(mapper.writeValueAsString(request))
@@ -295,7 +294,7 @@ public class LangfuseTelemetry implements LlmTelemetry {
             String traceId = traceId(meterTrace(tracingEnvironment, feature, day));
             try {
                 String body = client.get()
-                        .uri(URI.create(host + "/api/public/v2/observations?fields=core&limit=1&traceId=" + traceId))
+                        .uri(URI.create(HOST + "/api/public/v2/observations?fields=core&limit=1&traceId=" + traceId))
                         .header("Authorization", authorization)
                         .retrieve()
                         .body(String.class);
@@ -316,7 +315,7 @@ public class LangfuseTelemetry implements LlmTelemetry {
                 + "&toStartTime=" + UriUtils.encode(cutoff.toString(), StandardCharsets.UTF_8)
                 + (cursor == null ? "" : "&cursor=" + UriUtils.encode(cursor, StandardCharsets.UTF_8));
         String body = client.get()
-                .uri(URI.create(host + "/api/public/v2/observations" + query))
+                .uri(URI.create(HOST + "/api/public/v2/observations" + query))
                 .header("Authorization", authorization)
                 .retrieve()
                 .body(String.class);
@@ -357,7 +356,7 @@ public class LangfuseTelemetry implements LlmTelemetry {
             create.put("prompt", prompt.text());
             create.putArray("labels").add(label);
             String created = client.post()
-                    .uri(URI.create(host + "/api/public/v2/prompts"))
+                    .uri(URI.create(HOST + "/api/public/v2/prompts"))
                     .header("Authorization", authorization)
                     .header("Content-Type", "application/json")
                     .body(mapper.writeValueAsString(create))
@@ -376,7 +375,7 @@ public class LangfuseTelemetry implements LlmTelemetry {
     private JsonNode currentPrompt(String name, String label) throws Exception {
         try {
             String body = client.get()
-                    .uri(URI.create(host + "/api/public/v2/prompts/" + UriUtils.encode(name, StandardCharsets.UTF_8)
+                    .uri(URI.create(HOST + "/api/public/v2/prompts/" + UriUtils.encode(name, StandardCharsets.UTF_8)
                             + "?label=" + UriUtils.encode(label, StandardCharsets.UTF_8)))
                     .header("Authorization", authorization)
                     .retrieve()
@@ -581,10 +580,6 @@ public class LangfuseTelemetry implements LlmTelemetry {
             return "";
         }
         return raw;
-    }
-
-    private static String trimTrailingSlash(String raw) {
-        return raw.endsWith("/") ? raw.substring(0, raw.length() - 1) : raw;
     }
 
     private static RestClient defaultClient() {

@@ -20,7 +20,6 @@ class LangfuseTelemetryPayloadTest {
 
     private static LangfuseTelemetry telemetry() {
         return new LangfuseTelemetry(MAPPER, Map.of(
-                "LANGFUSE_HOST", "http://langfuse-web:3000/",
                 "LANGFUSE_PUBLIC_KEY", "pk",
                 "LANGFUSE_SECRET_KEY", "sk")::get, Runnable::run);
     }

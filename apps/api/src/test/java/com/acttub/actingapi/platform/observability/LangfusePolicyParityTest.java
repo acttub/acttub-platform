@@ -114,13 +114,12 @@ class LangfusePolicyParityTest {
         var builder = RestClients.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
         var body = new StringBuilder();
-        server.expect(requestTo("http://langfuse/api/public/v2/prompts/coach.turn?label=production"))
+        server.expect(requestTo(LangfuseTelemetry.HOST + "/api/public/v2/prompts/coach.turn?label=production"))
                 .andRespond(withSuccess("{\"version\":4,\"prompt\":\"지시문\"}", MediaType.APPLICATION_JSON));
-        server.expect(requestTo("http://langfuse/api/public/otel/v1/traces"))
+        server.expect(requestTo(LangfuseTelemetry.HOST + "/api/public/otel/v1/traces"))
                 .andExpect(request -> body.append(((MockClientHttpRequest) request).getBodyAsString()))
                 .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
         var telemetry = new LangfuseTelemetry(MAPPER, Map.of(
-                "LANGFUSE_HOST", "http://langfuse",
                 "LANGFUSE_PUBLIC_KEY", "pk",
                 "LANGFUSE_SECRET_KEY", "sk",
                 "LANGFUSE_TRACING_ENVIRONMENT", "production")::get, Runnable::run, builder::build, userId -> true);

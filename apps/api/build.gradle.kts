@@ -152,8 +152,9 @@ tasks.withType<Test>().configureEach {
     // 없으면 실 API 키가 흘러들어, 스텁을 쓰는 줄 알았던 테스트가 진짜 호출을 하게 된다.
     systemProperty("acttub.dotenv.enabled", "false")
     // Langfuse 설정은 프로세스 환경에서만 읽는다(LangfuseTelemetry). 셸에 키가 있어도 테스트가 진짜 Langfuse 에 보내거나
-    // 기록을 지우지 않게 주소를 비운다(BackgroundSchedulesIT 가 지우기 작업을 매초 돌린다).
-    environment("LANGFUSE_HOST", "")
+    // 기록을 지우지 않게 키를 비운다(BackgroundSchedulesIT 가 지우기 작업을 매초 돌린다).
+    environment("LANGFUSE_PUBLIC_KEY", "")
+    environment("LANGFUSE_SECRET_KEY", "")
 
     testLogging {
         events("passed", "skipped", "failed")

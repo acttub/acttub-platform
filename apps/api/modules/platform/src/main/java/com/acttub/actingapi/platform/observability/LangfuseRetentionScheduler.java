@@ -15,8 +15,7 @@ import org.springframework.stereotype.Component;
  * 지운다. 30일이 아니라 28일인 까닭은 지울 기록 id 를 읽기 API 로 찾기 때문이다. 30일을 넘긴 기록은 읽기 API 에 나오지 않아 찾지
  * 못한다. 하루 한 번 도니 이틀을 놓쳐도 따라잡는다.
  *
- * <p>기본은 꺼짐이다. 켜면 {@code LANGFUSE_HOST} 가 가리키는 Langfuse 의 기록을 되돌릴 수 없게 지우므로, 보관 기간을 약속한
- * Langfuse Cloud 를 가리킬 때 켠다.
+ * <p>기본은 꺼짐이다. 켜면 {@link LangfuseTelemetry#HOST Langfuse Cloud} 의 기록을 되돌릴 수 없게 지운다.
  */
 @Component
 @ConditionalOnProperty(name = "LANGFUSE_RETENTION_ENABLED", havingValue = "true")

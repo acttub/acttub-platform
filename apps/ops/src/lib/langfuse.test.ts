@@ -13,16 +13,15 @@ const sample = (url: URL) => {
 
 describe('Langfuse 공개 API', () => {
   beforeEach(() => {
-    vi.stubEnv('LANGFUSE_HOST', 'https://example.test/')
     vi.stubEnv('LANGFUSE_PUBLIC_KEY', 'pk')
     vi.stubEnv('LANGFUSE_SECRET_KEY', 'sk')
     vi.stubEnv('LANGFUSE_PROJECT_ID', 'p1')
   })
   afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
-  it.each(['LANGFUSE_HOST', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY'])('%s 없으면 요청하지 않는다', async key => {
+  it.each(['LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY'])('%s 없으면 요청하지 않는다', async key => {
     vi.stubEnv(key, '')
     const fetchImpl = vi.fn()
-    expect(await readLangfuse({ fetchImpl })).toMatchObject({ ok: false, error: 'LANGFUSE_HOST · LANGFUSE_PUBLIC_KEY · LANGFUSE_SECRET_KEY 환경변수가 없다' })
+    expect(await readLangfuse({ fetchImpl })).toMatchObject({ ok: false, error: 'LANGFUSE_PUBLIC_KEY · LANGFUSE_SECRET_KEY 환경변수가 없다' })
     expect(fetchImpl).not.toHaveBeenCalled()
   })
   it('두 창의 쿼리·인증·가중 평균과 합계를 검증한다', async () => {
@@ -31,7 +30,7 @@ describe('Langfuse 공개 API', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.asOf).toBe(now.toISOString())
-    expect(result.projectUrl).toBe('https://example.test/project/p1')
+    expect(result.projectUrl).toBe('https://jp.cloud.langfuse.com/project/p1')
     expect(result.h24).toEqual({ traces: 4, calls: 4, errors: 1, costUsd: 0.5, tokens: 50,
       steps: [{ name: 'coach.turn', calls: 4, errors: 1, costUsd: 0.5, tokens: 50, latencyAvgSec: 3 }, { name: 'report', calls: 0, errors: 0, costUsd: 0, tokens: 0, latencyAvgSec: null }],
       models: [{ model: '(모델 없음)', calls: 1, costUsd: 0.2, tokens: 20 }, { model: 'gemini', calls: 3, costUsd: 0.3, tokens: 30 }],
@@ -75,12 +74,9 @@ describe('Langfuse 공개 API', () => {
     expect(await pending).toMatchObject({ ok: false, error: '시간 초과 (metrics)' })
     expect(timeout).toHaveBeenCalledWith(5000)
   })
-  it('trace 링크는 하이픈을 없애고 host·project 가 없으면 생략한다', () => {
-    expect(langfuseTraceUrl('00112233-4455-6677-8899-aabbccddeeff')).toBe('https://example.test/project/p1/traces/00112233445566778899aabbccddeeff')
+  it('trace 링크는 하이픈을 없애고 project 가 없으면 생략한다', () => {
+    expect(langfuseTraceUrl('00112233-4455-6677-8899-aabbccddeeff')).toBe('https://jp.cloud.langfuse.com/project/p1/traces/00112233445566778899aabbccddeeff')
     vi.stubEnv('LANGFUSE_PROJECT_ID', '')
-    expect(langfuseTraceUrl('id')).toBe(null)
-    vi.stubEnv('LANGFUSE_PROJECT_ID', 'p1')
-    vi.stubEnv('LANGFUSE_HOST', '')
     expect(langfuseTraceUrl('id')).toBe(null)
   })
 })
@@ -88,7 +84,6 @@ describe('Langfuse 공개 API', () => {
 describe('Langfuse 호출 원문', () => {
   const id = '00112233-4455-6677-8899-aabbccddeeff'
   beforeEach(() => {
-    vi.stubEnv('LANGFUSE_HOST', 'https://example.test/')
     vi.stubEnv('LANGFUSE_PUBLIC_KEY', 'pk')
     vi.stubEnv('LANGFUSE_SECRET_KEY', 'sk')
     vi.stubEnv('LANGFUSE_PROJECT_ID', 'p1')
@@ -97,7 +92,7 @@ describe('Langfuse 호출 원문', () => {
   it('환경변수가 없으면 요청하지 않는다', async () => {
     vi.stubEnv('LANGFUSE_SECRET_KEY', '')
     const fetchImpl = vi.fn()
-    expect(await readLangfuseObservations(id, { fetchImpl })).toMatchObject({ ok: false, error: 'LANGFUSE_HOST · LANGFUSE_PUBLIC_KEY · LANGFUSE_SECRET_KEY 환경변수가 없다' })
+    expect(await readLangfuseObservations(id, { fetchImpl })).toMatchObject({ ok: false, error: 'LANGFUSE_PUBLIC_KEY · LANGFUSE_SECRET_KEY 환경변수가 없다' })
     expect(fetchImpl).not.toHaveBeenCalled()
   })
   it('하이픈 없는 traceId 로 커서를 따라 읽고 시각순으로 문자열화한다', async () => {
@@ -113,7 +108,7 @@ describe('Langfuse 호출 원문', () => {
     expect(Object.fromEntries(first.url.searchParams)).toEqual({ traceId: '00112233445566778899aabbccddeeff', fields: 'core,basic,io,model,usage', limit: '100' })
     expect(second.url.searchParams.get('cursor')).toBe('c1')
     expect(first.auth).toBe(`Basic ${Buffer.from('pk:sk').toString('base64')}`)
-    expect(result).toEqual({ ok: true, traceUrl: 'https://example.test/project/p1/traces/00112233445566778899aabbccddeeff', observations: [
+    expect(result).toEqual({ ok: true, traceUrl: 'https://jp.cloud.langfuse.com/project/p1/traces/00112233445566778899aabbccddeeff', observations: [
       { id: 'a', name: 'observation', type: '', level: 'ERROR', statusMessage: '실패', startTime: '2026-09-17T09:01:00Z', latencySec: null, model: '', costUsd: 0, input: '프롬프트', output: '' },
       { id: 'b', name: 'coach.turn', type: '', level: '', statusMessage: '', startTime: '2026-09-17T09:02:00Z', latencySec: 6.5, model: 'gpt', costUsd: 0.01, input: JSON.stringify({ messages: ['안녕'] }, null, 2), output: '답' },
     ] })
@@ -126,7 +121,7 @@ describe('Langfuse 호출 원문', () => {
   })
   it('HTTP 실패는 본문 없이 정해진 문구만 낸다', async () => {
     const result = await readLangfuseObservations(id, { fetchImpl: async () => new Response('비밀 본문', { status: 401 }) })
-    expect(result).toEqual({ ok: false, error: 'HTTP 401 (observations)', traceUrl: 'https://example.test/project/p1/traces/00112233445566778899aabbccddeeff' })
+    expect(result).toEqual({ ok: false, error: 'HTTP 401 (observations)', traceUrl: 'https://jp.cloud.langfuse.com/project/p1/traces/00112233445566778899aabbccddeeff' })
   })
   it('JSON 문자열은 들여쓰고 JSON 이 아닌 문자열은 그대로 둔다', async () => {
     const fetchImpl: typeof fetch = async () => Response.json({ data: [{ id: 'j', startTime: '1', input: '{"a":[1]}', output: '{ 깨진 json' }] })
