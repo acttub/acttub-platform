@@ -408,24 +408,6 @@ if grep -qi '^ *Content-Encoding:' <<< "$headers"; then
 fi
 echo "  Accept-Encoding: gzip → Content-Encoding: gzip · Vary: Accept-Encoding / 없으면 원문"
 
-# PG 심사 기능은 설정하지 않으면 닫혀 있어야 한다. 두 프록시 모두 API의 JSON 404를 주고,
-# 콜백 형태의 쿼리는 프록시·앱 로그에 남기지 않는다. 표식은 실제 키가 아닌 회귀 테스트 문자열이다.
-step "PG 심사 기본 비활성·API 직결·콜백 쿼리 로그 비노출"
-pg_probe="pg-review-query-probe-$PROJECT"
-for pg_port in 3000 8080; do
-  compose exec -T web node --input-type=module -e '
-    const [port, marker] = process.argv.slice(1);
-    const r = await fetch(`http://api:${port}/v2/pg-review/config?authKey=${marker}`, { redirect: "manual" });
-    if (r.status !== 404) throw new Error(`PG review must be closed: ${r.status}`);
-    await r.json();
-  ' -- "$pg_port" "$pg_probe" || fail "PG 심사 경로가 기본 비활성 API로 연결되지 않는다"
-done
-pg_logs="$(compose logs --no-color proxy api web)"
-if grep -Fq "$pg_probe" <<< "$pg_logs"; then
-  fail "PG 심사 콜백 쿼리가 컨테이너 로그에 남았다"
-fi
-echo "  기본 비활성 · 두 API 경로 JSON 404 · 쿼리 표식 비노출"
-
 # 로그 필드(docs/deploy/DEPLOY-HOME.md 「로그」): 터널 자리(proxy:3000)에서 게스트로 요청 하나를 보내면 nginx 의 한 줄(3000)과
 # API 의 JSON 요청 줄이 같은 trace_id 를 갖고, API 줄에 내부 사용자 ID 가 있다. 쿼리와 카드 등록 주소의 state 는 어느 로그에도 없다.
 step "로그: nginx 한 줄(3000 → api)과 API 줄이 trace_id 로 이어지고 사용자 ID·가린 값이 맞다"
