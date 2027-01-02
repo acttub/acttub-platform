@@ -27,7 +27,7 @@ This consent is a separate consent to the processing of videos, recordings, and 
 - Videos used in analysis are destroyed without delay when the user deletes the practice or withdraws membership. If the user has consented to "Retention and Use of Video/Recordings," they are kept for 3 years under that consent.
 - When the user deletes a practice or withdraws, practice notes and coach conversations are retained, pseudonymized so the individual cannot be identified, for statistical and research purposes.
 - Users may delete individual videos or analysis results at any time.
-- The Langfuse Cloud records in Section 3 are kept until the Company stops using Langfuse Cloud, and are all deleted when it does. They are not deleted separately when the user deletes a practice or video or withdraws.
+- The Langfuse Cloud records in Section 3 are kept until the Company stops using Langfuse Cloud, and are all deleted when it does. They are not deleted automatically when the user deletes a practice or video or withdraws.
 
 ## 5. Right to Refuse Consent and Disadvantages of Refusal
 - Users have the right to refuse this consent.

@@ -27,7 +27,7 @@ To split the script into characters, lines, and stage directions and save it for
 
 ## 5. Retention
 - A split script is kept until you delete it or withdraw from the service.
-- Langfuse Cloud records are kept until the Company stops using Langfuse Cloud, and are all deleted when it does. They are not deleted separately when you delete the script or withdraw.
+- Langfuse Cloud records are kept until the Company stops using Langfuse Cloud, and are all deleted when it does. They are not deleted automatically when you delete the script or withdraw.
 - An original file is kept with the script made from it and is deleted together when you delete that script or withdraw. Among original files that did not become a script, a file that could not be read or split is kept for one year to find and fix the cause and is then deleted; other original files (duplicates and so on) are deleted after one day. If you withdraw this consent or withdraw from the service, kept files are deleted too.
 
 ## 6. Changing Your Consent
