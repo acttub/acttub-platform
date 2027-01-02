@@ -14,8 +14,7 @@ import java.time.Duration;
  * 답이 비면 예외로 던져 서비스가 다른 조건으로 한 번 더 만든다.
  */
 class GeminiScriptCocreateModel implements ScriptCocreateModel {
-    /** 인계본에서 검증한 모델. */
-    private static final String MODEL = "gemini-4-argon";
+    private static final String MODEL = "gemini-3-flash-preview";
 
     private final Client client;
 
