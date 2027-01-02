@@ -14,12 +14,13 @@ import java.time.Duration;
  * 답이 비면 예외로 던져 서비스가 다른 조건으로 한 번 더 만든다.
  */
 class GeminiScriptCocreateModel implements ScriptCocreateModel {
-    private final Client client;
-    private final String model;
+    /** 인계본에서 검증한 모델. */
+    private static final String MODEL = "gemini-4-argon";
 
-    GeminiScriptCocreateModel(Client client, String model) {
+    private final Client client;
+
+    GeminiScriptCocreateModel(Client client) {
         this.client = client;
-        this.model = model;
     }
 
     /**
@@ -36,12 +37,12 @@ class GeminiScriptCocreateModel implements ScriptCocreateModel {
                 .maxOutputTokens(maxOutputTokens)
                 .httpOptions(HttpOptions.builder().timeout((int) TIMEOUT.toMillis()).build())
                 .build();
-        GenerateContentResponse response = client.models.generateContent(model, prompt, config);
+        GenerateContentResponse response = client.models.generateContent(MODEL, prompt, config);
         String text = response.text();
         if (text == null || text.isBlank()) {
             throw new IllegalStateException("sample script model returned no text: "
                     + response.promptFeedback().flatMap(feedback -> feedback.blockReason()).map(Object::toString).orElse("empty"));
         }
-        return new Reply(text, model, GeminiUsage.tokens(response));
+        return new Reply(text, MODEL, GeminiUsage.tokens(response));
     }
 }

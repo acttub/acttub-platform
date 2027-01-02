@@ -113,7 +113,7 @@ class EnvExampleTest {
     void everyReadingFormIsFound() throws IOException {
         Map<String, Kind> api = apiReads().reads();
         assertThat(api).containsEntry("ADMIN_OPS_EXCLUDE_EMAILS", Kind.NO_DEFAULT) // ${KEY:}
-                .containsEntry("ACTTUB_SAMPLE_SCRIPT_MODEL", Kind.DEFAULT) // ${KEY:값}
+                .containsEntry("AUDITION_SOURCES", Kind.DEFAULT) // ${KEY:값}
                 .containsEntry("ANALYSIS_WORKER_ENABLED", Kind.DEFAULT) // matchIfMissing = true
                 .containsEntry("AUDITION_ENABLED", Kind.NO_DEFAULT) // @ConditionalOnProperty
                 .containsEntry("GEMINI_CHALLENGE_API_KEY", Kind.NO_DEFAULT) // static final String

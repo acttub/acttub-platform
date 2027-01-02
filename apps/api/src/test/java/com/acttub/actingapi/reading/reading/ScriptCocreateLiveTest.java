@@ -28,10 +28,9 @@ class ScriptCocreateLiveTest {
 
     @Test
     void generatesThreeSamples() throws IOException {
-        String model = System.getenv().getOrDefault("ACTTUB_SAMPLE_SCRIPT_MODEL", "gemini-4-argon");
         try (Client client = Client.builder().apiKey(System.getenv("GEMINI_COACH_API_KEY")).build()) {
             ScriptCocreateService service = new ScriptCocreateService(new ScriptCocreateServiceTest.MemoryRepository(),
-                    new GeminiScriptCocreateModel(client, model), mock(ScriptService.class), new ObjectMapper(),
+                    new GeminiScriptCocreateModel(client), mock(ScriptService.class), new ObjectMapper(),
                     new com.acttub.actingapi.support.RecordingLlmTelemetry(), Clock.systemUTC(),
                     bound -> ThreadLocalRandom.current().nextInt(bound), ScriptPlan.UNLIMITED);
             UUID user = UUID.randomUUID();
