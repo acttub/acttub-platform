@@ -16,7 +16,7 @@ import { forget, identify, Purchases, revenueCatAvailable } from '@/lib/revenuec
 import { billingSyncDue, purchaseOpen, storeLive } from '@/lib/billing';
 import { runTask } from '@/lib/run-task';
 
-/** RevenueCat entitlement ID(서버 REVENUECAT_ENTITLEMENT_ID 기본값과 같다). */
+/** RevenueCat entitlement ID(서버 RevenueCatGatewayImpl 의 ENTITLEMENT_ID 와 같다). */
 const ENTITLEMENT_ID = 'pro';
 
 export function useStoreRecovery(active: boolean): void {

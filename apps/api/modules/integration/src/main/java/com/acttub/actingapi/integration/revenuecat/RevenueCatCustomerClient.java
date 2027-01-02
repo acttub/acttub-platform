@@ -8,7 +8,7 @@ package com.acttub.actingapi.integration.revenuecat;
  */
 public interface RevenueCatCustomerClient {
 
-    /** 이 서버가 RevenueCat 을 켰고({@code BILLING_REVENUECAT_ENABLED=true}) 비밀 키가 있는가. 아니면 탈퇴가 삭제를 올리지 않는다. */
+    /** 이 서버에 RevenueCat 비밀 키가 있는가. 없으면 탈퇴가 삭제를 올리지 않는다. */
     boolean enabled();
 
     /**

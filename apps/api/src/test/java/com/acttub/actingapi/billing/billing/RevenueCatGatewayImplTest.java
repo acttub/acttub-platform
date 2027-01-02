@@ -69,7 +69,7 @@ class RevenueCatGatewayImplTest {
     }
 
     RevenueCatGatewayImpl gateway() {
-        return new RevenueCatGatewayImpl("sk_test_secret", "pro", "http://127.0.0.1:" + server.getAddress().getPort());
+        return new RevenueCatGatewayImpl("sk_test_secret", "http://127.0.0.1:" + server.getAddress().getPort());
     }
 
     @Test
@@ -152,8 +152,10 @@ class RevenueCatGatewayImplTest {
     }
 
     @Test
-    void missingConfigurationIsRejected() {
-        assertThatThrownBy(() -> new RevenueCatGatewayImpl(" ", "pro")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new RevenueCatGatewayImpl("sk_x", "")).isInstanceOf(IllegalArgumentException.class);
+    void opensOnlyWithASecretKey() {
+        StoreBillingConfiguration configuration = new StoreBillingConfiguration();
+        assertThat(configuration.revenueCatGateway("").configured()).isFalse();
+        assertThat(configuration.revenueCatGateway("  ").configured()).isFalse();
+        assertThat(configuration.revenueCatGateway("sk_x").configured()).isTrue();
     }
 }

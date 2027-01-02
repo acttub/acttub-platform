@@ -36,26 +36,20 @@ import tools.jackson.core.JacksonException;
 class RevenueCatGatewayImpl implements RevenueCatGateway {
     private static final Logger LOG = LoggerFactory.getLogger(RevenueCatGatewayImpl.class);
     private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
-    static final String DEFAULT_API = "https://api.revenuecat.com";
+    private static final String DEFAULT_API = "https://api.revenuecat.com";
+    /** Pro 를 주는 entitlement. 앱({@code use-store-recovery.ts})도 같은 이름을 본다. */
+    static final String ENTITLEMENT_ID = "pro";
 
     private final String secretKey;
-    private final String entitlementId;
     private final String apiBase;
     private final HttpClient http;
 
-    public RevenueCatGatewayImpl(String secretKey, String entitlementId) {
-        this(secretKey, entitlementId, DEFAULT_API);
+    public RevenueCatGatewayImpl(String secretKey) {
+        this(secretKey, DEFAULT_API);
     }
 
-    RevenueCatGatewayImpl(String secretKey, String entitlementId, String apiBase) {
-        if (secretKey == null || secretKey.isBlank()) {
-            throw new IllegalArgumentException("REVENUECAT_SECRET_API_KEY missing");
-        }
-        if (entitlementId == null || entitlementId.isBlank()) {
-            throw new IllegalArgumentException("REVENUECAT_ENTITLEMENT_ID missing");
-        }
-        this.secretKey = secretKey.strip();
-        this.entitlementId = entitlementId.strip();
+    RevenueCatGatewayImpl(String secretKey, String apiBase) {
+        this.secretKey = secretKey;
         this.apiBase = apiBase;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     }
@@ -95,7 +89,7 @@ class RevenueCatGatewayImpl implements RevenueCatGateway {
             throw new StoreException(StoreException.Kind.UPSTREAM, "store_upstream_error");
         }
         try {
-            return parse(JSON.readTree(response.body()), entitlementId);
+            return parse(JSON.readTree(response.body()), ENTITLEMENT_ID);
         } catch (JacksonException malformed) {
             throw new StoreException(StoreException.Kind.UPSTREAM, "store_upstream_error");
         }

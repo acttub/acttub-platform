@@ -25,13 +25,12 @@ class HttpRevenueCatCustomerClientTest {
     private static final String URL = "https://api.revenuecat.com/v1/subscribers/" + USER;
 
     @Test
-    @DisplayName("스위치가 꺼졌거나 비밀 키가 없으면 꺼진 것이고, 지우라고 하면 부르지 않고 거절한다")
-    void offWithoutSwitchOrKey() {
+    @DisplayName("비밀 키가 없으면 꺼진 것이고, 지우라고 하면 부르지 않고 거절한다")
+    void offWithoutKey() {
         RestClient.Builder builder = RestClients.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
 
-        assertThat(new HttpRevenueCatCustomerClient(false, "sk_live", builder).enabled()).isFalse();
-        HttpRevenueCatCustomerClient noKey = new HttpRevenueCatCustomerClient(true, "  ", builder);
+        HttpRevenueCatCustomerClient noKey = new HttpRevenueCatCustomerClient("  ", builder);
         assertThat(noKey.enabled()).isFalse();
         assertThatThrownBy(() -> noKey.delete(USER)).isInstanceOf(RevenueCatUnavailable.class);
         server.verify();
@@ -46,7 +45,7 @@ class HttpRevenueCatCustomerClientTest {
                 .andExpect(method(HttpMethod.DELETE))
                 .andExpect(header("Authorization", "Bearer sk_secret"))
                 .andRespond(withSuccess("{\"app_user_id\":\"" + USER + "\"}", MediaType.APPLICATION_JSON));
-        HttpRevenueCatCustomerClient client = new HttpRevenueCatCustomerClient(true, " sk_secret ", builder);
+        HttpRevenueCatCustomerClient client = new HttpRevenueCatCustomerClient(" sk_secret ", builder);
 
         assertThat(client.enabled()).isTrue();
         assertThatCode(() -> client.delete(USER)).doesNotThrowAnyException();
@@ -60,7 +59,7 @@ class HttpRevenueCatCustomerClientTest {
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo(URL)).andExpect(method(HttpMethod.DELETE)).andRespond(withStatus(HttpStatus.NOT_FOUND));
 
-        assertThatCode(() -> new HttpRevenueCatCustomerClient(true, "sk_secret", builder).delete(USER))
+        assertThatCode(() -> new HttpRevenueCatCustomerClient("sk_secret", builder).delete(USER))
                 .doesNotThrowAnyException();
         server.verify();
     }
@@ -75,7 +74,7 @@ class HttpRevenueCatCustomerClientTest {
             server.expect(requestTo(URL)).andRespond(
                     status.is5xxServerError() ? withServerError() : withStatus(status));
 
-            assertThatThrownBy(() -> new HttpRevenueCatCustomerClient(true, "sk_secret", builder).delete(USER))
+            assertThatThrownBy(() -> new HttpRevenueCatCustomerClient("sk_secret", builder).delete(USER))
                     .isInstanceOf(RevenueCatUnavailable.class)
                     .satisfies(e -> assertThat(e.getMessage()).doesNotContain("sk_secret").doesNotContain(USER));
             server.verify();
