@@ -494,7 +494,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
 
 **고품질 목소리 (SOMA-500)** — 제품 규칙의 정본: [reading.cloud-voice](../../docs/specs/reading/cloud-voice.md)(두 경로의 입력·출력·오류, 한도, 동의)
 
-- 고품질 음성은 모델·저장소 설정과 동의를 공통으로 지킨다. 무료 기간·Pro·무료 첫 리딩 판정, 일·월 한도, 호환 필드
+- 고품질 음성은 모델·저장소 설정과 동의를 공통으로 지킨다. Pro·무료 첫 리딩 판정, 일·월 한도, 호환 필드
   `daily_limit`·`daily_used` 의 뜻은 제품 정본을 따른다.
 - Pro 성공 차감은 계정별 advisory transaction lock 안에서 월 합계를 재검사한다. 외부 합성·업로드는 트랜잭션 밖이다.
 - 캐시 키는 `sha256(model + "\n" + voice + "\n" + text + "\n" + CACHE_FORMAT)`(`CloudVoiceService.hash`, `CACHE_FORMAT`=`wav2`) 이고 객체 키는 `reading-voice/{hash}.wav` 다. 캐시 적중은

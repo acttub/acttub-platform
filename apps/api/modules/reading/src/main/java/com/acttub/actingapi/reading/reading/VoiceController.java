@@ -46,7 +46,8 @@ class VoiceController {
             @Parameter(description = "앱의 고품질 목소리 스위치를 끈 앱은 off 를 보내고 voices 로 기기 목록을 받는다")
             @RequestParam(name = "cloud_voice", required = false) String cloudVoice, HttpServletRequest request) {
         var status = voices.status(member(request).id(), uuid(scriptId), uuid(sessionId));
-        return new StatusResponse(status.available(), status.freeUntil(), status.consent(), status.dailyLimit(), status.dailyUsed(),
+        // free_until 은 무료 기간이 있던 때의 필드다. 옛 앱이 읽어 늘 null 로 둔다.
+        return new StatusResponse(status.available(), null, status.consent(), status.dailyLimit(), status.dailyUsed(),
                 status.reason(), status.proOnly(), VoiceEngine.MODEL, voiceSets.set(status.engine("off".equals(cloudVoice))));
     }
 

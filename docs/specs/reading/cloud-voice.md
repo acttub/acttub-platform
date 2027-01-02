@@ -10,15 +10,13 @@
 ## 기능
 배우가 「고품질 목소리」를 켜면 상대 대사를 서버가 만든 음성으로 읽는다. 서버는 Fish Audio S3 Pro를 아래 「엔진과 단계」의 순서로
 부르고, 키(`OPENROUTER_TTS_API_KEY`)가 없으면 고품질 목소리를 쓸 수 없다. 켜지 않거나 쓸 수 없으면 기기 음성([reading.cast](cast.md))으로
-읽는다. Pro 혜택이다(SOMA-818) — 무료 기간이 아니면
-결제했거나 서버가 준 Pro 기간(`billing_pro_grants`) 안인 사람만 쓰고, 상태 응답의 `free_until`은 무료 기간에만 내려간다.
-무료 기간(모두에게 연다)의 끝은 `READING_VOICE_FREE_UNTIL`(ISO-8601 시각)로만 정한다. 코드 기본값은 없다 — 비우거나 빼면 무료 기간이 없고 처음부터 Pro 혜택이다(SOMA-968).
+읽는다. Pro 혜택이다(SOMA-818) — 결제했거나 서버가 준 Pro 기간(`billing_pro_grants`) 안인 사람만 쓴다.
 다만 무료 배우도 계정당 **첫 리딩 1회**는 쓴다(SOMA-917) — 두 번째 리딩부터 기기 음성으로 읽고, 리딩 화면에 「Pro는 계속 고품질 목소리로 연습해요」 한 줄을 보인다.
 
 ## 입력·출력
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
-| `GET /v2/reading/voice/status` | 헤더 `Authorization`(회원), 선택 쿼리 `session_id`(리딩 회차) 또는 `script_id`(대본). 둘 다 있으면 회차가 먼저. 선택 쿼리 `cloud_voice=off`(앱 스위치를 끈 앱) | `StatusResponse` 200: 지금 쓸 수 있는지(`available`), 왜 쓸 수 있는지(`reason`: `free_period`·`pro`·`first_reading`·`replay`, 못 쓰면 null), 설정·한도는 괜찮은데 Pro 전용이라 못 쓰는지(`pro_only`), 무료 종료 시각, cloud_voice 현재 판에 대한 결정(granted·denied·undecided — 거절·철회는 denied), 호환 필드 daily_limit·daily_used(일반은 오늘, Pro는 이번 달)의 한도·사용량, 서버가 지금 쓰는 엔진의 모델 이름 `voice_model`, 들을 엔진의 목소리 목록 `voices`([reading.cast](cast.md#규칙제약) 「목소리 목록」) | 게스트 `member_only` 403 |
+| `GET /v2/reading/voice/status` | 헤더 `Authorization`(회원), 선택 쿼리 `session_id`(리딩 회차) 또는 `script_id`(대본). 둘 다 있으면 회차가 먼저. 선택 쿼리 `cloud_voice=off`(앱 스위치를 끈 앱) | `StatusResponse` 200: 지금 쓸 수 있는지(`available`), 왜 쓸 수 있는지(`reason`: `pro`·`first_reading`·`replay`, 못 쓰면 null), 설정·한도는 괜찮은데 Pro 전용이라 못 쓰는지(`pro_only`), 옛 앱이 읽는 호환 필드 `free_until`(늘 null), cloud_voice 현재 판에 대한 결정(granted·denied·undecided — 거절·철회는 denied), 호환 필드 daily_limit·daily_used(일반은 오늘, Pro는 이번 달)의 한도·사용량, 서버가 지금 쓰는 엔진의 모델 이름 `voice_model`, 들을 엔진의 목소리 목록 `voices`([reading.cast](cast.md#규칙제약) 「목소리 목록」) | 게스트 `member_only` 403 |
 | `POST /v2/reading/voice` | 헤더 `Authorization`(회원), `SynthesizeRequest`: `text`(앞뒤 공백을 걷은 1~5,000자), `voice`(M1~M5·F1~F5), 선택 `session_id`(리딩 회차). 또는 `session_id`와 `line_id`(회차 구간의 대사 줄), 여러 말로 나눠 읽는 줄이면 조각 번호 `part`(0부터, 없으면 0) | `SynthesizeResponse` 200: WAV(24kHz, 16-bit, mono) 재생 주소(600초), 캐시 적중 여부 | `invalid_voice_request` 400(엔진이 문장을 거절한 줄, 회차 구간에 없는 `line_id`·`part` 포함), `cloud_voice_consent_required` 403, `cloud_voice_daily_limit` 429, `cloud_voice_monthly_limit` 429, `cloud_voice_too_far_ahead` 409(`session_id` 회차의 지금 줄보다 상대 대사 10줄 넘게 앞선 새 줄, 최대 20초 기다린 뒤), `cloud_voice_unavailable` 503(이 회차는 쓸 수 없다), `cloud_voice_temporarily_unavailable` 503(이 줄만 못 만들었다), 게스트 `member_only` 403 |
 
 ## 상태
@@ -54,7 +52,7 @@
 - 미리 만들기 창(SOMA-1000): 앱은 고품질 목소리일 때 지금 줄부터 상대 대사 5줄만 미리 요청한다. 서버는 `session_id`가 있는 새 줄 요청이 그 회차의 `current_line_id`보다 상대 대사 10줄 넘게 앞서면 1초마다 위치를 보며 최대 20초 기다리고, 끝내 멀면 `cloud_voice_too_far_ahead` 409로 거절한다. 저장본은 바로 주고, 회차·줄·위치를 모르면 막지 않는다. 서버의 3줄 미리 만들기도 이 창 안에서만 만든다.
   월은 Asia/Seoul 기준 매월 1일 00:00에 바뀐다. 결제 주기나 최근 30일 기준이 아니다. 같은 계정의 이번 달 성공 사용량을 합산하므로
   Pro 전환 전 이번 달 사용량도 포함한다. 10,000번째 줄은 허용하고 다음 새 합성은 429 cloud_voice_monthly_limit이다.
-- 일반 계정의 무료 기간·첫 리딩에는 기존 일 300줄과 서비스 전체 월 75,000줄 제한을 유지한다. 무료·첫 리딩 정책 자체는 바꾸지 않는다.
+- 일반 계정의 첫 리딩에는 기존 일 300줄과 서비스 전체 월 75,000줄 제한을 유지한다.
 - 구버전 호환: status의 daily_limit·daily_used 이름과 타입은 유지하되 Pro에게는 월 한도·월 사용량을 담는다. 기존 앱은 두 숫자로만
   사용 가능 여부·회차 잔여량을 계산하므로 앱 교체 없이 새 한도를 적용한다. Pro에게 이 값을 '오늘' 수치로 표시해서는 안 된다.
 - 새 합성은 엔진을 부르기 전에 한도를 본다. 같은 사람이 지금 함께 만들고 있는 줄도 쓴 것으로 치므로, 동시에 보낸 요청이 일 300줄이나
@@ -66,7 +64,7 @@
   기다렸다가 요청 마감 13초 전까지 나지 않으면 503 `cloud_voice_temporarily_unavailable`이고, 미리 만들 줄은 무료 단계가 없을 때처럼 다시 본다.
 - 위 한도 거절 시 앱은 그 회차의 남은 줄을 「예외」의 대체 순서로 기기에서 읽는다. 서버에 이미 있는 음성은 직접 API 재요청 시 한도를 넘었어도
   차감 없이 반환한다. 앱은 상태 응답 잔여량으로 엔진을 선택하므로 한도 소진 후 회차 전체가 고품질로 시작함을 보장하는 것은 아니다.
-- 무료 기간이 끝나면 Pro가 아닌 배우는 status.available=false가 되어 대본 탭의 목소리 줄이 사라지고 기기 음성으로 돌아간다(첫 리딩은
+- Pro가 아닌 배우는 status.available=false라 대본 탭의 목소리 줄이 없고 기기 음성으로 읽는다(첫 리딩은
   아래 「무료 배우의 첫 리딩」).
 - 고품질 목소리를 쓸 수 있으면 기기 음성 모델([reading.cast](cast.md#규칙제약)) 내려받기를 묻지 않고 시작한다. 이때 서버 음성을 못 받은 줄은
   「예외」의 대체 순서로 읽는다.
@@ -134,25 +132,25 @@
   자리 번호가 자동 배정 순서다([reading.cast](cast.md#규칙제약)). 목록의 이름은 기기 목록과 같다(F1 「부드러운」 … M5 「활기찬」).
 
 ## 무료 배우의 첫 리딩(SOMA-917)
-- 무료 기간이 끝난 뒤 Pro가 아닌 배우도 대본과 상관없이 계정에서 **가장 먼저 시작한 리딩 회차 하나**는 고품질 목소리를 쓴다. 판정 키는
+- Pro가 아닌 배우도 대본과 상관없이 계정에서 **가장 먼저 시작한 리딩 회차 하나**는 고품질 목소리를 쓴다. 판정 키는
   리딩 회차다: `reading_sessions`에서 그 회원의 모든 회차 가운데 `(started_at, id)`가 가장 앞선 회차가 첫 회차다. 회차를 시작하기 전에는
   그 회원의 회차가 하나도 없을 때만 첫 리딩으로 본다. 끝내지 않고 나간(진행 중으로 남은) 회차도
   첫 회차이므로, 나갔다 다시 시작해도 두 번째 회차는 무료가 아니다.
 - 서버가 판정한다. `session_id`가 내 회차가 아니거나 없는 회차면(남의 대본·없는 대본 포함) 무료가 아니다. 모르는 형식의 값은 없는 것으로 본다.
   `POST /v2/reading/voice`도 같은 `session_id`로 다시 판정한다(상태 응답을 믿지 않는다).
 - 회차를 만들기 전(동의를 받는 시점)에는 `script_id`로 묻는다. 내 대본이고 내 회차가 아직 하나도 없으면 `first_reading`이다.
-- 우선순위: 무료 기간(`free_period`) → Pro(`pro`) → 첫 리딩(`first_reading`). 모델·저장소 설정·동의는 공통이며 Pro는 계정별 월 10,000줄, 일반 계정만 기존 일·전체 월 한도를 적용한다.
+- 우선순위: Pro(`pro`) → 첫 리딩(`first_reading`). 모델·저장소 설정·동의는 공통이며 Pro는 계정별 월 10,000줄, 일반 계정만 기존 일·전체 월 한도를 적용한다.
 - 무료 재연습(SOMA-1056): 첫 회차가 아니어도 `session_id`로 물었을 때 그 회차 범위의 상대 대사가 지금 배역 목소리로 **전부** 저장(`reading_voice_cache`)돼
   있으면 `available=true`·`reason=replay`·`pro_only=false`다. 새로 만들지 않으니 하루 한도를 쓰지 않는다 — 앱이 남은 한도와 회차 줄 수를 비교하므로
   `daily_used=0`, `daily_limit=max(일 한도, 회차 상대 대사 수)`로 알린다. 한 줄이라도 없거나(중간에 나간 첫 리딩, 목소리·대사 변경), 여러 말로 나눠 읽는 줄·목소리
   없는 배역이 있으면 열지 않는다(회차 도중 목소리가 바뀌지 않게). 이런 회차의 `POST /v2/reading/voice`는 저장된 줄만 주고, 없는 줄은 503 `cloud_voice_unavailable`이며 만들지도 미리 만들지도 않는다.
   앱 수정 없이 회차 기준으로 상태를 묻는 기존 앱에서 동작한다.
-- `session_id`·`script_id`를 안 보내는 옛 앱 요청은 예전과 똑같다(무료 기간 또는 Pro만). 응답에 늘어난 `reason`·`pro_only`는 옛 앱이 무시한다.
+- `session_id`·`script_id`를 안 보내는 옛 앱 요청은 예전과 똑같다(Pro만). 응답에 늘어난 `reason`·`pro_only`는 옛 앱이 무시한다.
 - 앱: 대본의 첫 리딩이면 [시작하기] 직후 회차를 만들기 전에 `cloud_voice` 동의가 undecided일 때만 기존 동의 창(가운데 카드 모달, 바텀시트 아님)을 띄운다.
-  동의하면 첫 리딩부터 고품질이고, 거절하면 기기 목소리로 그대로 시작한다. 거절(denied)한 사람과 스위치를 꺼 둔 사람에게는 다시 묻지 않는다. 무료 기간·Pro에는 이 창을 띄우지 않는다.
+  동의하면 첫 리딩부터 고품질이고, 거절하면 기기 목소리로 그대로 시작한다. 거절(denied)한 사람과 스위치를 꺼 둔 사람에게는 다시 묻지 않는다. Pro에는 이 창을 띄우지 않는다.
 - 앱: 리딩 실행 화면에서 상태 응답이 `pro_only`이면(두 번째 리딩부터) 위쪽에 한 줄 「Pro는 계속 고품질 목소리로 연습해요」를 보이고, 누르면 Pro 안내(`/pro`)로 간다.
-  이때 분석 이벤트 `pro_hint_shown`(`trigger='reading_voice'`)을 회차 화면마다 한 번 남긴다. 무료 기간·Pro·첫 리딩에는 보이지 않는다.
-- 무료 기간이 끝나면 리딩 탭의 「고품질 목소리」 띠·스위치는 무료 배우에게 사라진다(회차 없이 묻는 상태는 `available=false`). 첫 리딩은 이 띠와 상관없이 위 흐름(동의 → 시작 → 회차 번호로 판정)으로 쓴다. 스위치를 직접 꺼 둔 사람은 그 뜻을 따라 기기 목소리로 읽는다.
+  이때 분석 이벤트 `pro_hint_shown`(`trigger='reading_voice'`)을 회차 화면마다 한 번 남긴다. Pro·첫 리딩에는 보이지 않는다.
+- 리딩 탭의 「고품질 목소리」 띠·스위치는 무료 배우에게 보이지 않는다(회차 없이 묻는 상태는 `available=false`). 첫 리딩은 이 띠와 상관없이 위 흐름(동의 → 시작 → 회차 번호로 판정)으로 쓴다. 스위치를 직접 꺼 둔 사람은 그 뜻을 따라 기기 목소리로 읽는다.
 - 회차를 지워도 첫 리딩은 다시 생기지 않는다. 그 회차를 시작한 날(회차 전이면 오늘, 한국 날짜)보다 먼저 목소리를 만든 적이 있으면
   (`reading_voice_usage`) 첫 리딩이 아니다. 같은 날 안에 지우고 다시 시작한 회차는 하루 300줄 안에서 첫 리딩으로 본다.
 
@@ -168,7 +166,7 @@
 - text가 비었거나 5,000자 초과, 모르는 voice, S3 Pro 단계가 400으로 거절한 문장: 400 invalid_voice_request. 앱은 그 회차에서 그 줄을
   서버에 다시 보내지 않고 네트워크 실패와 같은 대체 순서로 읽는다.
 - `OPENROUTER_TTS_API_KEY`가 비어 있으면 status.available=false.
-- 설정 없음·무료 기간 종료(Pro 아님, 첫 리딩 아님)·일반 계정의 전체 월 상한·저장본이 없는 무료 재연습 줄: 503 cloud_voice_unavailable.
+- 설정 없음·Pro도 첫 리딩도 아님·일반 계정의 전체 월 상한·저장본이 없는 무료 재연습 줄: 503 cloud_voice_unavailable.
   앱은 그 회차의 남은 줄을 서버에 요청하지 않는다.
 - 쓸 수 있는 단계 전부나 저장소가 실패했거나 같은 줄을 만들던 요청을 마감까지 기다렸다: 503
   cloud_voice_temporarily_unavailable. 앱은 이 줄만 기기에서 읽고 다음 줄은 다시 요청한다. 상태만 보는 옛 앱은 두 코드 모두에서 회차의
@@ -179,7 +177,7 @@
 - 500자를 넘는 줄: 200이고 나눈 조각을 이은 WAV 하나다.
 - 같은 문장을 두 번 요청: 두 번째는 cached=true이고 reading_voice_usage가 늘지 않는다.
 - 하루 300줄을 새로 만든 뒤 새 문장: 429. 이미 만든 문장: 200.
-- READING_VOICE_FREE_UNTIL을 비우거나 과거로: Pro가 아닌 회원은 status.available=false, POST 503, 대본 탭의 목소리 줄·팝업이 보이지 않는다. Pro(`billing_pro_grants` 기간 안)는 `reason=pro`로 합성된다.
+- Pro가 아닌 회원이 회차 없이: status.available=false, POST 503, 대본 탭의 목소리 줄·팝업이 보이지 않는다. Pro(`billing_pro_grants` 기간 안)는 `reason=pro`로 합성된다.
 - 앱에서 켜고 리딩: 상대 대사가 서버 음성으로 나오고, 비행기 모드로 바꾸면 다음 줄부터 기기 음성으로 이어지며 안내가
   한 번 뜬다. 기기 음성 모델이 없는 기기: 기기 기본 목소리로 이어지고 「읽는 중」인 채 멈추지 않는다.
 - 켠 앱의 R3 미리 듣기: 합성 요청 없이 그 자리의 고품질 샘플(고품질 목록의 `sample_url`)이 나온다. 메뉴 이름은
@@ -190,7 +188,7 @@
   요청 마감 13초 전까지 열리지 않으면 유료로 만든다. 저장한 줄의 `stage`가 만든 단계이고, 소리 크기는 -16 LUFS 안팎이다.
 - 팝업: 같은 날 두 번째 실행에는 뜨지 않는다. 「다시 보지 않기」 뒤에는 다음 날에도 뜨지 않는다. 켠 뒤에는 뜨지 않는다.
 
-- 무료 기간이 지난 뒤 무료 배우의 첫 리딩: `session_id`로 상태·합성을 하면 `reason=first_reading`이고, 그 뒤의 회차는 다른 대본이어도 `available=false`·`pro_only=true`·합성 503이다. 단 상대 대사가 전부 저장돼 있으면 `reason=replay`로 열리고 저장된 줄만 나온다(SOMA-1056).
+- 무료 배우의 첫 리딩: `session_id`로 상태·합성을 하면 `reason=first_reading`이고, 그 뒤의 회차는 다른 대본이어도 `available=false`·`pro_only=true`·합성 503이다. 단 상대 대사가 전부 저장돼 있으면 `reason=replay`로 열리고 저장된 줄만 나온다(SOMA-1056).
   `session_id` 없이는 예전과 같다.
 
 ## 범위 밖

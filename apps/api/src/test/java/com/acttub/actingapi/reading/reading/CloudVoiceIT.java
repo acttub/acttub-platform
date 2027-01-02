@@ -31,7 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.acttub.actingapi.platform.json.LenientJson;
 
 @SpringBootTest(properties = {"JWT_SECRET=test-secret",
-        // 무료 기간은 설정하지 않는다(기본 없음). Pro 판정은 결제 도메인이 하고, 결제 기능이 열려 있어야 Pro 를 본다.
+        // Pro 판정은 결제 도메인이 하고, 결제 기능이 열려 있어야 Pro 를 본다.
         "BILLING_APP_ENABLED=true"})
 @AutoConfigureMockMvc
 @Import(CloudVoiceIT.Fakes.class)
@@ -128,7 +128,7 @@ class CloudVoiceIT {
     }
 
     @Test
-    void reading_cloudVoice_aMemberWithoutProIsRefusedOutsideTheFreePeriod() throws Exception {
+    void reading_cloudVoice_aMemberWithoutProIsRefused() throws Exception {
         jdbc.update("DELETE FROM billing_pro_grants WHERE user_id=?", user);
         var status = mvc.perform(get("/v2/reading/voice/status").header("Authorization", bearer)).andReturn().getResponse();
         assertThat(status.getStatus()).isEqualTo(200);

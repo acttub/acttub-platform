@@ -2,7 +2,6 @@ package com.acttub.actingapi.reading.reading;
 
 import java.net.http.HttpClient;
 import java.time.Clock;
-import java.time.OffsetDateTime;
 import java.util.List;
 
 import com.acttub.actingapi.integration.document.DocumentText;
@@ -29,12 +28,10 @@ class ReadingConfiguration {
 
     @Bean
     CloudVoiceSettings cloudVoiceSettings(
-            @Value("${READING_VOICE_FREE_UNTIL:}") String freeUntil,
             @Value("${READING_VOICE_DAILY_LINE_CAP:300}") int dailyCap,
             @Value("${READING_VOICE_MONTHLY_LINE_CAP:75000}") int monthlyCap,
             @Value("${READING_VOICE_PRO_MONTHLY_LINE_CAP:10000}") int proMonthlyCap) {
-        return new CloudVoiceSettings(freeUntil == null || freeUntil.isBlank() ? null : OffsetDateTime.parse(freeUntil),
-                dailyCap, monthlyCap, proMonthlyCap);
+        return new CloudVoiceSettings(dailyCap, monthlyCap, proMonthlyCap);
     }
 
     @Bean
