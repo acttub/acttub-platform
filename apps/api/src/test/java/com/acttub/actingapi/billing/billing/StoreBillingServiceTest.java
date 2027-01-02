@@ -32,7 +32,7 @@ class StoreBillingServiceTest {
     final InMemoryBillingRepository repository = new InMemoryBillingRepository();
     final UUID user = UUID.randomUUID();
     final FakeRevenueCat revenueCat = new FakeRevenueCat();
-    final BillingSettings settings = new BillingSettings(false, true, true, "", "", "", "");
+    final BillingSettings settings = new BillingSettings(false, true, true, "", "", "");
     final WebBilling subscriptions = new WebBilling(settings, repository.ledger, new FakeGateway(),
             WebBilling.fakeSecrets(key -> key, sealed -> sealed), clock, BillingMailer.NONE, RefundNotifier.NONE);
     final StoreBillingService service = new StoreBillingService(settings, repository.ledger, subscriptions.status, revenueCat, clock, false);
@@ -152,7 +152,7 @@ class StoreBillingServiceTest {
     void syncErrors() {
         assertThatThrownBy(() -> service.sync(user, true)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.status()).isEqualTo(403));
-        StoreBillingService closed = new StoreBillingService(new BillingSettings(false, false, false, "", "", "", ""), repository.ledger, subscriptions.status, revenueCat, clock, false);
+        StoreBillingService closed = new StoreBillingService(new BillingSettings(false, false, false, "", "", ""), repository.ledger, subscriptions.status, revenueCat, clock, false);
         assertThatThrownBy(() -> closed.sync(user, false)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.status()).isEqualTo(404));
         revenueCat.failure = new StoreException(StoreException.Kind.UPSTREAM, "x");
@@ -384,7 +384,7 @@ class StoreBillingServiceTest {
         assertThat(service.handleRevenueCatEvent(anonymous)).isEqualTo(NotificationResult.IGNORED);
         assertThat(revenueCat.calls).isZero();
 
-        StoreBillingService closed = new StoreBillingService(new BillingSettings(false, false, false, "", "", "", ""), repository.ledger, subscriptions.status, revenueCat, clock, false);
+        StoreBillingService closed = new StoreBillingService(new BillingSettings(false, false, false, "", "", ""), repository.ledger, subscriptions.status, revenueCat, clock, false);
         assertThat(closed.handleRevenueCatEvent(event("RENEWAL", user))).isEqualTo(NotificationResult.IGNORED);
         StoreBillingService off = new StoreBillingService(settings, repository.ledger, subscriptions.status, StoreGateways.revenueCatDisabled(), clock, false);
         assertThat(off.handleRevenueCatEvent(event("RENEWAL", user))).isEqualTo(NotificationResult.IGNORED);

@@ -33,8 +33,7 @@ class WebYearlyPlanTest {
     final java.util.List<BillingMailer.PaidMail> mails = new java.util.ArrayList<>();
     final UUID user = UUID.randomUUID();
 
-    final BillingSettings base = new BillingSettings(true, false, false, "https://dev.acttub.com",
-            "https://acttub.com/pricing/result", CLIENT, SECRET);
+    final BillingSettings base = new BillingSettings(true, false, false, "https://dev.acttub.com", CLIENT, SECRET);
     final WebBilling yearlyOn = service(withWebYearly(base));
     final WebBilling yearlyOff = service(base);
 
@@ -163,10 +162,9 @@ class WebYearlyPlanTest {
     void yearlySwitchDefaultsOff() {
         assertThat(base.webYearlyEnabled()).isFalse();
         assertThat(base.webYearlyUsable()).isFalse();
-        assertThat(new BillingSettings(false, false, false, "", "", "", "").webYearlyUsable()).isFalse();
+        assertThat(new BillingSettings(false, false, false, "", "", "").webYearlyUsable()).isFalse();
         assertThat(withWebYearly(base).webYearlyUsable()).isTrue();
-        BillingSettings webClosed = withWebYearly(new BillingSettings(false, true, false, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET));
+        BillingSettings webClosed = withWebYearly(new BillingSettings(false, true, false, "https://dev.acttub.com", CLIENT, SECRET));
         assertThat(webClosed.webYearlyUsable()).isFalse();
     }
 
@@ -282,7 +280,7 @@ class WebYearlyPlanTest {
 
     /** 같은 설정에서 웹 연 구독 스위치만 켠 것. */
     private static BillingSettings withWebYearly(BillingSettings s) {
-        return new BillingSettings(s.enabled(), s.appEnabled(), s.freeLimitsEnabled(), s.origin(), s.returnUrl(), s.clientKey(),
+        return new BillingSettings(s.enabled(), s.appEnabled(), s.freeLimitsEnabled(), s.origin(), s.clientKey(),
                 s.secretKey(), true);
     }
 }

@@ -50,9 +50,8 @@ import com.acttub.actingapi.platform.json.LenientJson;
 @SpringBootTest(properties = {
         "JWT_SECRET=test-secret",
         "BILLING_WEB_ENABLED=true",
-        "BILLING_WEB_RETURN_URL=https://acttub.com/pricing/result",
         "BILLING_FREE_LIMITS_ENABLED=true",
-        "BILLING_PUBLIC_ORIGIN=https://billing.acttub.test",
+        "SITE_URL=https://acttub.test",
         "BILLING_TOSS_CLIENT_KEY=test_ck_fakefakefake1234",
         "BILLING_TOSS_SECRET_KEY=test_sk_fakefakefake1234",
         "BILLING_RENEWAL_POLL_MS=3600000",
@@ -127,8 +126,8 @@ class BillingEndpointIT {
         assertThat(page.getContentAsString()).contains("requestBillingAuth").contains("test_ck_fakefakefake1234");
         String customerKey = jdbc.queryForObject("SELECT customer_key FROM billing_checkouts", String.class);
 
-        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.com/pricing/result?status=done");
-        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.com/pricing/result?status=invalid");
+        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.test/pricing/result?status=done");
+        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.test/pricing/result?status=invalid");
 
         JsonNode active = me();
         assertThat(active.path("status").stringValue(null)).isEqualTo("active");
@@ -171,7 +170,7 @@ class BillingEndpointIT {
         boolean renewed = worker.runOnce();
 
         SoftAssertions.assertSoftly(soft -> {
-            soft.assertThat(result).as("콜백 결과").isEqualTo("https://acttub.com/pricing/result?status=failed");
+            soft.assertThat(result).as("콜백 결과").isEqualTo("https://acttub.test/pricing/result?status=failed");
             soft.assertThat(jdbc.queryForObject(
                     "SELECT count(*) FROM billing_subscriptions WHERE billing_key IS NOT NULL", Integer.class))
                     .as("탈퇴한 계정의 빌링키").isZero();
@@ -200,7 +199,7 @@ class BillingEndpointIT {
         String result = callback(state, customerKey);
 
         SoftAssertions.assertSoftly(soft -> {
-            soft.assertThat(result).as("콜백 결과").isEqualTo("https://acttub.com/pricing/result?status=failed");
+            soft.assertThat(result).as("콜백 결과").isEqualTo("https://acttub.test/pricing/result?status=failed");
             soft.assertThat(jdbc.queryForObject(
                     "SELECT count(*) FROM billing_subscriptions WHERE status<>'expired' OR billing_key IS NOT NULL", Integer.class))
                     .as("탈퇴한 계정의 살아 있는 구독").isZero();
@@ -219,7 +218,7 @@ class BillingEndpointIT {
         doThrow(new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.REJECTED, "REJECT_CARD"))
                 .when(gateway).approve(anyString(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
 
-        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.com/pricing/result?status=failed");
+        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.test/pricing/result?status=failed");
 
         assertThat(jdbc.queryForMap("SELECT status, billing_key IS NULL AS no_key FROM billing_subscriptions"))
                 .containsEntry("status", "expired").containsEntry("no_key", true);
@@ -233,7 +232,7 @@ class BillingEndpointIT {
         String customerKey = jdbc.queryForObject("SELECT customer_key FROM billing_checkouts", String.class);
         doThrow(new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.UNKNOWN, "gateway_unreachable"))
                 .when(gateway).approve(anyString(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
-        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.com/pricing/result?status=unknown");
+        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.test/pricing/result?status=unknown");
         assertThat(jdbc.queryForObject("SELECT billing_key IS NOT NULL FROM billing_subscriptions", Boolean.class))
                 .as("결과를 모르는 동안은 같은 키로 다시 물어야 해서 남긴다").isTrue();
 
@@ -350,7 +349,7 @@ class BillingEndpointIT {
         String state = url.substring(url.lastIndexOf('/') + 1);
         assertThat(jdbc.queryForObject("SELECT plan FROM billing_checkouts", String.class)).isEqualTo("monthly");
         String customerKey = jdbc.queryForObject("SELECT customer_key FROM billing_checkouts", String.class);
-        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.com/pricing/result?status=done");
+        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.test/pricing/result?status=done");
 
         JsonNode active = me();
         assertThat(active.path("plan").stringValue(null)).isEqualTo("monthly");
@@ -371,7 +370,7 @@ class BillingEndpointIT {
 
         String failed = openCheckout("subscribe");
         assertThat(redirect(get("/v2/billing/web/checkout/{state}/fail", failed).param("code", "PAY_PROCESS_CANCELED")))
-                .isEqualTo("https://acttub.com/pricing/result?status=canceled");
+                .isEqualTo("https://acttub.test/pricing/result?status=canceled");
         assertThat(mvc.perform(get("/v2/billing/web/checkout/{state}", failed)).andReturn().getResponse().getStatus())
                 .isEqualTo(404);
 
@@ -381,7 +380,7 @@ class BillingEndpointIT {
                 "SELECT customer_key FROM billing_checkouts WHERE purpose='change_card'", String.class);
         when(gateway.issue(anyString(), anyString()))
                 .thenReturn(new AppBillingGateway.IssuedKey("bk_new_secret", "현대", "51001234****9876"));
-        assertThat(callback(change, customerKey)).isEqualTo("https://acttub.com/pricing/result?status=done");
+        assertThat(callback(change, customerKey)).isEqualTo("https://acttub.test/pricing/result?status=done");
         assertThat(me().path("card_last4").stringValue(null)).isEqualTo("9876");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM billing_payments", Integer.class)).isEqualTo(1);
     }
@@ -462,14 +461,14 @@ class BillingEndpointIT {
         String state = openCheckout("subscribe");
         String customerKey = jdbc.queryForObject(
                 "SELECT customer_key FROM billing_checkouts WHERE status='open' AND purpose='subscribe'", String.class);
-        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.com/pricing/result?status=done");
+        assertThat(callback(state, customerKey)).isEqualTo("https://acttub.test/pricing/result?status=done");
     }
 
     private String openCheckout(String purpose) throws Exception {
         JsonNode started = json(post("/v2/billing/checkout").content("{\"purpose\":\"" + purpose + "\"}"), 200);
         String url = started.path("checkout_url").stringValue(null);
-        assertThat(url).startsWith("https://billing.acttub.test/v2/billing/web/checkout/");
-        assertThat(started.path("return_url").stringValue(null)).isEqualTo("https://acttub.com/pricing/result");
+        assertThat(url).startsWith("https://acttub.test/v2/billing/web/checkout/");
+        assertThat(started.path("return_url").stringValue(null)).isEqualTo("https://acttub.test/pricing/result");
         return url.substring(url.lastIndexOf('/') + 1);
     }
 

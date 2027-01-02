@@ -26,8 +26,7 @@ class FreeCoachRepliesTest {
     final MutableClock clock = new MutableClock(Instant.parse("2026-12-10T01:00:00Z"));
     final InMemoryBillingRepository repository = new InMemoryBillingRepository();
     final UUID user = UUID.randomUUID();
-    final ProStatus proStatus = new ProStatus(new BillingSettings(true, false, true, "https://dev.acttub.com",
-            "https://acttub.com/pricing/result", FreeLimitsTest.CLIENT, FreeLimitsTest.SECRET), repository.ledger, clock);
+    final ProStatus proStatus = new ProStatus(new BillingSettings(true, false, true, "https://dev.acttub.com", FreeLimitsTest.CLIENT, FreeLimitsTest.SECRET), repository.ledger, clock);
     final ConversationService conversations = new ConversationService(mock(ConversationRepository.class), mock(Coach.class),
             clock, null, mock(CoachProfile.class), mock(CoachMemory.class), new RecordingFailureReporter(), null)
             .withFreeReplies(userId -> proStatus.freeLimited(userId) ? 7 : 0);

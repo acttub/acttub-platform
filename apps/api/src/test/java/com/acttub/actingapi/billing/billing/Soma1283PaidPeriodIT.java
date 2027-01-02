@@ -34,8 +34,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @SpringBootTest(properties = {
         "JWT_SECRET=test-secret",
         "BILLING_WEB_ENABLED=true",
-        "BILLING_WEB_RETURN_URL=https://acttub.com/pricing/result",
-        "BILLING_PUBLIC_ORIGIN=https://billing.acttub.test",
+        "SITE_URL=https://acttub.test",
         "BILLING_TOSS_CLIENT_KEY=test_ck_fakefakefake1234",
         "BILLING_TOSS_SECRET_KEY=test_sk_fakefakefake1234",
         "BILLING_RENEWAL_POLL_MS=3600000",

@@ -20,8 +20,7 @@ class FreeLimitsTest {
     final UUID user = UUID.randomUUID();
 
     ProStatus status(boolean limits) {
-        return new ProStatus(new BillingSettings(true, false, limits, "https://dev.acttub.com",
-                "https://acttub.com/pricing/result", CLIENT, SECRET), repository.ledger, clock);
+        return new ProStatus(new BillingSettings(true, false, limits, "https://dev.acttub.com", CLIENT, SECRET), repository.ledger, clock);
     }
 
     @Test

@@ -19,15 +19,14 @@ import java.util.regex.Pattern;
  * <p>무료 한도 강제({@code BILLING_FREE_LIMITS_ENABLED}, 기본 false)는 둘 중 하나가 열려 있을 때만 의미가 있다.
  * {@link #toString()} 은 비밀 값을 싣지 않는다.
  *
- * @param origin 토스가 브라우저를 되돌려 보낼 이 API 의 공개 주소(https 도메인, 개발용 루프백 http)
- * @param returnUrl 카드 등록이 끝나면 웹으로 돌아갈 주소(https, 개발용 루프백 http)
+ * @param origin 웹의 공개 주소 {@code SITE_URL}(https 도메인, 개발용 루프백 http). 웹이 {@code /v2} 를 이 API 로 넘기므로 토스도 이
+ *     주소로 브라우저를 되돌려 보낸다
  */
 record BillingSettings(
         boolean enabled,
         boolean appEnabled,
         boolean freeLimitsEnabled,
         String origin,
-        String returnUrl,
         String clientKey,
         String secretKey,
         boolean webYearlyEnabled) {
@@ -37,13 +36,15 @@ record BillingSettings(
 
     /** 웹 연 구독을 끈 설정(기본). */
     public BillingSettings(boolean enabled, boolean appEnabled, boolean freeLimitsEnabled, String origin,
-            String returnUrl, String clientKey, String secretKey) {
-        this(enabled, appEnabled, freeLimitsEnabled, origin, returnUrl, clientKey, secretKey, false);
+            String clientKey, String secretKey) {
+        this(enabled, appEnabled, freeLimitsEnabled, origin, clientKey, secretKey, false);
     }
 
     public BillingSettings {
         origin = strip(origin);
-        returnUrl = strip(returnUrl);
+        if (origin.endsWith("/")) {
+            origin = origin.substring(0, origin.length() - 1);
+        }
         clientKey = strip(clientKey);
         secretKey = strip(secretKey);
     }
@@ -52,16 +53,18 @@ record BillingSettings(
         return value == null ? "" : value.strip();
     }
 
+    /** 카드 등록이 끝나면 브라우저가 돌아갈 웹 결과 화면. */
+    public String returnUrl() {
+        return origin + "/pricing/result";
+    }
+
     /** 웹 토스 결제가 닫혀야 하는 이유(비밀 값 없는 짧은 코드). 열 수 있으면 {@code null}. */
     public String invalidReason() {
         if (!enabled) {
             return "disabled";
         }
-        if (!validWebUrl(origin, false)) {
+        if (!validOrigin(origin)) {
             return "origin_invalid";
-        }
-        if (!validWebUrl(returnUrl, true)) {
-            return "return_url_invalid";
         }
         if (!CLIENT_KEY.matcher(clientKey).matches()) {
             return "client_key_invalid";
@@ -95,14 +98,14 @@ record BillingSettings(
         return freeLimitsEnabled && usable();
     }
 
-    private static boolean validWebUrl(String value, boolean pathAllowed) {
+    private static boolean validOrigin(String value) {
         try {
             URI uri = new URI(value);
             if (uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null
                     || uri.getFragment() != null) {
                 return false;
             }
-            if (!pathAllowed && uri.getPath() != null && !uri.getPath().isEmpty()) {
+            if (uri.getPath() != null && !uri.getPath().isEmpty()) {
                 return false;
             }
             boolean loopback = "localhost".equals(uri.getHost()) || "127.0.0.1".equals(uri.getHost());
@@ -116,6 +119,6 @@ record BillingSettings(
     public String toString() {
         return "BillingSettings[web=" + enabled + ", webYearly=" + webYearlyEnabled + ", app=" + appEnabled
                 + ", freeLimitsEnabled=" + freeLimitsEnabled
-                + ", origin=" + origin + ", returnUrl=" + returnUrl + ", secrets=redacted]";
+                + ", origin=" + origin + ", secrets=redacted]";
     }
 }

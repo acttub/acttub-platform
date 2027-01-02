@@ -21,7 +21,7 @@ Pro 혜택으로 안내한다. 이 혜택의 구현은 이 스펙이 정하지 �
 3. 토스가 성공(`…/success?customerKey&authKey`)·실패(`…/fail?code`) 콜백으로 브라우저를 보낸다. 서버는 창을 한 번만 집어
    빌링키를 받고(AccountSecrets AES-256-GCM 암호문으로 저장) subscribe 면 고른 요금제 금액을 승인한다. change_card 는 아래
    「상태」의 결제 수단 바꾸기를 따른다. 어느 결과든
-   `BILLING_WEB_RETURN_URL?status=done|failed|unknown|canceled|invalid` 로 302 한다.
+   웹 결과 화면 `<SITE_URL>/pricing/result?status=done|failed|unknown|canceled|invalid` 로 302 한다.
 4. 웹 결과 화면(`/pricing/result`)은 `GET /v2/billing/me` 로 서버 상태를 다시 읽어 결제 완료·결제하지 못했어요를 가른다(주소의 status 는 참고만).
 
 앱은 토스 결제 창을 열지 않는다(아래 「개정: 결제 출처별 구독」).
@@ -174,7 +174,7 @@ Pro 진입점을 숨긴다.
   (예: 11월 무료 한 달)이고 `billing_pro_grants`에 SQL·관리 경로로 넣는다. 자동으로 넣는 곳은 친구 초대 보상(reason `friend_invite`,
   [account.invite](../account/invite.md)) 하나다.
 - 스위치: `BILLING_WEB_ENABLED`(기본 false)가 꺼져 있으면 카드 등록 창·콜백·재시도·자동결제가 모두 막혀 토스 호출이 나가지 않는다.
-  키는 test_·live_ 둘 다 받되 두 키의 종류가 같아야 하고, 값은 환경변수로만 준다. 복귀 주소는 `BILLING_WEB_RETURN_URL`(웹 https).
+  키는 test_·live_ 둘 다 받되 두 키의 종류가 같아야 하고, 값은 환경변수로만 준다. 토스 콜백과 결과 화면의 주소는 `SITE_URL`(웹의 https 공개 주소)에서 만든다.
   `BILLING_APP_ENABLED`(기본 false)는 앱 Pro 화면을 여는 스위치(2단계 자리)이고 토스를 열지 않는다.
 - 앱은 웹 결제로 보내는 버튼·링크·문구를 두지 않는다. 웹에서 결제한 구독은 「웹에서 결제한 구독이에요」 한 줄만 보인다.
 - 웹: `/pricing`의 「Pro 구독하기」가 서버 카드 등록 창으로 간다. 서버가 웹 결제를 닫아 두었으면 준비 중이라고 알린다. 결과 화면은 `/pricing/result`. 게스트는 403 `billing_member_required`이고 웹은 로그인 화면으로 보낸다([account.login](../account/login.md#규칙제약) 웹 로그인).
