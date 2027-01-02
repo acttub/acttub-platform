@@ -1,54 +1,22 @@
-# 전체 검사 CI. PR 에서는 돌지 않는다. 올리기 전에 각자 /verify(.claude/commands/verify.md)로 바뀐 앱을 검사한다.
-#   손으로 시작 — 전부 돈다. 릴리스·hotfix 는 합치기 전 마지막 커밋에서 한 번 돌린다: gh workflow run ci.yml --ref <브랜치>
-#   밤 검사     — 월·목 밤에 dev 를 본다. 마지막으로 성공한 실행 뒤에 바뀐 앱만 돈다(규칙은 ci-changes.sh 머리말).
-# 밤 검사는 건너뛴 잡이 있어도 초록이다. 전체 검사를 통과했는지는 손으로 시작한(workflow_dispatch) 실행으로만 본다. 운영 배포의
-# 사전 점검도 이 파일 이름과 그 실행을 찾으므로 파일 이름이나 시작 방식을 바꾸면 거기도 고친다.
+# 전체 검사 CI. 손으로 시작할 때만 돌고, 시작하면 전부 돈다: gh workflow run ci.yml --ref <브랜치>
+# 릴리스·hotfix 는 합치기 전 마지막 커밋에서 한 번 돌린다. PR 에서는 돌지 않으므로 올리기 전에 각자
+# /verify(.claude/commands/verify.md)로 바뀐 앱을 검사한다.
+# 운영 배포의 사전 점검이 이 파일 이름과 손으로 시작한(workflow_dispatch) 실행을 찾는다. 바꾸면 거기도 고친다.
 name: CI
 
 on:
-  # 월요일과 목요일 18:00 UTC = 한국 화요일과 금요일 03:00. GitHub 이 몇 시간 늦게 시작할 수 있다.
-  schedule:
-    - cron: "0 18 * * 1,4"
   workflow_dispatch:
 
-# 같은 브랜치에서 손으로 다시 시작하면 앞선 것을 취소한다. 밤 검사와 릴리스 전 검사는 서로 취소하지 않게 이벤트로 가른다.
+# 같은 브랜치에서 다시 시작하면 앞선 것을 취소한다.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  # 무엇을 돌릴지 여기서 한 번만 정한다. 아래 잡은 이 출력을 보고 통째로 건너뛴다.
-  changes:
-    name: 변경 범위 판정
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read # 마지막으로 성공한 실행을 찾는다.
-    outputs:
-      api: ${{ steps.changes.outputs.api }}
-      api_docs: ${{ steps.changes.outputs.api_docs }}
-      monitoring: ${{ steps.changes.outputs.monitoring }}
-      restore: ${{ steps.changes.outputs.restore }}
-      web: ${{ steps.changes.outputs.web }}
-      mobile: ${{ steps.changes.outputs.mobile }}
-      smoke: ${{ steps.changes.outputs.smoke }}
-      ops: ${{ steps.changes.outputs.ops }}
-      pron: ${{ steps.changes.outputs.pron }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: 변경 범위 판정
-        id: changes
-        env:
-          EVENT: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/ci-changes.sh
-
-  # 몇 초면 끝나는 저장소 검사. 문서나 스크립트만 바뀐 밤에도 돌도록 판정과 상관없이 돈다.
+  # 몇 초면 끝나는 저장소 검사. /verify 는 무엇이 바뀌었든 이 잡의 검사를 모두 돌린다.
   repo:
     name: repo (문서 참조 · 배치 · 스크립트)
     runs-on: ubuntu-slim
@@ -97,8 +65,6 @@ jobs:
 
   web:
     name: web (lint · typecheck · test · build)
-    needs: changes
-    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -144,11 +110,8 @@ jobs:
         run: pnpm --filter web test:e2e
 
   # API 계약 테스트도 이 안에서 돈다. 비공개 저장소의 러너는 2코어·8GB 라 테스트 실행기를 하나만 띄운다.
-  # 테스트가 읽는 문서만 바뀌었으면(api_docs) 그 테스트만 돌린다.
   api:
     name: api (gradle test · Testcontainers)
-    needs: changes
-    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.api_docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -160,7 +123,6 @@ jobs:
       - uses: ./.github/actions/setup-java-gradle
 
       - uses: ./.github/actions/setup-ffmpeg
-        if: needs.changes.outputs.api == 'true'
 
       # Test 단계 시간은 러너 CPU에 따라 퍼진다(SOMA-1215). 실행끼리 견줄 수 있게 CPU를 남긴다.
       - name: 러너 CPU
@@ -170,12 +132,7 @@ jobs:
       # Testcontainers가 postgres:18-alpine을 띄웁니다(홈서버 PostgreSQL과 같은 메이저).
       # 러너에 Docker가 기본 탑재돼 있고, DOCKER_API_VERSION은 build.gradle.kts가 채웁니다.
       - name: Test
-        if: needs.changes.outputs.api == 'true'
         run: ./gradlew test -PtestForks=1 --no-daemon
-
-      - name: Test (저장소 문서를 읽는 것만)
-        if: needs.changes.outputs.api != 'true'
-        run: ./gradlew test -PtestTag=docs -PtestForks=1 --no-daemon
 
       # 성공한 실행에서도 클래스·메서드별 시간과 Spring 기동 로그를 볼 수 있게 JUnit XML 을 남깁니다(SOMA-1215).
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -196,8 +153,6 @@ jobs:
   # 발음 채점 앱(apps/pron)의 규칙 테스트. 모델 없이 돈다. ffmpeg 준비가 Docker 를 쓰므로 slim 러너에서는 못 돈다.
   pron:
     name: pron (pytest)
-    needs: changes
-    if: needs.changes.outputs.pron == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -224,8 +179,6 @@ jobs:
   # 모니터링·복원 검증은 smoke-monitoring·smoke-restore 잡으로 나눠 동시에 돕니다(SOMA-1079).
   smoke:
     name: smoke (docker build · deploy.sh · compose)
-    needs: changes
-    if: needs.changes.outputs.smoke == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -247,21 +200,17 @@ jobs:
       # 배포 산출물 검증(SOMA-489)입니다. api·web·ops 컨테이너 이미지를 굽고(push 없음) deploy/home/compose.yml 을
       # 실제 배포 스크립트(deploy/home/deploy.sh)로 임시 프로젝트에 띄워 web·proxy 경유 /·/health 와 commit 대조,
       # 같은 sha 재실행의 멱등성(두 번 돌려도 결과가 같음), 부하를 건 채 다른 sha 로 재배포할 때 실패 0(무중단),
-      # healthy 실패·commit 불일치에서 옛 판으로 되돌리기까지 판정합니다.
-      # 실제 앱 위의 restore-db.sh 왕복은 restore 판정일 때만 돕니다(SMOKE_RESTORE).
+      # healthy 실패·commit 불일치에서 옛 판으로 되돌리기, 실제 앱 위의 restore-db.sh 왕복까지 판정합니다.
       # 웹·ops 이미지는 Docker 안에서 빌드되므로 이 잡에 node 가 없어도 됩니다. 프로필은 ops 만 켜고 cloudflared·backup·pron 은 빠집니다.
       - name: Smoke (docker build ×3 · deploy.sh · compose)
         env:
           # API 이미지 apt 레이어 캐시. dev 에서 돈 실행만 쓴다. 다른 브랜치와 deploy.yml 은 그것을 읽는다.
           SMOKE_BUILD_CACHE: ${{ github.ref == 'refs/heads/dev' && 'write' || 'read' }}
-          SMOKE_RESTORE: ${{ needs.changes.outputs.restore }}
         run: deploy/home/smoke.sh
 
   # 앱 이미지는 smoke 잡을 기다리지 않고 이 잡이 직접 굽습니다 — 넘겨받는 것보다 빠릅니다(SOMA-1079 측정은 PR 본문).
   smoke_monitoring:
     name: smoke-monitoring (collectors · grafana · scrape)
-    needs: changes
-    if: needs.changes.outputs.monitoring == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -292,11 +241,9 @@ jobs:
           MONITORING_SMOKE_WEB_IMAGE: acttub-web:monitoring-ci
         run: deploy/monitoring/smoke.sh
 
-  # 복원·백업 검증은 restore 판정일 때만 돕니다. 앱 이미지가 필요 없습니다.
+  # 복원·백업 검증입니다. 앱 이미지가 필요 없습니다.
   smoke_restore:
     name: smoke-restore (restore · backup)
-    needs: changes
-    if: needs.changes.outputs.restore == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -310,8 +257,6 @@ jobs:
 
   ops:
     name: ops (test · build · smoke)
-    needs: changes
-    if: needs.changes.outputs.ops == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -352,8 +297,6 @@ jobs:
   # ⚠ expo lint 는 일부러 뺐습니다. Expo 전체 트리 설치가 필요해 20초짜리 잡을 몇 분으로 늘립니다.
   mobile:
     name: mobile (node --test)
-    needs: changes
-    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -387,25 +330,3 @@ jobs:
       # 값이 코드와 같은지는 위 Test 의 design-system.test.mjs 가 본다.
       - name: DESIGN.md 형식
         run: npx --yes --package @google/design.md@0.5.0 designmd lint DESIGN.md
-
-  # 밤 검사가 실패하면 #배포알림 으로 보낸다. 손으로 시작한 실행은 시작한 사람이 본다.
-  nightly_notify:
-    name: 밤 검사 실패 통지
-    needs: [changes, repo, web, api, pron, smoke, smoke_monitoring, smoke_restore, mobile, ops]
-    # 시간을 넘긴 잡은 cancelled 라 failure() 로는 걸리지 않는다.
-    if: ${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Slack 통지
-        env:
-          WEBHOOK: ${{ secrets.SLACK_WEBHOOK_DEV_CHECK }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          set -euo pipefail
-          failed="$(jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(" ")' <<< "$RESULTS")"
-          text=":rotating_light: *dev 밤 검사 실패* — ${failed}"$'\n'"<${RUN_URL}|실행 로그> · \`${GITHUB_SHA:0:7}\`"
-          .github/scripts/slack-post.sh danger <<< "$text"

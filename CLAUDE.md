@@ -34,7 +34,7 @@
   함께 따릅니다.
 - **브랜치·릴리스·hotfix·revert**를 다룰 때 →
   [docs/BRANCHING-STRATEGY.md](docs/BRANCHING-STRATEGY.md). `main` 머지는 운영 배포를 시작합니다.
-- **CI 잡을 추가·삭제·개명**할 때 → `.github/workflows/ci.yml`의 `nightly_notify` 목록과 아래 「규칙과 검사」 표를 함께 고칩니다.
+- **CI 잡을 추가·삭제·개명**할 때 → 아래 「규칙과 검사」 표를 함께 고칩니다.
   파일 이름이나 시작 방식은 그 파일의 머리 주석을 봅니다.
 - **dev·운영 배포**를 바꿀 때 → [DEPLOY-HOME.md](docs/deploy/DEPLOY-HOME.md)와
   `.github/workflows/deploy.yml`을 읽습니다.
@@ -87,7 +87,7 @@
 | 이미 합친 DB 마이그레이션(`V*.sql`)은 지우거나 고치지 않는다. 되돌리기 PR에서도 파일은 남기고, 스키마를 되돌릴 것은 새 번호로 쓴다 | `python3 .github/scripts/repo-rules.py`(CI `repo` 잡과 Claude 리뷰 앞) |
 | 워크플로는 바깥 액션을 태그가 아니라 커밋으로 부르고 버전을 주석에 적는다 | `python3 .github/scripts/repo-rules.py`(CI `repo` 잡과 Claude 리뷰 앞) |
 | 예약 작업(`@Scheduled`)을 더하면 DB 복구 때 끌 스위치를 [DEPLOY-HOME §7](docs/deploy/DEPLOY-HOME.md#7-db와-호스트-복구) 표에 적는다 | `ScheduledSwitchDocTest`(CI `api` 잡) |
-| `apps/api` 밖의 파일(스펙·배포 문서 등)을 읽는 api 시험에는 `@Tag("docs")`를 붙인다. 그 파일만 바뀌었으면 이 태그의 시험만 돈다 | `DocsTagTest`(CI `api` 잡) |
+| `apps/api` 밖의 파일(스펙·배포 문서 등)을 읽는 api 시험에는 `@Tag("docs")`를 붙인다. 그 파일만 바뀌었으면 `/verify`는 이 태그의 시험만 돌린다 | `DocsTagTest`(CI `api` 잡) |
 | api 기능은 도메인 모듈 하나에 넣고, 모듈은 `apps/api/settings.gradle.kts`에서 앞의 모듈만 쓴다([api 층 규칙](docs/ARCHITECTURE.md#api-층-규칙)) | 컴파일(모듈은 적은 모듈만 본다), `DomainBoundaryTest`(CI `api` 잡) |
 | 화면·코드를 지우면 그것만 읽던 앱 번역 키도 `locales/ko.ts`·`en.ts`에서 지운다 | `apps/mobile/tests/locale-keys-used.test.mjs`(CI `mobile` 잡, `npm run test:coverage`) |
 | 웹·앱 테스트는 앱 소스를 글자로 읽어 맞추지 않고 모듈을 불러 실행하거나 화면을 렌더한 결과를 단언한다 | ESLint `acttub/test-style`(CI `web` 잡의 `pnpm lint`, `mobile` 잡의 `npm run test:coverage`) |

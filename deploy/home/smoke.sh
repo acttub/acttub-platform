@@ -3,7 +3,6 @@
 #
 #   deploy/home/smoke.sh                # 어느 디렉토리에서 실행해도 된다
 #   SMOKE_KEEP=1 deploy/home/smoke.sh   # 실패 원인을 보려고 스택·이미지·디렉토리를 남긴다
-#   SMOKE_RESTORE=false deploy/home/smoke.sh  # 10 단계(restore-db.sh 왕복)를 건너뛴다 — CI 가 복원과 무관한 변경에서 쓴다
 #   SMOKE_BUILD_ONLY=1 SMOKE_EXPORT_API_IMAGE=… SMOKE_EXPORT_WEB_IMAGE=… deploy/home/smoke.sh
 #                                       # 1·2 단계(api·web 이미지 빌드·검사)만 하고 이미지를 남긴다 — CI 모니터링 잡이 쓴다. ops 는 굽지 않는다
 #   SMOKE_BUILD_CACHE=read|write deploy/home/smoke.sh  # API 이미지 레이어를 GitHub Actions 캐시에서 읽는다(write 는 쓰기도) — CI 전용(러너 토큰 필요)
@@ -615,83 +614,79 @@ echo "  떠 있던 ops → $OPS_IMAGE-next, 내린 ops 는 그대로 내려 있�
 # ── 10. restore-db.sh 왕복 — 덤프 → DB 변경 → 복원 → 덤프 시점으로 돌아오고 Flyway 는 "up to date" ─────────
 # 백업 복구와 DB 옮기기가 같은 스크립트를 쓴다. 반증하는 것: 실패하면(깨진 덤프·행 수 불일치) 원래 DB 가
 # 그대로 남고 api 가 다시 healthy 다, 성공하면 DB 가 덤프와 같고 컨테이너는 재생성되지 않는다.
-if [ "${SMOKE_RESTORE:-true}" = true ]; then
-  RESTORE_SH="$HOME_DIR/restore-db.sh"
-  # db_psql <psql 인자...> — db 컨테이너 안의 psql. 사용자·DB 이름은 테스트용 .env 가 비워 둔 compose 기본값(acttub).
-  db_psql() { compose exec -T db psql -X -v ON_ERROR_STOP=1 -U acttub -d acttub "$@"; }
-  # 백업 뒤에 탈퇴한 회원과 남은 회원 노릇. 로그인과 켜진 공유 링크가 덤프에 들어간다.
-  LEAVER=00000000-0000-4000-8000-000000000001
-  db_psql -q -c "insert into users (id) values ('$LEAVER'), ('00000000-0000-4000-8000-000000000002')" \
-    -c "insert into user_identities (user_id, provider, provider_uid) values ('$LEAVER', 'google', 'smoke-leaver')" \
-    -c "insert into user_profiles (user_id, name) values ('$LEAVER', '떠난 사람')" \
-    -c "insert into refresh_tokens (user_id, token_hash, expires_at) values ('$LEAVER', repeat('a', 64), now() + interval '1 day')" \
-    -c "insert into portfolios (user_id, share_enabled, share_slug) values ('$LEAVER', true, 'smoke-leaver')" || fail "탈퇴할 회원을 만들지 못했다"
-  step "restore-db.sh: 지금 DB 를 pg_dump -Fc 로 뜨고 --counts 로 행 수를 적어 둔다"
-  [ -x "$RESTORE_SH" ] || fail "복원 스크립트가 없다: deploy/home/restore-db.sh"
-  compose exec -T db pg_dump -Fc -U acttub -d acttub > "$WORK/smoke.dump" || fail "db 컨테이너에서 pg_dump 가 실패했다"
-  (cd "$WORK" && "$RESTORE_SH" --counts) > "$WORK/counts-before.tsv" || fail "restore-db.sh --counts 가 실패했다"
-  (cd "$WORK" && "$RESTORE_SH" --manifest) > "$WORK/manifest-before.tsv" || fail "restore-db.sh --manifest 가 실패했다"
-  # 이력 행 수 = db/migration 의 버전 파일 수. 상수로 적으면 V5 가 들어오는 날 여기서 빨강이 된다. 최대 버전 번호와는 다를 수
-  # 있다 — 다른 브랜치가 앞 번호를 잡아 둔 동안(예: V59 를 비워 두고 V60 을 먼저 올린 PR) 번호에 빈칸이 생긴다.
-  applied="$(ls "$MIGRATIONS" | grep -cE '^V[0-9]+__')"
-  grep -q "$(printf '^flyway_schema_history\t%s$' "$applied")" "$WORK/counts-before.tsv" \
-    || fail "--counts 에 flyway_schema_history $applied 가 없다: $(tr '\n' ' ' < "$WORK/counts-before.tsv")"
-  echo "  $(wc -c < "$WORK/smoke.dump" | tr -d ' ')B, 테이블 $(wc -l < "$WORK/counts-before.tsv" | tr -d ' ')개"
+RESTORE_SH="$HOME_DIR/restore-db.sh"
+# db_psql <psql 인자...> — db 컨테이너 안의 psql. 사용자·DB 이름은 테스트용 .env 가 비워 둔 compose 기본값(acttub).
+db_psql() { compose exec -T db psql -X -v ON_ERROR_STOP=1 -U acttub -d acttub "$@"; }
+# 백업 뒤에 탈퇴한 회원과 남은 회원 노릇. 로그인과 켜진 공유 링크가 덤프에 들어간다.
+LEAVER=00000000-0000-4000-8000-000000000001
+db_psql -q -c "insert into users (id) values ('$LEAVER'), ('00000000-0000-4000-8000-000000000002')" \
+  -c "insert into user_identities (user_id, provider, provider_uid) values ('$LEAVER', 'google', 'smoke-leaver')" \
+  -c "insert into user_profiles (user_id, name) values ('$LEAVER', '떠난 사람')" \
+  -c "insert into refresh_tokens (user_id, token_hash, expires_at) values ('$LEAVER', repeat('a', 64), now() + interval '1 day')" \
+  -c "insert into portfolios (user_id, share_enabled, share_slug) values ('$LEAVER', true, 'smoke-leaver')" || fail "탈퇴할 회원을 만들지 못했다"
+step "restore-db.sh: 지금 DB 를 pg_dump -Fc 로 뜨고 --counts 로 행 수를 적어 둔다"
+[ -x "$RESTORE_SH" ] || fail "복원 스크립트가 없다: deploy/home/restore-db.sh"
+compose exec -T db pg_dump -Fc -U acttub -d acttub > "$WORK/smoke.dump" || fail "db 컨테이너에서 pg_dump 가 실패했다"
+(cd "$WORK" && "$RESTORE_SH" --counts) > "$WORK/counts-before.tsv" || fail "restore-db.sh --counts 가 실패했다"
+(cd "$WORK" && "$RESTORE_SH" --manifest) > "$WORK/manifest-before.tsv" || fail "restore-db.sh --manifest 가 실패했다"
+# 이력 행 수 = db/migration 의 버전 파일 수. 상수로 적으면 V5 가 들어오는 날 여기서 빨강이 된다. 최대 버전 번호와는 다를 수
+# 있다 — 다른 브랜치가 앞 번호를 잡아 둔 동안(예: V59 를 비워 두고 V60 을 먼저 올린 PR) 번호에 빈칸이 생긴다.
+applied="$(ls "$MIGRATIONS" | grep -cE '^V[0-9]+__')"
+grep -q "$(printf '^flyway_schema_history\t%s$' "$applied")" "$WORK/counts-before.tsv" \
+  || fail "--counts 에 flyway_schema_history $applied 가 없다: $(tr '\n' ' ' < "$WORK/counts-before.tsv")"
+echo "  $(wc -c < "$WORK/smoke.dump" | tr -d ' ')B, 테이블 $(wc -l < "$WORK/counts-before.tsv" | tr -d ' ')개"
 
-  step "DB 를 바꾼 뒤(smoke_marker) 깨진 덤프로 복원 → exit≠0, 바꾼 것이 그대로, api healthy"
-  db_psql -q -c 'create table smoke_marker (id int); insert into smoke_marker values (1)' || fail "smoke_marker 를 만들지 못했다"
-  printf 'not a dump\n' > "$WORK/broken.dump"
-  if out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/broken.dump" 2>&1)"; then
-    printf '%s\n' "$out"; fail "깨진 덤프인데 restore-db.sh 가 초록으로 끝났다"
-  fi
-  grep -q '✗.*pg_restore' <<< "$out" || { printf '%s\n' "$out"; fail "pg_restore 실패가 아닌 다른 이유로 실패했다"; }
-  marker="$(db_psql -Atc 'select count(*) from smoke_marker')" || fail "smoke_marker 를 세지 못했다"
-  [ "$marker" = "1" ] || fail "복원이 실패했는데 원래 DB 가 남아 있지 않다(smoke_marker=$marker)"
-  api_health="$(compose ps --format '{{.Service}} {{.Health}}' api)"
-  [ "$api_health" = "api healthy" ] || fail "실패 뒤 api 가 healthy 가 아니다: $api_health"
-  printf '  %s\n' "$(grep -m1 '✗' <<< "$out")"
-
-  step "제대로 된 덤프 + --expect 행 수·--expect-manifest → 초록, smoke_marker 가 사라지고 Flyway 는 up to date, 컨테이너 ID 그대로"
-  ids_before="$(compose ps -q | sort | tr '\n' ' ')"
-  out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/smoke.dump" --expect "$WORK/counts-before.tsv" --expect-manifest "$WORK/manifest-before.tsv" --keep-sessions 2>&1)" || { printf '%s\n' "$out"; fail "restore-db.sh 가 실패했다"; }
-  grep -q 'up to date' <<< "$out" || { printf '%s\n' "$out"; fail "restore-db.sh 출력에 Flyway up to date 판정이 없다"; }
-  ids_after="$(compose ps -q | sort | tr '\n' ' ')"
-  [ "$ids_before" = "$ids_after" ] || fail "복원이 컨테이너를 재생성했다: $ids_before → $ids_after"
-  marker_gone="$(db_psql -Atc "select to_regclass('public.smoke_marker') is null")" || fail "smoke_marker 유무를 묻지 못했다"
-  [ "$marker_gone" = "t" ] || fail "복원 뒤에도 smoke_marker 가 남아 있다 — 덤프 상태로 돌아가지 않았다"
-  (cd "$WORK" && "$RESTORE_SH" --counts) | diff "$WORK/counts-before.tsv" - >/dev/null || fail "복원 뒤 행 수가 덤프 시점과 다르다"
-  (cd "$WORK" && "$RESTORE_SH" --manifest) | diff "$WORK/manifest-before.tsv" - >/dev/null || fail "복원 뒤 행 내용·sequence·스키마가 덤프 시점과 다르다"
-  expect_web /health "복원 뒤 rewrites"
-  [ "$web_body" = "$json" ] || fail "복원 뒤 web 경유 /health 본문이 처음과 다르다: $web_body"
-  printf '%s\n' "$out" | grep -E 'up to date|✔' | sed 's/^/  /'
-
-  step "--expect 의 행 수가 다르면 exit≠0 이고 DB 는 그대로"
-  sed $'s/^users\t[0-9]*$/users\t999/' "$WORK/counts-before.tsv" > "$WORK/counts-wrong.tsv"
-  if out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/smoke.dump" --expect "$WORK/counts-wrong.tsv" 2>&1)"; then
-    printf '%s\n' "$out"; fail "행 수가 다른데 restore-db.sh 가 초록으로 끝났다"
-  fi
-  grep -q '✗.*행 수' <<< "$out" || { printf '%s\n' "$out"; fail "행 수 불일치가 아닌 다른 이유로 실패했다"; }
-  (cd "$WORK" && "$RESTORE_SH" --counts) | diff "$WORK/counts-before.tsv" - >/dev/null || fail "실패한 복원이 DB 를 바꿨다"
-  api_health="$(compose ps --format '{{.Service}} {{.Health}}' api)"
-  [ "$api_health" = "api healthy" ] || fail "실패 뒤 api 가 healthy 가 아니다: $api_health"
-  printf '  %s\n' "$(grep -m1 '✗' <<< "$out")"
-
-  step "백업 뒤에 탈퇴한 회원 → 복원이 로그인을 끊고 --reclose --apply 가 앱의 탈퇴와 같게 다시 닫는다"
-  db_psql -q -c "update users set status = 'deactivated', deactivated_at = now() where id = '$LEAVER'" -c "delete from portfolios" || fail "탈퇴를 흉내 내지 못했다"
-  out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/smoke.dump" --keep-old 2>&1)" || { printf '%s\n' "$out"; fail "--keep-old 복원이 실패했다"; }
-  leaver_state() { db_psql -Atc "select u.status, (select count(*) from refresh_tokens t where t.user_id = u.id and t.revoked_at is null), (select count(*) from portfolios p where p.user_id = u.id), (select count(*) from user_profiles p where p.user_id = u.id and p.name is not null), (select count(*) from user_identities i where i.user_id = u.id and i.provider_uid is not null) from users u where u.id = '$LEAVER'"; }
-  state="$(leaver_state)"
-  [ "$state" = "active|0|1|1|1" ] || fail "복원 뒤 상태가 예상과 다르다(상태|로그인|포트폴리오|이름|신원): $state"
-  (cd "$WORK" && "$RESTORE_SH" --reclose) | grep -q "탈퇴 $LEAVER" || fail "--reclose 가 백업 뒤에 탈퇴한 회원을 찾지 못했다"
-  [ "$(leaver_state)" = "$state" ] || fail "--apply 없는 --reclose 가 계정을 바꿨다"
-  (cd "$WORK" && "$RESTORE_SH" --reclose --apply) || fail "--reclose --apply 가 실패했다"
-  state="$(leaver_state)"
-  [ "$state" = "deactivated|0|0|0|0" ] || fail "다시 닫은 계정에 남은 것이 있다(상태|로그인|포트폴리오|이름|신원): $state"
-  (cd "$WORK" && "$RESTORE_SH" --reclose) | grep -q '회원 0명' || fail "다시 닫은 회원이 또 나온다"
-  compose exec -T db psql -X -q -U acttub -d postgres -c 'drop database acttub_old with (force)' || fail "acttub_old 를 지우지 못했다"
-else
-  step "restore-db.sh 왕복 건너뜀 (SMOKE_RESTORE=${SMOKE_RESTORE})"
+step "DB 를 바꾼 뒤(smoke_marker) 깨진 덤프로 복원 → exit≠0, 바꾼 것이 그대로, api healthy"
+db_psql -q -c 'create table smoke_marker (id int); insert into smoke_marker values (1)' || fail "smoke_marker 를 만들지 못했다"
+printf 'not a dump\n' > "$WORK/broken.dump"
+if out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/broken.dump" 2>&1)"; then
+  printf '%s\n' "$out"; fail "깨진 덤프인데 restore-db.sh 가 초록으로 끝났다"
 fi
+grep -q '✗.*pg_restore' <<< "$out" || { printf '%s\n' "$out"; fail "pg_restore 실패가 아닌 다른 이유로 실패했다"; }
+marker="$(db_psql -Atc 'select count(*) from smoke_marker')" || fail "smoke_marker 를 세지 못했다"
+[ "$marker" = "1" ] || fail "복원이 실패했는데 원래 DB 가 남아 있지 않다(smoke_marker=$marker)"
+api_health="$(compose ps --format '{{.Service}} {{.Health}}' api)"
+[ "$api_health" = "api healthy" ] || fail "실패 뒤 api 가 healthy 가 아니다: $api_health"
+printf '  %s\n' "$(grep -m1 '✗' <<< "$out")"
+
+step "제대로 된 덤프 + --expect 행 수·--expect-manifest → 초록, smoke_marker 가 사라지고 Flyway 는 up to date, 컨테이너 ID 그대로"
+ids_before="$(compose ps -q | sort | tr '\n' ' ')"
+out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/smoke.dump" --expect "$WORK/counts-before.tsv" --expect-manifest "$WORK/manifest-before.tsv" --keep-sessions 2>&1)" || { printf '%s\n' "$out"; fail "restore-db.sh 가 실패했다"; }
+grep -q 'up to date' <<< "$out" || { printf '%s\n' "$out"; fail "restore-db.sh 출력에 Flyway up to date 판정이 없다"; }
+ids_after="$(compose ps -q | sort | tr '\n' ' ')"
+[ "$ids_before" = "$ids_after" ] || fail "복원이 컨테이너를 재생성했다: $ids_before → $ids_after"
+marker_gone="$(db_psql -Atc "select to_regclass('public.smoke_marker') is null")" || fail "smoke_marker 유무를 묻지 못했다"
+[ "$marker_gone" = "t" ] || fail "복원 뒤에도 smoke_marker 가 남아 있다 — 덤프 상태로 돌아가지 않았다"
+(cd "$WORK" && "$RESTORE_SH" --counts) | diff "$WORK/counts-before.tsv" - >/dev/null || fail "복원 뒤 행 수가 덤프 시점과 다르다"
+(cd "$WORK" && "$RESTORE_SH" --manifest) | diff "$WORK/manifest-before.tsv" - >/dev/null || fail "복원 뒤 행 내용·sequence·스키마가 덤프 시점과 다르다"
+expect_web /health "복원 뒤 rewrites"
+[ "$web_body" = "$json" ] || fail "복원 뒤 web 경유 /health 본문이 처음과 다르다: $web_body"
+printf '%s\n' "$out" | grep -E 'up to date|✔' | sed 's/^/  /'
+
+step "--expect 의 행 수가 다르면 exit≠0 이고 DB 는 그대로"
+sed $'s/^users\t[0-9]*$/users\t999/' "$WORK/counts-before.tsv" > "$WORK/counts-wrong.tsv"
+if out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/smoke.dump" --expect "$WORK/counts-wrong.tsv" 2>&1)"; then
+  printf '%s\n' "$out"; fail "행 수가 다른데 restore-db.sh 가 초록으로 끝났다"
+fi
+grep -q '✗.*행 수' <<< "$out" || { printf '%s\n' "$out"; fail "행 수 불일치가 아닌 다른 이유로 실패했다"; }
+(cd "$WORK" && "$RESTORE_SH" --counts) | diff "$WORK/counts-before.tsv" - >/dev/null || fail "실패한 복원이 DB 를 바꿨다"
+api_health="$(compose ps --format '{{.Service}} {{.Health}}' api)"
+[ "$api_health" = "api healthy" ] || fail "실패 뒤 api 가 healthy 가 아니다: $api_health"
+printf '  %s\n' "$(grep -m1 '✗' <<< "$out")"
+
+step "백업 뒤에 탈퇴한 회원 → 복원이 로그인을 끊고 --reclose --apply 가 앱의 탈퇴와 같게 다시 닫는다"
+db_psql -q -c "update users set status = 'deactivated', deactivated_at = now() where id = '$LEAVER'" -c "delete from portfolios" || fail "탈퇴를 흉내 내지 못했다"
+out="$(cd "$WORK" && "$RESTORE_SH" "$WORK/smoke.dump" --keep-old 2>&1)" || { printf '%s\n' "$out"; fail "--keep-old 복원이 실패했다"; }
+leaver_state() { db_psql -Atc "select u.status, (select count(*) from refresh_tokens t where t.user_id = u.id and t.revoked_at is null), (select count(*) from portfolios p where p.user_id = u.id), (select count(*) from user_profiles p where p.user_id = u.id and p.name is not null), (select count(*) from user_identities i where i.user_id = u.id and i.provider_uid is not null) from users u where u.id = '$LEAVER'"; }
+state="$(leaver_state)"
+[ "$state" = "active|0|1|1|1" ] || fail "복원 뒤 상태가 예상과 다르다(상태|로그인|포트폴리오|이름|신원): $state"
+(cd "$WORK" && "$RESTORE_SH" --reclose) | grep -q "탈퇴 $LEAVER" || fail "--reclose 가 백업 뒤에 탈퇴한 회원을 찾지 못했다"
+[ "$(leaver_state)" = "$state" ] || fail "--apply 없는 --reclose 가 계정을 바꿨다"
+(cd "$WORK" && "$RESTORE_SH" --reclose --apply) || fail "--reclose --apply 가 실패했다"
+state="$(leaver_state)"
+[ "$state" = "deactivated|0|0|0|0" ] || fail "다시 닫은 계정에 남은 것이 있다(상태|로그인|포트폴리오|이름|신원): $state"
+(cd "$WORK" && "$RESTORE_SH" --reclose) | grep -q '회원 0명' || fail "다시 닫은 회원이 또 나온다"
+compose exec -T db psql -X -q -U acttub -d postgres -c 'drop database acttub_old with (force)' || fail "acttub_old 를 지우지 못했다"
 
 # ── 11. 무중단 재배포 (SOMA-700) ───────────────────────────────────────────────
 # 터널 자리(edge 망의 web = proxy)에서 keep-alive 부하를 건 채 다른 커밋을 구운 api 이미지와 태그만 바꾼 web 이미지로 배포한다.
@@ -789,4 +784,4 @@ printf '  %s\n' "$(grep -m1 '✗' <<< "$out")"
 step "commit 불일치 되돌리기·롤백 중 긴 요청·같은 태그 재빌드 (격리 모형 앱 + 실제 nginx)"
 python3 "$HOME_DIR/rollout-test.py" "$WEB_IMAGE"
 
-printf '\n✔ 스모크 통과 — api·web·ops 이미지·deploy.sh(첫 배포·멱등 재실행·부하 중 무중단 재배포·healthy 실패와 commit 불일치의 되돌리기·롤백 중 긴 요청·ops 값 누락·필요할 때만 띄운 ops)·restore-db.sh 왕복(SMOKE_RESTORE=%s)·compose(web+api+db+proxy+ops, 망 별칭, ops 의 로그인·광고 주소·내부 관리자 API)·Flyway v1→v%s·proxy 경유 /health commit(api 이미지의 커밋) %s→%s\n' "${SMOKE_RESTORE:-true}" "$latest" "${COMMIT:0:7}" "${NEXT_COMMIT:0:7}"
+printf '\n✔ 스모크 통과 — api·web·ops 이미지·deploy.sh(첫 배포·멱등 재실행·부하 중 무중단 재배포·healthy 실패와 commit 불일치의 되돌리기·롤백 중 긴 요청·ops 값 누락·필요할 때만 띄운 ops)·restore-db.sh 왕복·compose(web+api+db+proxy+ops, 망 별칭, ops 의 로그인·광고 주소·내부 관리자 API)·Flyway v1→v%s·proxy 경유 /health commit(api 이미지의 커밋) %s→%s\n' "$latest" "${COMMIT:0:7}" "${NEXT_COMMIT:0:7}"
