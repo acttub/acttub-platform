@@ -163,6 +163,11 @@ tasks.withType<Test>().configureEach {
     }
 }
 
+// 오디션 공고 수집은 기본이 켜짐이고 기동 2분 뒤 바깥 사이트를 읽는다. 로컬 실행은 끈다. 켜 보려면 환경 변수로 true 를 준다.
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    environment("AUDITION_ENABLED", System.getenv("AUDITION_ENABLED") ?: "false")
+}
+
 // `./gradlew test jacocoTestReport` → build/reports/jacoco/test/ (html, Sonar 가 읽는 xml).
 // 시험은 모두 이 프로젝트에 있으므로 모듈의 클래스도 이 보고서가 함께 센다.
 // platform/schema와 operation/schema를 뺀다. 각 기능 패키지에 둔 엔티티는 보고서에 포함한다.

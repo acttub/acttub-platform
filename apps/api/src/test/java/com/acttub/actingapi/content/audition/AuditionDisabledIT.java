@@ -19,7 +19,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * app.audition — {@code AUDITION_ENABLED} 를 주지 않은(기본 false) 기동. 수집 스케줄러가 서지 않아 네트워크를 열 자리가
+ * app.audition — {@code AUDITION_ENABLED=false} 기동(시험 공통 설정). 수집 스케줄러가 서지 않아 네트워크를 열 자리가
  * 없고, 표에 행이 있어도 GET 은 빈 items 다.
  */
 @SpringBootTest(properties = "JWT_SECRET=test-secret")

@@ -88,7 +88,7 @@ def main():
                     "OPENAI_SCRIPT_SPLIT_API_KEY", "OPENAI_MEMORY_API_KEY",
                     "S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "TUNNEL_TOKEN"]
         values = {key: "smoke-only-unused" for key in required}
-        values.update(COMPOSE_PROJECT_NAME=projects[env], AWS_REGION="ap-northeast-2", ANALYSIS_WORKER_ENABLED="false",
+        values.update(COMPOSE_PROJECT_NAME=projects[env], AWS_REGION="ap-northeast-2", ANALYSIS_WORKER_ENABLED="false", AUDITION_ENABLED="false",
                       MONITORING_TOKEN="monitoring-smoke-only-" + env + "-token", MONITORING_ENVIRONMENT=env)
         (directory / ".env").write_text("\n".join(key + "=" + val for key, val in values.items()) + "\n")
         deploy(env)

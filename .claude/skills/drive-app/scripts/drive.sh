@@ -144,6 +144,7 @@ cmd_up() {
       SITE_URL="http://127.0.0.1:$web_port" \
       GEMINI_COACH_API_KEY=drive-fake-gemini-key GEMINI_CHALLENGE_API_KEY=drive-fake-gemini-key \
       OPENAI_SCRIPT_SPLIT_API_KEY=drive-fake-openai-key OPENAI_MEMORY_API_KEY=drive-fake-openai-key \
+      AUDITION_ENABLED=false \
       "$java" -Dacttub.dotenv.enabled=false -jar "$API_DIR/build/libs/acting-api.jar" ) > "$STATE/logs/api.log" 2>&1 &
   st_set api_pid "$!"
   wait_for 180 "$(st_get api_pid)" "API /health" curl -fsS "http://127.0.0.1:$api_port/health"

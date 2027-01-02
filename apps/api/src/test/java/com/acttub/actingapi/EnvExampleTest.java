@@ -115,7 +115,7 @@ class EnvExampleTest {
         assertThat(api).containsEntry("ADMIN_OPS_EXCLUDE_EMAILS", Kind.NO_DEFAULT) // ${KEY:}
                 .containsEntry("AUDITION_SOURCES", Kind.DEFAULT) // ${KEY:값}
                 .containsEntry("ANALYSIS_WORKER_ENABLED", Kind.DEFAULT) // matchIfMissing = true
-                .containsEntry("AUDITION_ENABLED", Kind.NO_DEFAULT) // @ConditionalOnProperty
+                .containsEntry("BILLING_WEB_ENABLED", Kind.NO_DEFAULT) // @ConditionalOnProperty
                 .containsEntry("GEMINI_CHALLENGE_API_KEY", Kind.NO_DEFAULT) // static final String
                 .containsEntry("LANGFUSE_PUBLIC_KEY", Kind.NO_DEFAULT); // value(environment, "KEY")
 

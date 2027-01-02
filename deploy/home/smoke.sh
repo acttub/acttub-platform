@@ -275,6 +275,7 @@ GEMINI_COACH_API_KEY=smoke-gemini-key
 GEMINI_CHALLENGE_API_KEY=smoke-gemini-key
 OPENAI_SCRIPT_SPLIT_API_KEY=smoke-openai-key
 OPENAI_MEMORY_API_KEY=smoke-openai-key
+AUDITION_ENABLED=false
 S3_BUCKET=smoke-bucket
 AWS_REGION=ap-northeast-2
 AWS_ACCESS_KEY_ID=SMOKEACCESSKEY

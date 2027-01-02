@@ -877,7 +877,7 @@ IP 로 거는 제한의 열쇠인 방문자 주소는 `platform/security/ClientA
   같은 제목으로 겹쳐 올라온 공지를 앞(새것) 하나만 남긴다.
 - 스케줄은 `content/audition/AuditionCollectScheduler` — `AUDITION_COLLECT_CRON`(기본 `0 0 7,19 * * *`, Asia/Seoul)과 기동
   `AUDITION_COLLECT_STARTUP_DELAY_MS`(기본 2분) 뒤 한 번(`collectIfStale`: 한 번도 모으지 않았거나 마지막이 12시간보다
-  오래됐을 때만). 빈은 `AUDITION_ENABLED=true` 일 때만 선다. 꺼진 기동은 수집 자리가 없고 `GET /v2/auditions` 는
+  오래됐을 때만). `AUDITION_ENABLED=false` 면 빈이 서지 않는다(기본은 켜짐). 꺼진 기동은 수집 자리가 없고 `GET /v2/auditions` 는
   `{"items":[],"collected_at":null}` 이다. 출처 목록 `AUDITION_SOURCES` 의 모르는 코드는 무시한다.
 - `GET /v2/auditions` 는 로그인 무관이다 — 핸들러 표시가 `AccessLevel.OUTSIDE_GATE` 이고
   `AccessTokenFilter#shouldNotFilter` 에 입시(`/v2/admissions`)와 나란히 있다. `X-Acttub-Client` 는 다른 `/v2` 처럼
