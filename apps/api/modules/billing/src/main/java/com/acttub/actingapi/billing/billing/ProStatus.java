@@ -10,6 +10,7 @@ import java.util.UUID;
 import com.acttub.actingapi.billing.billing.BillingDtos.BillingMe;
 import com.acttub.actingapi.billing.billing.BillingRepository.Subscription;
 import com.acttub.actingapi.billing.billing.BillingRules.Status;
+import com.acttub.actingapi.coaching.coach.CoachPro;
 import com.acttub.actingapi.coaching.practice.CoachingPlan;
 import com.acttub.actingapi.entitlement.entitlement.Entitlements;
 import com.acttub.actingapi.platform.observability.LlmProStatus;
@@ -22,7 +23,7 @@ import org.springframework.stereotype.Service;
  * 카드 등록 창은 {@link CheckoutService}, 결제와 해지는 {@link SubscriptionService} 가 맡는다.
  */
 @Service
-class ProStatus implements Entitlements, LlmProStatus, CoachingPlan, ScriptPlan, VoicePlan {
+class ProStatus implements Entitlements, LlmProStatus, CoachPro, CoachingPlan, ScriptPlan, VoicePlan {
     private final BillingSettings settings;
     private final BillingRepository repository;
     private final Clock clock;
@@ -70,7 +71,7 @@ class ProStatus implements Entitlements, LlmProStatus, CoachingPlan, ScriptPlan,
                 sub.plan().db());
     }
 
-    /** 권한·AI 호출 기록·목소리는 코치 전용 스위치나 무료 한도와 관계없이 결제 또는 지급된 Pro 기간만 본다. */
+    /** 권한·코칭·AI 호출 기록·목소리는 무료 한도와 관계없이 결제 또는 지급된 Pro 기간만 본다. */
     @Override
     public boolean pro(UUID userId) {
         if (!available()) {

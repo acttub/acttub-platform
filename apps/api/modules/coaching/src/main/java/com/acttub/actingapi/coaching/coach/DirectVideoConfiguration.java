@@ -98,7 +98,7 @@ class DirectVideoConfiguration {
             ObjectProvider<LayerOneObserver> observer,
             FailureReporter failures,
             @Value("${ACTTUB_COACH_LAYER1_SHARE:0}") int share,
-            // Pro 배우는 A/B 와 상관없이 1층(상위 모델 관찰)을 받는다(SOMA-900). Pro 고도화 스위치는 ACTTUB_COACH_PRO.
+            // Pro 배우는 A/B 와 상관없이 1층(상위 모델 관찰)을 받는다(SOMA-900).
             ObjectProvider<CoachPro> pro) {
         return new CoachLayerOne(observer.getIfAvailable(), share, failures,
                 pro.getIfAvailable(() -> CoachPro.NONE));
@@ -135,7 +135,7 @@ class DirectVideoConfiguration {
             @Value("${ACTTUB_COACH_SESSION_VIDEO_TOKEN_BUDGET:120000}") long videoTokenBudget,
             // 얼굴 가리기 회차는 원본 대신 얼굴을 가린 사본을 올린다(practice.start). 없으면 그 회차는 원본을 올리지 않고 실패한다.
             ObjectProvider<FaceMosaic> faceMosaic,
-            // Pro 지난 연습 기억(SOMA-900). Pro 판정 스위치는 ACTTUB_COACH_PRO(값이 없으면 dev 만 켜짐).
+            // Pro 지난 연습 기억(SOMA-900).
             ObjectProvider<CoachPro> coachPro,
             ObjectProvider<CoachProMemory> proMemory,
             // 리딩 녹음 코칭(SOMA-791)의 소리·대본. 스위치(ACTTUB_READING_VOICE_COACHING_ENABLED)가 꺼졌으면 없다.

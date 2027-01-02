@@ -22,6 +22,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
+import com.acttub.actingapi.coaching.coach.CoachPro;
 import com.acttub.actingapi.account.auth.JwtService;
 import com.acttub.actingapi.support.AccountFixtures;
 import com.acttub.actingapi.support.MutableClock;
@@ -73,6 +74,8 @@ class BillingEndpointIT {
     @Autowired
     MutableClock clock;
     @Autowired
+    CoachPro coachPro;
+    @Autowired
     RenewalWorker worker;
 
     @MockitoBean
@@ -119,6 +122,7 @@ class BillingEndpointIT {
     @DisplayName("카드 등록 창 → 토스 성공 콜백 → 첫 결제 → active, 빌링키는 암호문이고 같은 콜백은 한 번만 쓴다")
     void subscribeThenCancelThenExpire() throws Exception {
         assertThat(me().path("status").stringValue(null)).isEqualTo("none");
+        assertThat(coachPro.pro(USER)).isFalse();
         String state = openCheckout("subscribe");
 
         MockHttpServletResponse page = mvc.perform(get("/v2/billing/web/checkout/{state}", state)).andReturn().getResponse();
@@ -132,6 +136,7 @@ class BillingEndpointIT {
         JsonNode active = me();
         assertThat(active.path("status").stringValue(null)).isEqualTo("active");
         assertThat(active.path("pro").booleanValue(false)).isTrue();
+        assertThat(coachPro.pro(USER)).as("Pro 회원은 따로 켜지 않아도 Pro 코칭을 받는다").isTrue();
         assertThat(active.path("card_last4").stringValue(null)).isEqualTo("123*");
         assertThat(jdbc.queryForObject("SELECT billing_key FROM billing_subscriptions", String.class))
                 .isNotBlank().doesNotContain("bk_plain_secret");
