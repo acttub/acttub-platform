@@ -19,7 +19,7 @@ import { readSnapshot } from '../../lib/ops-data'
 import { dayTicks, readPeriod } from '../../lib/period'
 import { dataOf } from '../../lib/snapshot'
 import { readStoredSnapshot } from '../../lib/snapshot-source'
-import { keptFrom, readSpend, USD_KRW } from '../../lib/spend'
+import { keptFrom, readSpend, USD_KRW, VOICE, type Job } from '../../lib/spend'
 import { countUses, usesOf, within } from '../../lib/uses'
 import { dayWord, rangeWord, spanWord, times, whenWord } from '../../lib/words'
 
@@ -69,7 +69,9 @@ const ai = tab === 'ai' ? await spending() : null
 const [spend, before] = ai?.spent.ok ? ai.spent.spends : []
 const each = (money: number | undefined, actors: number | null | undefined) => (money !== undefined && actors ? won(money / actors) : '—')
 const old = (value: string) => before && `${ai!.period.beforeWord} ${value}`
-const unpriced = spend?.jobs.filter((job) => job.won === 0) ?? []
+const unpriced = spend?.jobs.filter((job) => job.won === 0 && !job.free) ?? []
+const voiced = spend?.jobs.some((job) => job.name === VOICE) && spend.voices?.length !== 0
+const cost = (job: Job) => (job.won > 0 ? won(job.won) : job.free ? '무료' : '요금을 몰라요')
 
 const langfuse = env('LANGFUSE_HOST')?.replace(/\/+$/, '')
 const project = env('LANGFUSE_PROJECT_ID')
@@ -153,10 +155,18 @@ const OUTSIDE = [
       ]} />
       {spend.calls === 0 ? <Empty icon="chart" title="이 기간에는 AI를 부르지 않았어요" text="기간을 길게 잡아 보세요" /> : (
         <div class="split">
-          <section class="sect">
-            <div class="sect-head"><div class="titles"><h2>무엇에 썼나</h2><p>쓴 돈이 많은 것부터</p></div></div>
-            <Bars rows={spend.jobs.map((job) => (job.won > 0 ? { name: job.name, value: job.won, text: won(job.won) } : { name: job.name, value: null, text: `요금을 몰라요 · ${times(job.calls)}` }))} />
-          </section>
+          <div class="flow">
+            <section class="sect">
+              <div class="sect-head"><div class="titles"><h2>무엇에 썼나</h2><p>쓴 돈이 많은 것부터</p></div></div>
+              <Bars rows={spend.jobs.map((job) => (job.won > 0 ? { name: job.name, value: job.won, text: won(job.won) } : { name: job.name, value: null, text: `${cost(job)} · ${times(job.calls)}` }))} />
+            </section>
+            {voiced && (
+              <section class="sect">
+                <div class="sect-head"><div class="titles"><h2>상대역 목소리를 만든 곳</h2><p>만든 줄 수와 쓴 돈</p></div></div>
+                {spend.voices ? <Bars rows={spend.voices.map((voice) => ({ name: voice.won > 0 || voice.free ? voice.name : `${voice.name} (요금 모름)`, value: voice.calls, text: voice.won > 0 || voice.free ? `${times(voice.calls)} · ${cost(voice)}` : times(voice.calls) }))} /> : <p class="none">만든 곳별로 나눈 값을 읽지 못했어요</p>}
+              </section>
+            )}
+          </div>
           <section class="sect">
             <div class="sect-head"><div class="titles"><h2>날마다 쓴 돈</h2><p>원</p></div></div>
             {spend.daily ? (
@@ -172,7 +182,7 @@ const OUTSIDE = [
       <p class="note">
         <Icon name="info" />
         <span>
-          돈은 부른 횟수와 요금표로 셈한 값이에요(1달러 {won(USD_KRW)}). 실제 청구 금액은 OpenAI와 Google Cloud의 결제 화면에서 봐요.
+          돈은 부른 횟수와 요금표로 셈한 값이에요(1달러 {won(USD_KRW)}). 실제 청구 금액은 OpenAI, Google Cloud, OpenRouter의 결제 화면에서 봐요.
           {unpriced.length > 0 && ` 요금을 모르는 일은 쓴 돈에 없어요.`} 팀이 연습한 것도 들어 있어요.
         </span>
       </p>

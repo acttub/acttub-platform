@@ -9,21 +9,34 @@ export const USD_KRW = 1443
 export const keptFrom = (today: string): string => addDays(today, -27)
 
 /** 서버가 적는 단계 이름(apps/api 의 LlmStep)을 하는 일로 묶는다. 모르는 단계는 이름 그대로 보인다. */
+export const VOICE = '상대역 목소리'
 const JOBS: Record<string, string> = {
   observation: '영상 분석', transcription: '영상 분석', 'coach.turn': '코치의 물음', 'coach.route': '코치의 물음', 'coach.regeneration': '코치의 물음',
-  'note.line': '연습 노트', report: '연습 노트', voice: '상대역 목소리', 'script.cast': '대본 나누기', 'script.cocreate': '대본 만들기',
+  'note.line': '연습 노트', report: '연습 노트', voice: VOICE, 'script.cast': '대본 나누기', 'script.cocreate': '대본 만들기',
   'memory.extraction': '기억할 것 고르기', 'challenge.moderation': '참여작 검사',
 }
 /** dev 와 운영이 한 프로젝트에 적는다(LANGFUSE_TRACING_ENVIRONMENT). 시험으로 부른 것은 뺀다. */
 const LIVE = [{ column: 'environment', operator: 'none of', value: ['dev', 'local', 'test'], type: 'stringOptions' }]
 
+/**
+ * 상대역 목소리를 만드는 곳(apps/api 의 VoiceEngine 단계, cloud-voice.md 「엔진과 단계」). Langfuse 는 단계로 묶어 주지 않아 하나씩 거른다.
+ * 무료 집계 조회가 하루 100번이라 피시오디오로 만든 줄이 있을 때만 묻는다.
+ */
+const VOICE_STAGES = [
+  { stage: 'openrouter_free', name: '오픈라우터 무료', free: true },
+  { stage: 'fish_free', name: '피시오디오 무료', free: true },
+  { stage: 'openrouter_paid', name: '오픈라우터 유료', free: false },
+]
+
 type Span = { from: string; to: string }
-export type Job = { name: string; won: number; calls: number }
+export type Job = { name: string; won: number; calls: number; /** 모두 무료로 만들었다. 0원인 까닭이 요금을 몰라서가 아니다. */ free?: boolean }
 export type Spend = {
   won: number
   calls: number
   failed: number
   jobs: Job[]
+  /** 상대역 목소리를 어디서 만들었나. 만든 줄이 없으면 비고, 나눈 값을 읽지 못했거나 앞 기간이라 묻지 않았으면 null 이다. */
+  voices: Job[] | null
   /** 날마다 쓴 돈. 기록의 때를 읽지 못하면 null 이다. */
   daily: number[] | null
 }
@@ -37,15 +50,29 @@ const hourOf = (value: unknown) => {
 
 export async function readSpend(spans: Span[], { now = Date.now(), fetchImpl = fetch }: { now?: number; fetchImpl?: typeof fetch } = {}) {
   return langfuse('metrics', fetchImpl, async (get) => {
-    async function spend({ from, to }: Span): Promise<Spend> {
-      const ask = async (fields: string[], more: object = {}): Promise<Row[]> => (await get({ query: JSON.stringify({
-        view: 'observations', metrics: [{ measure: 'count', aggregation: 'count' }, { measure: 'totalCost', aggregation: 'sum' }], dimensions: fields.map((field) => ({ field })), filters: LIVE,
+    async function spend({ from, to }: Span, splitVoice: boolean): Promise<Spend> {
+      const ask = async (fields: string[], { filters = [], ...more }: { filters?: object[]; [key: string]: unknown } = {}): Promise<Row[]> => (await get({ query: JSON.stringify({
+        view: 'observations', metrics: [{ measure: 'count', aggregation: 'count' }, { measure: 'totalCost', aggregation: 'sum' }], dimensions: fields.map((field) => ({ field })), filters: [...LIVE, ...filters],
         fromTimestamp: new Date(midnight(from)).toISOString(), toTimestamp: new Date(Math.min(now, midnight(to) + DAY)).toISOString(), ...more,
       }) })).data
       // 하루 단위는 UTC 로 끊긴다. 시간마다 받아 우리 날짜로 모은다. 28일이면 672줄이다.
-      const [steps, hours] = await Promise.all([ask(['name', 'level']), ask([], { timeDimension: { granularity: 'hour' }, config: { row_limit: 1000 } })])
+      const [steps, hours] = await Promise.all([ask(['name', 'level', 'providedModelName']), ask([], { timeDimension: { granularity: 'hour' }, config: { row_limit: 1000 } })])
       const won = (rows: Row[]) => total(rows, 'sum_totalCost') * USD_KRW
       const calls = (rows: Row[]) => total(rows, 'count_count')
+      async function readVoices(): Promise<Job[] | null> {
+        const made = steps.filter((row) => row.name === 'voice' && row.level !== 'ERROR')
+        const [fish = [], google = []] = [true, false].map((want) => made.filter((row) => String(row.providedModelName).startsWith('fish-audio/') === want))
+        const staged = calls(fish) === 0 ? [] : await Promise.all(VOICE_STAGES.map(async ({ stage, name, free }) => {
+          const rows = await ask([], { filters: [
+            { column: 'name', operator: 'any of', value: ['voice'], type: 'stringOptions' },
+            { column: 'metadata', operator: '=', key: 'stage', value: stage, type: 'stringObject' },
+          ] })
+          return { name, free, won: won(rows), calls: calls(rows) }
+        }))
+        return [...staged, { name: '구글', free: false, won: won(google), calls: calls(google) }].filter((voice) => voice.calls > 0)
+      }
+      // 나눈 값만 못 읽었으면 나머지 비용은 그대로 보인다.
+      const voices = splitVoice ? await readVoices().catch(() => null) : null
       const daily = Array.from({ length: daysBetween(from, to) + 1 }, () => 0)
       let known = true
       for (const row of hours) {
@@ -56,11 +83,12 @@ export async function readSpend(spans: Span[], { now = Date.now(), fetchImpl = f
       }
       return {
         won: won(steps), calls: calls(steps), failed: calls(steps.filter((row) => row.level === 'ERROR')),
-        jobs: [...Map.groupBy(steps, (row) => JOBS[String(row.name)] ?? String(row.name ?? '이름 없음'))].map(([name, rows]) => ({ name, won: won(rows), calls: calls(rows) }))
+        jobs: [...Map.groupBy(steps, (row) => JOBS[String(row.name)] ?? String(row.name ?? '이름 없음'))].map(([name, rows]) => ({ name, won: won(rows), calls: calls(rows), ...(name === VOICE && voices?.length && voices.every((voice) => voice.free) ? { free: true } : {}) }))
           .filter((job) => job.calls > 0).sort(by((job) => -job.won)),
+        voices,
         daily: known ? daily : null,
       }
     }
-    return { spends: await Promise.all(spans.map(spend)) }
+    return { spends: await Promise.all(spans.map((span, index) => spend(span, index === 0))) }
   })
 }
