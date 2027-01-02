@@ -37,11 +37,9 @@ class ReadingConfiguration {
                 dailyCap, monthlyCap, proMonthlyCap);
     }
 
-    /** 리딩 기기 목소리 모델 fp16 묶음 위치(SOMA-747). 비우면 앱은 원본 fp32 를 받는다. */
     @Bean
-    VoiceModelService voiceModelService(VoiceModelStorage storage,
-            @Value("${READING_VOICE_MODEL_PREFIX:}") String prefix) {
-        return new VoiceModelService(storage, prefix);
+    VoiceModelService voiceModelService(VoiceModelStorage storage) {
+        return new VoiceModelService(storage);
     }
 
     /**

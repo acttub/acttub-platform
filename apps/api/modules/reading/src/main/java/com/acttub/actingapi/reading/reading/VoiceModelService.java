@@ -8,8 +8,8 @@ import com.acttub.actingapi.platform.web.ApiException;
  * 리딩 기기 목소리 모델(Supertonic 3 fp16 묶음)의 내려받을 주소를 준다(SOMA-747).
  *
  * <p>모델은 공개 Hugging Face 원본(fp32 398MB)을 fp16 으로 줄인 우리 파일이라(약 200MB) 비공개 저장소에 둔다. 앱은 이
- * 주소로 받고 폰에서 fp32 로 풀어 쓴다. 저장소 위치({@code READING_VOICE_MODEL_PREFIX})가 없으면 503 이고, 앱은
- * 예전처럼 원본 fp32 를 받는다. 파일 목록과 크기·해시는 그 묶음의 정본이라 바뀌면 판(prefix)을 새로 만든다.
+ * 주소로 받고 폰에서 fp32 로 풀어 쓴다. 파일 저장소 설정이 없으면 503 이고, 앱은 예전처럼 원본 fp32 를 받는다. 파일 목록과
+ * 크기·해시는 그 묶음의 정본이라, 묶음을 바꾸면 새 위치({@link #VERSION})에 올리고 목록과 함께 고친다.
  */
 final class VoiceModelService {
     public static final int EXPIRES_IN_SECONDS = 3600;
@@ -19,6 +19,10 @@ final class VoiceModelService {
     public record Model(String version, List<File> files, int expiresIn) {}
 
     private record Entry(String name, long bytes, String sha256) {}
+
+    private static final String VERSION = "supertonic3-fp16-v1";
+    /** dev·운영 파일 버킷 모두 이 위치에 묶음이 있다. */
+    private static final String PREFIX = "reading-model/" + VERSION + "/";
 
     private static final List<Entry> FILES = List.of(
             new Entry("duration_predictor.graph.onnx", 248_870, "bd90aca63b279514b53e278ffb5d136e6b240d7bacb0dcbc24f3db8ebeb638e7"),
@@ -31,22 +35,18 @@ final class VoiceModelService {
             new Entry("vocoder.weights.f16", 50_676_836, "b4d23ffadadfdc1422e0e175e6f5c11e159ebbed3bc924ee40adc549cf5c4b09"));
 
     private final VoiceModelStorage storage;
-    private final String prefix;
 
-    public VoiceModelService(VoiceModelStorage storage, String prefix) {
+    public VoiceModelService(VoiceModelStorage storage) {
         this.storage = storage;
-        String trimmed = prefix == null ? "" : prefix.trim();
-        this.prefix = trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
     }
 
     public Model current() {
-        if (prefix.isEmpty() || !storage.configured()) {
+        if (!storage.configured()) {
             throw ApiException.external(503, "voice_model_unavailable", new IllegalStateException("voice model is not configured"));
         }
-        String version = prefix.substring(prefix.lastIndexOf('/') + 1);
         List<File> files = FILES.stream()
-                .map(e -> new File(e.name(), e.bytes(), e.sha256(), storage.downloadUrl(prefix + "/" + e.name(), EXPIRES_IN_SECONDS)))
+                .map(e -> new File(e.name(), e.bytes(), e.sha256(), storage.downloadUrl(PREFIX + e.name(), EXPIRES_IN_SECONDS)))
                 .toList();
-        return new Model(version, files, EXPIRES_IN_SECONDS);
+        return new Model(VERSION, files, EXPIRES_IN_SECONDS);
     }
 }
