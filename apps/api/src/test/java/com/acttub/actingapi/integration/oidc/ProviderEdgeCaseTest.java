@@ -99,9 +99,9 @@ class ProviderEdgeCaseTest {
 
     @Test
     void identityNeedsASubjectAndReadsEmailVerificationFromBooleanOrText() {
-        AppleProviderVerifier noSubject = new AppleProviderVerifier("com.acttub.app",
+        AppleProviderVerifier noSubject = new AppleProviderVerifier(
                 decoding(Map.of("sub", 42), List.of("com.acttub.app")));
-        AppleProviderVerifier textVerified = new AppleProviderVerifier("com.acttub.app",
+        AppleProviderVerifier textVerified = new AppleProviderVerifier(
                 decoding(Map.of("sub", "apple-1", "email", "", "email_verified", "TRUE"), List.of()));
 
         assertThatThrownBy(() -> noSubject.verify("t"))
@@ -128,9 +128,6 @@ class ProviderEdgeCaseTest {
                 .hasMessage("invalid kakao id_token");
         assertThatThrownBy(() -> new KakaoProviderVerifier(" ").verify("t"))
                 .isInstanceOf(ProviderConfigurationError.class);
-        assertThatThrownBy(() -> new AppleProviderVerifier(" ").verify("t"))
-                .isInstanceOf(ProviderConfigurationError.class)
-                .hasMessage("APPLE_OAUTH_CLIENT_ID not configured");
     }
 
     @Test
@@ -138,7 +135,7 @@ class ProviderEdgeCaseTest {
         assertThatThrownBy(() -> new KakaoProviderVerifier("kakao-app").verify("not-a-jwt"))
                 .isInstanceOf(InvalidIdentityToken.class)
                 .hasMessage("invalid kakao id_token");
-        assertThatThrownBy(() -> new AppleProviderVerifier("com.acttub.app").verify("not-a-jwt"))
+        assertThatThrownBy(() -> new AppleProviderVerifier().verify("not-a-jwt"))
                 .isInstanceOf(InvalidIdentityToken.class)
                 .hasMessage("invalid apple id_token");
     }

@@ -1,7 +1,6 @@
 package com.acttub.actingapi.account.auth;
 
 import java.time.Clock;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -20,7 +19,6 @@ import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -46,21 +44,16 @@ public class AppleTransferService {
     private final AppleUserMigrationClient apple;
     private final FailureReporter failureReporter;
     private final Clock clock;
-    private final String clientId;
 
     public AppleTransferService(
             PostgresAppleTransferRecords records,
             AppleUserMigrationClient apple,
             FailureReporter failureReporter,
-            Clock clock,
-            @Value("${APPLE_OAUTH_CLIENT_ID:" + AppleProviderVerifier.DEFAULT_CLIENT_ID + "}") String clientIds) {
+            Clock clock) {
         this.records = records;
         this.apple = apple;
         this.failureReporter = failureReporter;
         this.clock = clock;
-        // 옮긴 앱의 Client ID. 여러 값이면 첫 값이 앱이다(로그인 검증의 aud 목록과 같은 설정).
-        this.clientId = Arrays.stream(clientIds.split(",")).map(String::strip).filter(s -> !s.isEmpty())
-                .findFirst().orElse(AppleProviderVerifier.DEFAULT_CLIENT_ID);
     }
 
     /** 이전용 ID 받기. {@code dryRun} 이면 대상 수만 센다. */
@@ -71,7 +64,7 @@ public class AppleTransferService {
         }
         return run("transfer_sub", targets, records.withoutTransferSub(after, limit), limit,
                 target -> {
-                    String transferSub = apple.transferSub(target.value(), clientId);
+                    String transferSub = apple.transferSub(target.value(), AppleProviderVerifier.APP_CLIENT_ID);
                     return records.storeTransferSub(target.identityId(), target.value(), transferSub);
                 });
     }
@@ -84,7 +77,7 @@ public class AppleTransferService {
         }
         return run("new_sub", targets, records.awaitingNewSub(after, limit), limit,
                 target -> {
-                    String newSub = apple.newSub(target.value(), clientId);
+                    String newSub = apple.newSub(target.value(), AppleProviderVerifier.APP_CLIENT_ID);
                     return records.applyNewSub(target.identityId(), target.value(), newSub, clock.instant());
                 });
     }
