@@ -18,7 +18,7 @@ import com.acttub.actingapi.billing.billing.BillingRepository.Subscription;
 import com.acttub.actingapi.billing.billing.BillingRules.Plan;
 import com.acttub.actingapi.billing.billing.BillingRules.Purpose;
 import com.acttub.actingapi.billing.billing.BillingRules.Status;
-import com.acttub.actingapi.billing.billing.PgReviewGateway.GatewayException;
+import com.acttub.actingapi.billing.billing.AppBillingGateway.GatewayException;
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.platform.web.ApiException;
 import com.acttub.actingapi.platform.web.Hashing;
@@ -178,7 +178,7 @@ class CheckoutService {
             // 창을 연 뒤 연 구독 스위치가 꺼졌다. 카드도 등록하지 않고 결제하지 않는다.
             return Result.FAILED;
         }
-        PgReviewGateway.IssuedKey issued;
+        AppBillingGateway.IssuedKey issued;
         try {
             issued = gateway.issue(authKey, checkout.customerKey());
         } catch (GatewayException e) {

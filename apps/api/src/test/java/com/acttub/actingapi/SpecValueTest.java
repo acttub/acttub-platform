@@ -33,9 +33,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import com.acttub.actingapi.account.portfolio.CreditRules;
 
-import com.acttub.actingapi.billing.billing.PgReviewResult;
-import com.acttub.actingapi.billing.billing.PgReviewService;
-import com.acttub.actingapi.billing.billing.PgReviewSessions;
 
 import com.acttub.actingapi.coaching.coach.ConversationService;
 import com.acttub.actingapi.coaching.coach.ReplyBudget;
@@ -454,14 +451,7 @@ class SpecValueTest {
                 number(APP + "support-inquiry.md", "본문 앞 (\\d+)자·문의 id",
                         longConstant("content.support.SlackSupportInquiryNotifier", "BODY_PREVIEW_CHARS")),
 
-                // billing.pg-review·subscription
-                number(BILLING + "pg-review.md", "월 ([\\d,]+)원\\(VAT", PgReviewResult.AMOUNT),
-                number(BILLING + "pg-review.md", "금액 ([\\d,]+)", PgReviewResult.AMOUNT),
-                number(BILLING + "pg-review.md", "서버 고정 ([\\d,]+)원", PgReviewResult.AMOUNT),
-                text(BILLING + "pg-review.md", "주문명 `([^`]+)`", PgReviewService.ORDER_NAME),
-                number(BILLING + "pg-review.md", "세션당 (\\d+)회", PgReviewSessions.MAX_CHECKOUTS_PER_SESSION),
-                number(BILLING + "pg-review.md", "로그인부터 (\\d+)분\\(절대\\)", minutes(PgReviewSessions.SESSION_TTL)),
-                number(BILLING + "pg-review.md", "동시 (\\d+)개, 접근 때마다", PgReviewSessions.MAX_SESSIONS),
+                // billing.subscription
                 number(BILLING + "subscription.md", "만든 회차\\([^)]*\\)가 (\\d+)개면", free),
                 number(BILLING + "subscription.md", "코칭 하루 (\\d+)회", free),
                 number(BILLING + "subscription.md", "보관 대본이 (\\d+)개면 새 대본", ScriptPlan.FREE_SCRIPTS),

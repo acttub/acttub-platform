@@ -11,9 +11,6 @@ import org.springframework.context.annotation.Configuration;
  * ACTTUB Pro 결제(SOMA-818) 조립. 빈은 늘 서지만 웹 토스 결제는 {@code BILLING_WEB_ENABLED=true} 이고 설정(토스 키·공개 주소·
  * 웹 복귀 주소)이 맞을 때만 열린다 — 닫혀 있으면 결제 시작이 404 {@code billing_unavailable} 이라 실결제가 나가지 않는다.
  * 앱의 Pro 화면은 {@code BILLING_APP_ENABLED}(스토어 결제 2단계가 붙을 자리) 뒤에 있다. 무료 한도({@code BILLING_FREE_LIMITS_ENABLED})도 기본 꺼짐이다. 닫힌 이유는 비밀 값 없이 한 줄 남긴다.
- *
- * <p>PG 심사 전용 결제({@code PgReviewConfiguration})와 같은 토스 게이트웨이 구현을 쓰지만 빈은 따로 만든다 — 둘의 키와
- * 켜는 스위치가 다르다.
  */
 @Configuration(proxyBeanMethods = false)
 class BillingConfiguration {
@@ -47,24 +44,7 @@ class BillingConfiguration {
     @Bean
     @ConditionalOnMissingBean(AppBillingGateway.class)
     AppBillingGateway appBillingGateway(BillingSettings settings) {
-        TossBillingGateway toss = TossBillingGateway.allowingLive(settings::secretKey);
-        return new AppBillingGateway() {
-            @Override
-            public PgReviewGateway.IssuedKey issue(String authKey, String customerKey) {
-                return toss.issue(authKey, customerKey);
-            }
-
-            @Override
-            public PgReviewGateway.Approval approve(String billingKey, String customerKey, String orderId, long amount,
-                    String orderName, String customerEmail, String idempotencyKey) {
-                return toss.approve(billingKey, customerKey, orderId, amount, orderName, customerEmail, idempotencyKey);
-            }
-
-            @Override
-            public PgReviewGateway.Approval lookup(String orderId) {
-                return toss.lookup(orderId);
-            }
-        };
+        return new TossBillingGateway(settings::secretKey);
     }
 
     /**

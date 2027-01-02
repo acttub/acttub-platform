@@ -18,30 +18,30 @@ class FakeGateway implements AppBillingGateway {
     RuntimeException issueFailure;
     int issued;
     /** 주문 ID 조회의 답. 넣지 않은 주문은 토스가 모르는 주문(404, 결과 모름)이다. */
-    final java.util.Map<String, PgReviewGateway.Approval> lookups = new java.util.HashMap<>();
+    final java.util.Map<String, AppBillingGateway.Approval> lookups = new java.util.HashMap<>();
     final List<String> lookedUp = new ArrayList<>();
 
     @Override
-    public PgReviewGateway.Approval lookup(String orderId) {
+    public AppBillingGateway.Approval lookup(String orderId) {
         lookedUp.add(orderId);
-        PgReviewGateway.Approval found = lookups.get(orderId);
+        AppBillingGateway.Approval found = lookups.get(orderId);
         if (found == null) {
-            throw new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.UNKNOWN, "NOT_FOUND_PAYMENT");
+            throw new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.UNKNOWN, "NOT_FOUND_PAYMENT");
         }
         return found;
     }
 
     @Override
-    public PgReviewGateway.IssuedKey issue(String authKey, String customerKey) {
+    public AppBillingGateway.IssuedKey issue(String authKey, String customerKey) {
         if (issueFailure != null) {
             throw issueFailure;
         }
         issued++;
-        return new PgReviewGateway.IssuedKey("bk_secret_" + issued, "신한", "43301234****123*");
+        return new AppBillingGateway.IssuedKey("bk_secret_" + issued, "신한", "43301234****123*");
     }
 
     @Override
-    public PgReviewGateway.Approval approve(String billingKey, String customerKey, String orderId, long amount, String orderName,
+    public AppBillingGateway.Approval approve(String billingKey, String customerKey, String orderId, long amount, String orderName,
             String customerEmail, String idempotencyKey) {
         idempotencyKeys.add(idempotencyKey);
         customerEmails.add(customerEmail);
@@ -51,14 +51,14 @@ class FakeGateway implements AppBillingGateway {
             throw nextFailures.pop();
         }
         approvedOrders.add(orderId);
-        return new PgReviewGateway.Approval("DONE", orderId, amount, approvedAt);
+        return new AppBillingGateway.Approval("DONE", orderId, amount, approvedAt);
     }
 
-    static PgReviewGateway.GatewayException rejected() {
-        return new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.REJECTED, "REJECT_CARD_COMPANY");
+    static AppBillingGateway.GatewayException rejected() {
+        return new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.REJECTED, "REJECT_CARD_COMPANY");
     }
 
-    static PgReviewGateway.GatewayException unknown() {
-        return new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.UNKNOWN, "gateway_unreachable");
+    static AppBillingGateway.GatewayException unknown() {
+        return new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.UNKNOWN, "gateway_unreachable");
     }
 }

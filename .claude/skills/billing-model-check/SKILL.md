@@ -95,7 +95,7 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
 - 주문 조회는 토스가 정한 결과, 결과 모름, 주문 없음(404) 가운데 하나다. 정한 결과가 조회에 늦게 보일 수 있어 404 는 언제나 나올
   수 있다. 승인을 다시 요청하지 않는 15일 뒤(`APPROVAL_RETRY_WINDOW`)는 결과 모름에 들어 있다.
 - 스토어 구독은 active 로 시작해 끝나는 것만 그린다. 기간·해지·결제 실패는 모델 밖이고, 스토어 기간의 끝은 토스 기간과 같지 않다고
-  본다. PG 심사 결제(`PgReview*`)는 모델 밖이다.
+  본다.
 - 사람의 환불은 도는 요청과 결과를 모르는 결제가 없을 때 한다. 갱신 전 확인과 승인 사이의 몇 초에 한 환불은 막지 못한다. 일부 환불은
   전부 환불과 같은 걸음이다.
 - 결과를 모르는 결제를 팀에 알리는 것(`alertUnknown`)은 상태를 바꾸지 않아 그리지 않는다.
@@ -133,9 +133,9 @@ run.sh 는 먼저 덮는 코드의 내용이 모델을 확인한 때와 다른�
 
 <!-- coverage:start -->
 ```
-sync: 027a7ba00
-f8568f302d10 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/CheckoutService.java
-93e6eb0adfe3 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/SubscriptionService.java
+sync: 8842ac563
+b56b1a72ed01 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/CheckoutService.java
+af6cec61b780 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/SubscriptionService.java
 07277933af65 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/RenewalWorker.java
 6adf1a585318 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/StoreBillingService.java
 06a1f0aaad5a apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRenewalScheduler.java
@@ -145,8 +145,8 @@ f8568f302d10 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing
 0cfd95113636 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingPaymentJpaRepository.java
 b884f117e34d apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingCheckoutJpaRepository.java
 df5de699e5f0 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/PostgresBillingAccountErasure.java
-e0ef82120531 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/TossBillingGateway.java
+da63d66d335e apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/TossBillingGateway.java
 f561befeb243 apps/api/modules/billing/src/main/java/com/acttub/actingapi/billing/billing/BillingRules.java
-33cd6bef38b3 docs/specs/billing/subscription.md
+457a6f13a8aa docs/specs/billing/subscription.md
 ```
 <!-- coverage:end -->

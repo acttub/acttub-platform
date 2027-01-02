@@ -177,8 +177,7 @@ Pro 진입점을 숨긴다.
   키는 test_·live_ 둘 다 받되 두 키의 종류가 같아야 하고, 값은 환경변수로만 준다. 복귀 주소는 `BILLING_WEB_RETURN_URL`(웹 https).
   `BILLING_APP_ENABLED`(기본 false)는 앱 Pro 화면을 여는 스위치(2단계 자리)이고 토스를 열지 않는다.
 - 앱은 웹 결제로 보내는 버튼·링크·문구를 두지 않는다. 웹에서 결제한 구독은 「웹에서 결제한 구독이에요」 한 줄만 보인다.
-- 웹: `NEXT_PUBLIC_BILLING_WEB_ENABLED=true` 빌드에서만 `/pricing`의 「Pro 구독하기」가 서버 카드 등록 창으로 간다(꺼져 있으면
-  심사용 `/pg-review` 그대로). 결과 화면은 `/pricing/result`. 게스트는 403 `billing_member_required`이고 웹은 로그인 화면으로 보낸다([account.login](../account/login.md#규칙제약) 웹 로그인).
+- 웹: `/pricing`의 「Pro 구독하기」가 서버 카드 등록 창으로 간다. 서버가 웹 결제를 닫아 두었으면 준비 중이라고 알린다. 결과 화면은 `/pricing/result`. 게스트는 403 `billing_member_required`이고 웹은 로그인 화면으로 보낸다([account.login](../account/login.md#규칙제약) 웹 로그인).
 
 ## 개정: 스토어 구독 (SOMA-818, 2단계)
 

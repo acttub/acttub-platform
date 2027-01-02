@@ -65,11 +65,6 @@ public class AccessTokenFilter extends OncePerRequestFilter {
         if (path.startsWith("/v2/admin/")) {
             return true;
         }
-        // PG 심사 전용 테스트 결제(SOMA-620)는 앱 액세스 토큰이 아니라 전용 쿠키 세션을 쓴다. 앱 토큰이 우연히
-        // 붙어 와도 읽지 않는다.
-        if (path.startsWith("/v2/pg-review/")) {
-            return true;
-        }
         // 앱 Pro 카드 등록 창과 토스 콜백(SOMA-818)은 브라우저가 연다. 주소의 일회용 state 가 권한이고 토큰은 읽지 않는다.
         if (path.startsWith("/v2/billing/web/")) {
             return true;

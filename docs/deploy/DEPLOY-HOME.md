@@ -54,14 +54,6 @@ DB 이미지는 `compose.yml`이 정하고(버전 규칙은 [CONTRACT §5](../..
 JWT 서명 키를 유지해야 기존 로그인 세션을 이어받는다. `.env`의 존재나 Compose 기동만으로
 시크릿 이전 완료라고 판정하지 않는다. 값을 로그에 출력하지 않고 필수 키 충족 및 실제 기능으로 확인한다.
 
-### PG 심사 전용 테스트 결제 (SOMA-620)
-
-- `dev`의 `.env`에서만 `ACTTUB_PG_REVIEW_*` 여섯 설정을 명시한다. 목록과 기본값은 `.env.example`이 정본이다.
-  기본은 꺼짐이며, 운영 `.env`에는 넣지 않는다. 비밀번호 원문은 Vault에만 두고 서버에는 SHA-256 해시만 넣는다.
-- 토스 개발자 체험 상점의 API 개별 연동 **테스트** 키만 쓴다.
-- 심사 후 끌 때는 `ACTTUB_PG_REVIEW_ENABLED=false`로 바꾸고 승인된 개발 배포로 반영한다.
-  동작과 검증은 [billing.pg-review](../specs/billing/pg-review.md)를 따른다.
-
 ### 애플 팀 이전 (SOMA-1245)
 
 iOS 앱을 Apple 팀 `9R3T6AUA7X`(보내는 팀)에서 `D5M7KW6PDR`(받는 팀)으로 옮겼다(2026-12-11 수락). 애플 로그인 회원의

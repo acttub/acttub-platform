@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
-import com.acttub.actingapi.billing.billing.PgReviewGateway.GatewayException;
+import com.acttub.actingapi.billing.billing.AppBillingGateway.GatewayException;
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
@@ -281,12 +281,12 @@ class Soma1283PaidPeriodIT {
         int keys;
 
         @Override
-        public PgReviewGateway.IssuedKey issue(String authKey, String customerKey) {
-            return new PgReviewGateway.IssuedKey("bk_" + (++keys), "신한", "43301234****123*");
+        public AppBillingGateway.IssuedKey issue(String authKey, String customerKey) {
+            return new AppBillingGateway.IssuedKey("bk_" + (++keys), "신한", "43301234****123*");
         }
 
         @Override
-        public PgReviewGateway.Approval approve(String billingKey, String customerKey, String orderId, long amount,
+        public AppBillingGateway.Approval approve(String billingKey, String customerKey, String orderId, long amount,
                 String orderName, String customerEmail, String idempotencyKey) {
             calls.add(orderId);
             String result = decided.computeIfAbsent(orderId, decide);
@@ -296,16 +296,16 @@ class Soma1283PaidPeriodIT {
             if ("declined".equals(result)) {
                 throw new GatewayException(GatewayException.Outcome.REJECTED, "REJECT_CARD_PAYMENT");
             }
-            return new PgReviewGateway.Approval("DONE", orderId, amount, "2026-11-02T10:00:00+09:00");
+            return new AppBillingGateway.Approval("DONE", orderId, amount, "2026-11-02T10:00:00+09:00");
         }
 
         @Override
-        public PgReviewGateway.Approval lookup(String orderId) {
+        public AppBillingGateway.Approval lookup(String orderId) {
             String result = decided.get(orderId);
             if (result == null) {
                 throw new GatewayException(GatewayException.Outcome.UNKNOWN, ORDER_NOT_FOUND);
             }
-            return new PgReviewGateway.Approval("charged".equals(result) ? "DONE" : "ABORTED", orderId, 3900,
+            return new AppBillingGateway.Approval("charged".equals(result) ? "DONE" : "ABORTED", orderId, 3900,
                     "2026-11-02T10:00:00+09:00");
         }
     }

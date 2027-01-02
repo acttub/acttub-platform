@@ -30,7 +30,7 @@ class TossBillingGatewayWireBytesTest {
     private final MockRestServiceServer issueServer = MockRestServiceServer.bindTo(issueBuilder).build();
     private final MockRestServiceServer approveServer = MockRestServiceServer.bindTo(approveBuilder).build();
     private final TossBillingGateway gateway =
-            new TossBillingGateway(() -> SECRET, issueBuilder.build(), approveBuilder.build(), false);
+            new TossBillingGateway(() -> SECRET, issueBuilder.build(), approveBuilder.build());
     private final List<byte[]> sent = new ArrayList<>();
 
     private void expect(MockRestServiceServer server, String path, String reply) {
@@ -44,7 +44,7 @@ class TossBillingGatewayWireBytesTest {
     void issueBody() {
         expect(issueServer, "/v1/billing/authorizations/issue", "{\"billingKey\":\"BK-1\"}");
 
-        gateway.issueBillingKey(TRICKY, null);
+        gateway.issue(TRICKY, null);
 
         issueServer.verify();
         assertThat(sent.getFirst()).asString(StandardCharsets.UTF_8).isEqualTo("""
@@ -70,7 +70,7 @@ class TossBillingGatewayWireBytesTest {
     void approveBodyWithoutReceiptEmail() {
         expect(approveServer, "/v1/billing/BK-2", "{\"status\":\"DONE\",\"orderId\":\"o-2\",\"totalAmount\":3900}");
 
-        gateway.approve("BK-2", null, "o-2", 3900, "ACTTUB Pro", "idem-2");
+        gateway.approve("BK-2", null, "o-2", 3900, "ACTTUB Pro", null, "idem-2");
 
         approveServer.verify();
         assertThat(sent.getFirst()).asString(StandardCharsets.UTF_8).isEqualTo("""

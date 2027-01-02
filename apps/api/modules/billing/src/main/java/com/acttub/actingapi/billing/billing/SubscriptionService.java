@@ -13,7 +13,7 @@ import com.acttub.actingapi.billing.billing.BillingRepository.PaidEffect;
 import com.acttub.actingapi.billing.billing.BillingRepository.Payment;
 import com.acttub.actingapi.billing.billing.BillingRepository.Subscription;
 import com.acttub.actingapi.billing.billing.BillingRules.Status;
-import com.acttub.actingapi.billing.billing.PgReviewGateway.GatewayException;
+import com.acttub.actingapi.billing.billing.AppBillingGateway.GatewayException;
 import com.acttub.actingapi.platform.security.AccountSecrets;
 import com.acttub.actingapi.platform.web.ApiException;
 import org.slf4j.Logger;
@@ -243,7 +243,7 @@ class SubscriptionService {
      */
     Charge recheck(Subscription sub, Payment payment, Instant now) {
         String orderId = payment.orderId();
-        PgReviewGateway.Approval found;
+        AppBillingGateway.Approval found;
         try {
             found = gateway.lookup(orderId);
         } catch (GatewayException e) {
@@ -290,7 +290,7 @@ class SubscriptionService {
             repository.finishPayment(orderId, "failed", null, "billing_key_missing", now);
             return Charge.FAILED;
         }
-        PgReviewGateway.Approval approval;
+        AppBillingGateway.Approval approval;
         try {
             approval = gateway.approve(secrets.decrypt(sub.sealedBillingKey()), sub.customerKey(), orderId, payment.amount(),
                     planOf(sub, payment).orderName(), receiptEmail(sub.userId()), orderId);

@@ -27,7 +27,6 @@ const OUTSIDE_THE_GATE: readonly GateRule[] = [
   ['POST', '/v2/support/inquiries'],
   ['GET', '/v2/blog/**'],
   [null, '/v2/admin/**'],
-  [null, '/v2/pg-review/**'],
   ['GET', '/v2/billing/web/**'],
   [null, '/v2/billing/store-notify/**'],
 ];
