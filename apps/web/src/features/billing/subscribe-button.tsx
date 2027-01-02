@@ -11,7 +11,7 @@ import { rememberCheckoutPurpose } from "./checkout-purpose";
 
 /**
  * 「Pro 구독하기」 (SOMA-818). 서버에서 일회용 카드 등록 창 주소를 받아 그 주소로 이동한다 — 카드는 토스 화면에서만 입력하고
- * 우리 페이지는 카드 정보를 받지 않는다. NEXT_PUBLIC_BILLING_WEB_ENABLED 빌드에서만 /pricing 이 이 버튼을 쓴다.
+ * 우리 페이지는 카드 정보를 받지 않는다. 서버가 웹 결제를 닫아 두었으면 누를 때 준비 중이라고 알린다.
  * plan 을 주지 않으면 요금제 없이(서버가 월 구독으로) 연다. 내 계정의 「카드 바꾸기」도 purpose 만 바꿔 이 버튼을 쓴다.
  */
 export function SubscribeButton({

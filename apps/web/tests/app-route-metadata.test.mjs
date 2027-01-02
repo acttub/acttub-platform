@@ -28,8 +28,6 @@ const PRIVATE_PAGES = [
   ["account/page.tsx", "내 계정·계정 삭제 안내"],
   ["terms/page.tsx", "안전 약속"],
   ["p/page.tsx", "포트폴리오"],
-  ["pg-review/page.tsx", "ACTTUB Pro 테스트 결제 (심사용)"],
-  ["pg-review/result/page.tsx", "ACTTUB Pro 테스트 결제 결과 (심사용)"],
   ["go/[os]/[surface]/[[...source]]/page.tsx", "스토어로 이동 중"],
 ];
 

@@ -5,7 +5,6 @@ import { apiData } from "./client";
 //
 // 카드 번호·authKey·빌링키는 이 모듈이 만지지 않는다. 서버가 일회용 카드 등록 창 주소를 주고, 브라우저는 그 주소로
 // 이동할 뿐이다. 카드 등록은 토스 화면에서 하고, 토스가 서버 콜백으로 보낸 뒤 서버가 첫 결제를 한다.
-// ⚠ 심사용 /v2/pg-review 와 다른 API 다 — 회원 토큰(Authorization)으로 부르고 pg-review 쿠키 세션과 섞이지 않는다.
 
 export type BillingMe = components["schemas"]["BillingMe"];
 export type BillingPlan = BillingMe["plan"];

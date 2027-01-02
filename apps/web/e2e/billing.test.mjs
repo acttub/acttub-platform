@@ -171,8 +171,6 @@ afterEach(async () => {
 async function subscribe(choice) {
   // 정적 HTML 의 버튼은 하이드레이션 전에는 눌러도 아무 일도 없다.
   await page.goto(`${web.origin}/pricing`, { waitUntil: "networkidle" });
-  const link = page.getByRole("link", { name: "Pro 구독하기" });
-  assert.equal(await link.count(), 0, `「Pro 구독하기」가 심사용(/pg-review) 링크다. ${BUILD_HINT}`);
   await page.getByRole("button", { name: "Pro 구독하기" }).click();
   await page.waitForURL(`${web.origin}${CHECKOUT}`);
   await page.getByRole("link", { name: choice }).click();

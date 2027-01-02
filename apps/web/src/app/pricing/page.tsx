@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { WEB_BILLING_ENABLED, WEB_YEARLY_ENABLED } from "@/features/billing/billing-flow";
+import { WEB_YEARLY_ENABLED } from "@/features/billing/billing-flow";
 import { FeatureList } from "@/features/billing/feature-list";
 import { CANCEL_FAQ, MONTHLY_PRICE, REFUND_SUMMARY, WEB_PLAN_NOTE, YEARLY_NOTE, YEARLY_PRICE } from "@/features/billing/plan-copy";
 import { PlanSubscribe, SubscribeButton } from "@/features/billing/subscribe-button";
@@ -58,7 +58,7 @@ const SUBSCRIBE = `mt-5 flex h-[52px] items-center justify-center rounded-[14px]
 
 /**
  * 요금(/pricing). 가격·해지·환불 조건을 「Pro 구독하기」 바로 아래에 함께 둔다(SOMA-834 웹 개편).
- * 사실은 이전 안내와 /refund 그대로다. 결제 버튼의 행선지(/pg-review)는 결제 작업 쪽이 정하므로 바꾸지 않는다.
+ * 사실은 이전 안내와 /refund 그대로다.
  */
 export default function PricingPage() {
   return (
@@ -99,10 +99,8 @@ export default function PricingPage() {
             <FeatureList items={PRO_FEATURES} />
             {WEB_YEARLY_ENABLED ? (
               <PlanSubscribe className={`w-full ${SUBSCRIBE}`}>Pro 구독하기</PlanSubscribe>
-            ) : WEB_BILLING_ENABLED ? (
-              <SubscribeButton className={`w-full ${SUBSCRIBE}`}>Pro 구독하기</SubscribeButton>
             ) : (
-              <Link href="/pg-review" className={SUBSCRIBE}>Pro 구독하기</Link>
+              <SubscribeButton className={`w-full ${SUBSCRIBE}`}>Pro 구독하기</SubscribeButton>
             )}
             <p className="mt-3 text-[13.5px] leading-[1.6] text-[#6b7684]">
               언제든 다음 자동결제를 해지할 수 있고, 해지해도 현재 결제기간이 끝날 때까지 Pro를 이용할 수 있어요. {REFUND_SUMMARY}

@@ -11,7 +11,7 @@ function networkError(message: string) {
 }
 
 /** 본문을 JSON 이면 값으로, 아니면 글자로, 비었으면 undefined 로 읽는다. */
-export async function parsePayload(response: Response, what: string): Promise<unknown> {
+async function parsePayload(response: Response, what: string): Promise<unknown> {
   const text = await response
     .text()
     .catch(networkError(`${what} 응답을 읽는 중 네트워크 연결이 끊어졌습니다.`));

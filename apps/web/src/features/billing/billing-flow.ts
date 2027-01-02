@@ -1,8 +1,8 @@
 // ACTTUB Pro 웹 결제의 순수 규칙 (SOMA-818). 화면 없이 테스트한다.
 import type { BillingMe, BillingPlan } from "@/lib/api/v2/billing";
 
-/** 웹 결제를 연 빌드인가. 꺼져 있으면 /pricing 은 심사용 흐름(/pg-review) 그대로다. */
-export const WEB_BILLING_ENABLED = process.env.NEXT_PUBLIC_BILLING_WEB_ENABLED === "true";
+/** 웹 결제를 연 빌드인가. 결제 창은 서버 BILLING_WEB_ENABLED 가 따로 연다. */
+const WEB_BILLING_ENABLED = process.env.NEXT_PUBLIC_BILLING_WEB_ENABLED === "true";
 
 /**
  * 웹 연 구독(SOMA-1068)을 고르게 하는 빌드인가. 웹 결제 빌드이고 NEXT_PUBLIC_BILLING_WEB_YEARLY_ENABLED 도 켜졌을 때만.
