@@ -1,7 +1,8 @@
 /** AI에 쓴 돈. Langfuse 가 남긴 호출마다의 값(부른 횟수와 요금표로 셈한 달러)을 더한다. */
 import { addDays, DAY, daysBetween, kstDate } from './days'
 import { langfuse, number, total } from './langfuse'
-import { by, type Row } from './rows'
+import { by, list, type Row } from './rows'
+import { dataOf, num, type SnapshotLike } from './snapshot'
 
 /** 1달러를 몇 원으로 셈하나. 2026-08-01 에 확인한 값이다. */
 export const USD_KRW = 1443
@@ -38,6 +39,17 @@ export type Spend = {
   voices: Job[] | null
   /** 날마다 쓴 돈. 기록의 때를 읽지 못하면 null 이다. */
   daily: number[] | null
+}
+
+/**
+ * 서버 목소리를 못 써서 기기 목소리로 바뀐 줄 수. 앱이 Firebase 에 남긴 것을 수집기가 오늘과 지난 7일로만 센다. 그래서 고른 기간과
+ * 상관없이 이 두 값이다. 한 번도 없으면 목록에 이름이 없으므로 0 이고, 앱 기록을 못 모았으면 null 이다.
+ */
+export function readFallbacks(snapshot: SnapshotLike): { today: number; week: number } | null {
+  const events = dataOf(snapshot, 'app')?.events
+  if (!Array.isArray(events)) return null
+  const row = list(events).find(({ event }) => event === 'reading_line_voice_fallback')
+  return { today: num(row?.today) ?? 0, week: num(row?.d7) ?? 0 }
 }
 
 const midnight = (day: string) => Date.parse(`${day}T00:00:00+09:00`)

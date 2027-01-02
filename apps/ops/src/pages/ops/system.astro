@@ -19,7 +19,7 @@ import { readSnapshot } from '../../lib/ops-data'
 import { dayTicks, readPeriod } from '../../lib/period'
 import { dataOf } from '../../lib/snapshot'
 import { readStoredSnapshot } from '../../lib/snapshot-source'
-import { keptFrom, readSpend, USD_KRW, VOICE, type Job } from '../../lib/spend'
+import { keptFrom, readFallbacks, readSpend, USD_KRW, VOICE, type Job } from '../../lib/spend'
 import { countUses, usesOf, within } from '../../lib/uses'
 import { dayWord, rangeWord, spanWord, times, whenWord } from '../../lib/words'
 
@@ -62,7 +62,7 @@ async function spending() {
   const [{ snapshot }, spent] = await Promise.all([readSnapshot(), readSpend(spans, { now })])
   const uses = dataOf(snapshot, 'core') ? usesOf(snapshot) : null
   const actors = spans.map((each) => countUses(uses && within(uses, each)).actors)
-  return { period, span, gone, cut: span.from !== period.from, spent, actors, from }
+  return { period, span, gone, cut: span.from !== period.from, spent, actors, from, fallbacks: readFallbacks(snapshot) }
 }
 const fresh = tab === '' ? await freshness() : null
 const ai = tab === 'ai' ? await spending() : null
@@ -164,6 +164,7 @@ const OUTSIDE = [
               <section class="sect">
                 <div class="sect-head"><div class="titles"><h2>상대역 목소리를 만든 곳</h2><p>만든 줄 수와 쓴 돈</p></div></div>
                 {spend.voices ? <Bars rows={spend.voices.map((voice) => ({ name: voice.won > 0 || voice.free ? voice.name : `${voice.name} (요금 모름)`, value: voice.calls, text: voice.won > 0 || voice.free ? `${times(voice.calls)} · ${cost(voice)}` : times(voice.calls) }))} /> : <p class="none">만든 곳별로 나눈 값을 읽지 못했어요</p>}
+                <p class="caption sub">{ai.fallbacks ? `못 만들어서 기기 목소리로 바뀐 줄은 지난 7일에 ${times(ai.fallbacks.week)}, 오늘 ${times(ai.fallbacks.today)}이에요` : '기기 목소리로 바뀐 줄 수를 읽지 못했어요'}</p>
               </section>
             )}
           </div>

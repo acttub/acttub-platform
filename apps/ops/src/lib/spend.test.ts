@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { keptFrom, readSpend, USD_KRW } from './spend'
+import { keptFrom, readFallbacks, readSpend, USD_KRW } from './spend'
 
 const NOW = Date.parse('2026-12-25T14:20:00+09:00')
 const asked: any[] = []
@@ -80,4 +80,12 @@ it('한국 날짜로 끊어 묻고 시험으로 부른 것은 뺀다', async () 
 it('못 읽으면 0원이 아니라 까닭을 준다. 기록은 오늘까지 28일이 남는다', async () => {
   expect(await readSpend([{ from: '2026-12-24', to: '2026-12-25' }], { now: NOW, fetchImpl: async () => new Response('비밀', { status: 401 }) })).toMatchObject({ ok: false, error: '401' })
   expect(keptFrom('2026-12-25')).toBe('2026-11-28')
+})
+
+it('기기 목소리로 바뀐 줄을 앱 기록에서 센다. 없으면 0이고 못 모았으면 null 이다', () => {
+  const app = (data: object, ok = true) => ({ generated_at: '2026-12-25T05:00:00Z', sections: { app: { ok, data } } })
+  expect(readFallbacks(app({ events: [{ event: 'screen_view', today: 9, d7: 90 }, { event: 'reading_line_voice_fallback', today: 2, d7: 14 }] }))).toEqual({ today: 2, week: 14 })
+  expect(readFallbacks(app({ events: [{ event: 'screen_view', today: 9, d7: 90 }] }))).toEqual({ today: 0, week: 0 })
+  expect(readFallbacks(app({ events: [] }, false))).toBeNull()
+  expect(readFallbacks(app({}))).toBeNull()
 })
