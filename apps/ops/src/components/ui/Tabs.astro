@@ -1,0 +1,6 @@
+---
+/** 밑줄 탭. 수를 모르면 적지 않는다. */
+interface Props { label: string; tabs: { href: string; text: string; count?: string | number | null; on: boolean }[] }
+const { label, tabs } = Astro.props
+---
+<nav class="tabs" aria-label={label}>{tabs.map(({ href, text, count, on }) => <a {href} aria-current={on ? 'page' : undefined}>{text}{count != null && <span>{count}</span>}</a>)}</nav>

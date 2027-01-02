@@ -27,7 +27,7 @@ export async function checkPassword(input: string, request: Request): Promise<{ 
   const scope = scopeOf(request)
   // 주소마다 비밀번호가 다르므로 따로 센다. 한쪽을 맞혀도 다른 쪽 횟수는 지워지지 않는다.
   const key = `${scope} ${visitorOf(request.headers)}`
-  if (isBlocked(key)) return { status: 429, message: '비밀번호를 여러 번 틀렸습니다. 10분 뒤에 다시 시도해 주세요.' }
+  if (isBlocked(key)) return { status: 429, message: '비밀번호를 여러 번 틀렸어요. 10분 뒤에 다시 넣어 주세요.' }
   if (same(input, requireEnv(scope === 'ads' ? 'ADS_ADMIN_PASSWORD' : 'ADMIN_PASSWORD'))) {
     clearFailures(key)
     return null
@@ -35,7 +35,7 @@ export async function checkPassword(input: string, request: Request): Promise<{ 
   // 늦추기 전에 센다. 한꺼번에 보낸 요청도 열 번까지만 견줘 본다.
   recordFailure(key)
   await sleep(500)
-  return { status: 200, message: '비밀번호가 틀렸습니다.' }
+  return { status: 200, message: '비밀번호가 맞지 않아요. 다시 넣어 주세요.' }
 }
 
 export function makeSessionValue(request: Request): string {

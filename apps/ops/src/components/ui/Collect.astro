@@ -1,0 +1,12 @@
+---
+/** 모아 둔 자료를 지금 다시 모으게 하는 단추. 새 자료가 오면 화면이 스스로 다시 열린다(scripts/collect.ts). 누른 것은 lib/collect.ts 가 받는다. */
+interface Props { generatedAt: string; main?: boolean }
+const { generatedAt, main = false } = Astro.props
+const requested = Astro.url.searchParams.get('requested')
+---
+<form method="post" id="refresh" data-generated-at={generatedAt} data-requested={requested === '1' ? '1' : undefined}>
+  <input type="hidden" name="action" value="refresh" />
+  <button class:list={['btn', { main }]} data-busy={requested === '1' ? '' : undefined}><slot /></button>
+</form>
+{requested === 'fail' && <p class="toast" role="status">다시 모으라고 하지 못했어요. 잠시 뒤에 다시 눌러 주세요.</p>}
+<script src="../../scripts/collect.ts"></script>

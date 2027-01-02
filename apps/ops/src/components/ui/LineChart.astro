@@ -1,0 +1,70 @@
+---
+/** 이번 기간과 앞 기간을 견주는 선 그래프. 글자는 폭이 바뀌어도 크기가 그대로다. */
+import { num } from '../../lib/format'
+interface Line { name: string; values: number[] }
+interface Props { label: string; days: string[]; now: Line; before?: Line; unit?: string }
+const { label, days, now, before, unit = '명' } = Astro.props
+
+const top = Math.max(1, ...now.values, ...(before?.values ?? []))
+const size = 10 ** Math.floor(Math.log10(top / 3 || 1))
+const step = Math.max(1, [1, 2, 5, 10].map((each) => each * size).find((each) => each * 3 >= top)!)
+const ticks = Array.from({ length: Math.ceil(top / step) + 1 }, (_, index) => index * step)
+const max = ticks.at(-1)!
+const count = now.values.length
+// 첫 점과 마지막 점은 격자 끝에서 8px 안쪽이다(피그마와 같다).
+const x = (index: number) => (count > 1 ? (index / (count - 1)) * 100 : 50)
+const y = (value: number) => 100 - (value / max) * 100
+const path = (values: number[]) => values.map((value, index) => `${x(index)},${y(value)}`).join(' ')
+// 이름표가 겹치지 않게 일곱 개쯤만 적고 마지막은 늘 적는다.
+const every = Math.ceil(count / 7)
+const shown = (index: number) => (count - 1 - index) % every === 0
+const [endNow, endBefore] = [y(now.values.at(-1) ?? 0), before ? y(before.values.at(-1) ?? 0) : null]
+/** 끝 글자 둘이 가까우면 벌린다. 220px 높이에서 글자 한 줄은 10% 쯤이다. */
+const apart = endBefore !== null && Math.abs(endNow - endBefore) < 10 ? (endNow <= endBefore ? 1 : -1) : 0
+const mid = endBefore === null ? 0 : (endNow + endBefore) / 2
+---
+<figure class="line-chart" aria-label={label}>
+  <div class="plot" aria-hidden="true">
+    {ticks.map((tick) => <i class="tick" style={`top:${y(tick)}%`}><span>{num(tick)}</span></i>)}
+    <div class="lines">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+        {before && <polyline points={path(before.values)} stroke="var(--chart-before)" />}
+        <polyline points={path(now.values)} stroke="var(--chart-now)" />
+      </svg>
+      {count > 0 && <i class="dot" style={`top:${endNow}%`}></i>}
+      {days.map((day, index) => shown(index) && <span class="day" style={`left:${x(index)}%`}>{day}</span>)}
+      {now.values.map((value, index) => (
+        <div class:list={['slot', { left: index > count / 2 }]} style={`left:${x(index)}%;width:min(${100 / Math.max(1, count - 1)}%, 96px)`}>
+          <p><b>{days[index]}</b><span>{now.name} {num(value)}{unit}</span>{before && before.values[index] !== undefined && <span>{before.name} {num(before.values[index])}{unit}</span>}</p>
+        </div>
+      ))}
+      <b class="end" style={`top:${apart ? mid - apart * 5 : endNow}%`}>{now.name}</b>
+      {before && <span class="end" style={`top:${apart ? mid + apart * 5 : endBefore}%`}>{before.name}</span>}
+    </div>
+  </div>
+  <table class="sr">
+    <caption>{label}</caption>
+    <thead><tr><th>날</th><th>{now.name}</th>{before && <th>{before.name}</th>}</tr></thead>
+    <tbody>{now.values.map((value, index) => <tr><td>{days[index]}</td><td>{value}</td>{before && <td>{before.values[index] ?? '—'}</td>}</tr>)}</tbody>
+  </table>
+</figure>
+
+<style>
+  .line-chart { position: relative; height: 260px; }
+  .plot { position: absolute; inset: 12px 48px 28px 36px; }
+  .tick { position: absolute; left: 0; right: 0; border-top: 1px solid var(--border); font-style: normal; }
+  .tick span { position: absolute; right: calc(100% + 8px); top: -9px; font: var(--micro); color: var(--text-meta); white-space: nowrap; }
+  .lines { position: absolute; inset: 0 8px; }
+  svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  polyline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .dot { position: absolute; left: 100%; width: 14px; height: 14px; margin: -7px; border: 2px solid var(--bg); border-radius: 50%; background: var(--chart-now); }
+  .day { position: absolute; top: calc(100% + 10px); translate: -50% 0; font: var(--micro); color: var(--text-meta); white-space: nowrap; }
+  .end { position: absolute; left: calc(100% + 12px); translate: 0 -50%; font: var(--caption); color: var(--text-meta); white-space: nowrap; }
+  b.end { font: var(--caption-bold); color: var(--text); }
+  .slot { position: absolute; top: 0; bottom: 0; translate: -50% 0; }
+  .slot::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--icon-faint); opacity: 0; }
+  .slot p { position: absolute; z-index: 2; top: 0; left: calc(50% + 8px); display: none; gap: 2px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); box-shadow: var(--float); white-space: nowrap; font: var(--caption); }
+  .slot.left p { left: auto; right: calc(50% + 8px); }
+  .slot:hover::before { opacity: 1; }
+  .slot:hover p { display: grid; }
+</style>

@@ -1,0 +1,106 @@
+---
+/** 글을 쓰고 고치는 화면. 쓰는 중인 글은 저절로 저장하고, 게시한 글은 「고친 내용 올리기」를 눌러야 바뀐다. */
+import '../../styles/ui.css'
+import type { BlogPost } from '../../lib/blog-admin'
+import { APP_CTAS, CATEGORIES, LIMITS, publicUrl } from '../../lib/blog'
+import { IMAGE_TYPES } from '../../lib/images'
+import Frame from '../../layouts/Frame.astro'
+import Icon from './Icon.astro'
+interface Props { post?: BlogPost }
+const { post } = Astro.props
+const live = post?.status === 'published'
+const cover = post?.cover_image_url
+---
+<Frame title={post?.title || '새 글 쓰기'}>
+  <main id="main" class="page" style="--gap:20px">
+    <form class="write" id="post" autocomplete="off" novalidate data-id={post?.id} data-status={post?.status ?? 'draft'} data-at={live ? post?.published_at : post?.updated_at} data-from={post?.published_at} data-slug={post?.slug}>
+      <div class="top">
+        <a class="back" href="/ops/blog"><Icon name="back" />블로그</a>
+        <h1 class="sr">{post ? '글 고치기' : '새 글 쓰기'}</h1>
+        <p class="caption" data-state role="status"></p>
+        <button type="button" class="btn text" data-save="draft" hidden={!live}>글 내리기</button>
+        <button type="button" class="btn" data-preview aria-pressed="false">미리 보기</button>
+        <button type="button" class="btn main" data-save="published">{live ? '고친 내용 올리기' : '게시하기'}</button>
+      </div>
+      <div class="banner red" role="alert" data-failed hidden><Icon name="alert" size={20} /><span></span><button type="button">다시 저장</button></div>
+      <div class="cols" data-write>
+        <div class="paper">
+          <textarea class="title" name="title" rows="1" required maxlength={LIMITS.title} placeholder="제목" aria-label="제목">{post?.title}</textarea>
+          <div class="tools" role="toolbar" aria-label="글 꾸미기">
+            <button type="button" class="btn text" data-tool="bold">굵게</button>
+            <button type="button" class="btn text" data-tool="heading">소제목</button>
+            <button type="button" class="btn text" data-tool="list">목록</button>
+            <button type="button" class="btn text" data-tool="link"><Icon name="link" size={16} />링크</button>
+            <label class="btn text"><Icon name="image" size={16} /><span data-adding>그림 넣기</span><input class="sr" type="file" id="inline" accept={IMAGE_TYPES.join()} /></label>
+          </div>
+          <textarea class="body" name="body_markdown" required maxlength={LIMITS.body} placeholder="여기에 글을 써요" aria-label="본문" set:text={post?.body_markdown ? `\n${post.body_markdown}` : ''}></textarea>
+        </div>
+        <div class="fields">
+          <fieldset class="field choose"><legend>갈래</legend><div class="chips">{Object.entries(CATEGORIES).map(([key, name]) => <label class="chip"><input type="radio" name="category" value={key} checked={key === (post?.category ?? 'practice')} />{name}</label>)}</div></fieldset>
+          <div class="field cover-field"><span class="label">대표 그림</span>
+            <label class="drop"><img src={cover ? publicUrl(cover) : undefined} alt="" hidden={!cover} /><span><Icon name="image" /><em>그림 올리기</em></span><input class="sr" type="file" id="cover" accept={IMAGE_TYPES.join()} aria-label="대표 그림 올리기" /></label>
+            <p class="wrong" role="alert" data-cover-wrong hidden></p>
+            <button type="button" class="off" data-cover-off hidden={!cover}>그림 빼기</button>
+            <input type="hidden" name="cover_image_url" value={cover} />
+          </div>
+          <label class="field"><span>검색에 보일 한 줄</span><textarea class="input" name="summary" required maxlength={LIMITS.summary}>{post?.summary}</textarea></label>
+          <div class="field"><label class="label" for="slug">주소</label><input class="input" id="slug" name="slug" required maxlength={LIMITS.slug} spellcheck="false" autocapitalize="off" placeholder="practice-alone" value={post?.slug} aria-describedby="slug-help" /><p class="help" id="slug-help"></p></div>
+          <fieldset class="field choose"><legend>글 끝의 버튼</legend><div class="chips">{Object.entries(APP_CTAS).map(([key, name]) => <label class="chip"><input type="radio" name="app_cta" value={key} checked={key === (post?.app_cta ?? 'coaching')} />{name}</label>)}</div></fieldset>
+          <div class="search"><small>검색에서 이렇게 보여요</small><b data-see="title"></b><span data-see="summary"></span></div>
+        </div>
+      </div>
+      <article class="read" data-read hidden><small data-see="category"></small><h2 data-see="title"></h2><p data-see="about"></p><img data-see="cover" alt="" hidden /><div data-see="body"></div></article>
+    </form>
+  </main>
+</Frame>
+<script src="../../scripts/blog.ts"></script>
+
+<style>
+  .write { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .top .back { margin-right: auto; }
+  .top [data-state] { color: var(--text-sub); }
+  .top [data-state].bad { color: var(--danger); }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 40px; align-items: start; }
+  .cols[hidden] { display: none; }
+  .paper { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  .title, .body { width: 100%; padding: 0; border: 0; background: none; color: var(--text); resize: none; field-sizing: content; }
+  .title { font: 700 28px/36px var(--font); }
+  .body { min-height: 420px; font: var(--body1); line-height: 24px; }
+  .title:focus, .body:focus { outline: 0; }
+  .title::placeholder, .body::placeholder { color: var(--text-meta); }
+  .tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; border: solid var(--border); border-width: 1px 0; }
+  .tools label { cursor: pointer; }
+  .tools label:focus-within, .drop:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .drop { display: grid; place-items: center; height: 160px; border-radius: 12px; background: var(--bg-soft); color: var(--text-sub); overflow: hidden; cursor: pointer; }
+  .drop > * { grid-area: 1 / 1; }
+  .drop span { display: flex; align-items: center; gap: 8px; }
+  .drop em { font-style: normal; }
+  .drop img { width: 100%; height: 160px; object-fit: cover; }
+  .drop img:not([hidden]) + span { visibility: hidden; }
+  .cover-field { gap: 12px; }
+  .off { align-self: flex-start; padding: 12px 0; margin: -12px 0; border: 0; background: none; font: var(--caption-bold); color: var(--text-sub); }
+  .search { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; overflow-wrap: anywhere; }
+  .search small { font: var(--caption); color: var(--text-meta); }
+  .search b { font: var(--body1); color: var(--blue-deep); }
+  .search span { font: var(--caption); color: var(--text-sub); }
+  .read { width: 100%; max-width: 800px; padding: 24px 40px; border: 1px solid var(--border); border-radius: 16px; overflow-wrap: anywhere; }
+  .read > * + * { margin-top: 20px; }
+  .read > small { font: var(--body2-bold); color: var(--blue-deep); }
+  .read > h2 { font: 700 34px/46px var(--font); }
+  .read > p { color: var(--text-sub); }
+  .read > img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 16px; background: var(--bg-soft); }
+  .read > div { font: var(--body1); }
+  .read > div :global(* + *) { margin-top: 20px; }
+  .read > div :global(:is(li, strong, em, a, code) + *), .read > div :global(:is(p, li) > *) { margin-top: 0; }
+  .read > div :global(h2) { font: var(--title2); }
+  .read > div :global(h3) { font: var(--headline); }
+  .read > div :global(:is(ul, ol)) { padding-left: 24px; list-style: revert; }
+  .read > div :global(blockquote) { margin-inline: 0; padding-left: 16px; border-left: 3px solid var(--border); color: var(--text-sub); }
+  .read > div :global(a) { color: var(--blue-deep); text-decoration: underline; }
+  .read > div :global(img) { max-width: 100%; border-radius: 12px; }
+  .read > div :global(pre) { padding: 16px; border-radius: 12px; background: var(--bg-soft); overflow-x: auto; }
+  .read > div :global(hr) { border: 0; border-top: 1px solid var(--border); }
+  @media (max-width: 1023px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 720px) { .top [data-state] { flex: 1 0 60%; text-align: right; } .read { padding: 20px; } .read > h2 { font: var(--title1); } .body { min-height: 260px; } }
+</style>

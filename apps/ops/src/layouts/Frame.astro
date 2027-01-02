@@ -1,0 +1,83 @@
+---
+/** 모든 화면의 틀: 왼쪽 메뉴와 내용 자리. 좁은 화면에서는 메뉴가 위 막대의 단추로 접힌다. */
+import '../styles/fonts.css'
+import '../styles/tokens.css'
+import logo from '../assets/logo.png'
+import Icon from '../components/ui/Icon.astro'
+import { ADS_HOME, isAdsHost } from '../lib/ads-host'
+import { ADS_MENU, isHere, MENU } from '../lib/menu'
+interface Props { title: string }
+const { title } = Astro.props
+const path = Astro.url.pathname.replace(/\/$/, '')
+const ads = isAdsHost(Astro.url)
+const [home, name] = ads ? [ADS_HOME, '광고 담당'] : ['/ops', '운영']
+---
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>{title} — Acttub {name}</title>
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#ffffff" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<header class="bar">
+  <a class="brand" href={home}><img src={logo.src} width="66" height="22" alt="Acttub" /><span>{name}</span></a>
+  <button type="button" popovertarget="menu">메뉴</button>
+</header>
+<nav id="menu" class="side" popover aria-label="메뉴">
+  <a class="brand" href={home}><img src={logo.src} width="66" height="22" alt="Acttub" /><span>{name}</span></a>
+  {(ads ? ADS_MENU : MENU).map(({ title, items }) => (
+    <>
+      {title && <p>{title}</p>}
+      {items.map((item) => (
+        <a href={item.href} class="item" aria-current={isHere(item, path) ? 'page' : undefined} data-period-link={item.period}>
+          <Icon name={item.icon} /><span>{item.label}</span>{item.count && <b data-count={item.count} hidden></b>}
+        </a>
+      ))}
+    </>
+  ))}
+  {/* 로그아웃은 로그인 문(lib/gate.ts)이 받는다. */}
+  <form method="post" action="/ops">
+    <input type="hidden" name="action" value="logout" />
+    <button type="submit" class="item"><Icon name="logout" /><span>나가기</span></button>
+  </form>
+</nav>
+<div class="body"><slot /></div>
+</body>
+</html>
+
+<style>
+  .skip { position: absolute; left: 16px; top: -60px; z-index: 50; padding: 12px 16px; border-radius: 12px; background: var(--text); color: #fff; font: var(--body2-bold); }
+  .skip:focus { top: 16px; }
+  .brand { display: flex; align-items: center; gap: 8px; text-decoration: none; }
+  .brand span { font: var(--caption); color: var(--text-meta); }
+  .bar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 4px 0 16px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }
+  .bar button { height: 44px; padding: 0 12px; border: 0; background: none; font: var(--body2-bold); color: var(--text); cursor: pointer; }
+  .side { display: none; flex-direction: column; margin: 0; padding: 16px 16px 8px; border: 0; background: var(--bg-subtle); color: var(--text); overflow-y: auto; letter-spacing: normal; }
+  .side:popover-open { display: flex; position: fixed; inset: 0 auto 0 0; width: 280px; height: 100dvh; }
+  .side::backdrop { background: var(--scrim); }
+  .side .brand { padding: 4px 12px 12px; }
+  .side p { margin: 0; padding: 12px 12px 4px; font: var(--micro); color: var(--text-meta); }
+  .item { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; flex: none; padding: 0 12px; border: 0; border-radius: 8px; background: none; font: var(--body2); color: var(--text); text-align: left; text-decoration: none; cursor: pointer; }
+  .item span { flex: 1; }
+  .item :global(svg) { color: var(--text-sub); }
+  .item:hover { background: var(--bg-soft); }
+  .item[aria-current] { background: var(--blue-soft); color: var(--blue-deep); font: var(--body2-bold); }
+  .item[aria-current] :global(svg) { color: var(--blue-deep); }
+  .item b { min-width: 24px; padding: 4px 8px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-deep); font: var(--caption-bold); text-align: center; }
+  .item[aria-current] b { background: var(--bg); }
+  .side form { margin: auto 0 0; padding-top: 24px; }
+  .body { min-width: 0; }
+  .item:focus-visible, .brand:focus-visible, .bar button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+  @media (min-width: 1024px) {
+    body { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; background: linear-gradient(90deg, var(--bg-subtle) 232px, var(--border) 232px 233px, var(--bg) 233px); }
+    .bar { display: none; }
+    .side { display: flex; position: sticky; inset: 0 auto auto 0; width: 232px; height: 100vh; }
+  }
+</style>
+
+<script src="../scripts/frame.ts"></script>

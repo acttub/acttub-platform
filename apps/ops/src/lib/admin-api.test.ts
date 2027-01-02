@@ -31,7 +31,7 @@ describe('adminFetch', () => {
 
   it('토큰이 없으면 부르지 않는다', async () => {
     const request = answer({})
-    await expect(call(request, {}, '')).rejects.toThrow('댓글 조회용 서버 인증 설정이 없습니다.')
+    await expect(call(request, {}, '')).rejects.toThrow('댓글 요청에 쓸 서버 열쇠가 설정되지 않았어요.')
     expect(request).not.toHaveBeenCalled()
   })
 
@@ -40,8 +40,8 @@ describe('adminFetch', () => {
     const failed = (status: number, body: unknown = '민감한 본문') => call(answer(body, status), { messages }).catch((error) => error as AdminApiError)
     expect(await failed(404, { detail: 'gone_away' })).toMatchObject({ message: '지워졌습니다.', status: 404 })
     expect(await failed(409)).toMatchObject({ message: '겹칩니다.', status: 409 })
-    expect(await failed(405)).toMatchObject({ message: '댓글 API가 아직 운영에 배포되지 않았습니다.', status: 405 })
-    expect(await failed(500)).toMatchObject({ message: '댓글 요청에 실패했습니다. (HTTP 500)', status: 500 })
+    expect(await failed(405)).toMatchObject({ message: '댓글 기능이 아직 운영 서버에 없어요.', status: 405 })
+    expect(await failed(500)).toMatchObject({ message: '댓글 요청을 서버가 처리하지 못했어요. (500)', status: 500 })
     expect(await failed(422, { detail: [{ loc: ['body', 'link_url'], msg: 'Value error, bad' }] })).toMatchObject({ message: '입력을 확인해 주세요 (link_url): bad' })
   })
 
@@ -51,15 +51,15 @@ describe('adminFetch', () => {
     const cut = (init: RequestInit) => new Promise<never>((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('Bearer secret-token'))))
     const noAnswer = vi.fn(async (_url: URL, init: RequestInit) => cut(init))
     const halfAnswer = async (_url: URL, init: RequestInit) => ({ ok: true, json: () => cut(init) })
-    const slow = [noAnswer, halfAnswer].map((request) => expect(call(request)).rejects.toThrow('댓글 조회가 15초를 넘겼습니다.'))
+    const slow = [noAnswer, halfAnswer].map((request) => expect(call(request)).rejects.toThrow('댓글 요청이 15초 안에 끝나지 않았어요.'))
     await Promise.resolve() // 둘 다 답을 기다리기 시작한 뒤에 끊는다
     late.abort()
     await Promise.all(slow)
     expect(timeout).toHaveBeenCalledWith(15_000)
     expect(noAnswer.mock.calls[0][1].signal).toBe(late.signal)
     timeout.mockRestore()
-    await expect(call(async () => { throw new Error('Bearer secret-token') })).rejects.toThrow('댓글 서버에 연결하지 못했습니다.')
-    await expect(call(async () => new Response('<html>'))).rejects.toThrow('댓글 응답을 읽지 못했습니다.')
+    await expect(call(async () => { throw new Error('Bearer secret-token') })).rejects.toThrow('댓글 서버에 연결하지 못했어요.')
+    await expect(call(async () => new Response('<html>'))).rejects.toThrow('댓글 응답을 읽지 못했어요.')
   })
 })
 

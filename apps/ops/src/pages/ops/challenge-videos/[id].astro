@@ -1,0 +1,71 @@
+---
+/** 챌린지 참여작 하나: 영상, 좋아요와 댓글. 본 횟수와 올린 글은 서버가 주지 않는다. */
+import Empty from '../../../components/ui/Empty.astro'
+import Face from '../../../components/ui/Face.astro'
+import Failed from '../../../components/ui/Failed.astro'
+import Film from '../../../components/ui/Film.astro'
+import Numbers from '../../../components/ui/Numbers.astro'
+import Page from '../../../layouts/Page.astro'
+import { readActors } from '../../../lib/actors'
+import { challengeRefOf, COMMENT_LIMIT, readChallengeComments, readChallengeList, readChallengeVideos, shortLine } from '../../../lib/challenges'
+import { num } from '../../../lib/format'
+import { at, by } from '../../../lib/rows'
+import { id as uuid, load } from '../../../lib/schema'
+import { fullWhen, pieces, whenWord } from '../../../lib/words'
+
+const id = uuid.safeParse(Astro.params.id).data
+const [book, videos, said, challenges] = await Promise.all([
+  readActors(), load(readChallengeVideos, '챌린지 영상을 읽지 못했어요.'), load(readChallengeComments, '댓글을 읽지 못했어요.'), load(readChallengeList, ''),
+])
+const entry = videos.data?.entries.find((row) => row.id === id)
+// 최근 100개보다 오래된 참여작은 이용 기록에 남은 것만큼만 안다.
+const use = book.uses?.find((each) => each.activity_id === `challenge:${id}`)
+const own = entry ?? use
+if (!own && !videos.error) Astro.response.status = 404
+const actor = own && book.who(own.actor)
+const line = entry && challenges.data?.challenges.find((row) => challengeRefOf(row.id) === entry.challenge_ref)?.line
+const title = line ? shortLine(line, 60) : '챌린지 참여'
+const hidden = own !== undefined && own.status !== 'visible'
+const comments = said.data?.comments.filter((row) => row.entry_id === id).sort(by((row) => -at(row.created_at))) ?? []
+const masked = comments.filter((row) => row.status === 'hidden').length
+const old = said.data && own && said.data.count >= COMMENT_LIMIT && own.created_at < said.data.comments.at(-1)!.created_at
+---
+<Page {title} back={{ href: '/ops/challenge-videos', label: '기록' }} gap={20}>
+  <Fragment slot="title">{title}{hidden ? <span class="badge amber">가려져 있어요</span> : entry && <span class="badge">{entry.visibility === 'public' ? '공개' : '나만 보기'}</span>}</Fragment>
+  {own && <p slot="sub">{actor!.label} · {fullWhen(own.created_at)}에 올림</p>}
+  {actor && <a slot="actions" class="btn" href={`/ops/actors/${actor.code}`}>배우 보기</a>}
+  {!own ? (videos.error ? <Failed title="기록을 불러오지 못했어요" error={videos.error} /> : <Empty icon="slate" title="이 영상을 찾지 못했어요" text="지워졌거나 팀 계정의 영상이에요"><a class="btn" href="/ops/challenge-videos">챌린지 영상 보기</a></Empty>) : (
+    <div class="watch" style="--film:360px">
+      {entry?.has_video === false ? <div class="film gone"><span>지워진 영상</span></div> : <Film kind="challenge-video" id={id!} label={`${actor!.label}의 영상`} />}
+      <div class="sect" style="gap:24px">
+        <Numbers items={[
+          ['좋아요', entry?.likes == null ? '—' : pieces(entry.likes), entry?.likes == null ? '아직 볼 수 없어요' : entry.outside_likes != null && entry.likes > entry.outside_likes ? `팀이 누른 것 ${num(entry.likes - entry.outside_likes)}` : null],
+          ['댓글', said.data ? pieces(comments.length) : '—', masked ? `가려진 것 ${num(masked)}` : null],
+        ]} />
+        <section aria-labelledby="comments">
+          <h2 id="comments" class="head">댓글{said.data && comments.length > 0 && ` ${num(comments.length)}`}</h2>
+          {said.error ? <p class="sub">댓글을 불러오지 못했어요. {said.error}</p> : !comments.length ? <p class="sub empty-line">{old ? '최근 댓글 200개 안에는 이 영상의 댓글이 없어요' : '아직 댓글이 없어요'}</p> : (
+            <ul class="said">{comments.map((row) => {
+              const writer = book.who(row.actor)
+              return (
+                <li><Face size={36} /><div><p><a href={`/ops/actors/${writer.code}`}><b>{writer.label}</b></a><small>{whenWord(row.created_at).replace('오늘 ', '')}</small>{row.actor_is_team && <span class="badge">팀</span>}{row.status === 'hidden' && <span class="badge amber">신고로 가려져 있어요</span>}</p><p class:list={{ sub: row.status === 'hidden' }}>{row.status === 'hidden' ? `「${row.body}」` : row.body}</p></div></li>
+              )
+            })}</ul>
+          )}
+        </section>
+      </div>
+    </div>
+  )}
+</Page>
+
+<style>
+  .head { font: var(--headline); }
+  .empty-line { margin-top: 12px; }
+  .said li { display: flex; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+  .said div { flex: 1; min-width: 0; }
+  .said p:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .said p:last-child { white-space: pre-wrap; }
+  .said b { font: var(--body2-bold); }
+  .said small { font: var(--caption); color: var(--text-meta); }
+  @media (max-width: 720px) { .watch :global(.film) { max-width: none; } }
+</style>

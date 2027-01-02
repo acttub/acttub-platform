@@ -1,63 +1,214 @@
 ---
-/** 시스템 — 평소엔 볼 일 없는 곳. 개요의 「지금 확인할 것」이 여기로 온다. */
-import Card from '../../components/Card.astro'
-import OpsPage from '../../components/OpsPage.astro'
-import Table from '../../components/Table.astro'
-import Alerts from '../../components/v2/Alerts.astro'
-import { deriveAlerts } from '../../lib/alerts'
-import { deriveCollection, deriveDataQuality } from '../../lib/data-quality'
-import { kstHm } from '../../lib/days'
-import { buildAlarms, readSnapshot, runLiveProbes } from '../../lib/ops-data'
-import { coreClock, dataOf } from '../../lib/snapshot'
+/** 시스템: 자료가 제때 들어오는지와 AI에 쓴 돈. */
+import Bars from '../../components/ui/Bars.astro'
+import Collect from '../../components/ui/Collect.astro'
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Icon from '../../components/ui/Icon.astro'
+import LineChart from '../../components/ui/LineChart.astro'
+import Numbers from '../../components/ui/Numbers.astro'
+import PeriodPick from '../../components/ui/PeriodPick.astro'
+import Tabs from '../../components/ui/Tabs.astro'
+import Page from '../../layouts/Page.astro'
+import { afterCollect } from '../../lib/collect'
+import { kstDate } from '../../lib/days'
+import { env } from '../../lib/env'
+import { isCollected, isLate, isStored, lateStory, readFeeds, readLiveFeeds, readWarnings, UNREAD, type Feed } from '../../lib/feeds'
+import { pick, won } from '../../lib/format'
+import { readSnapshot } from '../../lib/ops-data'
+import { dayTicks, readPeriod } from '../../lib/period'
+import { dataOf } from '../../lib/snapshot'
+import { readStoredSnapshot } from '../../lib/snapshot-source'
+import { keptFrom, readFallbacks, readSpend, USD_KRW, VOICE, type Job } from '../../lib/spend'
+import { countUses, usesOf, within } from '../../lib/uses'
+import { dayWord, rangeWord, spanWord, times, whenWord } from '../../lib/words'
 
-const [{ snapshot, snapshotStale }, probes] = await Promise.all([readSnapshot(), runLiveProbes()])
-const alarms = buildAlarms(snapshot, snapshotStale, probes)
-const alerts = deriveAlerts(snapshot, alarms)
-const { documents } = probes.consents
-const items = dataOf(snapshot, 'tokens')?.items
-const tokens: any[] = Array.isArray(items) ? items : []
-/** 수집은 15분마다 돈다. 한 시간 반을 넘긴 구역만 얼마나 됐는지 적는다. */
-const late = (at: string) => {
-  const minutes = Math.round((Date.now() - new Date(at).getTime()) / 60000)
-  return minutes > 90 ? ` · ${Math.round(minutes / 60)}시간 전` : ''
+const collecting = await afterCollect(Astro)
+if (collecting) return Astro.redirect(collecting)
+// 누르면 기억해 둔 화면을 잊으므로(page-memory.ts) 새로 확인한 화면이 나온다.
+if (Astro.locals.form?.get('action') === 'check') return Astro.redirect('/ops/system')
+
+const TABS = { '': '자료가 들어온 때', ai: 'AI 비용' }
+const tab = pick(Astro.url.searchParams, 'tab', TABS, '')
+const now = Date.now()
+const today = kstDate(now)!
+
+async function freshness() {
+  const [{ snapshot, snapshotStale }, stored, live] = await Promise.all([readSnapshot(), readStoredSnapshot().catch(() => null), readLiveFeeds()])
+  const [core, ...rest] = readFeeds(snapshot, stored?.sections.core?.data?.as_of ?? null, now)
+  const backup = rest.pop()!
+  const [records, reviews] = live
+  const feeds = [core, records, ...rest, reviews, backup].map((feed) => ({ ...feed, unread: snapshotStale !== null && isStored(feed) }))
+  const late = feeds.filter((feed) => isLate(feed) && !feed.unread)
+  const stops = [
+    ...(snapshotStale !== null ? [{ title: UNREAD.title, detail: `${UNREAD.detail}.`, collect: false, hint: '자료를 둔 GitHub에서 받지 못했어요. 잠시 뒤에 다시 확인하고, 계속 안 되면 GitHub 열쇠가 끝났는지 봐 주세요' }] : []),
+    ...(late.length ? [{ ...lateStory(late, now), collect: late.some(isCollected), hint: hint(late) }] : []),
+  ]
+  return { feeds, stops, othersFine: !late.some(fromServer), warnings: readWarnings(snapshot), generatedAt: snapshot.generated_at }
 }
+/** 다시 모아도 안 될 때, 또는 다시 모을 수 없는 자료일 때 볼 곳. */
+const fromServer = ({ key }: Feed) => key === 'core' || key === 'live'
+const hint = (late: Feed[]) =>
+  late.some(fromServer) ? `Grafana에서 서버가 살아 있는지 봐 주세요${late.some(isCollected) ? '. 자료를 모으는 맥이 켜져 있는지도 봐 주세요' : ''}`
+  : late.some(isCollected) ? '그래도 안 되면 자료를 모으는 맥이 켜져 있는지 봐 주세요'
+  : late.some(({ key }) => key === 'reviews') ? '스토어가 잠깐 막은 것일 수 있어요. 1분 뒤에 다시 확인해 주세요' : '백업이 도는지는 Grafana에서 봐요'
+
+async function spending() {
+  const period = readPeriod(Astro.url.searchParams, today)
+  const from = keptFrom(today)
+  const span = { from: period.from < from ? from : period.from, to: period.to }
+  const gone = period.to < from
+  const spans = gone ? [] : period.before.from >= from ? [span, period.before] : [span]
+  const [{ snapshot }, spent] = await Promise.all([readSnapshot(), readSpend(spans, { now })])
+  const uses = dataOf(snapshot, 'core') ? usesOf(snapshot) : null
+  const actors = spans.map((each) => countUses(uses && within(uses, each)).actors)
+  return { period, span, gone, cut: span.from !== period.from, spent, actors, from, fallbacks: readFallbacks(snapshot) }
+}
+const fresh = tab === '' ? await freshness() : null
+const ai = tab === 'ai' ? await spending() : null
+const [spend, before] = ai?.spent.ok ? ai.spent.spends : []
+const each = (money: number | undefined, actors: number | null | undefined) => (money !== undefined && actors ? won(money / actors) : '—')
+const old = (value: string) => before && `${ai!.period.beforeWord} ${value}`
+const unpriced = spend?.jobs.filter((job) => job.won === 0 && !job.free) ?? []
+const voiced = spend?.jobs.some((job) => job.name === VOICE) && spend.voices?.length !== 0
+const cost = (job: Job) => (job.won > 0 ? won(job.won) : job.free ? '무료' : '요금을 몰라요')
+
+const langfuse = env('LANGFUSE_HOST')?.replace(/\/+$/, '')
+const project = env('LANGFUSE_PROJECT_ID')
+const OUTSIDE = [
+  ['Grafana', '서버가 살아 있는지, 느린 곳, 백업', 'https://nimbleimpatiens1951.grafana.net'],
+  ['Sentry', '앱과 웹에서 난 오류', 'https://acttub.sentry.io/issues/'],
+  ['Langfuse', 'AI가 받은 글과 쓴 글', langfuse ? `${langfuse}${project ? `/project/${project}` : ''}` : 'https://langfuse.com'],
+  ['PostHog', '배우가 앱과 웹에서 한 일, 화면 녹화', 'https://us.posthog.com/project/657925'],
+  ['Firebase', '앱이 꺼진 오류', 'https://console.firebase.google.com/project/acttub-ac5be/overview'],
+  ['Google Analytics', '웹과 앱에 온 사람', 'https://analytics.google.com/'],
+  ['Cloudflare', '웹 방문, 앱 내려받기 단추를 누른 횟수', 'https://dash.cloudflare.com/'],
+  ['Search Console', '어떤 검색어로 들어왔는지', 'https://search.google.com/search-console'],
+  ['App Store Connect', '설치, 멈춘 횟수, 리뷰에 답하기', 'https://appstoreconnect.apple.com/apps/6793056855'],
+  ['Play Console', '설치, 멈춘 횟수, 리뷰에 답하기', 'https://play.google.com/console'],
+  ['OpenAI', 'AI에 실제로 낸 돈', 'https://platform.openai.com/'],
+  ['Google Cloud', 'AI에 실제로 낸 돈', 'https://console.cloud.google.com/'],
+]
 ---
-<OpsPage title="시스템" pageHint="수집 · 서비스 응답 · 데이터 품질 — 개요에 경고가 뜰 때만 온다" {snapshot} {snapshotStale} {alarms}>
-  <div class="ops-overview">
-    <Card id="ai-cost" title="AI 비용 · 키별 사용량" hint="공급자·환경·기능별 요청과 비용을 확인한다"><a slot="side" class="card-src" href="/ops/ai">AI 비용 상세 →</a></Card>
-    <div class="v2-halves">
-      <Card id="alerts" title={`지금 확인할 것 · ${alerts.length}건`} hint="도메인 생존 확인 포함 · 이 화면을 연 순간 조회"><Alerts {alerts} /></Card>
-      <Card id="quality" title="데이터 품질" hint="소스끼리 어긋나는 곳 — 숫자를 믿기 전에 본다"><Alerts alerts={deriveDataQuality(snapshot)} empty="어긋나는 곳 없음" /></Card>
-    </div>
+<Page title="시스템" sub={ai ? rangeWord(ai.period.from, ai.period.to, today) : `${whenWord(new Date(now).toISOString(), now).replace('오늘 ', '')}에 확인`}>
+  <Fragment slot="actions">
+    {ai ? <PeriodPick period={ai.period} end={today} {today} /> : (
+      <form method="post"><input type="hidden" name="action" value="check" /><button class="btn"><Icon name="retry" size={16} />다시 확인하기</button></form>
+    )}
+  </Fragment>
+  <Tabs slot="tabs" label="시스템에서 볼 것" tabs={Object.entries(TABS).map(([key, text]) => ({ href: key ? `/ops/system?tab=${key}` : '/ops/system', text, on: key === tab }))} />
 
-    <div class="v2-halves">
-      <Card id="probes" title="서비스 응답" hint="이 화면을 연 순간 조회">
-        <Table rows={probes.domains} columns={[
-          ['대상', (probe) => <td><i class:list={['status-dot', probe.status === 200 ? 'good' : 'bad']}></i>{probe.label}</td>],
-          ['#상태', (probe) => probe.status ?? probe.error ?? '실패'],
-          ['#응답', (probe) => (probe.ms === null ? '—' : `${probe.ms}ms`)],
-        ]} />
-        {documents.length > 0 && <p class="muted v2-note">동의 문서: {documents.map((doc: any) => `${doc.type} ${doc.version}`).join(' · ')}</p>}
-      </Card>
-      <Card id="collection" title="수집 상태" hint={`구역별 · 15분마다 · 코어는 ${coreClock(snapshot).source}`}>
-        <Table rows={deriveCollection(snapshot)} columns={[
-          ['구역', (row) => <td class="mono">{row.name}</td>],
-          ['상태', (row) => <td><i class:list={['status-dot', row.ok ? 'good' : 'bad']}></i>{row.ok ? '정상' : '실패'}{!row.ok && row.error && <small>{row.error}</small>}</td>],
-          ['#기준 시각', (row) => <td class="num mono">{kstHm(row.at)}{row.at && late(row.at)}</td>],
-        ]} />
-      </Card>
-    </div>
-
-    <Card id="tokens" title="토큰 만료" hint="만료가 가까우면 개요에 뜬다">
-      {tokens.length === 0 ? <p class="empty-copy">토큰 만료일을 받지 못했다</p> : (
-        <div class="ops-table-wrap">
-          <table>
-            <tbody>
-              {tokens.map((token) => <tr><td><i class:list={['status-dot', token.urgent ? 'bad' : 'good']}></i>{token.name}</td><td class="num">{token.days_remaining}일 남음</td></tr>)}
-            </tbody>
-          </table>
+  {fresh && (
+    <>
+      {fresh.stops.map(({ title, detail, collect, hint }, n) => (
+        <section class="stopped" role="alert">
+          <h2>{title}</h2>
+          <p>{detail}{fresh.othersFine && n === fresh.stops.length - 1 && ' 다른 화면은 괜찮아요.'}</p>
+          <div>
+            {collect && <Collect generatedAt={fresh.generatedAt} main>지금 다시 받기</Collect>}
+            <span>{hint}</span>
+          </div>
+        </section>
+      ))}
+      {fresh.warnings.length > 0 && (
+        <div class="warnings">
+          {fresh.warnings.map(({ title, detail }) => <div class="banner amber"><Icon name="warning" /><span><b>{title}</b>{detail}</span></div>)}
         </div>
       )}
-    </Card>
-  </div>
-</OpsPage>
+      <div class="halves">
+        <section class="sect sect-tight">
+          <div class="sect-head"><div class="titles"><h2>자료가 들어온 때</h2><p>제때 들어오지 않으면 오늘 화면의 챙길 일에 나와요</p></div></div>
+          <table class="list feeds">
+            <thead><tr><th>자료</th><th class="only-wide">쓰는 화면</th><th><span class="only-wide">마지막으로 </span>들어온 때</th><th>지금</th></tr></thead>
+            <tbody>
+              {fresh.feeds.map((feed) => (
+                <tr>
+                  <td>{feed.name}<small class="only-narrow">{feed.screens}</small></td>
+                  <td class="only-wide">{feed.screens}</td>
+                  <td>{feed.at === 'live' ? '바로바로' : whenWord(feed.at, now)}</td>
+                  <td><span class:list={['badge', { amber: isLate(feed) }]}>{feed.unread ? '못 읽음' : !isLate(feed) ? '제때 들어옴' : feed.late ? `${spanWord(feed.late)}째 안 옴` : '안 들어옴'}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        <section class="sect sect-tight">
+          <div class="sect-head"><div class="titles"><h2>밖에서 보는 화면</h2><p>더 자세한 것은 여기서 봐요</p></div></div>
+          <ul class="outside">
+            {OUTSIDE.map(([name, text, href]) => <li><a {href} target="_blank" rel="noopener noreferrer"><span><b>{name}</b>{text}</span><Icon name="external" /></a></li>)}
+          </ul>
+        </section>
+      </div>
+    </>
+  )}
+
+  {ai?.gone && <Empty icon="chart" title="이 기간의 기록은 지워졌어요" text={`AI를 부른 기록은 28일만 남아요. ${dayWord(ai.from, today)}부터 볼 수 있어요.`} />}
+  {ai && !ai.gone && !ai.spent.ok && <Failed title="AI 비용을 불러오지 못했어요" error={`AI를 부른 기록을 읽지 못했어요. 잠시 뒤에 다시 불러와 주세요. (${ai.spent.error})`} />}
+  {ai && !ai.gone && spend && (
+    <>
+      {ai.cut && <div class="banner"><Icon name="info" /><span>AI를 부른 기록은 28일만 남아요. {dayWord(ai.from, today)}부터 센 값이에요.</span></div>}
+      <Numbers items={[
+        ['쓴 돈', won(spend.won), old(won(before?.won))],
+        ['연습한 배우 한 명에', each(spend.won, ai.actors[0]), old(each(before?.won, ai.actors[1]))],
+        ['부른 횟수', times(spend.calls), old(times(before?.calls))],
+        ['안 된 횟수', times(spend.failed), '다시 불러서 된 것도 들어 있어요'],
+      ]} />
+      {spend.calls === 0 ? <Empty icon="chart" title="이 기간에는 AI를 부르지 않았어요" text="기간을 길게 잡아 보세요" /> : (
+        <div class="split">
+          <div class="flow">
+            <section class="sect">
+              <div class="sect-head"><div class="titles"><h2>무엇에 썼나</h2><p>쓴 돈이 많은 것부터</p></div></div>
+              <Bars rows={spend.jobs.map((job) => (job.won > 0 ? { name: job.name, value: job.won, text: won(job.won) } : { name: job.name, value: null, text: `${cost(job)} · ${times(job.calls)}` }))} />
+            </section>
+            {voiced && (
+              <section class="sect">
+                <div class="sect-head"><div class="titles"><h2>상대역 목소리를 만든 곳</h2><p>만든 줄 수와 쓴 돈</p></div></div>
+                {spend.voices ? <Bars rows={spend.voices.map((voice) => ({ name: voice.won > 0 || voice.free ? voice.name : `${voice.name} (요금 모름)`, value: voice.calls, text: voice.won > 0 || voice.free ? `${times(voice.calls)} · ${cost(voice)}` : times(voice.calls) }))} /> : <p class="none">만든 곳별로 나눈 값을 읽지 못했어요</p>}
+                <p class="caption sub">{ai.fallbacks ? `못 만들어서 기기 목소리로 바뀐 줄은 지난 7일에 ${times(ai.fallbacks.week)}, 오늘 ${times(ai.fallbacks.today)}이에요` : '기기 목소리로 바뀐 줄 수를 읽지 못했어요'}</p>
+              </section>
+            )}
+          </div>
+          <section class="sect">
+            <div class="sect-head"><div class="titles"><h2>날마다 쓴 돈</h2><p>원</p></div></div>
+            {spend.daily ? (
+              <LineChart
+                label="날마다 AI에 쓴 돈" unit="원" days={dayTicks({ from: ai.span.from, days: spend.daily.length }, today)}
+                now={{ name: ai.period.nowWord, values: spend.daily.map(Math.round) }}
+                before={before?.daily ? { name: ai.period.beforeWord, values: before.daily.map(Math.round) } : undefined}
+              />
+            ) : <p class="none">날마다 나눈 값을 읽지 못했어요</p>}
+          </section>
+        </div>
+      )}
+      <p class="note">
+        <Icon name="info" />
+        <span>
+          돈은 부른 횟수와 요금표로 셈한 값이에요(1달러 {won(USD_KRW)}). 실제 청구 금액은 OpenAI, Google Cloud, OpenRouter의 결제 화면에서 봐요.
+          {unpriced.length > 0 && ` 요금을 모르는 일은 쓴 돈에 없어요.`} 팀이 연습한 것도 들어 있어요.
+        </span>
+      </p>
+    </>
+  )}
+</Page>
+
+<style>
+  .stopped { display: grid; gap: 12px; padding: 24px; border-radius: 16px; background: var(--amber-soft); }
+  .stopped h2 { font: var(--title2); }
+  .stopped p { font: var(--body1); }
+  .stopped div { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 8px; color: var(--text-sub); }
+  .warnings { display: grid; gap: 8px; }
+  .warnings b { display: block; margin-bottom: 4px; font: var(--body2-bold); }
+  .halves { display: grid; grid-template-columns: minmax(0, 687fr) minmax(0, 400fr); gap: 40px; align-items: start; }
+  .halves .sect { gap: 12px; } .feeds { --row: 52px; }
+  .feeds th:nth-child(3) { width: 24%; }
+  .feeds th:nth-child(4) { width: 22%; }
+  .outside { border-top: 1px solid var(--border); }
+  .outside a { display: flex; align-items: center; gap: 12px; min-height: 61px; padding: 8px 12px; border-bottom: 1px solid var(--border); font: var(--caption); color: var(--text-sub); }
+  .outside a:hover { background: var(--bg-subtle); }
+  .outside span { flex: 1; min-width: 0; }
+  .outside b { display: block; margin-bottom: 4px; font: var(--body2-bold); color: var(--text); }
+  .outside a > :global(svg) { flex: none; }
+  .note { display: flex; gap: 8px; color: var(--text-sub); }
+  .note > :global(svg) { flex: none; }
+  @media (max-width: 1023px) { .halves { grid-template-columns: minmax(0, 1fr); } } @media (max-width: 720px) { .feeds th:nth-child(3) { width: 88px; } .feeds th:nth-child(4) { width: 116px; } }
+</style>

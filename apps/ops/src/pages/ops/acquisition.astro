@@ -1,541 +1,207 @@
 ---
-/** 유입 — acttub.com 과 스토어로 누가 오나. */
-import Card from '../../components/Card.astro'
-import Kpi from '../../components/Kpi.astro'
-import OpsPage from '../../components/OpsPage.astro'
-import Table from '../../components/Table.astro'
-import AdCreativeTable from '../../components/v2/AdCreativeTable.astro'
-import TrendChart from '../../components/v2/TrendChart.astro'
-import { deriveAcquisition } from '../../lib/acquisition'
-import { ACQUISITION_GROUP_LABELS, formatKstWindow } from '../../lib/acquisition-attribution'
-import { parseAcquisitionAttribution } from '../../lib/acquisition-report'
-import { describeAdAccountScope } from '../../lib/ad-account-scope'
-import { deriveAdCreativeTable } from '../../lib/ad-creative-table'
-import { CHART_COLORS as C } from '../../lib/chart-colors'
-import { addDays, kstHm, md } from '../../lib/days'
-import { deriveDiscoveryAnswers } from '../../lib/discovery-answers'
-import { count, won } from '../../lib/format'
-import { deriveFunnels } from '../../lib/funnel'
-import { GROWTH_PERIODS, GROWTH_STEP_LABELS, GROWTH_STEPS, deriveGrowthFunnel, parseGrowthPeriod, type GrowthPeriod } from '../../lib/growth-funnel'
-import { readSnapshot } from '../../lib/ops-data'
-import { derivePlay } from '../../lib/play-store'
-import { rowWindow } from '../../lib/row-window'
-import { list, share, sum, type Row } from '../../lib/rows'
-import {
-  PROGRESS_LABELS, UNATTRIBUTED, channelLabel, deriveSignupAttributions, isMetaMeasuredChannel, sourceKind, summarize,
-} from '../../lib/signup-attribution'
-import { dataOf } from '../../lib/snapshot'
-import { deriveDaily } from '../../lib/trend'
+/** 유입: 배우가 어디서 왔나, 광고에 얼마를 썼나, 우리가 올린 글. 링크는 이 화면의 서랍에서 만든다. */
+import Bars from '../../components/ui/Bars.astro'
+import Chips from '../../components/ui/Chips.astro'
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Icon from '../../components/ui/Icon.astro'
+import Numbers from '../../components/ui/Numbers.astro'
+import Pages from '../../components/ui/Pages.astro'
+import PeriodPick from '../../components/ui/PeriodPick.astro'
+import Tabs from '../../components/ui/Tabs.astro'
+import Page from '../../layouts/Page.astro'
+import { adAccountState } from '../../lib/ad-account-scope'
+import { adMoney, adRows, arrivals, byLink, byPlace, firstHeard, ourPosts, UNKNOWN_PLACE, WHERE } from '../../lib/arrivals'
+import { kstDate } from '../../lib/days'
+import { isLate, readFeeds } from '../../lib/feeds'
+import { num, pick, won } from '../../lib/format'
+import { coreTrouble, readSnapshot } from '../../lib/ops-data'
+import { paged, withParams } from '../../lib/paging'
+import { lastDay, readPeriod } from '../../lib/period'
+import { sumKnown } from '../../lib/rows'
+import { coreClock, dataOf } from '../../lib/snapshot'
+import { LINK_GOALS, LINK_PLACES } from '../../lib/track-link'
+import { joined } from '../../lib/usage'
+import { dateWord, dayWord, josa, people, rangeWord, times, whenWord } from '../../lib/words'
 
-const { snapshot, snapshotStale } = await readSnapshot()
-const [core, ads, edge, seo, naver] = ['core', 'ads', 'edge', 'seo', 'naver_ads'].map((name) => dataOf(snapshot, name))
-const acq = deriveAcquisition(snapshot), play = derivePlay(snapshot.sections.play), signups7 = deriveFunnels(snapshot).d7[0]?.users
-const adAccount = describeAdAccountScope(ads?.account?.id)
-const daily = deriveDaily(snapshot, 42), edgeDaily = daily.filter((row) => row.webDevices !== null)
+const { searchParams } = Astro.url
+const TABS = { from: '어디서 왔나', ads: '광고', posts: '우리 글' }
+const tab = pick(searchParams, 'tab', TABS, 'from')
+const { snapshot } = await readSnapshot()
+const core = dataOf(snapshot, 'core'), { asOfMs } = coreClock(snapshot)
+const today = kstDate(Date.now())!, end = lastDay(snapshot), period = readPeriod(searchParams, end)
+const href = (key: string) => withParams(Astro.url, { tab: key === 'from' ? null : key, at: null, past: null })
+const old = (value: string) => (value === '—' ? null : `${period.beforeWord} ${value}`)
 
-const firstOpens = parseAcquisitionAttribution(snapshot.sections.app)
-/** 24시간 보고서의 숫자를 믿을 수 있는가(방금 것이거나 조금 묵은 것). */
-const measured = firstOpens.total !== null
+const everyone = joined(core, { from: '0000-01-01', to: '9999-12-31' }, asOfMs)
+const all = everyone && arrivals(everyone)
+const inside = (span: { from: string; to: string }) => all?.filter(({ row }) => { const day = kstDate(row.signup_at)!; return day >= span.from && day <= span.to }) ?? null
+const [now, before] = [inside(period), inside(period.before)]
 
-const period = parseGrowthPeriod(Astro.url.searchParams.get('gp')), cohort = { asOfMs: Date.now(), period }
-const growth = deriveGrowthFunnel(core, cohort), discovery = deriveDiscoveryAnswers(core, cohort)
-const coverage = growth.status === 'ready' && growth.attributionAvailable ? growth.coverage : null
-const periodHref = (value: GrowthPeriod) => {
-  const next = new URL(Astro.url)
-  next.searchParams.set('gp', String(value))
-  return `${next.pathname}${next.search}#growth-funnel`
-}
-type Counts = { counts: Record<(typeof GROWTH_STEPS)[number], number> }
-const stepColumns = GROWTH_STEPS.map((step): [string, (row: Counts) => string, (row: Counts) => string | false] => [
-  `#${GROWTH_STEP_LABELS[step]}`, ({ counts }) => count(counts[step]), ({ counts }) => step !== 'signup' && share(counts[step], counts.signup),
-])
-type Split = { identified: number; unattributed: number }
-const filled = ({ identified, unattributed }: Split) => count(identified + unattributed)
-const split = ({ identified, unattributed }: Split) => `식별 ${count(identified)} · 미귀속 ${count(unattributed)}`
+const feed = tab === 'from' ? null : readFeeds(snapshot, null).find(({ key }) => key === (tab === 'ads' ? 'ads' : 'social'))!
+const got = feed ? feed.at : core ? new Date(asOfMs).toISOString() : null
+const time = got && whenWord(got).replace('오늘 ', '')
+const late = feed ? (isLate(feed) ? (got ? `${whenWord(got)} 뒤의 자료가 아직 들어오지 않았어요. 아래 숫자는 그때까지예요.` : '자료를 받지 못했어요.') : null) : core && coreTrouble(snapshot)
 
-const attribution = deriveSignupAttributions(core), totals = summarize(attribution.rows)
-const adCreatives = deriveAdCreativeTable(ads, attribution), adsWeek = ads?.basis?.window_7d
-const TREND_COLORS = ['#d6ff3e', '#7aa2ff', '#49c7d3', '#fbbf24', '#f87171', '#a78bfa']
-// 계정별 표: 최근 가입부터(서버가 정렬해 준다). 가명 일부로 찾을 수 있다.
-const actorQuery = (Astro.url.searchParams.get('actor') ?? '').trim().toLowerCase()
-const accounts = rowWindow(attribution.rows.filter((row) => row.actor.toLowerCase().includes(actorQuery)), Astro.url, { anchor: '#signup-accounts' })
-/** Meta 가 잰 계정은 광고 이름을 가린다. 캠페인 자리의 한 칸이 세 칸을 차지하고 나머지 두 칸은 그리지 않는다. */
-const isMeta = (row: { source: string; channel: string }) => isMetaMeasuredChannel(row.source, row.channel)
+const places = now && byPlace(now, today), links = now ? byLink(now, today) : [], heard = now && firstHeard(now)
+const known = now?.filter(({ place }) => place.name !== UNKNOWN_PLACE).length
 
-// 광고 지출 × 가입 일별: 추적이 안 되는 광고 효과(스토어 직접 검색, iOS 추적 거부)를 가늠한다. 귀속 기록은 2026-10-07 부터다.
-const spendDays = daily.slice(-21).map((row) => {
-  const attributed = attribution.rows.filter((account) => account.channel !== UNATTRIBUTED && account.signupDay === row.date).length
-  const thousands = (days: unknown, key: string) => {
-    const day = list(days).findLast(({ date }) => date === row.date)
-    return day ? Math.round((Number(day[key]) || 0) / 100) / 10 : null
-  }
-  return {
-    ...row, attributed: row.signups && Math.min(attributed, row.signups), unattributed: row.signups && Math.max(0, row.signups - attributed),
-    meta: thousands(ads?.daily, 'spend'), naver: thousands(naver?.daily, 'cost'),
-  }
-})
+const past = tab === 'ads' && searchParams.has('past')
+const ads = tab === 'ads' ? adRows(snapshot, all, period, period.key === '', past, today) : null
+const [spent, spentBefore] = tab === 'ads' ? [adMoney(snapshot, now, period, today), adMoney(snapshot, before, period.before, today)] : []
+const account = tab === 'ads' && dataOf(snapshot, 'ads') ? adAccountState(dataOf(snapshot, 'ads').account?.id) : 'matched'
+const ACCOUNT: Record<string, string> = { mismatched: '지금 광고를 내는 계정이 아니라 다른 계정의 메타 광고예요. 수집기가 읽는 계정을 바꿔야 해요.', unknown: '메타 광고가 어느 계정의 것인지 확인하지 못했어요.' }
 
-// 웹 유입 경로: Cloudflare Web Analytics 의 리퍼러별 방문. 무료 플랜이라 UTM 은 없다.
-const referrers = list(edge?.sources?.by_source), referrerWeek = sum(referrers.map((row) => Number(row.week) || 0)), bots = edge?.sources?.bots_excluded
-const visits = (value: unknown) => count(Number(value) || 0)
-const VISIT_COLUMNS: [string, (row: Row) => string][] = [['#어제', (row) => visits(row.yesterday)], ['#7일', (row) => visits(row.week)]]
-const LINK_LABELS: Record<string, string> = {
-  naver: '네이버', instagram: '인스타그램', facebook: '페이스북·메타', google: '구글', kakao: '카카오', youtube: '유튜브', threads: '스레드', filmmakers: '필름메이커스', email: '메일', other: '기타',
-}
-const linkLabel = (source: string) => {
-  if (source === '(태그 없음)') return '태그 없음(직접·자연 유입 등)'
-  const name = source.replace(/_ad$/, '')
-  return `${LINK_LABELS[name] ?? source} ${name === source ? '(광고 아님 표시)' : '광고'}`
-}
-const maxMedium = Math.max(1, ...acq.mediums.map((row) => row.users))
+const at = pick(searchParams, 'at', { all: '모두', ...WHERE }, 'all')
+const our = tab === 'posts' ? ourPosts(snapshot) : null
+const postsIn = (span: { from: string; to: string }) => our!.posts.filter((post) => { const day = kstDate(post.at)!; return day >= span.from && day <= span.to })
+const posts = our && postsIn(period), postsBefore = our && postsIn(period.before)
+const { rows: shownPosts, ...page } = paged(posts?.filter((post) => at === 'all' || post.where === at) ?? [], searchParams)
+const PLACE = { instagram: '인스타그램 우리 글', threads: '스레드', x: 'X' }
+const fromPosts = (own: typeof now) => (own ? Object.entries(PLACE).map(([key, name]) => [WHERE[key as keyof typeof WHERE], own.filter(({ place }) => place.name === name).length] as const) : null)
+const views = (rows: NonNullable<typeof posts>) => (rows.length ? sumKnown(rows.map((post) => post.views)) : 0)
+const came = fromPosts(now), cameBefore = fromPosts(before)
+const total = (rows: typeof came) => rows && rows.reduce((sum, [, count]) => sum + count, 0)
+const plain = (value: number | null) => (value === null ? '—' : num(value))
 ---
-<OpsPage title="유입" pageHint="acttub.com 과 스토어로 누가 오나 · 최근 7일" {snapshot} {snapshotStale}>
-  <div class="ops-overview">
-    <section class="overview-kpis" aria-label="유입 지표">
-      <Kpi label="웹 방문자" badge="웹" value={acq.ga4.users7} sub={`GA4 · 7일 · 세션 ${acq.ga4.sessions7 ?? '—'} · 동의한 사람만`} />
-      <Kpi label="웹 방문 기기" badge="웹" value={acq.cloudflare?.devices7} sub="Cloudflare · 7일 · IP 수라 봇 섞임" />
-      <Kpi label="앱 다운 클릭" value={acq.cloudflare?.downloads7} sub="Cloudflare · 7일 · /go 페이지를 연 기기" />
-      <Kpi label="앱 첫 실행" badge="앱" value={acq.installs?.new7} sub={`GA4 앱 · 7일 · 삭제 ${acq.installs?.removed7 ?? '—'}`} />
-      <Kpi label="가입" value={signups7} sub="운영 DB · 7일 · 판단은 이 숫자로" />
-      <Kpi label="연결된 광고 계정 지출" value={won(acq.ads.spend7)} sub={`${adAccount.sourceLabel} · 7일 · 누적 ${won(acq.ads.spendAll)}`} />
-    </section>
-
-    {adAccount.warning && <div class="fixed-warning" role="alert"><strong>광고 계정 범위 경고</strong> · {adAccount.warning}</div>}
-
-    <Card id="app-acquisition" class="acquisition-card" title="앱 첫 실행 출처 · 최근 24시간" badge="앱" hint={[
-      formatKstWindow(firstOpens.windowStart, firstOpens.windowEnd),
-      firstOpens.fetchedAt && `${kstHm(firstOpens.fetchedAt)} KST 수집`,
-      measured && `잠정값(지연 있음) · 이벤트 ${count(firstOpens.total)}건`,
-    ].filter(Boolean).join(' · ')}>
-      <span slot="side" class:list={['acquisition-state', { ready: 'good', stale: 'warn' }[firstOpens.status as string] ?? 'bad']}>{firstOpens.statusMessage}</span>
-      {!measured && <div class="fixed-warning" role="status">{[firstOpens.statusMessage, firstOpens.error, '0건으로 대체하지 않음'].filter(Boolean).join(' · ')}</div>}
-      {firstOpens.status === 'stale' && (
-        <div class="fixed-warning" role="status">최신 수집이 {firstOpens.staleMinutes}분 전이라 stale 상태다. 아래 값은 해당 수집 시점의 값이며 현재값으로 추정하지 않는다.</div>
-      )}
-      {firstOpens.qualityWarnings.map((warning) => <div class="fixed-warning">데이터 품질 경고 · {warning}</div>)}
-      <div class="acquisition-kpis" aria-label="최근 24시간 앱 첫 실행 KPI">
-        <Kpi label="인스타 광고에 기록된 첫 실행" value={count(firstOpens.groups.paid_instagram)} sub="source instagram/ig + medium paid_social/paid/cpc/ppc만" />
-        <Kpi label="메일" value={count(firstOpens.groups.email)} sub="medium=email" />
-        <Kpi label="미확인" value={count(firstOpens.groups.unknown)} sub="direct / not set · 광고이거나 아니라고 단정하지 않음" />
-        <Kpi label="전체 first_open 이벤트" value={count(firstOpens.total)} sub="사람·스토어 다운로드가 아니라 이벤트 건수" />
-      </div>
-      {measured && (
-        <div class="acquisition-groups" aria-label="출처 그룹별 첫 실행">
-          {Object.entries(ACQUISITION_GROUP_LABELS).map(([key, label]) => <div><span>{label}</span><strong>{count(firstOpens.groups[key as 'other'])}</strong></div>)}
-        </div>
-      )}
-      {(measured || firstOpens.partial) && firstOpens.rows.length > 0 && (
-        <Table rows={firstOpens.rows} columns={[
-          ['OS', (row) => row.platform || '—'],
-          ['source', (row) => <td class="mono">{row.source || '(빈 값)'}</td>],
-          ['medium', (row) => <td class="mono">{row.medium || '(빈 값)'}</td>],
-          ['campaign', (row) => <td class="mono">{row.campaign || '(빈 값)'}</td>],
-          ['#이벤트 건수', (row) => count(row.first_opens)],
-        ]} />
-      )}
-      <ul class="acquisition-notes">
-        <li>첫 실행(first_open)은 스토어 다운로드 수가 아니며 재설치를 포함할 수 있다.</li>
-        <li>이 보고서에서는 팀 사용자를 제외할 수 없다.</li>
-        <li>iOS는 이 표만으로 개별 설치를 특정 광고에 귀속할 수 없다.</li>
-        <li>referrer나 campaign 이름만 보고 광고로 추정하지 않는다.</li>
-        <li>실시간 보고서가 아니며 수집 구간 밖의 동작은 추정하지 않는다.</li>
-      </ul>
-    </Card>
-
-    <Card id="growth-funnel" class="acquisition-card" title="플랫폼·유입별 퍼널" hint="운영 DB · 같은 기간 가입 코호트 · 가입 후 지금까지 도달한 사람 수 · 팀 제외 · % = 가입 대비">
-      <span slot="side" class="platform-switch" aria-label="가입 기간">
-        {GROWTH_PERIODS.map((value) => (
-          <a class:list={{ on: period === value }} href={periodHref(value)} aria-current={period === value ? 'true' : undefined}>{value === 'all' ? '전체' : `${value}일`}</a>
-        ))}
-      </span>
-      {growth.status === 'unavailable' ? <div class="fixed-warning" role="status">{growth.reason} · 0명으로 대체하지 않음</div> : (
-        <>
-          <p class="acquisition-subnote">가입 기간: {growth.since ? `${growth.since} ~ 오늘 (KST)` : '전체 기간'} · 전체 {count(growth.total.counts.signup)}명</p>
-          {!coverage ? <div class="fixed-warning" role="status">출처 데이터 필드를 받지 못했습니다. 출처 기록률은 계산하지 않습니다.</div> : (
-            <>
-              <div class="acquisition-kpis" aria-label="동일 가입 코호트의 출처 기록 상태">
-                <Kpi label="출처 기록률" value={share(coverage.recorded, coverage.denominator)} sub={`${count(coverage.recorded)} / ${count(coverage.denominator)}명 · 가입 미완료 ${count(coverage.incomplete)}명 제외 · 미귀속 포함`} />
-                <Kpi label="출처 식별" value={count(coverage.identified)} sub="웹 UTM 또는 Airbridge 채널 · 유료 광고 여부는 별개" />
-                <Kpi label="미귀속" value={count(coverage.unattributed)} sub="Airbridge unattributed · 광고 아님으로 단정 불가" />
-                <Kpi label="진짜 누락" value={count(coverage.missing)} sub="새 앱 · 가입 완료 · 기록 없음 · 서버 조회 중 아님. 문제로 볼 숫자는 이것뿐" />
-              </div>
-              <div class="acquisition-kpis" aria-label="기록 없는 가입의 원인과 기록한 쪽">
-                <Kpi label="앱이 채움" value={filled(coverage.recordedVia.app)} sub={`${split(coverage.recordedVia.app)} · 웹 UTM ${filled(coverage.recordedVia.web)} 별도`} />
-                <Kpi label="서버가 채움" value={filled(coverage.recordedVia.server)} sub={`${split(coverage.recordedVia.server)} · 서버가 Airbridge 조회`} />
-                <Kpi label="서버 조회 중" value={count(coverage.pending)} sub="기기 ID를 받아 Airbridge 조회를 기다림 · 곧 채워질 수 있음" />
-                <Kpi label="옛 앱" value={count(coverage.oldApp)} sub={`귀속을 보내지 않는 앱 판${coverage.oldAppEstimated > 0 ? ` · ${count(coverage.oldAppEstimated)}명은 앱 판 기록 없이 질문 미응답으로 추정` : ''}`} />
-                <Kpi label="가입 미완료" value={count(coverage.incomplete)} sub="프로필 없이 멈춤 · 기록률 분모에서 제외" />
-                <Kpi label="웹 기록 없음" value={count(coverage.webUnrecorded)} sub="UTM 없는 웹 가입 · 문제 아님" />
-              </div>
-              {growth.missingByDay.length > 0 && (
-                <>
-                  <h3 class="acquisition-subhead">새 앱 가입의 일별 진짜 누락</h3>
-                  <p class="acquisition-subnote">옛 앱·가입 미완료를 뺀 새 앱 가입 기준 · 최근 14일 · 서버 조회 중은 아직 누락이 아님</p>
-                  <Table rows={growth.missingByDay.slice(-14).reverse()} columns={[
-                    ['가입일(KST)', (row) => row.date],
-                    ['#새 앱 가입', (row) => count(row.newApp)],
-                    ['#서버 조회 중', (row) => count(row.pending)],
-                    ['#진짜 누락', (row) => count(row.missing), (row) => row.missing > 0 && share(row.missing, row.newApp)],
-                  ]} />
-                </>
-              )}
-            </>
-          )}
-          <h3 class="acquisition-subhead">플랫폼별</h3>
-          <Table rows={[...growth.byPlatform, growth.total]} rowClass={(row) => row === growth.total && 'growth-total'} columns={[['플랫폼', (row) => row.key], ...stepColumns]} />
-          <h3 class="acquisition-subhead">유입 소스 · 캠페인 × 플랫폼</h3>
-          <p class="acquisition-subnote">위 가입 기간과 같은 대상입니다. 웹 UTM은 링크에 적힌 경로이며 Airbridge 설치 귀속과 별도로 봅니다.</p>
-          <Table rows={growth.byCampaignPlatform} columns={[
-            ['유입 소스 / 매체', (row) => <td class="mono">{row.source}</td>], ['캠페인', (row) => row.campaign ?? '기록 없음'], ['플랫폼', (row) => row.platform], ...stepColumns,
-          ]} />
-          <h3 class="acquisition-subhead">유입 소스 × 플랫폼</h3>
-          <Table rows={growth.bySourcePlatform} columns={[['유입 소스', (row) => <td class="mono">{row.source}</td>], ['플랫폼', (row) => row.platform], ...stepColumns]} />
-        </>
-      )}
-      <ul class="acquisition-notes">
-        <li>종합 = 코칭·리딩·챌린지를 합친 것. 종합 첫 이용 = 셋 중 하나라도 시작. 영상 업로드 = 업로드 확정(finalized) 또는 챌린지 참여작. 종합 완료 = 코치 대화 마무리 · 리딩 완료 · 챌린지 제출. 종합 2회+ = 셋을 합쳐 2회 이상. 종합 다른 날 재이용 = 셋 중 무엇이든 이용한 KST 날짜 이틀 이상.</li>
-        <li>단계끼리 포함 관계가 아니다 — 리딩은 영상 업로드 없이 완료된다. 그래서 앞 칸이 아니라 가입 대비 비율로 본다.</li>
-        <li>최근 가입자는 지켜본 시간이 짧아 뒤 단계 비율이 낮게 나온다. 플랫폼끼리는 같은 기간 안에서만 비교한다.</li>
-        <li>웹은 개인정보 동의 후 최초 저장한 UTM, 앱은 신규 가입 시 Airbridge 설치 귀속이다. 웹 게스트 생성도 기존 가입 원장에 포함된다. 과거 출처는 소급 추정하지 않는다. 출처가 없는 이유는 이 표만으로 알 수 없다. iOS ATT 미허용 등은 미귀속으로 남을 수 있다.</li>
-        <li>플랫폼은 가입 기기 기준이다(iOS 앱·안드로이드 앱, 그 밖은 웹).</li>
-      </ul>
-    </Card>
-
-    <Card id="discovery-answers" class="acquisition-card" title={'가입 직후 "처음 어디서 알게 됐어요?"'} badge="앱" hint="운영 DB · 배우가 직접 고른 답(기억) · 위 퍼널과 같은 가입 기간 · 앱 가입만 · 팀 제외">
-      {discovery.status !== 'ready' ? (
-        <div class="fixed-warning" role="status">{discovery.reason} · {discovery.status === 'pending' ? `이 기간 앱 가입 ${count(discovery.appSignups)}명` : '0명으로 대체하지 않음'}</div>
-      ) : (
-        <>
-          <div class="acquisition-kpis" aria-label="자기 응답 현황">
-            <Kpi label="앱 가입" value={count(discovery.appSignups)} sub={discovery.since ? `${discovery.since} ~ 오늘 (KST)` : '전체 기간'} />
-            <Kpi label="답함" value={count(discovery.answered)} sub={`${share(discovery.answered, discovery.appSignups)} · 앱 가입 대비`} />
-            <Kpi label="건너뜀" value={count(discovery.skipped)} sub="질문을 보고 고르지 않음" />
-            <Kpi label="질문 못 받음" value={count(discovery.notAsked)} sub="질문이 없는 옛 앱 · 전송 실패 · 가입 전 화면 이탈" />
-          </div>
-          {discovery.bySource.length === 0 ? <p class="acquisition-subnote">이 기간에 답이 아직 없습니다. 질문이 든 앱 빌드가 나간 뒤부터 쌓입니다.</p> : (
-            <>
-              <h3 class="acquisition-subhead">답 × Airbridge 설치 귀속</h3>
-              <p class="acquisition-subnote">같은 사람을 두 쪽에서 본 것입니다. "미귀속"·"기록 없음" 칸이 Airbridge가 놓친 몫입니다.</p>
-              <Table rows={discovery.bySource} columns={[
-                ['배우가 고른 답', (row) => row.label],
-                ['#명', (row) => count(row.answers), (row) => share(row.answers, discovery.answered + discovery.skipped)],
-                ['#Airbridge 식별', (row) => count(row.identified)],
-                ['식별된 채널', (row) => <td class="mono">{row.identifiedChannels.map((channel) => `${channel.channel} ${channel.count}`).join(' · ') || '—'}</td>],
-                ['#미귀속', (row) => count(row.unattributed)],
-                ['#기록 없음', (row) => count(row.missing)],
-              ]} />
-              {discovery.instagramDetails.length > 0 && (
-                <>
-                  <h3 class="acquisition-subhead">인스타그램을 고른 사람 · 어떻게 봤나</h3>
-                  <Table rows={discovery.instagramDetails} columns={[['답', (row) => row.label], ['#명', (row) => count(row.count)]]} />
-                </>
-              )}
-            </>
-          )}
-        </>
-      )}
-      <ul class="acquisition-notes">
-        <li>배우의 기억이라 광고 성과와 같은 뜻이 아니다. 광고를 보고 나중에 검색해 설치하면 "네이버 검색"으로 답할 수 있다.</li>
-        <li>앱 가입 프로필 맨 아래의 선택 질문이다. 선택지 순서는 사람마다 섞이고 '기타'만 맨 아래다. '기타'에 적은 글은 운영 API가 주지 않는다.</li>
-        <li>계정마다 처음 답만 남는다. 웹 가입은 이 질문을 받지 않는다.</li>
-      </ul>
-    </Card>
-
-    <Card id="signup-attribution" class="acquisition-card" title="유입 출처가 기록된 계정" badge="웹·앱" hint="운영 DB · 웹 UTM과 앱 Airbridge 출처 · 팀 제외 · 전체 기간 · 가명">
-      {attribution.status === 'unavailable' ? <div class="fixed-warning" role="status">{attribution.reason} · 0건으로 대체하지 않음</div> : attribution.total === 0 ? (
-        <div class="fixed-warning" role="status">
-          아직 출처가 저장된 계정이 없습니다. 웹은 UTM 링크 방문 후 동의한 게스트부터, 앱은 출처 연결 코드가 포함된 새 빌드의 신규 가입부터 쌓입니다.
-        </div>
-      ) : (
-        <>
-          <div class="acquisition-kpis" aria-label="광고로 가입한 계정 요약">
-            <Kpi label="출처 식별된 계정" value={count(attribution.attributed)} sub="웹 UTM 또는 Airbridge 채널 · 유료 광고 단정 아님" />
-            <Kpi label="귀속 기록된 가입 전체" value={count(attribution.total)} sub="미귀속 포함 · 웹·앱 수집 시점 이후" />
-            <Kpi label="기능 시작" value={count(totals.used)} sub={`귀속 가입 중 ${share(totals.used, attribution.total)} · 코칭·리딩·챌린지 1건 이상`} />
-            <Kpi label="다른 날 다시 옴" value={count(totals.returned)} sub={`귀속 가입 중 ${share(totals.returned, attribution.total)} · 활동한 날 이틀 이상`} />
-          </div>
-          <h3 class="acquisition-subhead">캠페인별 · 어디까지 갔나</h3>
-          <Table rows={attribution.campaigns} columns={[
-            ['출처 종류', sourceKind],
-            ['채널 / 매체', (row) => <td class="mono">{channelLabel(row)}</td>],
-            ['캠페인', (row) => row.campaign ?? '—'],
-            ['#가입', (row) => count(row.signups)],
-            [`#${PROGRESS_LABELS.started}`, (row) => count(row.used), (row) => share(row.used, row.signups)],
-            [`#${PROGRESS_LABELS.completed}`, (row) => count(row.completed), (row) => share(row.completed, row.signups)],
-            [`#${PROGRESS_LABELS.returned}`, (row) => count(row.returned), (row) => share(row.returned, row.signups)],
-            ['#코칭 쓴 사람', (row) => count(row.featureUsers.coaching)],
-            ['#리딩 쓴 사람', (row) => count(row.featureUsers.reading)],
-            ['#챌린지 쓴 사람', (row) => count(row.featureUsers.challenge)],
-            ['#1인당 활동', (row) => (row.activities / row.signups).toFixed(1)],
-            ['마지막 활동(KST)', (row) => kstHm(row.lastActivityAt)],
-          ]} />
-          <h3 class="acquisition-subhead">캠페인별 · 최근 14일 추이</h3>
-          <p class="acquisition-subnote">선 = 그날 한 번이라도 활동한 사람(캠페인별) · 회색 막대 = 그날 가입(전체) · KST 날짜{attribution.trend.series.length > TREND_COLORS.length && ` · 가입 많은 캠페인 ${TREND_COLORS.length}개만 선으로 표시`}</p>
-          <TrendChart size="hero" labels={attribution.trend.days.map(md)} series={[
-            { name: '가입 (전체 캠페인)', type: 'bar', color: '#4b4b55', values: attribution.trend.days.map((_, i) => sum(attribution.trend.series.map((row) => row.signups[i]))) },
-            ...attribution.trend.series.slice(0, TREND_COLORS.length).map((row, i) => (
-              { name: `${sourceKind(row)} · ${channelLabel(row)} · ${row.campaign ?? '캠페인 없음'}`, type: 'line' as const, color: TREND_COLORS[i], values: row.active }
-            )),
-          ]} />
-          <div id="signup-accounts" data-partial>
-            <h3 class="acquisition-subhead">계정별 · 무엇을 했나</h3>
-            <form method="get" action="#signup-accounts" class="session-row-filters">
-              {[...Astro.url.searchParams].filter(([key]) => key !== 'actor' && key !== 'rows').map(([key, value]) => <input type="hidden" name={key} value={value} />)}
-              <label><span>가명 검색</span><input type="search" name="actor" value={actorQuery} placeholder="가명 일부" autocomplete="off" /></label>
-              <button type="submit" class="btn btn-neon">찾기</button>
-            </form>
-            <p class="acquisition-subnote">최근 가입 순 · {count(accounts.total)}명 중 {count(accounts.shown.length)}명 표시{actorQuery && ` · 「${actorQuery}」 검색`}</p>
-            <Table rows={accounts.shown} columns={[
-              ['배우', (row) => <td class="mono">{row.actor}</td>],
-              ['가입(KST)', (row) => kstHm(row.signupAt)],
-              ['OS', (row) => row.platform],
-              ['출처 종류', sourceKind],
-              ['채널 / 매체', (row) => <td class="mono">{channelLabel(row)}</td>],
-              ['캠페인', (row) => isMeta(row) ? <td colspan="3" class="muted">Meta 광고 · 광고 이름은 묶음 표에서만</td> : row.campaign ?? '—'],
-              ['광고 세트', (row) => isMeta(row) ? [] : row.adGroup ?? '—'],
-              ['소재', (row) => isMeta(row) ? [] : row.adCreative ?? '—'],
-              ['어디까지', (row) => PROGRESS_LABELS[row.stage]],
-              ['#코칭', (row) => count(row.featureCounts.coaching)],
-              ['#리딩', (row) => count(row.featureCounts.reading)],
-              ['#챌린지', (row) => count(row.featureCounts.challenge)],
-              ['#완료', (row) => count(row.completed)],
-              ['#활동한 날', (row) => count(row.activeDays)],
-              ['마지막 활동(KST)', (row) => kstHm(row.lastActivityAt)],
-            ]} />
-            {accounts.moreHref && <p class="acquisition-subnote"><a href={accounts.moreHref}>{accounts.nextCount}명 더 보기</a></p>}
-          </div>
-        </>
-      )}
-      <ul class="acquisition-notes">
-        <li>웹은 현재 개인정보 동의 후 최초 UTM을 계정에 저장하고, 앱은 그 기기에서 새로 가입한 계정에만 붙인다. 기존 앱 회원의 과거 출처를 업데이트만으로 복원하지 않는다.</li>
-        <li>iOS는 추적 허용(ATT)을 하지 않은 사람의 설치를 광고에 개별 귀속하지 못해 unattributed로 남을 수 있다.</li>
-        <li>활동은 활동 원장(코칭·리딩·챌린지) 건수다. 같은 가명으로 이어 센다.</li>
-        <li>Meta 귀속(Airbridge facebook.business·restricted 채널, iOS AMM·Android Install Referrer) 계정은 계정별 표에서 캠페인·광고 세트·소재를 가린다. Meta 측정 데이터를 개인과 연결하지 않는다는 약관 조건 때문이며, 광고 이름은 캠페인별·광고별 묶음 숫자로만 본다.</li>
-        <li>계정별 표는 가장 최근의 활동 수준을 표시한다. 다른 날 다시 왔다고 반드시 완료한 것은 아니다. 각 비율은 해당 출처가 기록된 전체 계정 대비다.</li>
-        <li>완료 = 코치 대화 마무리(closed) · 리딩 completed · 챌린지 제출. 영상 analyzed만으로 코칭 완료라 세지 않는다. 코칭의 품질이나 자기 문장 도달과는 별개다.</li>
-      </ul>
-    </Card>
-
-    <Card id="ad-creatives" class="acquisition-card" title="광고별 · 지출부터 이용까지" badge="Meta·Airbridge" hint="Meta 광고 지출·Meta 집계 설치 · 운영 DB 가입 귀속(Airbridge·웹 UTM) · 팀 제외 · 가명 없이 광고 단위">
-      {!adCreatives.attributionReady && <div class="fixed-warning" role="status">가입 귀속을 읽지 못해 가입 이후 칸은 미확인입니다 · 0명으로 대체하지 않음</div>}
-      {adCreatives.attributionReady && attribution.total === 0 && (
-        <div class="fixed-warning" role="status">아직 출처가 저장된 가입이 없어 가입 이후 칸이 0입니다. 출처 연결 코드가 들어간 앱 빌드의 신규 가입부터 채워집니다.</div>
-      )}
-      {adCreatives.current.length + adCreatives.past.length === 0 ? <p class="acquisition-subnote">표시할 광고가 없습니다.</p> : (
-        <>
-          <h3 class="acquisition-subhead">최근 7일 지출 또는 귀속 가입이 있는 광고 {count(adCreatives.current.length)}개</h3>
-          <AdCreativeTable rows={adCreatives.current} />
-          {adCreatives.past.length > 0 && (
-            <details class="ad-creative-past">
-              <summary>지난 광고 {count(adCreatives.past.length)}개 · 최근 7일 지출·귀속 가입 없음</summary>
-              <AdCreativeTable rows={adCreatives.past} />
-            </details>
-          )}
-        </>
-      )}
-      <ul class="acquisition-notes">
-        <li>Meta 광고 이름과 Airbridge 귀속 이름을 그대로 잇는다(캠페인 = 캠페인, 소재 = 광고 이름). 이름이 맞지 않는 가입은 "Meta 목록에 없음" 줄로 따로 남는다.</li>
-        <li>캠페인·광고 이름이 같은 Meta 광고는 한 줄로 합친다(광고 수 칸). 광고 세트는 가입 귀속에서 본 이름이다.</li>
-        <li>소재 미기록 = 캠페인만 오고 광고 이름이 비어 있는 가입이다. iOS에서 Meta 귀속이 restricted로 가려지면 이렇게 남을 수 있다.</li>
-        <li>지출은 광고 전체 기간 누적, 7일 지출은 {adsWeek?.date_start && adsWeek.date_stop ? `${adsWeek.date_start} ~ ${adsWeek.date_stop}` : 'Meta 최근 7일'} 기준이다. Meta 설치는 Meta가 센 값이라 가입과 같은 사람 수가 아니다.</li>
-        <li>내부 광고 효과 평가용이다. 지금은 묶음 행이 작아 Meta 약관의 집계 기준(100명 이상 또는 노출 1,000회 이상)에 못 미칠 수 있으므로 화면·수치를 외부에 공유하지 않는다. 배우 가명·개인 단위 시각은 이 표에 넣지 않는다.</li>
-        <li>가입은 출처 연결 빌드 이후 신규 가입만 쌓이므로 지출로 나눈 가입당 비용은 계산하지 않는다. 비율은 그 광고 가입 대비다.</li>
-      </ul>
-    </Card>
-
-    <section class="overview-card store-install-card" aria-labelledby="store-install-title">
-      <div class="card-head">
-        <div>
-          <h2 id="store-install-title">스토어 설치 <span class="muted">(지연 집계)</span></h2>
-          <p>앱 첫 실행 최근 24시간 보고서와 별도 · 스토어가 집계한 설치</p>
-        </div>
-      </div>
-      <div class="store-install-grid">
-        <Kpi label="Google Play 설치" badge="Android" value={count(play.installs7)} sub={play.latestDate
-          ? `${md(addDays(play.latestDate, -6))} ~ ${md(play.latestDate)} · ${play.latestDate} 끝 7일`
-          : ['미확인', play.error].filter(Boolean).join(' · ')} />
-        <Kpi label="App Store 설치" badge="iOS" sub="앱스토어 캠페인 연결 전 · 미연결" />
-      </div>
-      <p class="store-install-note">Play 설치 보고서는 최신 보고일로 끝나는 7일 합계다. 최근 24시간 first_open을 대신하지 않으며 보고 지연이 있다.</p>
-    </section>
-
-    <Card id="tracking-link" class="tracking-link-card" title="추적 링크 생성기" hint="브라우저 안에서만 생성 · 서버 저장 없음 · 외부 요청 없음">
-      <form class="tracking-link-form" data-tracking-form novalidate>
-        <label class="field">
-          <span>채널</span>
-          <select name="channel">
-            <option value="instagram">Instagram 광고</option>
-            <option value="email">메일</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>campaign</span>
-          <input name="campaign" value="20260927_test" maxlength="64" pattern="[a-z0-9][a-z0-9_-]{0,63}" autocomplete="off" spellcheck="false" required />
-          <small>영문 소문자·숫자·_·-만, 최대 64자. 이메일 주소나 개인정보 입력 금지.</small>
-        </label>
-        <label class="field">
-          <span>content <small>선택</small></span>
-          <input name="content" maxlength="64" pattern="[a-z0-9][a-z0-9_-]{0,63}" autocomplete="off" spellcheck="false" placeholder="creative_a" />
-        </label>
-        <div class="tracking-link-output">
-          <label class="field">
-            <span>생성 URL</span>
-            <input name="output" readonly aria-describedby="tracking-link-message" />
-          </label>
-          <button type="button" class="btn btn-ghost" data-copy-tracking>복사</button>
-        </div>
-        <p id="tracking-link-message" class="tracking-link-message" data-tracking-message aria-live="polite"></p>
-      </form>
-      <ul class="acquisition-notes">
-        <li>현재 광고의 목적지 링크를 생성한 링크로 교체하기 전에는 광고 추적 완료가 아니다.</li>
-        <li>웹사이트가 UTM을 앱 설치 뒤까지 보존하는 수정은 별도 작업이며, 이 생성기만으로 완료되지 않는다.</li>
-        <li>iOS 개별 설치 광고 귀속은 아직 준비되지 않았다.</li>
-      </ul>
-    </Card>
-
-    <Card id="spend-vs-signups" class="acquisition-card" title="광고 지출 × 가입 · 일별" badge="웹·앱" hint="가입은 운영 DB(팀 제외) · 지출은 Meta(Test Act)·네이버 검색광고, 천원 단위 · 최근 21일(KST)">
-      {ads?.daily_error ? <p class="empty-copy">Meta 일별 지출 수집 실패 — {ads.daily_error}</p> : (
-        <TrendChart size="hero" labels={spendDays.map((row) => md(row.date))} series={[
-          { name: '광고·링크로 확인된 가입', type: 'bar', stack: 's', color: C.app, values: spendDays.map((row) => row.attributed) },
-          { name: '출처 없는 가입', type: 'bar', stack: 's', color: '#5b6474', values: spendDays.map((row) => row.unattributed) },
-          { name: 'Meta 지출(천원)', type: 'line', color: '#fbbf24', values: spendDays.map((row) => row.meta) },
-          { name: '네이버 지출(천원)', type: 'line', color: '#4ade80', dashed: true, values: spendDays.map((row) => row.naver) },
-        ]} />
-      )}
-      <p class="acquisition-subnote">
-        광고를 켠 날 "출처 없는 가입"도 같이 늘면, 광고를 보고 스토어에서 직접 검색했거나 iOS에서 추적을 거부한 사람이
-        섞였다는 뜻이다. 가입 출처 기록은 10/7 저녁부터라 그 전 가입은 전부 "출처 없음"으로 보인다. 날짜가 겹친다고 광고 덕이라고
-        단정하지 않는다 — 다른 홍보·입소문도 같은 날 생길 수 있다.
-      </p>
-    </Card>
-
-    <Card id="web-referrers" class="acquisition-card" title="웹 방문 · 어디서 왔나" badge="웹" hint="Cloudflare Web Analytics · 리퍼러(이전 사이트) 기준 방문 · 최근 7일(UTC 날짜) · 동의와 무관하게 셈">
-      {edge?.sources?.error || referrers.length === 0 ? <p class="empty-copy">{edge?.sources?.error || '데이터 없음 — 수집기가 아직 유입 경로를 안 보냈다'}</p> : (
-        <>
-          <Table rows={referrers} columns={[
-            ['출처', (row) => row.source], ...VISIT_COLUMNS, ['#비율', (row) => <td class="num muted">{share(Number(row.week) || 0, referrerWeek)}</td>],
-          ]} />
-          {bots && <p class="acquisition-subnote">로봇 추정(리눅스 PC·자동화 브라우저) 방문은 뺐다 — 어제 {visits(bots.yesterday)} · 7일 {visits(bots.week)}</p>}
-          <h3 class="acquisition-subhead">출처 × 들어온 페이지 · 7일 상위 15</h3>
-          <Table rows={list(edge.sources.by_landing).slice(0, 15)} columns={[['출처', (row) => row.source], ['들어온 페이지', (row) => <td class="mono">{row.path}</td>], ...VISIT_COLUMNS]} />
-          <p class="acquisition-subnote">
-            방문은 날짜를 더해도 되는 값이고 사람 수가 아니다. 무료 플랜이라 링크의 UTM(광고 꼬리표)은 Cloudflare에서 볼 수 없다 —
-            네이버 광고와 네이버 검색, 인스타 광고와 인스타 프로필 링크는 이 표만으로 갈리지 않는다. 인앱 브라우저(인스타·네이버 앱)는
-            리퍼러를 지우는 일이 많아 "(직접/알 수 없음)"에 광고 유입이 섞인다.
-          </p>
-          <h3 class="acquisition-subhead">앱 다운 버튼 클릭 · 링크 출처별 (건수)</h3>
-          <Table rows={list(edge.download_sources)} columns={[['링크 출처', (row) => linkLabel(String(row.source))], ...VISIT_COLUMNS]} />
-          <p class="acquisition-subnote">
-            /go 버튼 주소의 출처 칸으로 센다(2026-10-09 웹 반영 뒤부터). 링크에 utm_source가 있을 때만 출처가 붙고,
-            utm_medium이 유료 매체(paid_social·cpc 등)일 때만 "광고"로 표시한다. 그 전 클릭은 전부 "태그 없음"이다.
-          </p>
-        </>
-      )}
-    </Card>
-
-    <div class="v2-halves">
-      <Card id="web-daily" title="웹 방문 기기 · 앱 다운 클릭 · 일별" badge="웹" hint="Cloudflare · 기기 집계를 시작한 날부터 · 봇 섞임 — 추세만 본다">
-        {edgeDaily.length === 0 ? <p class="empty-copy">데이터 없음</p> : (
-          <TrendChart labels={edgeDaily.map((row) => md(row.date))} series={[
-            { name: '웹 방문 기기', type: 'bar', color: C.web, values: edgeDaily.map((row) => row.webDevices) },
-            { name: '앱 다운 클릭', type: 'line', color: C.app, values: edgeDaily.map((row) => row.downloads) },
-          ]} />
-        )}
-      </Card>
-      <Card id="signups-daily" title="가입 · 일별" hint="운영 DB · 팀 제외 · 판단은 이 선으로 한다">
-        <TrendChart labels={daily.map((row) => md(row.date))} series={[
-          { name: '앱 가입', type: 'bar', stack: 's', color: C.app, values: daily.map((row) => row.signupsApp) },
-          { name: '웹 가입', type: 'bar', stack: 's', color: C.web, values: daily.map((row) => row.signupsWeb) },
-        ]} />
-      </Card>
-    </div>
-
-    <div class="overview-two">
-      <Card id="ga4-mediums" title="어떤 경로로 오나 · GA4 매체" badge="웹" hint={['acttub.com · 7일 사용자', acq.ga4Warning].filter(Boolean).join(' · ')}>
-        {acq.mediums.length === 0 ? <p class="empty-copy">데이터 없음</p> : acq.mediums.map((row) => (
-          <div class="host-row">
-            <span>{row.medium}</span>
-            <span class="host-bar"><i style={`width:${(row.users / maxMedium) * 100}%`}></i></span>
-            <span class="mono">{row.users} <span class="muted">세션 {row.sessions}</span></span>
-          </div>
-        ))}
-      </Card>
-      <Card id="channels" title="채널 현황" hint="각 데이터 출처의 최근 확인 상태">
-        <Table rows={[
-          [<a href="/ops/ads">인스타 광고 <span class="muted">(연결 계정)</span></a>, `연결 계정 ${acq.ads.spend7 === null ? '7일 지출 미확인' : `7일 ${won(acq.ads.spend7)}`}`, `${adAccount.sourceLabel} · 누적 ${won(acq.ads.spendAll)} · 클릭 ${acq.ads.clicksAll ?? '—'} · 설치 ${acq.ads.installsAll ?? '—'}`],
-          ['검색', `28일 클릭 ${seo?.totals?.d28?.clicks ?? '—'} · 노출 ${seo?.totals?.d28?.impressions ?? '—'}`, 'Search Console · 2~3일 늦음'],
-          ['서브프로젝트', `7일 페이지뷰 ${acq.sideProjects7}`, 'Vercel Analytics'],
-        ]} columns={['채널', '최근 값', '참고'].map((title, i): [string, (row: unknown[]) => unknown] => [title, (row) => <td>{row[i]}</td>])} />
-      </Card>
-    </div>
+<Page title="유입" sub={[rangeWord(period.from, period.to, today), time && `${time}에 받은 숫자`].filter(Boolean).join(' · ')} gap={40}>
+  <div slot="actions" class="row">
+    <PeriodPick {period} {end} {today} />
+    <button type="button" class="btn main" data-open="link"><Icon name="link" />링크 만들기</button>
   </div>
-</OpsPage>
+  <Tabs slot="tabs" label="유입" tabs={(Object.keys(TABS) as (keyof typeof TABS)[]).map((key) => ({ href: href(key), text: TABS[key], on: key === tab }))} />
+
+  {late && <div class="banner amber" role="alert"><Icon name="warning" /><span>{late}</span><a href="/ops/system">시스템에서 보기</a></div>}
+
+  {tab === 'from' && (!places ? <Failed title="온 곳 숫자를 받지 못했어요" error="잠시 뒤에 다시 불러와 주세요." /> : (
+    <div class="split">
+      <section class="sect">
+        <div class="sect-head"><div class="titles"><h2>온 곳마다 어디까지 갔나</h2><p>가입한 {people(now!.length)} 가운데 온 곳을 아는 사람은 {people(known)}이에요</p></div></div>
+        {!places.length ? <p class="none">이 기간에 가입한 배우가 없어요</p> : (
+          <table class="list places">
+            <thead><tr><th>온 곳</th><th class="num">가입</th><th class="num">연습 시작</th><th class="num">다시 옴</th></tr></thead>
+            <tbody>{places.map((row) => <tr><td>{row.name}</td><td class="num">{people(row.signup)}</td><td class="num">{people(row.started)}</td><td class="num">{people(row.again)}</td></tr>)}</tbody>
+          </table>
+        )}
+      </section>
+      <section class="sect">
+        <div class="sect-head"><div class="titles"><h2>처음 어디서 알게 됐나요</h2><p>가입할 때 배우가 직접 고른 답이에요{heard && ` · ${people(heard.answered)}이 답함`}</p></div></div>
+        {!heard ? <p class="none">{now!.length ? '이 기간의 답은 아직 볼 수 없어요' : '이 기간에 가입한 배우가 없어요'}</p> : heard.rows.length ? <Bars rows={heard.rows.map(([name, count]) => ({ name, value: count, text: people(count) }))} /> : <p class="none">아직 답한 배우가 없어요</p>}
+      </section>
+      {links.length > 0 && (
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>만든 링크마다</h2><p>「링크 만들기」에서 붙인 이름이에요</p></div></div>
+          <table class="list places">
+            <thead><tr><th>이름</th><th class="num">가입</th><th class="num">연습 시작</th><th class="num">다시 옴</th></tr></thead>
+            <tbody>{links.slice(0, 20).map((row) => <tr><td><b>{row.name}</b><small>{row.place}</small></td><td class="num">{people(row.signup)}</td><td class="num">{people(row.started)}</td><td class="num">{people(row.again)}</td></tr>)}</tbody>
+          </table>
+        </section>
+      )}
+    </div>
+  ))}
+
+  {ads && (!ads.ready ? <Failed title="광고 숫자를 받지 못했어요" error="광고는 그대로 돌고 있어요. 이 화면의 숫자만 비었어요." /> : (
+    <>
+      {ACCOUNT[account] && <div class="banner amber" role="alert"><Icon name="warning" /><span>{ACCOUNT[account]}</span></div>}
+      {!ads.rows.length && !past ? (
+        <Empty icon="trend" title={period.to === end ? '지금 돌리는 광고가 없어요' : '이 기간에 돌린 광고가 없어요'} text="광고를 켜면 쓴 돈과 가입이 여기에 나와요">
+          {ads.others > 0 && <a class="btn" href={withParams(Astro.url, { past: 1 })}>지난 광고 보기</a>}
+        </Empty>
+      ) : (
+        <>
+          <Numbers items={[
+            ['쓴 돈', won(spent!.spent), spent!.spent !== null && spent!.missing.length ? `${josa(spent!.missing.join(), '은', '는')} 이 기간을 다 주지 않아 뺐어요` : spentBefore!.missing.length ? null : old(won(spentBefore!.spent))],
+            ['광고로 온 가입', people(spent!.joined), old(people(spentBefore!.joined))],
+            ['가입 한 명에 든 돈', won(spent!.perJoin), old(won(spentBefore!.perJoin))],
+            ['다시 온 배우 한 명에 든 돈', won(spent!.perAgain), spent!.again === null ? null : `${people(spent!.again)}이 다시 옴`],
+          ]} />
+          <section class="sect">
+            <div class="sect-head">
+              <div class="titles">
+                <h2>{past ? '지난 광고' : '광고마다'}</h2>
+                <p>{ads.days ? `${dayWord(ads.days.from, today)}부터 ${dateWord(`${ads.days.to}T12:00:00+09:00`)}까지` : '광고를 켠 뒤 지금까지 모두'} · 쓴 돈이 많은 것부터</p>
+              </div>
+              {past ? <a class="btn small" href={withParams(Astro.url, { past: null })}>돌리는 광고 보기</a> : ads.others > 0 && <a class="btn small" href={withParams(Astro.url, { past: 1 })}>지난 광고 {num(ads.others)}개</a>}
+            </div>
+            {!ads.rows.length ? <p class="none">지난 광고가 없어요</p> : (
+              <table class="list ads">
+                <thead><tr><th>광고</th><th style="width:112px">켜짐</th><th class="num" style="width:120px">쓴 돈</th><th class="num only-wide" style="width:112px">누른 횟수</th><th class="num" style="width:80px">가입</th><th class="num only-wide" style="width:136px">한 명에 든 돈</th><th class="num only-wide" style="width:88px">다시 옴</th><th class="go only-wide"></th></tr></thead>
+                <tbody>{ads.rows.map((row) => (
+                  <tr>
+                    <td>{row.href ? <a class="cover" href={row.href} target="_blank" rel="noreferrer"><b>{row.name}</b></a> : <b>{row.name}</b>}<small>{row.where}</small></td>
+                    <td><span class:list={['badge', { blue: row.state === '켜짐' }]}>{row.state}</span></td>
+                    <td class="num">{won(row.spent)}</td><td class="num only-wide">{times(row.clicks)}</td><td class="num">{people(row.joined)}</td><td class="num only-wide">{won(row.perJoin)}</td><td class="num only-wide">{people(row.again)}</td>
+                    <td class="go only-wide">{row.href && <Icon name="external" size={16} />}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            )}
+            {ads.unnamed > 0 && <p class="caption meta">메타 광고로 왔지만 어느 광고인지 모르는 사람이 {people(ads.unnamed)} 더 있어요. 아이폰은 광고 이름을 알려 주지 않을 때가 많아요.</p>}
+          </section>
+        </>
+      )}
+    </>
+  ))}
+
+  {our && (!our.ready ? <Failed title="우리 글을 받지 못했어요" error="올린 글은 그대로 있어요. 이 화면의 숫자만 비었어요." /> : (
+    <>
+      {!late && our.failed.length > 0 && <div class="banner amber" role="alert"><Icon name="warning" /><span>{our.failed.join(', ')} 글을 읽지 못했어요. 나머지는 그대로 보여 드려요.</span></div>}
+      <Numbers items={[
+        ['글을 본 횟수', times(views(posts!)), `이 기간에 올린 글 ${num(posts!.length)}개 · ${period.beforeWord} ${times(views(postsBefore!))}`],
+        ['인스타그램을 따르는 사람', people(our.followers), our.followers === null ? '받지 못했어요' : '지금'],
+        ['글에서 온 가입', people(total(came)), came && total(came) ? came.filter(([, count]) => count).map(([name, count]) => `${name} ${num(count)}`).join(' · ') : old(people(total(cameBefore)))],
+      ]} />
+      <div id="posts" class="flow" data-partial>
+        <Chips label="어디에 올린 글" chips={Object.entries({ all: '모두', ...WHERE }).map(([key, text]) => ({ href: withParams(Astro.url, { at: key === 'all' ? null : key }), text, on: key === at }))} />
+        {!shownPosts.length ? <Empty icon="image" title="이 기간에 올린 글이 없어요" /> : (
+          <div>
+            <table class="list">
+              <thead><tr><th>글</th><th class="only-wide" style="width:128px">어디</th><th class="num" style="width:112px">본 횟수</th><th class="num only-wide" style="width:96px">좋아요</th><th class="num only-wide" style="width:80px">댓글</th><th class="num" style="width:120px">올린 때</th><th class="go only-wide"></th></tr></thead>
+              <tbody>{shownPosts.map((post) => (
+                <tr>
+                  <td>{post.href ? <a class="cover clip" href={post.href} target="_blank" rel="noreferrer">{post.words}</a> : <span class="clip">{post.words}</span>}<small class="only-narrow">{WHERE[post.where]}</small></td>
+                  <td class="only-wide">{WHERE[post.where]}</td><td class="num">{times(post.views)}</td><td class="num only-wide">{plain(post.likes)}</td><td class="num only-wide">{plain(post.comments)}</td><td class="num">{dateWord(post.at)}</td>
+                  <td class="go only-wide">{post.href && <Icon name="external" size={16} />}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            <Pages at={page} unit="개" />
+          </div>
+        )}
+      </div>
+    </>
+  ))}
+
+  <dialog class="drawer" id="link" aria-labelledby="link-title">
+    <div class="drawer-head"><h2 id="link-title">링크 만들기</h2><button type="button" class="icon-btn" data-close aria-label="닫기"><Icon name="close" size={24} /></button></div>
+    <form class="maker" data-link-maker novalidate>
+      <fieldset class="choice"><legend class="label">어디에 올릴 링크인가요</legend><div class="chips">{Object.entries(LINK_PLACES).map(([key, text], index) => <label class="chip"><input type="radio" name="where" value={key} checked={index === 0} />{text}</label>)}</div></fieldset>
+      <fieldset class="choice"><legend class="label">누르면 어디로 가나요</legend><div class="chips">{Object.entries(LINK_GOALS).map(([key, text], index) => <label class="chip"><input type="radio" name="goal" value={key} checked={index === 0} />{text}</label>)}</div></fieldset>
+      <label class="field"><span>무엇인지 알아볼 이름</span><input class="input" name="name" placeholder="dec-lines" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="link-help" /><small class="help" id="link-help" aria-live="polite">영어와 숫자로 적어요. 유입 화면에 이 이름으로 나와요</small></label>
+      <div class="made"><b>만든 링크</b><output>이름을 적으면 여기에 나와요</output></div>
+      <div class="drawer-foot"><button class="btn big main wide" disabled><Icon name="copy" />링크 복사하기</button></div>
+    </form>
+  </dialog>
+</Page>
 
 <script>
-  import { buildTrackingUrl, validateTrackingSlug } from '../../lib/acquisition-attribution'
-
-  const form = document.querySelector<HTMLFormElement>('[data-tracking-form]')
-  if (form) {
-    const [channel, campaign, content, output] = ['channel', 'campaign', 'content', 'output'].map((name) => form.elements.namedItem(name) as HTMLInputElement)
-    const message = form.querySelector('[data-tracking-message]')!, copy = form.querySelector<HTMLButtonElement>('[data-copy-tracking]')!
-    const update = () => {
-      const campaignError = validateTrackingSlug(campaign.value), contentError = validateTrackingSlug(content.value, false)
-      const error = campaignError ?? contentError
-      campaign.setCustomValidity(campaignError ?? '')
-      content.setCustomValidity(contentError ?? '')
-      output.value = error ? '' : buildTrackingUrl(channel.value, campaign.value, content.value)
-      message.textContent = error ?? '링크 생성됨 · 아직 현재 광고 링크를 교체한 것은 아님'
-      copy.disabled = error !== null
-    }
-    form.addEventListener('input', update)
-    form.addEventListener('change', update)
-    form.addEventListener('submit', (event) => event.preventDefault())
-    copy.addEventListener('click', async () => {
-      if (!output.value) return
-      try {
-        await navigator.clipboard.writeText(output.value)
-        message.textContent = '복사됨 · 현재 광고 목적지 링크 교체는 별도로 해야 함'
-      } catch {
-        output.select()
-        message.textContent = '자동 복사 실패 · 선택된 URL을 직접 복사하세요'
-      }
-    })
-    update()
-  }
+  import '../../scripts/link'
 </script>
 
 <style>
-  .acquisition-card, .store-install-card, .tracking-link-card { display: grid; gap: 14px; }
-  .acquisition-state { align-self: start; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
-  .acquisition-state.good { color: var(--good); }
-  .acquisition-state.warn { color: var(--warn); }
-  .acquisition-state.bad { color: var(--bad); }
-  .acquisition-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-  .acquisition-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--line); }
-  .acquisition-groups > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 11px; background: var(--surface-2); color: var(--muted); font-size: 12px; }
-  .acquisition-groups strong { color: var(--ink); font-variant-numeric: tabular-nums; }
-  .acquisition-card :global(.ops-table-wrap) { max-width: 100%; }
-  .acquisition-subhead { margin: 18px 0 8px; font-size: 13px; font-weight: 700; }
-  .acquisition-subnote { margin: -4px 0 8px; color: var(--muted); font-size: 12px; }
-  .acquisition-card :global(.growth-total td) { font-weight: 700; }
-  .ad-creative-past summary { cursor: pointer; margin: 6px 0 8px; color: var(--muted); font-size: 12px; }
-  .acquisition-notes { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.7; }
-  .store-install-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .store-install-note { margin: 0; color: var(--muted); font-size: 12px; }
-  .tracking-link-form { display: grid; grid-template-columns: minmax(160px, .45fr) minmax(240px, 1fr) minmax(220px, .8fr); gap: 12px; align-items: start; }
-  .tracking-link-form .field { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
-  .tracking-link-form input, .tracking-link-form select { min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); }
-  .tracking-link-form small { color: var(--muted); font-size: 11px; }
-  .tracking-link-output { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; grid-column: 1 / -1; }
-  .tracking-link-output .btn { min-height: 40px; }
-  .tracking-link-message { min-height: 1.4em; margin: 0; color: var(--warn); font-size: 12px; grid-column: 1 / -1; }
-  @media (max-width: 900px) {
-    .acquisition-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .tracking-link-form { grid-template-columns: 1fr; }
-    .tracking-link-output { grid-column: auto; }
-  }
-  @media (max-width: 560px) {
-    .acquisition-kpis, .store-install-grid { grid-template-columns: 1fr; }
-    .tracking-link-output { grid-template-columns: 1fr; }
+  .places { --row: 48px; }
+  .places th:nth-child(2) { width: 88px; }
+  .places th:nth-child(3) { width: 96px; }
+  .places th:nth-child(4) { width: 92px; }
+  .ads { --row: 61px; }
+  .maker { flex: 1; display: flex; flex-direction: column; gap: 24px; }
+  .choice { display: grid; gap: 12px; }
+  .choice legend { padding: 0; margin-bottom: 12px; }
+  .made { display: grid; gap: 8px; padding: 16px; border-radius: 12px; background: var(--bg-soft); }
+  .made b { font: var(--caption-bold, var(--caption)); font-weight: 700; color: var(--text-sub); }
+  .made output { font: var(--body1); overflow-wrap: anywhere; user-select: all; }
+  @media (max-width: 720px) {
+    .places th:nth-child(2), .places th:nth-child(3), .places th:nth-child(4) { width: 66px; }
+    .list th[style] { width: 84px !important; }
   }
 </style>

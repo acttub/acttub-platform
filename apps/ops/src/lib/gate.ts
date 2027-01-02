@@ -7,30 +7,24 @@ import { checkPassword, COOKIE_NAME, isLoggedIn, signIn } from './admin-auth'
 import { readForm } from './form-body'
 import { recall } from './page-memory'
 
-/** 로그인 전에 그 자리에서 비밀번호를 묻는 화면과 제목. 다른 화면은 /ops 로 보낸다. */
-const ASKS_HERE: [RegExp, string][] = [
-  [/^\/ops$/, '운영 모니터링'],
-  [/^\/ops\/sessions$/, '코칭 영상·대화'],
-  [/^\/ops\/session-rows$/, '세션 표'],
-  [/^\/ops\/advisors$/, '자문단 기록'],
-  [/^\/ops\/subscribers$/, '구독'],
-  [/^\/ops\/langfuse\/[^/]+$/, 'LLM 원문'],
-]
-/** 사람 이름이나 서명 주소가 있는 곳. 바깥 링크를 눌러도 이 주소를 알리지 않는다. */
-const NO_REFERRER = /^\/ops\/(sessions|advisors|subscribers|uploads|challenge-videos|reading-sessions|app-ads|blog|.*\.json)$/
+/** 사람 이름, 회원이 쓴 글, 서명 주소, 돈이 있는 곳. 바깥 링크를 눌러도 이 주소를 알리지 않는다. */
+const NO_REFERRER = /^\/ops\/((actors|sessions|reading-sessions|challenge-videos|uploads|challenges|posters|app-ads|blog)(\/.*)?|parts\/.*|subscribers|reports|inquiries|feedback|acquisition|system|.*\.json)$/
+/** 화면이 아니라 화면 안에 채울 것을 주는 주소. 비밀번호를 묻는 화면 대신 401 로 답한다. */
+const ANSWERS = /\.json$|^\/ops\/parts\//
 
 async function enter(context: APIContext, path: string, next: MiddlewareNext) {
   const { url, request, cookies, locals, redirect } = context
-  const title = ASKS_HERE.find(([pattern]) => pattern.test(path))?.[1]
+  const answers = ANSWERS.test(path)
   let denied
-  if (title && request.method === 'POST') {
+  if (!answers && request.method === 'POST') {
     locals.form = await readForm(request)
     const action = locals.form.get('action')
     if (action === 'login') {
       denied = await checkPassword(String(locals.form.get('password') ?? ''), request)
       if (!denied) {
         signIn(cookies, request)
-        return redirect(path)
+        // 보려던 화면으로 바로 간다.
+        return redirect(path + url.search)
       }
     }
     if (action === 'logout') {
@@ -39,11 +33,10 @@ async function enter(context: APIContext, path: string, next: MiddlewareNext) {
     }
   }
   if (isLoggedIn(request)) return recall(context, next)
-  if (path.endsWith('.json')) return Response.json({ error: '로그인이 필요합니다.' }, { status: 401 })
-  if (!title) return redirect('/ops')
-  // 로그인이 풀린 뒤에 누른 단추(「지금 다시 수집」)는 받지 않는다. 새로고침해도 다시 보내지 않게 주소로 돌려보낸다.
+  if (answers) return Response.json({ error: '로그인이 풀렸어요. 화면을 새로 열어 주세요.' }, { status: 401 })
+  // 로그인이 풀린 뒤에 누른 단추(「다시 받기」)는 받지 않는다. 새로고침해도 다시 보내지 않게 주소로 돌려보낸다.
   if (request.method === 'POST' && !denied) return redirect(path)
-  locals.login = { title, ...denied }
+  locals.login = { ...denied }
   return next(new Request(new URL('/ops/login', url), { headers: request.headers }))
 }
 

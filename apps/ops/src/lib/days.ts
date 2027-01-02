@@ -18,9 +18,6 @@ export const daysBetween = (from: string, to: string): number => Math.round((Dat
 /** 「9/24」 */
 export const md = (day: string | null | undefined): string => (day ? `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}` : '—')
 
-/** 「9/24 목」 */
-export const mdWeekday = (day: string): string => `${md(day)} ${'일월화수목금토'[new Date(day).getUTCDay()]}`
-
 /** 「9/24 01:50」 */
 export function kstHm(value: string | null | undefined): string {
   const day = kstDate(value)

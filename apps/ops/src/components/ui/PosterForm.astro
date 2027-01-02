@@ -1,0 +1,72 @@
+---
+/** 공지를 만들거나 고치는 양식과 앱 미리보기. */
+import acty from '../../assets/acty-reading.png'
+import { ACTIONS, ACTY, FREQUENCIES, toField, type Poster } from '../../lib/posters'
+import Icon from './Icon.astro'
+interface Props { poster?: Poster }
+const { poster } = Astro.props
+const picture = !poster?.image ? 'none' : poster.image === ACTY ? 'acty' : 'upload'
+const PICTURES = { none: '없음', acty: '책 읽는 액티', upload: '그림 올리기' }
+const PHONES = { ios: 'iPhone', android: '안드로이드' }
+const LANGUAGES = { en: '영어로 쓰는 사람만', ko: '한국어로 쓰는 사람만' }
+const on = poster?.active
+---
+<div class="compose">
+  <form class="fields" id="poster" method="post" data-act="/ops/posters.json">
+    {/* 같은 것을 두 번 보내도 하나만 만든다. */}
+    <input type="hidden" name="request_id" value={crypto.randomUUID()} />
+    {poster && <><input type="hidden" name="id" value={poster.id} /><input type="hidden" name="was_action" value={poster.cta_action} /><input type="hidden" name="audience" value={poster.audience} /></>}
+    <input type="hidden" name="image" value={picture === 'upload' ? poster!.image : ''} />
+    <label class="field"><span>공지 제목</span><input class="input" name="title" required maxlength="100" value={poster?.title} /></label>
+    <label class="field"><span>내용 (없어도 돼요)</span><textarea class="input" name="body" maxlength="1000">{poster?.body}</textarea></label>
+    <fieldset class="field choose"><legend>그림</legend>
+      <div class="chips">{Object.entries(PICTURES).map(([key, name]) => <label class="chip"><input type="radio" name="picture" value={key} checked={key === picture} />{name}</label>)}</div>
+      <div class="field" data-when="picture=upload"><label class="btn pick-file"><Icon name="upload" size={16} />그림 고르기<input class="sr" type="file" id="poster-file" accept="image/png,image/jpeg,image/webp" /></label><p class="help" id="file-help" aria-live="polite">{picture === 'upload' ? '전에 올린 그림을 그대로 써요' : 'PNG, JPEG, WebP · 2MB까지'}</p></div>
+    </fieldset>
+    <fieldset class="field choose"><legend>버튼을 누르면</legend>
+      <div class="chips">{Object.entries(ACTIONS).map(([key, name]) => <label class="chip"><input type="radio" name="cta_action" value={key} checked={key === (poster?.cta_action ?? 'none')} />{name}</label>)}</div>
+      <div class="pair" data-when="cta_action=route,url,cloud_voice_enable">
+        <label class="field"><span>버튼에 적을 글</span><input class="input" name="cta_label" required maxlength="30" value={poster?.cta_label} /></label>
+        <div class="field" data-when="cta_action=route,url"><label class="label" for="target">어디로 갈까요</label><input class="input" id="target" name="cta_target" required value={poster?.cta_target} aria-describedby="target-help" /><p class="help" id="target-help"></p></div>
+      </div>
+      <p class="help" data-when="cta_action=cloud_voice_enable">고품질 목소리를 아직 켜지 않은 사람에게만 보여요</p>
+    </fieldset>
+    <fieldset class="field choose"><legend>누구에게</legend>
+      <div class="chips">
+        {Object.entries(PHONES).map(([key, name]) => <label class="chip"><input type="checkbox" name="platforms[]" value={key} checked={poster?.platforms.includes(key) ?? true} />{name}</label>)}
+        {Object.entries(LANGUAGES).map(([key, name]) => <label class="chip"><input type="checkbox" name="locale" value={key} checked={poster?.locale === key} />{name}</label>)}
+        <label class="chip"><input type="checkbox" name="newer" value="1" checked={!!poster?.min_app_version} />새 버전을 쓰는 사람만</label>
+      </div>
+      <label class="field" data-when="newer=1"><span>몇 버전부터 보일까요</span><input class="input" name="min_app_version" required inputmode="decimal" placeholder="1.2.1" value={poster?.min_app_version} /></label>
+    </fieldset>
+    <fieldset class="field choose"><legend>얼마나 자주</legend><div class="chips">{Object.entries(FREQUENCIES).map(([key, name]) => <label class="chip"><input type="radio" name="frequency" value={key} checked={key === (poster?.frequency ?? 'daily')} />{name}</label>)}</div></fieldset>
+    <div class="pair">
+      <div class="field"><label class="label" for="from">언제부터</label><input class="input" type="datetime-local" id="from" name="starts_at" value={toField(poster?.starts_at)} aria-describedby="from-help" /><p class="help" id="from-help">비워 두면 켜자마자 보여요</p></div>
+      <div class="field"><label class="label" for="to">언제까지</label><input class="input" type="datetime-local" id="to" name="ends_at" value={toField(poster?.ends_at)} aria-describedby="to-help" /><p class="help" id="to-help">비워 두면 끌 때까지 보여요</p></div>
+    </div>
+    {/* 켜진 공지는 끄기를 목록의 스위치에서만 한다. 칸에서 엔터를 눌러 저장할 때 꺼지면 안 된다. */}
+    <div class="finish" data-error-before><div class="row">{on ? <button class="btn big main" name="active" value="1">저장하기</button> : <><button class="btn big" name="active" value="">꺼 둔 채 저장</button><button class="btn big main" name="active" value="1">저장하고 켜기</button></>}</div></div>
+  </form>
+  <aside class="preview">
+    <h2>앱에서는 이렇게 보여요</h2>
+    <div class="phone"><div class="sheet">
+      <img data-see="art" data-acty={acty.src} alt="" hidden />
+      <p class="caption meta" data-see="hidden-art" hidden>전에 올린 그림이 있어요. 여기서는 볼 수 없어요</p>
+      <div class="says"><b data-see="title"></b><p class="sub" data-see="body"></p></div>
+      <div class="acts"><span class="btn big main" data-see="button"></span><span class="btn big">닫기</span><span class="btn text">오늘 하루 안 보기</span></div>
+    </div></div>
+  </aside>
+</div>
+<script src="../../scripts/poster.ts"></script>
+
+<style>
+  .pick-file { align-self: flex-start; position: relative; }
+  .pick-file:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .phone { padding: 40px 20px; border: 0; background: var(--text-meta); }
+  .sheet { display: flex; flex-direction: column; gap: 16px; padding: 24px; border-radius: 20px; background: var(--bg); text-align: center; }
+  .sheet img { max-width: 100%; max-height: 111px; margin: 0 auto; }
+  .says { display: grid; gap: 8px; }
+  .says b { font: var(--title2); }
+  .says p { white-space: pre-line; }
+  .acts { display: grid; gap: 4px; }
+</style>

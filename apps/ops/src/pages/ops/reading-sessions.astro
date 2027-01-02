@@ -1,135 +1,65 @@
 ---
-/** /ops/reading-sessions — 리딩 회차의 배우 녹음과 대본. 대본은 회차를 고를 때만, 음성 주소는 누를 때만 받는다. */
-import Card from '../../components/Card.astro'
-import Select from '../../components/Select.astro'
-import Table from '../../components/Table.astro'
-import Admin from '../../layouts/Admin.astro'
-import { LIMITS, whenYear } from '../../lib/format'
-import { readingFilters, readReadingDetail, readReadingSessions, STATUS_LABEL, STATUSES } from '../../lib/reading-records'
+/** 기록 · 리딩: 어느 대본을 어디까지 읽었나. 서버가 최근 100개만 준다. */
+import Chips from '../../components/ui/Chips.astro'
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Icon from '../../components/ui/Icon.astro'
+import Pages from '../../components/ui/Pages.astro'
+import Records from '../../components/ui/Records.astro'
+import Who from '../../components/ui/Who.astro'
+import { readActors } from '../../lib/actors'
+import { num, pick } from '../../lib/format'
+import { paged } from '../../lib/paging'
+import { MODES, readingEnd } from '../../lib/records'
+import { readReadingSessions } from '../../lib/reading-records'
 import { load } from '../../lib/schema'
+import { lengthWord, pieces, whenWord } from '../../lib/words'
 
-const wanted = Astro.url.searchParams.get('session')
-const filters = readingFilters(Astro.url.searchParams)
-const failure = '리딩 요청을 처리하지 못했습니다.'
-const [list, opened] = await Promise.all([
-  load(() => readReadingSessions(filters), failure),
-  load(async () => (wanted ? readReadingDetail(wanted) : null), failure),
-])
-const detail = opened.data
-const skipped = list.data ? list.data.count - list.data.sessions.length : 0
-const recordings = new Map(detail?.recordings.map((recording) => [recording.line_id, recording]))
-const MODE = { read: '리딩', quiz: '암기 퀴즈' }
-const KIND = { dialogue: '대사', direction: '지문', scene: '장면' }
-const MATCHED = { true: '대사 일치', false: '대사 불일치', null: '대조 결과 없음' }
+const params = Astro.url.searchParams
+const old = params.get('session')
+if (old) return Astro.redirect(`/ops/reading-sessions/${encodeURIComponent(old)}`)
+const SHOW = { all: '모두', completed: '끝까지 읽음', in_progress: '읽는 중', quiz: '외우기', recorded: '녹음 있음' }
+const show = pick(params, 'show', SHOW, 'all')
+const status = show === 'completed' || show === 'in_progress' ? show : 'all'
+const [book, { data, error }] = await Promise.all([readActors(), load(() => readReadingSessions(status), '리딩 기록을 읽지 못했어요.')])
+const found = data?.sessions.filter((row) => (show !== 'quiz' || row.mode === 'quiz') && (show !== 'recorded' || row.recording_count > 0)) ?? []
+const { rows, ...at } = paged(found, params)
+const skipped = data ? data.count - data.sessions.length : 0
+const notes = [data?.count === 100 && '최근 100개에서 골랐어요', skipped > 0 && `${num(skipped)}개는 읽지 못해 뺐어요`].filter(Boolean).join(' · ')
 ---
-<Admin title="리딩 음성·대본" pageHint="회차별 배우 녹음과 대본" lead="팀 계정을 제외한 리딩 회차의 배우 녹음과 대본을 확인합니다.">
-  <a slot="actions" class="btn btn-ghost" href="/ops/reading">리딩 지표</a>
-  <Card id="reading-filter" title="회차 목록" hint="최근 회차부터 표시합니다. 대본과 전사는 회차를 선택할 때만 불러옵니다.">
-    {list.data && <span slot="side" class="mono">표시 {list.data.sessions.length}건{skipped > 0 && ` · 읽지 못해 뺀 ${skipped}건`}</span>}
-    <form method="get" class="reading-filters">
-      <Select label="상태" name="status" value={filters.status} options={STATUSES} />
-      <Select label="표시 개수" name="limit" value={filters.limit} options={LIMITS} />
-      <button type="submit" class="btn btn-neon">조회</button>
-    </form>
-  </Card>
-  {list.error && <p class="alert alert-bad" role="alert">{list.error}</p>}
-  {list.data?.count === 0 && <p class="note">조건에 맞는 리딩 회차가 없습니다.</p>}
-  {list.data && list.data.count > 0 && (
-    <section class="overview-card" aria-label="리딩 회차">
-      <Table rows={list.data.sessions} rowClass={(row) => wanted === row.id && 'selected'} columns={[
-        ['배우', (row) => <td><span class="badge badge-actor">배우 {row.actor}</span></td>],
-        ['시작 일시', (row) => <td class="mono">{whenYear(row.started_at)}</td>],
-        ['대본', (row) => <td class="script-title">{row.script_title}</td>],
-        ['상태', (row) => <td>{STATUS_LABEL[row.status]}</td>],
-        ['방식', (row) => <td>{MODE[row.mode]}</td>],
-        ['녹음', (row) => <td>{row.recording_count}개</td>],
-        ['', (row) => <td><a class="btn btn-ghost" href={`/ops/reading-sessions?${new URLSearchParams({ ...filters, session: row.id })}#reading-detail`}>음성·대본 보기</a></td>],
-      ]} />
-    </section>
-  )}
-  {opened.error && <p id="reading-detail" class="alert alert-bad" role="alert">{opened.error}</p>}
-  {detail && (
-    <Card
-      id="reading-detail" title={detail.session.script_title}
-      hint={[
-        `배우 ${detail.session.actor}`, whenYear(detail.session.started_at), STATUS_LABEL[detail.session.status], MODE[detail.session.mode],
-        `${Math.floor(detail.session.elapsed_seconds / 60)}분 ${detail.session.elapsed_seconds % 60}초`,
-      ].join(' · ')}
-    >
-      <p class="note">배우의 대사별 녹음입니다. AI 상대역 음성은 기기에서 생성되어 서버에 저장되지 않습니다. 각 줄에는 마지막으로 저장한 녹음이 표시됩니다.</p>
-      {recordings.size === 0 && <p class="alert">이 회차에는 저장된 배우 녹음이 없습니다. 대본은 아래에서 확인할 수 있습니다.</p>}
-      <section class="player" data-player hidden aria-live="polite" aria-label="선택한 녹음">
-        <h3 data-title>배우 녹음</h3>
-        <p class="line-copy" data-line></p>
-        <p data-state></p>
-        <div>
-          <button type="button" class="btn btn-neon" data-play disabled>음성 재생</button>
-          <button type="button" class="btn btn-ghost" data-reissue disabled>주소 재발급</button>
-        </div>
-        <audio controls preload="metadata" data-media></audio>
-      </section>
-      <h3 class="script-heading">
-        대본 · {detail.lines.length}줄{detail.lines.length === 1 && <span class="badge">한 줄로 뭉친 대본</span>}
-        <small>내 배역과 이번 회차의 연습 구간을 표시합니다. 지문은 파란 글자로 구분하며, 연습 중에는 화면에만 보이고 AI가 읽지 않습니다.</small>
-      </h3>
-      {detail.lines.map((line) => {
-        const audio = recordings.get(line.id)
-        const speaker = line.character_name ?? KIND[line.kind]
-        return (
-          <article class:list={[line.kind, { mine: line.is_mine, 'outside-range': !line.in_range }]}>
-            <header>
-              <span class="mono">{line.ordinal}</span><strong>{speaker}</strong>
-              {line.is_mine && <span class="badge">내 배역</span>}{!line.in_range && <span class="badge">연습 구간 밖</span>}
-            </header>
-            <p class="line-copy">{line.text}</p>
-            {audio ? (
-              <div class="recording">
-                <button type="button" class="btn btn-ghost" data-media-id={audio.id} data-title={`${line.ordinal}번 줄 · ${speaker}`} data-line={line.text}>녹음 듣기</button>
-                <span class="muted">{(audio.duration_ms / 1000).toFixed(1)}초 · {audio.attempt_no}번째 시도</span>
-                {audio.transcript_source === 'stt' && (
-                  <details>
-                    <summary>기기 음성 인식 결과 · {MATCHED[`${audio.matched}`]}</summary>
-                    <p class="line-copy">{audio.transcript ?? '저장된 전사가 없습니다.'}</p>
-                  </details>
-                )}
-              </div>
-            ) : line.is_mine && line.in_range && <span class="muted">저장된 녹음 없음</span>}
-          </article>
-        )
-      })}
-    </Card>
-  )}
-  <p class="muted v2-note">원문과 음성을 ops 저장본에 남기지 않습니다. 삭제·탈퇴한 자료는 제외하며, 녹음 주소는 요청할 때마다 10분 동안만 유효합니다.</p>
-</Admin>
-
-<script>
-  import { mountPlayer } from '../../lib/player'
-  mountPlayer('reading', '음성')
-</script>
+<Records on="reading-sessions" {book}>
+  <div id="reading" class="flow" data-partial>
+    {!data ? <Failed title="리딩 기록을 불러오지 못했어요" error={error!} /> : (
+      <>
+        <Chips label="리딩 고르기" chips={(Object.keys(SHOW) as (keyof typeof SHOW)[]).map((key) => ({ href: `/ops/reading-sessions${key === 'all' ? '' : `?show=${key}`}`, text: SHOW[key], on: key === show }))} />
+        {!rows.length ? (
+          <Empty icon={show === 'all' ? 'book' : 'filter'} title={show === 'all' ? '아직 리딩 기록이 없어요' : '조건에 맞는 기록이 없어요'}>{show !== 'all' && <a class="btn" href="/ops/reading-sessions">조건 지우기</a>}</Empty>
+        ) : (
+          <div>
+            <table class="list">
+              <thead><tr><th>배우</th><th class="only-wide" style="width:248px">대본</th><th class="only-wide" style="width:120px">하는 법</th><th class="where">어디까지</th><th class="num only-wide" style="width:104px">걸린 시간</th><th class="num only-wide" style="width:88px">녹음</th><th class="num only-wide" style="width:120px">언제</th><th class="go"></th></tr></thead>
+              <tbody>{rows.map((row) => (
+                <tr>
+                  <Who actor={book.who(row.actor)} href={`/ops/reading-sessions/${row.id}`} />
+                  <td class="only-wide"><span class="clip">{row.script_title}</span></td>
+                  <td class="only-wide">{MODES[row.mode]}</td>
+                  <td><span class="badge">{readingEnd(row).text}</span></td>
+                  <td class="num only-wide">{lengthWord(row.elapsed_seconds)}</td>
+                  <td class="num only-wide">{row.recording_count ? pieces(row.recording_count) : '—'}</td>
+                  <td class="num only-wide"><time datetime={row.started_at}>{whenWord(row.started_at).replace('오늘 ', '')}</time></td>
+                  <td class="go"><Icon name="forward" size={16} /></td>
+                </tr>
+              ))}</tbody>
+            </table>
+            <Pages {at} unit="개" note={notes || null} />
+          </div>
+        )}
+      </>
+    )}
+  </div>
+</Records>
 
 <style>
-  .overview-card { margin: 14px 0; }
-  td { vertical-align: middle; }
-  td.script-title { white-space: normal; min-width: 160px; max-width: 350px; overflow-wrap: anywhere; }
-  :global(tr.selected) { background: var(--surface-2); }
-  .reading-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 12px; }
-  .reading-filters :global(label) { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
-  .reading-filters :global(select) { min-height: 36px; padding: 0 30px 0 10px; background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
-  .player { padding: 18px; border: 1px solid var(--neon); border-radius: 10px; margin: 16px 0; }
-  .player, #reading-detail { scroll-margin-top: calc(var(--ops-topbar-height, 160px) + 16px); }
-  .player[hidden] { display: none; }
-  .player div { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-  .player audio { display: block; width: min(100%, 720px); margin-top: 12px; }
-  .script-heading { margin: 22px 0 12px; }
-  .script-heading .badge { margin-left: 8px; font-size: 12px; font-weight: 400; background: var(--warn-bg); color: var(--warn); }
-  .script-heading small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 6px; }
-  article { border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 10px 0; }
-  .mine { border-left: 3px solid var(--neon); }
-  .outside-range { background: var(--surface-2); }
-  .direction strong, .direction .line-copy { color: var(--app); }
-  article header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12px; }
-  .line-copy { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; margin: 12px 0; }
-  .recording > span { margin-left: 10px; font-size: 12px; }
-  .recording details { margin-top: 12px; }
-  .recording summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+  .where { width: 160px; }
+  @media (max-width: 720px) { .where { width: 112px; } }
 </style>

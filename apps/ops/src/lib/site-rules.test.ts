@@ -40,6 +40,15 @@ describe('vercel.json 에서 옮긴 리다이렉트', () => {
     expect(ops.headers.get('location')).toBe('/ops?x=1&y=2')
   })
 
+  it('옛 화면의 주소는 새 자리로 307 한다', async () => {
+    for (const [from, to] of [['/ops/users', '/ops/use'], ['/ops/ads/', '/ops/acquisition?tab=ads'], ['/ops/advisors', '/ops/sessions?who=advisor'], ['/ops/langfuse/a1', '/ops/sessions/a1']]) {
+      const render = page()
+      const response = await applySiteRules(new URL(from, 'https://ops.acttub.com'), render)
+      expect([response.status, response.headers.get('location')]).toEqual([307, to])
+      expect(render).not.toHaveBeenCalled()
+    }
+  })
+
   it('리다이렉트 응답에도 보안 헤더를 단다', async () => {
     const response = await applySiteRules(new URL('https://ops.acttub.com/'), page())
     expect(headersOf(response)).toEqual(securityHeaders)

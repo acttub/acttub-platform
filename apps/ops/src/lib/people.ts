@@ -26,24 +26,34 @@ const advisorShape = z.object({ actors: z.array(z.object({ actor: alias, advisor
 /** 표에 없는 해시는 「미등록 자문위원」으로 남긴다. */
 export const advisorActorNames = (payload: z.infer<typeof advisorShape>, names = advisorNames()): Map<string, string> =>
   new Map(payload.actors.map((row) => [`배우 ${row.actor}`, names.get(row.advisor_hash) ?? UNKNOWN_ADVISOR]))
-const readAdvisorActors = async () =>
-  advisorActorNames(await adminRead('/advisor-actors', advisorShape, { subject: '자문위원 이름표' }))
+const readAdvisorActors = sharedRead(async () =>
+  advisorActorNames(await adminRead('/advisor-actors', advisorShape, { subject: '자문단 이름' })), 60_000)
 
 const nameShape = z.object({ actors: z.array(z.object({ actor: z.string(), name: z.string().nullish() })) })
 export const actorNames = (payload: z.infer<typeof nameShape>): Map<string, string> => new Map(payload.actors
   .filter((row) => /^[0-9a-f]{8}$/i.test(row.actor.trim()) && row.name?.trim())
   .map((row) => [`배우 ${row.actor.trim().toLowerCase()}`, row.name!.trim()]))
 
+/** 이름이 없는 배우는 번호 앞 네 자리로 부른다. 「배우 3f9a」 */
+export const actorNumber = (actor: string): string => `배우 ${actor.slice(-8).slice(0, 4)}`
+
 /** 이름 표는 60초 동안 다시 쓴다. */
-const readActorNames = sharedRead(async () => actorNames(await adminRead('/actor-names', nameShape, {
-  subject: '이름 표', timeoutMs: 10_000, invalid: '운영 API actor-names 응답에 actors 가 없다',
+export const readActorNames = sharedRead(async () => actorNames(await adminRead('/actor-names', nameShape, {
+  subject: '이름', timeoutMs: 10_000,
 })), 60_000)
+
+/** 배우를 부르는 말: 프로필 이름, 없으면 번호, 팀 계정이면 「팀」을 붙인다. 이름 표를 못 받아도 번호로 부른다. */
+export async function readCaller(): Promise<(actor: string) => string> {
+  const names = (await load(readActorNames, '')).data
+  const team = new Set(teamActors())
+  return (actor) => `${team.has(actor.slice(-8)) ? '팀 · ' : ''}${names?.get(`배우 ${actor.slice(-8)}`) ?? actorNumber(actor)}`
+}
 
 /** 이름표 둘은 따로 실패할 수 있다. 실패한 쪽은 비워 두고 까닭을 함께 준다. */
 export async function loadPeople({ advisors = true } = {}) {
   const [names, advisorActors] = await Promise.all([
-    load(readActorNames, '이름 표를 읽지 못했습니다.'),
-    advisors ? load(readAdvisorActors, '자문위원 이름표를 읽지 못했습니다.') : { data: null, error: null },
+    load(readActorNames, '이름을 읽지 못했어요.'),
+    advisors ? load(readAdvisorActors, '자문단 이름을 읽지 못했어요.') : { data: null, error: null },
   ])
   const people: People = {
     advisorActors: advisorActors.data ?? new Map(),

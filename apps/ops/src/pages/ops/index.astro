@@ -1,177 +1,95 @@
 ---
-/** 개요 — 코칭·리딩·챌린지를 합쳐 얼마나 쓰나, 가입해서 어디까지 가나, 지금 무엇을 확인할까. */
-import Badge from '../../components/Badge.astro'
-import Card from '../../components/Card.astro'
-import Kpi from '../../components/Kpi.astro'
-import OpsPage from '../../components/OpsPage.astro'
-import Table from '../../components/Table.astro'
-import Alerts from '../../components/v2/Alerts.astro'
-import Delta from '../../components/v2/Delta.astro'
-import Funnel from '../../components/v2/Funnel.astro'
-import HistoryTrend from '../../components/v2/HistoryTrend.astro'
-import Spark from '../../components/v2/Spark.astro'
-import { deriveAlerts } from '../../lib/alerts'
-import { CHART_COLORS as C } from '../../lib/chart-colors'
-import { kstHm, md } from '../../lib/days'
-import { dateTime } from '../../lib/format'
-import { buildAlarms, isCoreHidden, readSnapshot } from '../../lib/ops-data'
-import { elapsed } from '../../lib/ops-refresh'
-import { coreClock, dataOf, num } from '../../lib/snapshot'
-import { requestCollect } from '../../lib/snapshot-source'
-import { deriveTrend, parseUnit, UNIT_LABEL, type Unit } from '../../lib/trend'
-import { deriveUnifiedOverview } from '../../lib/unified-overview'
+/** 오늘: 챙길 일, 이번 주 숫자, 방금 연습한 배우. 이름이 나오는 두 칸은 연 뒤에 따로 받는다(parts/). */
+import Collect from '../../components/ui/Collect.astro'
+import FindActor from '../../components/ui/FindActor.astro'
+import Icon from '../../components/ui/Icon.astro'
+import LineChart from '../../components/ui/LineChart.astro'
+import Numbers from '../../components/ui/Numbers.astro'
+import PeriodPick from '../../components/ui/PeriodPick.astro'
+import Page from '../../layouts/Page.astro'
+import { afterCollect } from '../../lib/collect'
+import { kstDate } from '../../lib/days'
+import { coreTrouble, readSnapshot } from '../../lib/ops-data'
+import { dayTicks, lastDay, readPeriod } from '../../lib/period'
+import { coreClock, dataOf } from '../../lib/snapshot'
+import { countUses, dailyActors, signupsIn, usesOf, within } from '../../lib/uses'
+import { dayWord, fullWhen, people, rangeWord, times, weekday } from '../../lib/words'
 
-const { form } = Astro.locals
-if (form?.get('action') === 'refresh') {
-  // 고른 단위(일/주/달)는 다시 수집한 뒤에도 그대로 둔다.
-  const unit = parseUnit(new URLSearchParams({ unit: String(form.get('unit') ?? '') }))
-  return Astro.redirect(`/ops?${unit === 'day' ? '' : `unit=${unit}&`}requested=${await requestCollect() ? '1' : 'fail'}`)
-}
+const { searchParams } = Astro.url
+const collecting = await afterCollect(Astro)
+if (collecting) return Astro.redirect(collecting)
 
-const { snapshot, snapshotStale } = await readSnapshot()
-// 개요는 빨라야 한다 — 도메인 프로브는 시스템 페이지에서만 돌린다.
-const alerts = deriveAlerts(snapshot, buildAlarms(snapshot, snapshotStale))
-const requested = Astro.url.searchParams.get('requested')
-// 뺀 팀이 지금 목록과 다르면 숫자 대신 숨긴 까닭을 보인다.
-const hidden = isCoreHidden(snapshot)
-// 위쪽 KPI 와 추이 그래프는 ?unit= 으로 일(기본) / 주 / 달 단위로 묶는다.
-const unit = parseUnit(Astro.url.searchParams)
-const unified = deriveUnifiedOverview(snapshot, unit)
-const { periods, history, current, previous, words, signupsSince } = unified.trend ?? deriveTrend(snapshot, unit, null)
-const cohorts = unified.cohorts?.status === 'ready' ? unified.cohorts.cohorts : []
-const nextWeek = unified.nextWeek ?? { pct: null, base: null, count: null }
-const app = dataOf(snapshot, 'app')?.installs
-const [signedUp, used] = unified.funnels.all
+const { snapshot } = await readSnapshot()
+const core = dataOf(snapshot, 'core')
+const at = new Date(coreClock(snapshot).asOfMs).toISOString()
+const today = kstDate(Date.now())!
+const end = lastDay(snapshot)
+const period = readPeriod(searchParams, end)
 
-const states = hidden ? [{ level: 'bad', title: '코어 지표 숨김' }] : [
-  ...(unified.headline ? [{ level: 'warn', title: unified.headline }] : []), ...alerts.slice(0, 4),
-  ...(alerts.length ? [] : [{ level: 'good', title: '시스템 이상 없음' }]),
-]
-const or = (value: number | null) => value ?? '—'
-const kpis = [
-  { key: 'practiced', label: '종합 이용 배우', sub: `${words.nowShort} · ${words.prevShort} ${or(previous.practiced)}` },
-  { key: 'repeat', label: '종합 2번 이상', sub: `${words.nowShort} · 북극성`, color: 'var(--good)' },
-  { key: 'sessions', label: '종합 이용 횟수', sub: `${words.nowShort} · 1인당 ${or(current.perActor)}` },
-  { key: 'signups', label: '가입', sub: `${words.nowShort} · 앱 ${or(current.signupsApp)} · 웹 ${or(current.signupsWeb)}`, color: 'var(--muted)' },
-] as const
-const peak = periods.reduce((best, row) => ((row.practiced ?? 0) > (best.practiced ?? 0) ? row : best))
-const peakWhen = { day: md(peak.from), week: `${md(peak.from)}~${md(peak.to)} 주`, month: peak.label }[unit]
-const trendHint = [
-  `${UNIT_LABEL[unit]} 단위`, '팀 제외', `최근 구간에서 종합 이용 배우는 ${peakWhen} ${or(peak.practiced)}명이 최고, ${words.nowShort} ${or(current.practiced)}명`,
-  current.partial && '이번 달은 아직 덜 찼다', signupsSince && periods.some((row) => row.signups === null) && `가입은 ${md(signupsSince)}부터만 있다`,
-].filter(Boolean).join(' · ')
+const uses = usesOf(snapshot)
+const [now, before] = [period, period.before].map((span) => ({
+  ...countUses(uses && within(uses, span)), signups: signupsIn(snapshot, span), daily: uses ? dailyActors(uses, span) : null,
+}))
+const old = (value: string) => `${period.beforeWord} ${value}`
+// 모아 둔 자료만 못 읽은 것은 이 화면의 숫자와 상관없다. 챙길 일이 한 줄로 알린다.
+const trouble = coreTrouble(snapshot)
 ---
-<OpsPage title="개요" {snapshot} {snapshotStale} alarms={alerts.filter(({ level }) => level === 'bad').map(({ title }) => title)}>
-  <div class="ops-overview" data-generated-at={snapshot.generated_at} data-requested={requested === '1' ? '1' : undefined}>
-    <div class="overview-status-row">
-      <div class="overview-status" aria-label="운영 상태">
-        {states.map(({ level, title }) => <span><i class={`status-dot ${level}`}></i>{title}</span>)}
-      </div>
-      <div class="overview-actions">
-        {!hidden && <span class="range-chip">{coreClock(snapshot).source}</span>}
-        <span class="collected-at"><b data-elapsed>{elapsed(snapshot.generated_at)}</b> · {dateTime(snapshot.generated_at)} 수집{!hidden && ' · 팀 계정 제외'}</span>
-        <form method="post" class="overview-reroll">
-          <input type="hidden" name="action" value="refresh" />
-          <input type="hidden" name="unit" value={unit} />
-          <button type="submit">지금 다시 수집</button>
-        </form>
-      </div>
-      <span class="reroll-state" data-reroll-state>
-        {requested === '1' && '수집 요청함 — 1분 안에 반영된다'}
-        {requested === 'fail' && '요청을 넣지 못했다'}
-      </span>
+<Page title="오늘" sub={`${dayWord(today)} ${weekday(today)}요일${core ? ` · ${fullWhen(at).replace('오늘 ', '')}에 받은 숫자` : ''}`}>
+  <Fragment slot="actions">
+    <FindActor />
+    <Collect generatedAt={snapshot.generated_at}><Icon name="retry" size={16} />다시 받기</Collect>
+  </Fragment>
+
+  {trouble && <div class="banner amber" role="alert"><Icon name="warning" /><span>{trouble}</span><button form="refresh">다시 받기</button></div>}
+
+  <section class="sect sect-tight" data-part="/ops/parts/todos" aria-live="polite">
+    <div class="sect-head"><div class="titles"><h2>챙길 일</h2></div></div>
+    <div class="bones" aria-label="불러오는 중">{[1, 2, 3, 4].map(() => <div><i class="bone"></i><div><i class="bone" style="width:180px;height:16px"></i><i class="bone" style="width:120px;height:12px"></i></div></div>)}</div>
+  </section>
+
+  <section class="sect">
+    <div class="sect-head">
+      <div class="titles"><h2>{period.key ? period.label : '이번 주'}</h2><p>{rangeWord(period.from, period.to, today)} · 팀 계정은 뺐어요</p></div>
+      <PeriodPick {period} {end} {today} />
     </div>
+    <Numbers items={[
+      ['연습한 배우', people(now.actors), old(people(before.actors))],
+      ['두 번 이상 온 배우', people(now.again), old(people(before.again))],
+      ['연습 횟수', times(now.uses), old(times(before.uses))],
+      ['새로 가입', people(now.signups), old(people(before.signups))],
+    ]} />
+  </section>
 
-    {hidden ? (
-      <section class="overview-card" aria-labelledby="core-hidden-title">
-        <h2 id="core-hidden-title">코어 지표를 잠시 숨겼습니다</h2>
-        <p>팀 제외 목록이 백업 집계에 반영되지 않아 지표를 잠시 숨겼습니다. 운영 데이터가 복구되거나 새 백업이 수집되면 다시 표시됩니다.</p>
-      </section>
-    ) : (
-      <>
-        <p class="muted v2-note">코칭 세션 · 리딩 세션 · 챌린지 참여작 통합 · 같은 배우는 기능 간에도 한 명 · 단순 조회·좋아요 제외</p>
-        {unified.reason && <p role="alert" class="overview-stale">{unified.reason}{!unified.available && ' 통합 지표는 —로 표시하며 코칭 숫자로 대신하지 않습니다.'}</p>}
-
-        <div class="v2-controls overview-unit">
-          <span>
-            묶는 단위
-            <span class="platform-switch" aria-label="묶는 단위">
-              {(Object.keys(UNIT_LABEL) as Unit[]).map((item) => (
-                <a class:list={{ on: unit === item }} href={item === 'day' ? '/ops' : `/ops?unit=${item}`} aria-current={unit === item ? 'true' : undefined}>{UNIT_LABEL[item]}</a>
-              ))}
-            </span>
-          </span>
-          <span>{words.now} · 비교: {words.prev}</span>
-        </div>
-
-        <section class="overview-kpis" aria-label="핵심 지표">
-          {kpis.map(({ key, label, sub, ...line }) => (
-            <Kpi {label} value={current[key]} {sub}>
-              <Delta slot="side" value={current[key]} prev={previous[key]} />
-              <Spark values={periods.map((row) => row[key])} {...line} />
-            </Kpi>
-          ))}
-          <Kpi label="종합 다음 주에도 이용" value={`${or(nextWeek.pct)}%`} sub={`처음 이용한 ${or(nextWeek.base)}명 중 ${or(nextWeek.count)}명`}>
-            <Spark values={cohorts.map(({ cells: [, next] }) => (next && !next.partial ? next.pct : null))} color="var(--good)" />
-          </Kpi>
-          <Kpi
-            label="앱 설치" badge="앱" value={num(unit === 'month' ? app?.first_open_28d : app?.first_open_7d)}
-            sub={{ day: '최근 7일 첫 실행 · GA4 · 일별 값 없음', week: '최근 7일 첫 실행 · GA4', month: '최근 28일 첫 실행 · GA4' }[unit]}
-          />
-        </section>
-
-        <Card id="trend" class="hero-card" title="추이 · 과거 기록 탐색" hint={trendHint}>
-          <HistoryTrend
-            count={periods.length}
-            ranges={history.map((row) => `${row.from} ~ ${row.to}`)}
-            labels={history.map((row) => row.label)}
-            {signupsSince}
-            series={[
-              { name: '가입', type: 'bar', color: C.gray, values: history.map((row) => row.signups) },
-              { name: '종합 이용 배우', type: 'line', color: C.main, values: history.map((row) => row.practiced) },
-              { name: '종합 2번 이상', type: 'line', color: C.good, values: history.map((row) => row.repeat) },
-              { name: '종합 이용 횟수', type: 'line', dashed: true, color: C.app, values: history.map((row) => row.sessions) },
-            ]}
-          />
-        </Card>
-
-        <Funnel title="종합 · 가입부터 재이용까지 · 앱과 웹 따로" funnels={unified.available ? unified.funnels : null} empty="통합 이용 기록을 받지 못했습니다.">
-          {signedUp && <p class="muted v2-note">전체 기간 가입 {signedUp.users}명 중 {used.users}명({used.fromTop}%)이 코칭·리딩·챌린지를 이용했다 · <a href="/ops/users">가입·사용자 자세히</a></p>}
-        </Funnel>
-
-        <div class="overview-two">
-          <Card id="actors" title={`종합 · 이번 주 이용한 배우 · ${unified.available ? unified.actors.length : '—'}명`} hint="최근 7일 · 세 기능을 합쳐 사람 단위 · 마지막 이용 기준">
-            <a slot="side" class="card-src" href="/ops/session-rows">코칭 세션 표 →</a>
-            {unified.actors.length === 0 ? <p class="empty-copy">{unified.available ? '최근 7일 이용한 배우가 없다' : '통합 이용 기록을 읽지 못했다'}</p> : (
-              <Table rows={unified.actors} columns={[
-                ['배우', ({ actor, platform, device }) => <td>{actor} <Badge text={platform} /><small>{device}</small></td>],
-                ['가입', ({ signupDay, isNew }) => <td class="mono">{md(signupDay)}{isNew && <small>신규</small>}</td>],
-                ['#이번 주', ({ sessions, featureCounts: { coaching, reading, challenge } }) => (
-                  <td class="num">{sessions}<small>코칭 {coaching} · 리딩 {reading} · 챌린지 {challenge}</small></td>
-                )],
-                ['#누적', ({ lifetime }) => lifetime],
-                ['마지막 이용', ({ lastAt }) => <td class="mono">{kstHm(lastAt)}</td>],
-                ['결과', ({ last }) => <td><i class={`status-dot ${last.coach}`}></i>{last.status}<small>{last.featureLabel}</small></td>],
-                ['#턴', ({ last }) => last.turns ?? '—'],
-                ['', ({ last }) => <td>{last.links.map(({ text, href }) => <Fragment> <a {href}>{text}</a></Fragment>)}</td>],
-              ]} />
-            )}
-          </Card>
-          <Card id="alerts" title="지금 확인할 것" hint="수집·서버·소스 불일치 · 없으면 비어 있다">
-            <a slot="side" class="card-src" href="/ops/system">시스템 →</a>
-            <Alerts alerts={alerts.slice(0, 6)} />
-          </Card>
-        </div>
-
-        <footer class="overview-foot">
-          <a href="/ops/users#grouped">묶어서 보기 →</a>
-          <a href="/ops/coaching">코칭 →</a>
-          <a href="/ops/reading">리딩 →</a>
-          <a href="/ops/challenges">챌린지 →</a>
-          <a href="/ops/sessions">대화 전문 보기 →</a>
-        </footer>
-      </>
-    )}
-    {snapshotStale && <p class="overview-stale">저장소에서 못 읽어 배포에 구워진 값이다 — {snapshotStale}</p>}
+  <div class="split">
+    <section class="sect">
+      <div class="sect-head"><div class="titles"><h2>날마다 연습한 배우</h2></div></div>
+      {now.daily && before.daily ? (
+        <LineChart
+          label="날마다 연습한 배우 수" days={dayTicks(period, today)}
+          now={{ name: period.nowWord, values: now.daily }} before={{ name: period.beforeWord, values: before.daily }}
+        />
+      ) : <p class="none">연습 기록을 받지 못해 그리지 못했어요</p>}
+    </section>
+    <section class="sect sect-tight" data-part="/ops/parts/recent" aria-live="polite">
+      <div class="sect-head"><div class="titles"><h2>방금 연습한 배우</h2></div></div>
+      <div class="bones" aria-label="불러오는 중">{[1, 2, 3].map(() => <div><i class="bone"></i><div><i class="bone" style="width:180px;height:16px"></i><i class="bone" style="width:120px;height:12px"></i></div></div>)}</div>
+    </section>
   </div>
-</OpsPage>
+</Page>
+
+<style is:global>
+  .todos { border-top: 1px solid var(--border); }
+  .todos a { display: flex; align-items: center; gap: 16px; min-height: 82px; padding: 16px 12px; border-bottom: 1px solid var(--border); }
+  .todos a:hover { background: var(--bg-subtle); }
+  .todos a > span { flex: 1; min-width: 0; }
+  .todos b { display: block; font: var(--body1-bold); }
+  .todos a > span > span { display: block; margin-top: 4px; color: var(--text-sub); }
+  .todos em { font-style: normal; color: var(--text-sub); white-space: nowrap; }
+  .todos em.urgent { font: var(--body2-bold); color: var(--danger); }
+  .todos a > svg:first-child { color: var(--text-sub); }
+  .faint { color: var(--icon-faint); }
+  .all-done { display: flex; align-items: center; gap: 24px; padding: 24px 0; border: solid var(--border); border-width: 1px 0; }
+  .all-done img { object-fit: contain; padding: 8px; }
+  .all-done h3 { font: var(--title2); }
+  .all-done p { margin-top: 4px; color: var(--text-sub); }
+</style>

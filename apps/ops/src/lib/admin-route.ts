@@ -1,5 +1,5 @@
 /**
- * 앱 광고와 블로그가 함께 쓰는 것: 운영 API 를 부르는 말투, 화면이 보낸 값의 검사, 주소가 요청을 받는 순서.
+ * 쓰기가 있는 화면이 함께 쓰는 것: 운영 API 를 부르는 말투, 화면이 보낸 값의 검사, 주소가 요청을 받는 순서.
  * 로그인은 그 앞에서 문(gate.ts)이 본다.
  */
 import type { APIContext, APIRoute } from 'astro'
@@ -10,7 +10,7 @@ import { adminRead } from './schema'
 
 export const api = (subject: string, messages: Record<string, string>) => <T>(path: string, shape: z.ZodType<T>, options: Partial<AdminOptions> = {}) =>
   adminRead(path, shape, {
-    subject, invalid: '운영 API 응답 형식이 달라졌습니다.', ...options,
+    subject, ...options,
     messages: { ...IMAGE_ERRORS, ...messages, ...options.messages },
   })
 
@@ -30,23 +30,26 @@ export function need<T>(shape: z.ZodType<T>, value: unknown, message: string): T
   return parsed.success ? parsed.data : refuse(400, message)
 }
 
+/** 화면의 단추(act.ts)가 받는 답: 알릴 글, 되돌릴 때 보낼 값, 새로 그릴 주소. */
+export type Done = { done: string; undo?: Record<string, unknown>; go?: string }
+
 export const route = (subject: string, run: (context: APIContext) => unknown): APIRoute => async (context) => {
   const { request, url } = context
   try {
     // 쿠키가 SameSite=Strict 라 한 번 더 확인하는 정도다.
     const origin = request.headers.get('origin')
-    if (request.method === 'POST' && origin && origin !== url.origin) refuse(403, '같은 사이트에서만 보낼 수 있습니다.')
+    if (request.method === 'POST' && origin && origin !== url.origin) refuse(403, '이 화면에서 누른 것만 받을 수 있어요.')
     return Response.json(await run(context))
   } catch (error) {
     const failed = error instanceof AdminApiError ? error.status : null
     const status = error instanceof Refused ? error.status! : failed === 409 || failed === 422 ? 422 : 502
-    return Response.json({ error: adminErrorMessage(error, `${subject} 요청을 처리하지 못했습니다.`) }, { status })
+    return Response.json({ error: adminErrorMessage(error, `${subject} 요청을 처리하지 못했어요.`) }, { status })
   }
 }
 
 export async function readJson(request: Request): Promise<Record<string, unknown>> {
   const body = await request.json().catch(() => null)
-  return body && typeof body === 'object' ? body : refuse(400, '요청 본문이 올바르지 않습니다.')
+  return body && typeof body === 'object' ? body : refuse(400, '보낸 값을 읽지 못했어요.')
 }
 
 /** 본문에 그대로 담겨 온 그림 한 장. */
@@ -54,7 +57,13 @@ export async function readImage(request: Request) {
   const type = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
   if (!IMAGE_TYPES.includes(type)) refuse(415, IMAGE_ERRORS[415])
   const bytes = new Uint8Array(await request.arrayBuffer())
-  if (!bytes.length) refuse(400, '파일이 비어 있습니다.')
+  if (!bytes.length) refuse(400, '파일이 비어 있어요.')
   if (bytes.length > MAX_IMAGE_BYTES) refuse(413, IMAGE_ERRORS[413])
   return { type, bytes }
+}
+
+/** 운영 API 가 준 저장소 주소로 서버가 대신 올린다. 브라우저는 저장소에 직접 올리지 않는다. */
+export async function putImage(to: string, type: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+  const put = await fetch(to, { method: 'PUT', headers: { 'Content-Type': type }, body: bytes, signal: AbortSignal.timeout(30_000) })
+  if (!put.ok) refuse(502, `그림을 저장소에 올리지 못했어요. (${put.status})`)
 }

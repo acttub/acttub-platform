@@ -1,0 +1,191 @@
+---
+/** 이용: 전체, 코칭, 리딩, 챌린지. 서버가 주지 않는 수(리딩이 멈춘 곳, 챌린지를 본 배우 등)는 그리지 않는다. */
+import Bars from '../../components/ui/Bars.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Icon from '../../components/ui/Icon.astro'
+import LineChart from '../../components/ui/LineChart.astro'
+import Numbers from '../../components/ui/Numbers.astro'
+import PeriodPick from '../../components/ui/PeriodPick.astro'
+import Tabs from '../../components/ui/Tabs.astro'
+import Page from '../../layouts/Page.astro'
+import { kstDate } from '../../lib/days'
+import { pick } from '../../lib/format'
+import { coreTrouble, readSnapshot } from '../../lib/ops-data'
+import { dayTicks, lastDay, readPeriod } from '../../lib/period'
+import { coreClock, dataOf, pct } from '../../lib/snapshot'
+import { ENDS } from '../../lib/coach-list'
+import { byDevice, coachingIn, comeBack, daysSum, firstDays, joined, weeksAfter } from '../../lib/usage'
+import { countUses, dailyActors, signupsIn, usesOf, within } from '../../lib/uses'
+import { dayWord, lengthWord, people, pieces, rangeWord, spanWord, times } from '../../lib/words'
+
+const { searchParams } = Astro.url
+const TABS = { all: '전체', coaching: '코칭', reading: '리딩', challenge: '챌린지' }
+const tab = pick(searchParams, 'tab', TABS, 'all')
+const { snapshot } = await readSnapshot()
+const core = dataOf(snapshot, 'core')
+const { asOfMs } = coreClock(snapshot)
+const today = kstDate(Date.now())!
+const end = lastDay(snapshot)
+const period = readPeriod(searchParams, end)
+const href = (key: string) => `/ops/use${[key !== 'all' && `tab=${key}`, period.key && `p=${encodeURIComponent(period.key)}`].filter(Boolean).map((each, index) => (index ? '&' : '?') + each).join('')}`
+
+const uses = usesOf(snapshot)
+const mine = uses && (tab === 'all' ? uses : uses.filter((use) => use.feature === tab))
+const [now, before] = [period, period.before].map((span) => {
+  const own = mine && within(mine, span)
+  return { ...countUses(own), done: own && own.filter((use) => use.status === 'completed').length, daily: mine && dailyActors(mine, span) }
+})
+const old = (value: string) => `${period.beforeWord} ${value}`
+const of100 = (part: number, whole: number, unit: string) => (whole ? `${unit} 100번에 ${pct(part, whole)}번` : null)
+
+const signed = tab === 'all' ? joined(core, period, asOfMs) : null
+const back = signed && comeBack(signed, today), early = signed && firstDays(signed, asOfMs), weeks = tab === 'all' ? weeksAfter(core, period, today, asOfMs) : null
+const devices = tab === 'all' && uses ? byDevice(within(uses, period)) : []
+const [coaching, coachingBefore] = tab === 'coaching' ? [coachingIn(snapshot, period), coachingIn(snapshot, period.before)] : [null, null]
+const { reading, challenges, feedback } = core?.features ?? {}
+const rated = (span: { from: string; to: string }, key: string) => daysSum(feedback?.daily, span, key)
+const [helpful, notHelpful] = [rated(period, 'helpful'), rated(period, 'not_helpful')]
+const seconds = typeof reading?.sessions?.avg_minutes === 'number' ? reading.sessions.avg_minutes * 60 : null
+const made = (key: string, span = period as { from: string; to: string }) => daysSum(challenges?.daily, span, ...key.split('+'))
+// 기록 화면에는 지난 7일과 28일만 있다. 다른 기간이면 끝난 모습만으로 거른다.
+const days = ({ '': 'd7', '28': 'd28' } as Record<string, string>)[period.key]
+const TOO_OLD = '서버가 이 기간의 기록을 다 주지 않아요'
+
+const numbers: Record<keyof typeof TABS, [string, string, string?][]> = {
+  all: [['연습한 배우', people(now.actors), old(people(before.actors))], ['두 번 이상 온 배우', people(now.again), old(people(before.again))], ['연습 횟수', times(now.uses), old(times(before.uses))], ['새로 가입', people(signupsIn(snapshot, period)), old(people(signupsIn(snapshot, period.before)))]],
+  coaching: [
+    ['코칭한 배우', people(now.actors), old(people(before.actors))], ['대화', times(now.uses), old(times(before.uses))],
+    ['끝까지 간 대화', times(coaching?.finished), coaching ? of100(coaching.finished, coaching.all, '대화') ?? old(times(coachingBefore?.finished)) : TOO_OLD], ['배우가 답한 횟수', times(coaching?.answers), coaching ? '가운데 있는 대화' : TOO_OLD],
+  ],
+  reading: [
+    ['리딩한 배우', people(now.actors), old(people(before.actors))], ['시작한 회차', times(now.uses), old(times(before.uses))],
+    ['끝까지 읽은 회차', times(now.done), (now.uses && of100(now.done!, now.uses, '시작한 회차')) || old(times(before.done))], ['한 회차에 걸린 시간', seconds === null ? '—' : lengthWord(seconds), '지금까지 모든 회차의 평균'],
+  ],
+  challenge: [
+    ['참여한 배우', people(now.actors), old(people(before.actors))], ['새 참여작', now.uses === null ? '—' : `${now.uses.toLocaleString('ko-KR')}편`, old(before.uses === null ? '—' : `${before.uses.toLocaleString('ko-KR')}편`)],
+    ['본 횟수', times(made('views')), old(times(made('views', period.before)))], ['좋아요와 댓글', pieces(made('likes+comments')), old(pieces(made('likes+comments', period.before)))],
+  ],
+}
+const trouble = coreTrouble(snapshot)
+const bar = (name: string, value: number | null, unit = people) => ({ name, value, text: value === null ? '아직 몰라요' : unit(value) })
+---
+<Page title="이용" sub={`${rangeWord(period.from, period.to, today)} · 앞 기간은 바로 앞 ${period.days}일 · 팀 계정은 뺐어요`} gap={40}>
+  <PeriodPick slot="actions" {period} {end} {today} />
+  <Tabs slot="tabs" label="이용" tabs={(Object.keys(TABS) as (keyof typeof TABS)[]).map((key) => ({ href: href(key), text: TABS[key], on: key === tab }))} />
+
+  {core && trouble && <div class="banner amber" role="alert"><Icon name="warning" /><span>{trouble}</span><a href="/ops/system">시스템에서 보기</a></div>}
+  <Numbers items={uses ? numbers[tab] : numbers[tab].map(([name]) => [name, '—', '받지 못했어요'])} />
+  {!uses && <Failed title={`${tab === 'all' ? '이용' : TABS[tab]} 숫자를 받지 못했어요`} error="「—」는 0이 아니라 모른다는 뜻이에요." />}
+
+  {uses && tab === 'all' && (
+    <>
+      <div class="split">
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>가입하고 다시 오기까지</h2><p>{back ? `이 기간에 가입한 ${people(back.signup)}이 어디까지 갔는지 봐요` : '가입 기록을 받지 못했어요'}</p></div></div>
+          {back && <Bars rows={[bar('가입', back.signup), bar('연습을 시작', back.started), bar('끝까지 함', back.completed), bar('다른 날 또 옴', back.again), bar('둘째 주에도 옴', back.second)]} />}
+        </section>
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>가입하고 사흘</h2><p>가입하고 사흘 동안 무엇을 했는지 봐요</p></div></div>
+          {early && (
+            <div class="four">
+              <Numbers items={[['사흘 안에 시작', people(early.started), `${people(early.people)} 가운데`], ['사흘 안에 끝까지', people(early.completed), `${people(early.people)} 가운데`]]} />
+              <Numbers items={[
+                ['시작까지 걸린 시간', early.wait === null ? '—' : early.wait < 3_600_000 ? '한 시간 안' : spanWord(early.wait), early.wait === null ? '아직 시작한 사람이 없어요' : '가운데 있는 사람'],
+                ['아직 사흘이 안 된 사람', people(early.waiting), early.waitingSince ? `${dayWord(early.waitingSince)} 뒤에 가입` : null],
+              ]} />
+            </div>
+          )}
+        </section>
+      </div>
+      <div class="split">
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>가입한 주마다 다시 온 사람</h2><p>100명이 가입했다면 몇 명이 그 주에 다시 왔는지예요</p></div></div>
+          {weeks ? (
+            <table class="list weeks">
+              <thead><tr><th>가입한 주</th><th class="num">가입</th><th>첫 주</th><th>둘째 주</th><th>셋째 주</th><th>넷째 주</th></tr></thead>
+              <tbody>{weeks.map((week) => (
+                <tr><td>{dayWord(week.from, today)} 주</td><td class="num">{people(week.people)}</td>{week.cells.map((cell) => <td>{cell === null ? <span class="caption meta">아직</span> : <span class="heat" style={`--deep:${Math.round(8 + Math.min(60, cell))}%`}>{people(cell)}</span>}</td>)}</tr>
+              ))}</tbody>
+            </table>
+          ) : <p class="none">들어온 날을 적기 전이라 셀 수 없어요</p>}
+        </section>
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>어느 기기로 가입했나</h2><p>이 기간에 연습한 배우를 가입한 기기로 나눴어요</p></div></div>
+          {devices.length ? <Bars rows={devices.map(([name, count]) => bar(name, count))} /> : <p class="none">이 기간에 연습한 배우가 없어요</p>}
+        </section>
+      </div>
+    </>
+  )}
+
+  {uses && tab === 'coaching' && (
+    <>
+      <div class="split">
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>대화가 어떻게 끝났나</h2><p>{coaching ? '누르면 그 기록만 모아 봐요' : TOO_OLD}</p></div></div>
+          {coaching && (coaching.ends.length ? <Bars rows={coaching.ends.map(({ key, text, count }) => ({ ...bar(text, count, times), href: Object.hasOwn(ENDS, key) ? `/ops/sessions?end=${key}${days ? `&days=${days}` : ''}` : undefined }))} /> : <p class="none">이 기간에 코칭한 기록이 없어요</p>)}
+        </section>
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>배우가 몇 번 답했나</h2><p>{coaching ? `한 번이라도 답한 대화 ${times(coaching.answered)} 가운데` : TOO_OLD}</p></div></div>
+          {coaching && <Bars rows={coaching.turns.map(({ text, count }) => bar(text, count, times))} />}
+        </section>
+      </div>
+      <div class="split">
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>날마다 코칭한 배우</h2></div></div>
+          <LineChart label="날마다 코칭한 배우 수" days={dayTicks(period, today)} now={{ name: period.nowWord, values: now.daily! }} before={{ name: period.beforeWord, values: before.daily! }} />
+        </section>
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>연습 노트가 도움이 됐나</h2><p>{helpful === null ? '이 기간의 답은 아직 볼 수 없어요' : `노트를 본 배우가 ${times(helpful + notHelpful!)} 답했어요`}</p></div></div>
+          <Numbers items={[['도움이 됐어요', times(helpful), old(times(rated(period.before, 'helpful')))], ['아쉬웠어요', times(notHelpful), old(times(rated(period.before, 'not_helpful')))]]} />
+          <p><a class="btn" href="/ops/feedback?show=note">남긴 말 보기</a></p>
+        </section>
+      </div>
+    </>
+  )}
+
+  {uses && tab === 'reading' && (
+    <div class="split">
+      <section class="sect">
+        <div class="sect-head"><div class="titles"><h2>날마다 리딩한 배우</h2></div></div>
+        <LineChart label="날마다 리딩한 배우 수" days={dayTicks(period, today)} now={{ name: period.nowWord, values: now.daily! }} before={{ name: period.beforeWord, values: before.daily! }} />
+      </section>
+      <div class="flow">
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>시작한 회차를 끝까지 읽었나</h2><p>어디에서 멈췄는지는 기록에서 하나씩 봐요</p></div></div>
+          <Bars rows={[bar('끝까지 읽음', now.done, times), bar('끝내지 않음', now.uses! - now.done!, times)]} />
+          <p><a class="btn" href="/ops/reading-sessions?show=in_progress">끝내지 않은 회차 보기</a></p>
+        </section>
+        <section class="sect">
+          <div class="sect-head"><div class="titles"><h2>어떻게 읽었나</h2><p>지금까지 한 모든 회차예요. 기간으로는 아직 나눠 볼 수 없어요</p></div></div>
+          <Bars rows={[bar('대본 보며 읽기', reading?.sessions?.read ?? null, times), bar('가리고 외우기', reading?.sessions?.quiz ?? null, times)]} />
+        </section>
+      </div>
+    </div>
+  )}
+
+  {uses && tab === 'challenge' && (
+    <div class="split">
+      <section class="sect">
+        <div class="sect-head"><div class="titles"><h2>날마다 참여한 배우</h2></div></div>
+        <LineChart label="날마다 챌린지에 참여한 배우 수" days={dayTicks(period, today)} now={{ name: period.nowWord, values: now.daily! }} before={{ name: period.beforeWord, values: before.daily! }} />
+      </section>
+      <section class="sect" data-part="/ops/parts/lines" aria-live="polite">
+        <div class="sect-head"><div class="titles"><h2>대사마다 올라온 참여작</h2><p>새것부터</p></div></div>
+        <p class="none">불러오는 중이에요</p>
+      </section>
+    </div>
+  )}
+</Page>
+
+<style>
+  .four { display: grid; gap: 20px; }
+  .weeks { --row: 57px; }
+  .weeks th, .weeks td { padding-inline: 8px; }
+  .weeks th:first-child { width: 24%; }
+  .weeks th:nth-child(2) { width: 14%; }
+  .heat { display: grid; place-items: center; max-width: 68px; height: 40px; border-radius: 4px; background: color-mix(in srgb, var(--chart-now) var(--deep), var(--bg)); }
+  @media (max-width: 720px) {
+    .weeks th, .weeks td { padding-inline: 3px; }
+    .weeks { font: var(--caption); }
+  }
+</style>

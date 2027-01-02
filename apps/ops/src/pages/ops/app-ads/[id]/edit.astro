@@ -1,0 +1,17 @@
+---
+/** 광고 고치기. */
+import AdForm from '../../../../components/ui/AdForm.astro'
+import Empty from '../../../../components/ui/Empty.astro'
+import Failed from '../../../../components/ui/Failed.astro'
+import Page from '../../../../layouts/Page.astro'
+import { readAppAds } from '../../../../lib/app-ads'
+import { adName } from '../../../../lib/app-ads-view'
+import { load } from '../../../../lib/schema'
+
+const { data, error } = await load(readAppAds, '광고를 불러오지 못했어요.')
+const ad = data?.ads.find((row) => row.id === Astro.params.id)
+if (data && !ad) Astro.response.status = 404
+---
+<Page title="광고 고치기" back={ad ? { href: `/ops/app-ads/${ad.id}`, label: adName(ad) } : { href: '/ops/app-ads', label: '광고' }} gap={20}>
+  {data && ad ? <AdForm slots={data.slots} {ad} /> : error ? <Failed title="광고를 불러오지 못했어요" {error} /> : <Empty icon="image" title="이 광고를 찾지 못했어요"><a class="btn" href="/ops/app-ads">광고 목록 보기</a></Empty>}
+</Page>

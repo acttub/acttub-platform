@@ -28,6 +28,6 @@ const team = z.array(z.object({ actor: alias }))
 /** 팀 가명 8자리. 운영 API 에 빼 달라고 보낸다. 하나라도 틀리면 팀이 섞이지 않게 던진다. */
 export function teamAliases(): string[] {
   const actors = team.safeParse(teamActorsJson().actors)
-  if (!actors.success) throw new AdminApiError('팀 제외 목록에 올바르지 않은 배우 가명이 있습니다.')
+  if (!actors.success) throw new AdminApiError('팀 계정 목록에 잘못 적힌 것이 있어요.')
   return [...new Set(actors.data.map((row) => row.actor))]
 }

@@ -1,1 +1,1 @@
-export { GET, POST } from '../../lib/blog-route'
+export { POST } from '../../lib/blog-route'

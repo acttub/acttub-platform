@@ -1,0 +1,18 @@
+---
+/** 기록 네 화면이 함께 쓰는 틀: 제목, 찾기 칸, 코칭·리딩·챌린지·올리기만 한 영상 탭. */
+import Page from '../../layouts/Page.astro'
+import type { Book } from '../../lib/actors'
+import { recordCounts } from '../../lib/coach-list'
+import { num } from '../../lib/format'
+import FindActor from './FindActor.astro'
+import Tabs from './Tabs.astro'
+interface Props { on: keyof ReturnType<typeof recordCounts>; book: Book }
+const { on, book } = Astro.props
+const TABS = { sessions: '코칭', 'reading-sessions': '리딩', 'challenge-videos': '챌린지', uploads: '올리기만 한 영상' }
+const counts = recordCounts(book)
+---
+<Page title="기록" sub="배우가 남긴 영상, 대화, 녹음을 그대로 봐요" gap={20}>
+  <FindActor slot="actions" />
+  <Tabs slot="tabs" label="기록" tabs={(Object.keys(TABS) as (keyof typeof TABS)[]).map((key) => ({ href: `/ops/${key}`, text: TABS[key], count: counts[key] === null ? null : num(counts[key]), on: key === on }))} />
+  <slot />
+</Page>

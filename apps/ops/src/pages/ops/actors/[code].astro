@@ -1,0 +1,126 @@
+---
+/** 배우 한 사람: 얼마나 연습했고 무엇을 했는지, 어떻게 왔고 구독은 어떤지. */
+import Chips from '../../../components/ui/Chips.astro'
+import Empty from '../../../components/ui/Empty.astro'
+import Face from '../../../components/ui/Face.astro'
+import Failed from '../../../components/ui/Failed.astro'
+import Icon from '../../../components/ui/Icon.astro'
+import Numbers from '../../../components/ui/Numbers.astro'
+import Pages from '../../../components/ui/Pages.astro'
+import Page from '../../../layouts/Page.astro'
+import { comeWord, lastCame, readActors } from '../../../lib/actors'
+import { kstTime } from '../../../lib/days'
+import { num, pick } from '../../../lib/format'
+import { dayTitle, KINDS, readHistory, type Kind } from '../../../lib/history'
+import { withParams } from '../../../lib/paging'
+import { coachEnd } from '../../../lib/records'
+import { at, by, list } from '../../../lib/rows'
+import { load } from '../../../lib/schema'
+import type { SessionRow } from '../../../lib/snapshot'
+import { dueWord, paidTimes, priceWord, readSubscribers, storeWord, subscriptionState } from '../../../lib/subscribers'
+import { dateWord, times } from '../../../lib/words'
+
+const code = (Astro.params.code ?? '').toLowerCase()
+const kind = pick(Astro.url.searchParams, 'k', KINDS, 'all')
+const [book, ledger] = await Promise.all([readActors(), load(() => readSubscribers(5_000), '구독을 불러오지 못했어요.')])
+const actor = book.known(code)
+if (!actor) Astro.response.status = book.actors ? 404 : 200
+const history = actor && await readHistory(book, actor, kind, Astro.url.searchParams)
+
+const done = (feature: string) => actor?.uses.filter((use) => use.feature === feature) ?? []
+const [readings, talks, entries] = ['reading', 'coaching', 'challenge'].map(done)
+const ends = new Map((list(book.core?.sessions) as SessionRow[]).filter((row) => row.actor.slice(-8) === code).map((row) => [`coaching:${row.practice_session_id}`, coachEnd(row).key]))
+// 코칭이 어떻게 끝났는지는 최근 1,000개만 안다. 그보다 오래된 것이 섞이면 적지 않는다.
+const finished = talks.every((use) => ends.has(use.activity_id)) ? talks.filter((use) => ['coach', 'actor', 'limit'].includes(ends.get(use.activity_id)!)).length : null
+const numbers: [string, string, (string | null)?][] = !actor?.uses.length || actor.team ? [] : [
+  ['이번 주', times(actor.week.length), `앞 주 ${times(actor.before.length)}`],
+  ['모두', times(actor.uses.length), actor.signupAt && `${dateWord(actor.signupAt)}부터`],
+  ['리딩', times(readings.length), readings.length ? `끝까지 ${times(readings.filter((use) => use.status === 'completed').length)}` : null],
+  ['코칭', times(talks.length), talks.length && finished !== null ? `끝까지 ${times(finished)}` : null],
+  ['챌린지', `${num(entries.length)}편`, history?.openEntries != null ? `공개 ${num(history.openEntries)}편` : null],
+]
+
+const own = (ledger.data?.subscriptions ?? []).filter((row) => row.actor.slice(-8) === code).sort(by((row) => -at(row.subscribed_at)))
+const gift = (ledger.data?.grants ?? []).find((row) => row.actor.slice(-8) === code && row.state !== 'ended')
+const [now] = own
+function planFact(): [string, string | null] {
+  if (ledger.error) return ['모름', '구독을 불러오지 못했어요']
+  const state = now && subscriptionState(now)
+  if (now && state === 'subscribed') return [`Pro · ${priceWord(now)}`, `다음 결제 ${dueWord(now.period_end)} · ${storeWord(now)}`]
+  if (now && state === 'ending') return [`Pro · ${dueWord(now.period_end)}에 끝나요`, `${now.canceled_at ? `${dateWord(now.canceled_at)}에 해지` : '해지함'} · ${storeWord(now)}`]
+  if (now && state === 'past_due') return ['결제가 안 됐어요', `${priceWord(now)} · ${storeWord(now)}`]
+  if (gift) return ['그냥 드린 Pro', `${gift.reason} · ${dueWord(gift.ends_at)}까지`]
+  return ['없음', now ? `${dateWord(now.period_end)}에 끝났어요` : null]
+}
+const paid = paidTimes(own)
+const facts: [string, string, (string | null)?][] = actor ? [
+  ['구독', ...planFact()],
+  ...(own.length ? [['처음 구독한 때', dateWord(own.at(-1)!.subscribed_at), paid ? `지금까지 ${times(paid)} 결제` : null] as [string, string, string | null]] : []),
+  ...(actor.team ? [] : [
+    ['가입', dateWord(actor.signupAt), actor.device && (actor.device === '웹' ? '웹에서 가입' : '앱에서 가입')],
+    ['온 곳', actor.from ?? '모름', actor.from ? '처음에 고른 답이에요' : '묻지 않았거나 답하지 않았어요'],
+    ['가입한 기기', actor.device || '모름', actor.client?.startsWith('app/') ? `그때 앱 ${actor.client.slice(4)}` : null],
+  ] as [string, string, (string | null)?][]),
+] : []
+const came = actor && lastCame(actor)
+const tag = actor && (actor.team ? '팀' : actor.plan === 'pro' ? 'Pro' : actor.advisor ? '자문단' : null)
+---
+<Page title={actor?.label ?? '배우'} back={{ href: '/ops/actors', label: '배우' }} gap={24}>
+  {actor && <Face slot="lead" size={72} />}
+  <Fragment slot="title">{actor?.label ?? '배우'}{tag && <span class:list={['badge', { solid: tag === 'Pro' }]}>{tag}</span>}{actor?.plan === 'past_due' && <span class="badge red">결제가 안 됨</span>}</Fragment>
+  {actor && <p slot="sub">{[`배우 번호 ${code.slice(0, 4)}`, !actor.uses.length && actor.signupAt ? `${dateWord(actor.signupAt)}에 가입` : came && `마지막으로 온 때 ${came}`].filter(Boolean).join(' · ')}</p>}
+  {!actor || !history ? (book.actors
+    ? <Empty icon="person" title="이 배우를 찾지 못했어요" text="탈퇴했거나 주소의 배우 번호가 달라요"><a class="btn" href="/ops/actors">배우 모두 보기</a></Empty>
+    : <Failed title="배우를 불러오지 못했어요" error={book.snapshot.sections.core.error ?? '운영 숫자를 받지 못했어요.'} />
+  ) : (
+    <>
+      {numbers.length > 0 && <Numbers items={numbers} />}
+      <div class="life">
+        <section id="history" class="did" aria-label="한 것" data-partial>
+          {(actor.uses.length > 0 || history.page.total > 0 || kind !== 'all') && <Chips label="한 것 고르기" chips={(Object.keys(KINDS) as Kind[]).map((key) => ({ href: withParams(Astro.url, { k: key === 'all' ? null : key }), text: KINDS[key], on: key === kind }))} />}
+          {history.sayError && <p class="banner"><Icon name="info" /><span>{history.sayError} 나머지 기록은 그대로예요.</span></p>}
+          {!history.days.length ? (
+            kind === 'all' ? <Empty icon="video" title="아직 연습한 기록이 없어요" text={actor.team ? '팀 계정은 코칭 기록만 보여요' : comeWord(actor)} /> : <Empty icon="search" title={`${KINDS[kind]} 기록이 없어요`} />
+          ) : history.days.map(({ day, lines }) => (
+            <section>
+              <h2>{dayTitle(day)}</h2>
+              {lines.map(({ icon, title, note, at, href }) => {
+                const Tag = href ? 'a' : 'div'
+                return (
+                  <Tag class="did-row" href={href ?? undefined}>
+                    <Icon name={icon} />
+                    <span class="two"><b class="clip">{title}</b><small class="clip">{note}</small></span>
+                    <time datetime={at}>{kstTime(at)}</time>
+                    {href ? <Icon name="forward" size={16} /> : <i></i>}
+                  </Tag>
+                )
+              })}
+            </section>
+          ))}
+          <Pages at={history.page} unit="개" />
+        </section>
+        <dl class="about">{facts.map(([name, value, note]) => <div><dt>{name}</dt><dd>{value}</dd>{note && <dd>{note}</dd>}</div>)}</dl>
+      </div>
+    </>
+  )}
+</Page>
+
+<style>
+  .life { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 40px; align-items: start; }
+  .did { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .did h2 { padding: 12px 12px 8px; font: var(--caption-bold); color: var(--text-sub); }
+  .did-row { display: flex; align-items: center; gap: 16px; min-height: 69px; padding: 12px; border-bottom: 1px solid var(--border); }
+  a.did-row:hover { background: var(--bg-subtle); }
+  .did-row .two { flex: 1; min-width: 0; }
+  .did-row b { font: var(--body2-bold); }
+  .did-row small { margin-top: 4px; font: var(--caption); color: var(--text-sub); }
+  .did-row time { color: var(--text-meta); font-variant-numeric: tabular-nums; }
+  .did-row :global(svg) { color: var(--text-sub); }
+  .did-row :global(svg:last-child) { color: var(--icon-faint); }
+  .did-row i { width: 16px; }
+  .about > div { padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .about dt { font: var(--caption); color: var(--text-meta); }
+  .about dd { margin-top: 4px; font: var(--body2-bold); overflow-wrap: anywhere; }
+  .about dd + dd { font: var(--caption); color: var(--text-sub); }
+  @media (max-width: 1023px) { .life { grid-template-columns: minmax(0, 1fr); } .about { order: -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); column-gap: 16px; } }
+</style>

@@ -7,19 +7,18 @@ const AT = '2026-09-26T16:00:00+09:00'
 function openPage(href: string, requested = false) {
   const root = { dataset: { generatedAt: AT, ...(requested ? { requested: '1' } : {}) } }
   const clock = { textContent: '' }
-  const state = { textContent: '' }
   let onVisibility = () => {}
   const page = {
     hidden: false,
     body: { dataset: {} as { ask?: string } },
-    querySelector: (selector: string) => (selector === '[data-generated-at]' ? root : state),
+    querySelector: (selector: string) => (selector === '[data-generated-at]' ? root : null),
     querySelectorAll: () => [clock],
     addEventListener: (_type: string, listener: () => void) => { onVisibility = listener },
   }
   const location = { href, replace: vi.fn(), reload: vi.fn() }
   vi.stubGlobal('document', page)
   vi.stubGlobal('location', location)
-  return { clock, state, location, body: page.body, show: (visible: boolean) => { page.hidden = !visible; onVisibility() } }
+  return { clock, location, body: page.body, show: (visible: boolean) => { page.hidden = !visible; onVisibility() } }
 }
 const answer = (generated_at: string) => vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ generated_at })))
 
@@ -36,7 +35,7 @@ describe('새 스냅샷 확인', () => {
   })
 
   it('지울 표시가 없으면 새로고침한다', async () => {
-    const { location } = openPage('https://ops.example.test/ops/users?by=visit#retention')
+    const { location } = openPage('https://ops.example.test/ops/use?by=visit#retention')
     vi.stubGlobal('fetch', answer('새 시각'))
     watchSnapshot()
     await vi.advanceTimersByTimeAsync(30_000)
@@ -45,7 +44,7 @@ describe('새 스냅샷 확인', () => {
   })
 
   it('안 바뀌었거나 실패해도 경과 시간을 고치고 계속 묻는다', async () => {
-    const { clock, state, location } = openPage('https://ops.example.test/ops')
+    const { clock, location } = openPage('https://ops.example.test/ops')
     const fetchLatest = answer(AT)
     fetchLatest.mockRejectedValueOnce(new DOMException('시간 초과', 'TimeoutError'))
     vi.stubGlobal('fetch', fetchLatest)
@@ -54,18 +53,19 @@ describe('새 스냅샷 확인', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(fetchLatest).toHaveBeenCalledTimes(2)
     expect(fetchLatest.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
-    expect([clock.textContent, state.textContent]).toEqual(['6분 전', ''])
+    expect(clock.textContent).toBe('6분 전')
     expect(location.reload).not.toHaveBeenCalled()
   })
 
-  it('수집을 요청하고 90초가 지나도 그대로면 알린다', async () => {
-    const { state } = openPage('https://ops.example.test/ops?requested=1', true)
+  it('수집을 요청하고 90초가 지나도 그대로면 한 번만 알린다', async () => {
+    openPage('https://ops.example.test/ops?requested=1', true)
     vi.stubGlobal('fetch', answer(AT))
-    watchSnapshot()
+    const late = vi.fn()
+    watchSnapshot(late)
     await vi.advanceTimersByTimeAsync(85_000)
-    expect(state.textContent).toBe('')
-    await vi.advanceTimersByTimeAsync(5_000)
-    expect(state.textContent).toBe('수집 서버가 응답하지 않는다')
+    expect(late).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(65_000)
+    expect(late).toHaveBeenCalledOnce()
   })
 
   it('탭을 숨기면 멈추고, 돌아오면 바로 한 번만 묻는다', async () => {
@@ -137,7 +137,7 @@ describe('기억해 둔 화면이 먼저 왔을 때', () => {
 })
 
 it('refreshedUrl 은 다른 조건을 그대로 둔다', () => {
-  expect(refreshedUrl('https://ops.example.test/ops/session-rows?platform=ios&requested=fail')).toBe('https://ops.example.test/ops/session-rows?platform=ios')
+  expect(refreshedUrl('https://ops.example.test/ops/sessions?platform=ios&requested=fail')).toBe('https://ops.example.test/ops/sessions?platform=ios')
 })
 
 it('elapsed 는 한 시간까지 분으로, 이틀까지 시간으로, 그 뒤는 날짜로 센다', () => {

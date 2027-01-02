@@ -11,7 +11,7 @@ const draw = vi.fn(async () => {
 })
 const page = (text: string, minutes = 5) => new Response(`<html><body class="a"><b data-elapsed>${minutes}분 전</b>${text}</body></html>`, { headers: { 'Content-Type': 'text/html', 'X-Page': 'kept' } })
 
-async function open(path = '/ops/users', { headers = {}, method = 'GET', render = draw as () => Promise<Response> } = {}) {
+async function open(path = '/ops/use', { headers = {}, method = 'GET', render = draw as () => Promise<Response> } = {}) {
   const url = new URL(path, 'https://ops.acttub.com')
   const response = await recall({ url, request: new Request(url, { method, headers }) } as never, render as never)
   const html = await response.text()
@@ -67,7 +67,7 @@ describe('기억한 화면', () => {
   })
 
   it('주소에 적힌 조건과 도메인마다 따로 기억한다', async () => {
-    for (const path of ['/ops/users', '/ops/users?by=visit', 'https://ad.acttub.com/ops/users']) await open(path)
+    for (const path of ['/ops/use', '/ops/use?by=visit', 'https://ad.acttub.com/ops/use']) await open(path)
     expect(draw).toHaveBeenCalledTimes(3)
   })
 
@@ -82,25 +82,25 @@ describe('기억한 화면', () => {
     await open()
     await later()
     shown = '숫자 2'
-    expect((await open('/ops/users', { headers: { 'Cache-Control': 'no-cache' } })).html).toContain('숫자 2')
+    expect((await open('/ops/use', { headers: { 'Cache-Control': 'no-cache' } })).html).toContain('숫자 2')
   })
 
   it('기억한 화면이 모두 32MB를 넘으면 가장 오래 그리지 않은 것부터 버린다', async () => {
     shown = '가'.repeat(1024 * 1024) // 한 장에 3MB
-    for (let i = 0; i <= 10; i++) await open(`/ops/users?i=${i}`)
+    for (let i = 0; i <= 10; i++) await open(`/ops/use?i=${i}`)
     draw.mockClear()
-    await open('/ops/users?i=1')
+    await open('/ops/use?i=1')
     expect(draw).not.toHaveBeenCalled()
-    await open('/ops/users?i=0')
+    await open('/ops/use?i=0')
     expect(draw).toHaveBeenCalledOnce()
     shown = '가'.repeat(12 * 1024 * 1024) // 혼자서 넘쳐도 막 그린 것은 남는다
-    expect(await (await open('/ops/users?i=big')).changed()).toBe(false)
+    expect(await (await open('/ops/use?i=big')).changed()).toBe(false)
   }, 60_000) // 70MB 를 그려 보는 시험이라 바쁜 컴퓨터에서는 5초를 넘긴다
 })
 
 describe('기억하지 않는 것', () => {
   it('돈, 영상 주소, 회원이 쓴 글, 고치는 화면과 JSON 은 열 때마다 새로 그린다', async () => {
-    for (const path of ['subscribers', 'sessions', 'advisors', 'challenge-videos', 'features', 'reading-sessions', 'app-ads', 'blog', 'langfuse/abc', 'app-ads.json', 'latest.json', 'login']) {
+    for (const path of ['subscribers', 'sessions', 'advisors', 'challenge-videos', 'challenges', 'challenges/new', 'posters', 'posters/p1', 'acquisition', 'system', 'feedback', 'reading-sessions', 'app-ads', 'blog', 'langfuse/abc', 'app-ads.json', 'latest.json', 'login']) {
       draw.mockClear()
       for (const _ of [1, 2]) expect((await open(`/ops/${path}`)).html).not.toContain('data-ask')
       expect(draw, path).toHaveBeenCalledTimes(2)
@@ -130,9 +130,9 @@ describe('기억하지 않는 것', () => {
     const down = async () => { throw new Error('고장') }
     await open()
     await later()
-    const old = await open('/ops/users', { render: down })
+    const old = await open('/ops/use', { render: down })
     await later(100)
     expect(await old.changed()).toBe(true)
-    await expect(open('/ops/users', { render: down })).rejects.toThrow('고장')
+    await expect(open('/ops/use', { render: down })).rejects.toThrow('고장')
   })
 })

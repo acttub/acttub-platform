@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeApi } from '../test/fake-api'
-import { buildAdBody as build, fitsSize, imageSize, isHttpLink, readAppAds, readDay, readStats } from './app-ads'
-import { clickRate, endOfKstDay, endsAtToDate, startOfKstDay } from './app-ads-view'
+import { buildAdBody as build, fitsSize, imageSize, isHttpLink, readAppAds, readLately, readStats } from './app-ads'
+import { endOfKstDay, endsAtToDate, startOfKstDay } from './app-ads-view'
 import { kstDate } from './days'
 import { checked } from '../test/checked'
 
@@ -9,7 +9,7 @@ const buildAdBody = checked(build)
 
 const id = '00112233-4455-6677-8899-aabbccddeeff'
 const KEY = 'ads/banner/0b1c2d3e-0000-4000-8000-00000000abcd.png'
-const CHANGED = '운영 API 응답 형식이 달라졌습니다.'
+const CHANGED = '모양이 달라 읽지 못했어요.'
 const read = (reply: unknown) => {
   fakeApi(reply)
   return readAppAds()
@@ -117,12 +117,10 @@ describe('운영 API 응답 읽기·호출', () => {
     expect(await readStats(id, period)).toMatchObject({ days: [{ day: '2026-10-01' }, { day: '2026-10-02' }], impressions: 1 })
     fakeApi({ from: 'bad', to: '2026-10-02', days: [] })
     await expect(readStats(id, period)).rejects.toThrow(CHANGED)
-    expect(clickRate(0, 0)).toBeNull()
-    expect(clickRate(200, 3)).toBe('1.5%')
   })
   it('토큰이 없으면 호출하지 않고, 있으면 Bearer 로만 보낸다', async () => {
     const { api } = fakeApi({}, { token: '' })
-    await expect(readAppAds()).rejects.toThrow('인증 설정')
+    await expect(readAppAds()).rejects.toThrow('서버 열쇠')
     expect(api).not.toHaveBeenCalled()
     const { call } = fakeApi({ ...period, days: [] }, { token: 'secret-token' })
     await readStats('x', period)
@@ -133,17 +131,22 @@ describe('운영 API 응답 읽기·호출', () => {
     fakeApi({ detail: [{ loc: ['body', 'link_url'], msg: 'Value error, link_url must be an http or https address' }] }, { status: 422 })
     await expect(readAppAds()).rejects.toThrow('link_url')
     fakeApi({ detail: 'Not Found' }, { status: 404 })
-    await expect(readAppAds()).rejects.toThrow('아직 운영에 배포되지 않았습니다')
+    await expect(readAppAds()).rejects.toThrow('아직 운영 서버에 없어요')
   })
-  it('어제 합계는 하나라도 실패하면 던지고, 광고가 없으면 0이다', async () => {
-    const { ads } = await read({ ads: [row, { ...row, id: id.replace('0', '9') }], slots: [] })
-    const days = [{ impressions: 3, clicks: 1 }, { impressions: 4, clicks: 0 }]
-    fakeApi(() => Response.json({ ...period, days: [], ...days.pop() }))
-    expect(await readDay(ads, '2026-10-28')).toEqual({ impressions: 7, clicks: 1 })
-    const replies = [{}, { ...period, days: [], impressions: 3, clicks: 1 }]
+  it('어제와 그저께 수를 광고마다 읽는다. 못 읽은 광고가 있으면 합계는 비운다', async () => {
+    const other = id.replace('0', '9')
+    const { ads } = await read({ ads: [row, { ...row, id: other }], slots: [] })
+    const days = [{ day: '2026-10-27', impressions: 2, clicks: 0 }, { day: '2026-10-28', impressions: 3, clicks: 1 }]
+    const { api } = fakeApi({ from: '2026-10-27', to: '2026-10-28', days, impressions: 5, clicks: 1 })
+    const both = { day: { impressions: 3, clicks: 1 }, before: { impressions: 2, clicks: 0 } }
+    const good = await readLately(ads, '2026-10-28')
+    expect([good.each.get(id), good.all]).toEqual([both, { day: { impressions: 6, clicks: 2 }, before: { impressions: 4, clicks: 0 } }])
+    expect(String(api.mock.calls[0][0])).toContain('/stats?from=2026-10-27&to=2026-10-28')
+    const replies = [{}, { from: '2026-10-27', to: '2026-10-28', days, impressions: 5, clicks: 1 }]
     fakeApi(() => Response.json(replies.pop()))
-    await expect(readDay(ads, '2026-10-28')).rejects.toThrow(CHANGED)
-    expect(await readDay([], '2026-10-28')).toEqual({ impressions: 0, clicks: 0 })
+    const half = await readLately(ads, '2026-10-28')
+    expect([half.each.get(id), half.each.get(other), half.all]).toEqual([both, null, null])
+    expect((await readLately([], '2026-10-28')).all).toEqual({ day: { impressions: 0, clicks: 0 }, before: { impressions: 0, clicks: 0 } })
   })
 })
 
@@ -156,15 +159,15 @@ describe('칸별 지금 뜨는 광고', () => {
 
   it('서버가 준 칸과 몫을 그대로 쓰고 광고를 이어 붙인다', async () => {
     const { slots } = await read({ ads: [ad], slots: [slot] })
-    expect(slots[0]).toMatchObject({ label: '홈 위', phase: '둘러보기', fullScreen: false, showing: [{ kind: 'DIRECT', ad: { id }, percent: 20 }, { kind: 'NETWORK', ad: null, percent: 80 }] })
+    expect(slots[0]).toMatchObject({ label: '홈 위', fullScreen: false, showing: [{ kind: 'DIRECT', ad: { id }, percent: 20 }, { kind: 'NETWORK', ad: null, percent: 80 }] })
   })
 
   it('이름을 모르는 새 칸은 키로 보여 준다', async () => {
     expect((await read({ ads: [], slots: [{ ...slot, key: 'new_top', showing: [] }] })).slots[0].label).toBe('new_top')
   })
 
-  it('모르는 규격·구분·종류나 slots 없는 응답은 읽지 않는다', async () => {
-    for (const bad of [{ size: 'WIDE' }, { phase: 'LATER' }, { showing: [{ kind: 'VIDEO', ad_id: null, percent: 1 }] }]) {
+  it('모르는 규격·종류나 slots 없는 응답은 읽지 않는다', async () => {
+    for (const bad of [{ size: 'WIDE' }, { showing: [{ kind: 'VIDEO', ad_id: null, percent: 1 }] }]) {
       await expect(read({ ads: [ad], slots: [{ ...slot, ...bad }] })).rejects.toThrow(CHANGED)
     }
     await expect(read({ ads: [ad] })).rejects.toThrow(CHANGED)

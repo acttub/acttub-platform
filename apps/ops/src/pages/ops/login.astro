@@ -1,38 +1,49 @@
 ---
+/** 비밀번호 화면. 로그인하지 않은 요청을 문(lib/gate.ts)이 여기로 넘긴다. 들어가면 보려던 화면으로 간다. */
 import '../../styles/fonts.css'
-import '../../styles/responsive-base.css'
-import '../../styles/styles.css'
-import '../../styles/admin.css'
-/** 비밀번호 화면. 로그인하지 않은 요청을 문(lib/gate.ts)이 여기로 넘긴다. */
+import '../../styles/tokens.css'
+import '../../styles/ui.css'
+import bow from '../../assets/acty-bow.png'
+import logo from '../../assets/logo.png'
+import Icon from '../../components/ui/Icon.astro'
+import { isAdsHost } from '../../lib/ads-host'
 const { login } = Astro.locals
 if (!login) return Astro.redirect('/ops')
 Astro.response.status = login.status ?? 200
-const isOverview = login.title === '운영 모니터링'
+const title = isAdsHost(Astro.url) ? '광고 담당 화면' : '운영 화면'
 ---
+<!DOCTYPE html>
 <html lang="ko">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>{login.title} — acttub{!isOverview && ' 운영'}</title>
+  <title>{title} — Acttub</title>
   <meta name="robots" content="noindex, nofollow" />
-  <meta name="color-scheme" content="dark" />
-  {isOverview && <meta name="theme-color" content="#0b0b0d" />}
-  {isOverview && <link rel="icon" href="/favicon.svg" type="image/svg+xml" />}
+  <meta name="theme-color" content="#ffffff" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 </head>
 <body>
-  {isOverview && <header class="site-head"><div class="shell"><a class="wordmark" href="/ops">ACTTUB 운영</a></div></header>}
-  <main id="main" class="section"><div class="shell">
-    <p class="label">{isOverview ? 'OPS' : '운영'}</p>
-    <h1 class="sec-title">{isOverview ? login.title : '로그인'}</h1>
-    {isOverview && <p class="sec-sub">비밀번호를 입력하세요.</p>}
-    {login.message && <p class="alert alert-bad">{login.message}</p>}
-    <form method="post" class="card-form">
+  <main id="main">
+    <img src={bow.src} width="120" height="120" alt="" class="acty" />
+    <div class="name"><img src={logo.src} width="84" height="28" alt="Acttub" /><h1>{title}</h1></div>
+    <form method="post">
       <input type="hidden" name="action" value="login" />
       <label class="field"><span>비밀번호</span>
-        <input type="password" name="password" autocomplete="current-password" required autofocus />
+        <input class="input" type="password" name="password" autocomplete="current-password" required autofocus aria-invalid={login.message ? 'true' : undefined} aria-describedby={login.message ? 'wrong' : undefined} />
       </label>
-      <button type="submit" class="btn btn-neon">들어가기</button>
+      {login.message && <p class="wrong" id="wrong" role="alert"><Icon name="alert" size={16} />{login.message}</p>}
+      <button class="btn main big wide">들어가기</button>
     </form>
-  </div></main>
+    <p class="caption meta">들어가면 보려던 화면으로 바로 가요</p>
+  </main>
 </body>
 </html>
+
+<style>
+  main { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; min-height: 100dvh; width: 360px; max-width: calc(100vw - 32px); margin: auto; padding: 24px 0; }
+  .acty { object-fit: contain; }
+  .name { display: grid; justify-items: center; gap: 8px; }
+  h1 { font: var(--title2); }
+  form { display: grid; gap: 8px; width: 100%; }
+  form .btn { margin-top: 16px; }
+</style>

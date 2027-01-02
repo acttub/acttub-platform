@@ -1,0 +1,27 @@
+---
+/** 「오늘」의 챙길 일 조각. 배우 이름이 들 수 있어 첫 화면에 굽지 않고 열 때마다 읽는다(page-memory.ts). */
+import jump from '../../../assets/acty-jump.png'
+import Icon from '../../../components/ui/Icon.astro'
+import { readTodos } from '../../../lib/todos'
+export const partial = true
+const { todos, failed } = await readTodos()
+const rows = [...todos, ...failed]
+---
+<div class="sect-head"><div class="titles"><h2>챙길 일{todos.length > 0 && ` ${todos.length}`}</h2></div></div>
+{rows.length > 0 ? (
+  <ul class="todos">
+    {rows.map((todo) => (
+      <li><a href={todo.href}>
+        <Icon name={todo.icon} size={24} />
+        <span><b>{todo.title}</b><span>{todo.detail}</span></span>
+        {todo.when && <em class:list={{ urgent: todo.urgent }}>{todo.when}</em>}
+        <Icon name="forward" class="faint" />
+      </a></li>
+    ))}
+  </ul>
+) : (
+  <div class="all-done">
+    <img src={jump.src} width="96" height="96" alt="" />
+    <div><h3>챙길 일을 모두 마쳤어요</h3><p>신고, 문의, 결제, 자료 수집에 새 일이 생기면 여기에 나와요</p></div>
+  </div>
+)}

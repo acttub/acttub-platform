@@ -1,158 +1,65 @@
 ---
-/** /ops/uploads — 업로드는 끝났지만 아직 연습·챌린지에 쓰이지 않은 영상. 판정과 한계는 lib/upload-only.ts 에 적었다. */
-import Card from '../../components/Card.astro'
-import ErrorCard from '../../components/ErrorCard.astro'
-import RecordFilters from '../../components/RecordFilters.astro'
-import Select from '../../components/Select.astro'
-import Table from '../../components/Table.astro'
-import Admin from '../../layouts/Admin.astro'
-import { dateTime, num, when } from '../../lib/format'
-import { coreSourceLabel, readSnapshot, teamActors } from '../../lib/ops-data'
-import { rowWindow } from '../../lib/row-window'
-import { buildUploadView, DAYS, formatDuration, PLATFORMS, SHORT_UPLOAD_MS, uploadFilters, type UploadRow } from '../../lib/upload-only'
+/** 기록 · 올리기만 한 영상. */
+import Chips from '../../components/ui/Chips.astro'
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Icon from '../../components/ui/Icon.astro'
+import Pages from '../../components/ui/Pages.astro'
+import Records from '../../components/ui/Records.astro'
+import Who from '../../components/ui/Who.astro'
+import { readActors } from '../../lib/actors'
+import { DAY } from '../../lib/days'
+import { pick } from '../../lib/format'
+import { paged, withParams } from '../../lib/paging'
+import { at } from '../../lib/rows'
+import { readUploads, whatNext } from '../../lib/uploads'
+import { clock, whenWord } from '../../lib/words'
 
-const filters = uploadFilters(Astro.url.searchParams)
-const { snapshot, snapshotStale } = await readSnapshot()
-const { core } = snapshot.sections
-const data = core.ok ? core.data : null
-const uploads: UploadRow[] | undefined = data?.upload_only_rows
-const view = uploads && buildUploadView({ uploads, practices: data!.sessions ?? [], filters, teamActors: teamActors(), now: Date.now() })
-const loadError = core.ok
-  ? '운영 데이터에 업로드 원장(upload_only_rows)이 없습니다 — 운영 API 가 옛 버전이거나 백업 값을 쓰는 중입니다'
-  : core.error || '운영 데이터를 읽지 못했습니다'
-const source = data && [coreSourceLabel(data), data.as_of && `${dateTime(data.as_of)} 기준`, filters.includeTeam ? '팀 포함' : '팀 계정 제외'].filter(Boolean).join(' · ')
-
-const [PAGE, MAX_CARDS] = [30, 120]
-const cards = rowWindow(view?.rows ?? [], Astro.url, { param: 'show', step: PAGE, max: MAX_CARDS })
-const isShort = (ms: number | null) => ms !== null && ms < SHORT_UPLOAD_MS
-const shortLabel = `${SHORT_UPLOAD_MS / 1000}초 미만`
-const weekday = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', weekday: 'short' })
-const dayLabel = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))} (${weekday.format(new Date(`${date}T00:00:00+09:00`))})`
+const DAYS = { '7': '지난 7일', '28': '지난 28일', all: '모두' }
+const days = pick(Astro.url.searchParams, 'days', DAYS, '7')
+const team = Astro.url.searchParams.has('team')
+const book = await readActors()
+const uploads = readUploads(book.core)
+const all = uploads?.filter((row) => team || !row.is_team) ?? []
+const inside = (key: string) => (key === 'all' ? all : all.filter((row) => Date.now() - at(row.created_at) < Number(key) * DAY))
+const { rows, ...page } = paged(inside(days), Astro.url.searchParams)
 ---
-<Admin title="업로드만 한 영상" pageHint="업로드 뒤 연습으로 안 이어진 영상" lead="영상 업로드는 끝났지만 아직 연습(코칭)·챌린지에 쓰이지 않은 업로드" generatedAt={snapshot.generated_at} {snapshotStale}>
-  <a slot="actions" class="btn btn-ghost" href="/ops/session-rows">세션 표</a>
-  {snapshotStale && <p class="note">{snapshotStale}</p>}
-  <Card id="upload-only-filter" title="조건" hint={source}>
-    <RecordFilters>
-      <Select label="기간" name="days" value={filters.days} options={DAYS} />
-      <Select label="플랫폼" name="platform" value={filters.platform} options={PLATFORMS} />
-      <label><input type="checkbox" name="team" checked={filters.includeTeam} /> 팀 계정 포함</label>
-    </RecordFilters>
-  </Card>
-  {view ? (
-    <>
-      <section class="stats" aria-label="요약">
-        {([
-          ['업로드만', view.totals.uploadOnly, `배우 ${view.totals.actors}명`],
-          ['같은 기간 연습 세션', view.totals.practices, "업로드 후 '질문 받기'까지 간 것"],
-          ['그 뒤 연습 시작', view.totals.practicedLater, '업로드만 한 배우가 나중에 연습함'],
-          [shortLabel, view.totals.shortUploads, '잘못 누름·테스트일 수 있음'],
-        ] as const).map(([name, value, hint]) => <div class="overview-card"><span>{name}</span><b>{num(value)}건</b><small>{hint}</small></div>)}
-      </section>
-
-      <section class="videos" aria-labelledby="upload-only-list-title">
-        <div class="card-head">
-          <div>
-            <h2 id="upload-only-list-title">영상</h2>
-            <p>최신순 · {num(cards.shown.length)}개 표시{cards.total > cards.shown.length && ` / 전체 ${num(cards.total)}개`}</p>
-          </div>
-        </div>
-        {cards.total === 0 ? <p class="empty-copy">조건에 맞는 업로드가 없습니다.</p> : <div class="grid">
-          {cards.shown.map((row) => (
-            <article class="ops-card">
-              <button type="button" data-upload-id={row.upload_intent_id} aria-label={`${when(row.created_at)} ${row.actor} 영상 재생`}>▶ 영상 재생</button>
-              <div class="meta">
-                <time class="mono" datetime={row.created_at}>{when(row.created_at)}</time>
-                <span class:list={['mono', { muted: isShort(row.duration_ms) }]}>{formatDuration(row.duration_ms)}</span>
-              </div>
-              <div class="tags">
-                <span class="badge badge-actor">{row.actor}</span>
-                {row.is_team && <span class="badge">팀</span>}
-                <span class="badge">{row.device || row.platform}</span>
-                <span class:list={['badge', { later: row.practicedLater }]}>{row.practicedLater ? '그 뒤 연습함' : '그 뒤 연습 없음'}</span>
-                <span class="badge">연습 {row.practiceCount}회</span>
-              </div>
-            </article>
-          ))}
-        </div>}
-        {cards.moreHref && <p class="note"><a href={cards.moreHref}>{PAGE}개 더 보기</a></p>}
-        {!cards.moreHref && cards.total > MAX_CARDS && <p class="note">한 화면에는 {MAX_CARDS}개까지 보입니다. 기간·플랫폼을 좁혀 보세요.</p>}
-      </section>
-
-      <Card id="upload-only-daily" title="날짜별" hint="한국 날짜 기준 · 업로드는 있는데 연습이 0건인 날은 강조">
-        <Table rows={view.daily} rowClass={(day) => day.uploadOnly > 0 && day.practices === 0 && 'alert'} columns={[
-          ['날짜', (day) => <td class="mono">{dayLabel(day.date)}</td>],
-          ['업로드만', (day) => <td class="mono">{day.uploadOnly}</td>],
-          ['배우', (day) => <td class="mono">{day.uploadOnlyActors}</td>],
-          ['연습 세션', (day) => <td class="mono">{day.practices}</td>],
-          [shortLabel, (day) => <td class="mono">{day.shortUploads}</td>],
+<Records on="uploads" {book}>
+  <div id="uploads" class="flow" data-partial>
+    <p class="banner"><Icon name="info" /><span>영상을 올렸지만 코칭으로 이어지지 않은 기록이에요. 그만둔 것인지, 나중에 하려는 것인지는 알 수 없어요.</span></p>
+    {!uploads ? <Failed title="올린 영상을 불러오지 못했어요" error={book.snapshot.sections.core.error ?? '운영 숫자를 받지 못했어요.'} /> : (
+      <>
+        <Chips label="올린 때 고르기" chips={[
+          ...(['7', '28', 'all'] as const).map((key) => ({ href: withParams(Astro.url, { days: key === '7' ? null : key }), text: DAYS[key], count: inside(key).length, on: key === days })),
+          { href: withParams(Astro.url, { team: team ? null : '1' }), text: '팀도 함께', on: team },
         ]} />
-      </Card>
-    </>
-  ) : <ErrorCard title="업로드 기록을 불러오지 못했습니다" message={loadError} />}
-
-  <p class="muted v2-note">
-    모바일 앱은 영상을 고르는 즉시 보관함에 올리고, '질문 받기'를 눌러야 연습(코칭)을 만듭니다. 웹은 '질문 받기'를 눌러야 업로드도 시작하므로 이 목록은 대부분 앱 업로드입니다.
-    업로드 목적(코칭용·보관용)과 이미 끊긴 연결 이력은 알 수 없으므로 이탈·실패로 단정하지 않습니다. 파기된 영상은 빠집니다. 영상 주소는 재생을 누를 때 10분짜리로 받고, 보는 도중 만료되면 자동으로 다시 받습니다. 그새 연습에 쓰였거나 파기된 업로드는 재생되지 않습니다.
-  </p>
-</Admin>
-
-<script>
-  import { requestUrl } from '../../lib/player'
-
-  document.querySelectorAll<HTMLButtonElement>('[data-upload-id]').forEach((button) => button.addEventListener('click', async () => {
-    const video = Object.assign(document.createElement('video'), { controls: true, playsInline: true })
-    const open = async () => { video.src = await requestUrl('upload', button.dataset.uploadId!, '영상 주소를 받지 못했습니다. 다시 눌러 주세요.') }
-    const start = () => void video.play().catch(() => undefined)
-    const giveUp = (error: Error) => {
-      button.disabled = false
-      button.textContent = error.message
-      video.replaceWith(button)
-    }
-    // 주소가 만료돼(10분) 재생이 깨지면 새 주소를 받아 같은 자리에서 이어 튼다. 이어서 또 깨지면 멈춘다.
-    let retried = false
-    video.addEventListener('error', () => {
-      if (retried) return
-      retried = true
-      const at = video.currentTime
-      video.addEventListener('loadedmetadata', () => {
-        retried = false
-        if (at > 0) video.currentTime = at
-        start()
-      }, { once: true })
-      open().catch(giveUp)
-    })
-    button.disabled = true
-    button.textContent = '영상 여는 중…'
-    try {
-      await open()
-      button.replaceWith(video)
-      video.focus()
-      start()
-    } catch (error) {
-      giveUp(error as Error)
-    }
-  }))
-</script>
+        {!rows.length ? <Empty icon="video" title={all.length ? `${DAYS[days]} 동안 올리기만 한 영상이 없어요` : '올리기만 한 영상이 없어요'}>{all.length > 0 && <a class="btn" href={withParams(Astro.url, { days: 'all' })}>모두 보기</a>}</Empty> : (
+          <div>
+            <table class="list" style="--row:64px">
+              <thead><tr><th style="width:80px">영상</th><th style="width:256px">배우</th><th class="num only-wide" style="width:72px">길이</th><th class="only-wide" style="padding-left:32px">그 뒤에 한 것</th><th class="num" style="width:128px">언제</th><th class="go"></th></tr></thead>
+              <tbody>{rows.map((row) => {
+                const actor = book.who(row.actor)
+                return (
+                  <tr>
+                    <td><span class="thumb"><Icon name="play" size={20} /></span></td>
+                    <Who {actor} href={`/ops/uploads/${row.upload_intent_id}`} />
+                    <td class="num only-wide">{row.duration_ms === null ? '—' : clock(row.duration_ms)}</td>
+                    <td class="only-wide" style="padding-left:32px">{whatNext(row, actor)}</td>
+                    <td class="num"><time datetime={row.created_at}>{whenWord(row.created_at)}</time></td>
+                    <td class="go"><Icon name="forward" size={16} /></td>
+                  </tr>
+                )
+              })}</tbody>
+            </table>
+            <Pages at={page} unit="개" />
+          </div>
+        )}
+      </>
+    )}
+  </div>
+</Records>
 
 <style>
-  .overview-card, .videos { margin-bottom: 12px; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
-  .stats .overview-card { display: grid; gap: 4px; margin: 0; }
-  .stats span { color: var(--muted); font-size: 11px; font-weight: 700; }
-  .stats b { font-size: 22px; color: var(--ink); }
-  .stats small { color: var(--ink-sub); font-size: 11px; }
-  td { vertical-align: middle; }
-  :global(tr.alert) td { color: var(--bad); font-weight: 700; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px; }
-  .ops-card { display: grid; gap: 8px; align-content: start; margin: 0; }
-  .ops-card button, .ops-card :global(video) { display: block; width: 100%; aspect-ratio: 9 / 16; max-height: 420px; border-radius: 10px; }
-  .ops-card :global(video) { object-fit: contain; background: #000; }
-  .ops-card button { padding: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-  .ops-card button:hover { border-color: var(--neon); }
-  .ops-card button:disabled { color: var(--muted); cursor: progress; }
-  .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-sub); }
-  .tags { display: flex; flex-wrap: wrap; gap: 4px; }
-  .tags .badge { font-size: 11px; }
-  .later { color: var(--neon); border-color: var(--neon); }
+  .thumb { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--video); color: #fff; }
+  @media (max-width: 720px) { th:nth-child(2) { width: auto !important; } th:nth-child(5) { width: 96px !important; } }
 </style>

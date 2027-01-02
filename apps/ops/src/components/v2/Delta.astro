@@ -1,7 +1,0 @@
----
-/** 지난 기간과의 차이. 수가 작아 비율이 아니라 차이로 적는다. */
-interface Props { value: number | null; prev: number | null }
-const { value, prev } = Astro.props
-const diff = value === null || prev === null ? null : value - prev
----
-<span class:list={['delta', !diff ? 'flat' : diff > 0 ? 'up' : 'down']} title="지난 기간 대비">{diff === null ? '' : diff === 0 ? '±0' : diff > 0 ? `+${diff}` : diff}</span>

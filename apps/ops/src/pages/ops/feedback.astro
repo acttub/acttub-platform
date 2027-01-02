@@ -1,0 +1,92 @@
+---
+/** 의견: 연습 노트와 리딩의 평가, 연습을 나가면서 남긴 말, 두 스토어의 리뷰. 팀 계정은 뺀다. */
+import Chips from '../../components/ui/Chips.astro'
+import Empty from '../../components/ui/Empty.astro'
+import Failed from '../../components/ui/Failed.astro'
+import Icon from '../../components/ui/Icon.astro'
+import Numbers from '../../components/ui/Numbers.astro'
+import Pages from '../../components/ui/Pages.astro'
+import PeriodPick from '../../components/ui/PeriodPick.astro'
+import Page from '../../layouts/Page.astro'
+import { readActors } from '../../lib/actors'
+import { kstDate } from '../../lib/days'
+import { readFeedback } from '../../lib/feedback'
+import { pick } from '../../lib/format'
+import { fromApp, fromStores, liked, newestFirst, shows, SHOWS, starAverage, STORE_NAMES, type Show } from '../../lib/opinions'
+import { paged, withParams } from '../../lib/paging'
+import { readPeriod } from '../../lib/period'
+import { load } from '../../lib/schema'
+import { readStoreReviews } from '../../lib/store-reviews'
+import { dateWord, people, whenWord } from '../../lib/words'
+
+const { searchParams } = Astro.url
+const show = pick(searchParams, 'show', SHOWS, 'all') as Show
+const today = kstDate(Date.now())!, period = readPeriod(searchParams, today)
+const [{ data }, { sources }, book] = await Promise.all([load(() => readFeedback(false), ''), readStoreReviews(), readActors()])
+
+const inside = (when: string | null) => { const day = kstDate(when); return !!day && day >= period.from && day <= period.to }
+const items = data?.items.filter((item) => inside(item.created_at)) ?? []
+const app = fromApp(items), silent = items.length - app.length
+const all = newestFirst([...app, ...fromStores(sources).filter((row) => inside(row.at))])
+const { rows, ...at } = paged(all.filter(shows(show)), searchParams)
+/** 서버는 최근 100개만 준다. 그보다 앞의 날이 끼면 언제부터의 것인지 적는다. */
+const oldest = data?.has_more ? kstDate(data.items.at(-1)?.created_at) : null
+const cut = oldest && oldest > period.from ? oldest : null
+
+const failed = sources.filter((source) => source.status !== 'ok').map((source) => STORE_NAMES[source.store])
+const stars = starAverage(sources)
+const said = (from: 'note' | 'reading', words: string): [string, string, string] => {
+  const { all, good } = liked(app, from)
+  return [from === 'note' ? '연습 노트' : '리딩', !data ? '—' : all ? `${people(all)} 가운데 ${people(good)}` : '아직 없음', !data ? '받지 못했어요' : all ? words : '이 기간에 남긴 평가가 없어요']
+}
+const lost = [!data && '앱에서 남긴 의견', failed.length && `${failed.join(', ')} 리뷰`].filter(Boolean).join('과 ')
+---
+<Page title="의견" sub="배우들이 남긴 말을 새것부터 봐요" gap={24}>
+  <PeriodPick slot="actions" {period} end={today} {today} />
+  {lost && !(!data && failed.length === sources.length) && <div class="banner amber" role="alert"><Icon name="warning" /><span>{lost}를 읽지 못했어요. 나머지는 그대로 보여 드려요.</span><a href={Astro.url.pathname + Astro.url.search}>다시 읽기</a></div>}
+  <Numbers items={[
+    said('note', '도움이 됐다고 했어요'), said('reading', '좋았다고 했어요'),
+    ['스토어 별점', stars === null ? '—' : stars.toFixed(1), failed.length ? `${failed.join(', ')}를 읽지 못했어요` : stars === null ? '아직 별점이 없어요' : sources.flatMap(({ store, ratingSummary }) => (ratingSummary?.average ? [`${STORE_NAMES[store].replace(' 스토어', '')} ${ratingSummary.average.toFixed(1)}`] : [])).join(' · ')],
+  ]} />
+  <div id="opinions" class="flow" data-partial>
+    <Chips label="의견" chips={Object.entries(SHOWS).map(([key, text]) => ({ href: withParams(Astro.url, { show: key === 'all' ? null : key }), text, on: key === show }))} />
+    {!data && !all.length ? <Failed title="의견을 불러오지 못했어요" error="배우가 남긴 말은 그대로 있어요. 잠시 뒤에 다시 불러와 주세요." /> : !rows.length ? (
+      <Empty icon="comment" title={all.length ? '여기에 맞는 의견이 없어요' : '이 기간에 남긴 의견이 없어요'} text={all.length ? '다른 것을 골라 보세요' : silent ? `묻는 창을 말없이 닫은 것만 ${silent}번 있어요` : '기간을 길게 잡아 보세요'} />
+    ) : (
+      <div>
+        <ul class="said">{rows.map((row) => (
+          <li>
+            <Icon name={row.icon} />
+            <div>
+              <p class:list={{ sub: !row.words }}>{row.href ? <a class="cover" href={row.href}>{row.words ?? row.title}</a> : row.words ?? row.title}{row.stars && <span>{row.words && ' '}{row.stars}</span>}</p>
+              <small>{row.where} · {row.actor ? book.who(row.actor).label : row.name ?? '이름 없음'}</small>
+            </div>
+            <time datetime={row.at ?? undefined}>{row.from === 'store' ? dateWord(row.at) : whenWord(row.at)}</time>
+            {row.href ? <Icon name="forward" size={16} /> : <i></i>}
+          </li>
+        ))}</ul>
+        <Pages {at} unit="개" note={cut && `서버가 앱 안의 의견을 최근 100개까지만 줘서 ${dateWord(`${cut}T12:00:00+09:00`)}부터의 것만 보여요`} />
+      </div>
+    )}
+  </div>
+</Page>
+
+<style>
+  .said { border-top: 1px solid var(--border); }
+  .said li { position: relative; display: flex; gap: 16px; padding: 16px 12px; border-bottom: 1px solid var(--border); }
+  .said li:has(.cover):hover { background: var(--bg-subtle); }
+  .said li > :global(svg:first-child) { color: var(--text-sub); }
+  .said div { flex: 1; min-width: 0; display: grid; gap: 6px; }
+  .said p { font: var(--body1); white-space: pre-line; }
+  .said p span, .said small { color: var(--text-sub); }
+  .said small { font: var(--caption); }
+  .said time { color: var(--text-meta); white-space: nowrap; }
+  .said i { width: 16px; }
+  .said li > :global(svg:last-child) { color: var(--icon-faint); }
+  @media (max-width: 720px) {
+    .said li { flex-wrap: wrap; gap: 8px 12px; padding-inline: 4px; }
+    .said div { flex-basis: calc(100% - 60px); }
+    .said time { order: 3; width: 100%; padding-left: 32px; font: var(--caption); }
+    .said i { display: none; }
+  }
+</style>
