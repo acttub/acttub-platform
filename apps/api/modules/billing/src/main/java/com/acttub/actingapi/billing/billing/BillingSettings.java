@@ -1,6 +1,7 @@
 package com.acttub.actingapi.billing.billing;
 
 import java.net.URI;
+import java.util.regex.Pattern;
 
 /**
  * ACTTUB Pro 결제의 설정(SOMA-818). 스위치가 둘이다.
@@ -30,6 +31,9 @@ record BillingSettings(
         String clientKey,
         String secretKey,
         boolean webYearlyEnabled) {
+    private static final Pattern CLIENT_KEY = Pattern.compile("(test|live)_ck_[A-Za-z0-9_-]{8,}");
+    /** 토스 API 개별 연동 시크릿 키의 모양. {@link TossBillingGateway} 가 호출 직전에 다시 본다. */
+    static final Pattern SECRET_KEY = Pattern.compile("(test|live)_sk_[A-Za-z0-9_-]{8,}");
 
     /** 웹 연 구독을 끈 설정(기본). */
     public BillingSettings(boolean enabled, boolean appEnabled, boolean freeLimitsEnabled, String origin,
@@ -59,17 +63,13 @@ record BillingSettings(
         if (!validWebUrl(returnUrl, true)) {
             return "return_url_invalid";
         }
-        boolean testClient = PgReviewSettings.isTestClientKey(clientKey);
-        boolean liveClient = clientKey.matches("live_ck_[A-Za-z0-9_-]{8,}");
-        boolean testSecret = PgReviewSettings.isTestSecretKey(secretKey);
-        boolean liveSecret = secretKey.matches("live_sk_[A-Za-z0-9_-]{8,}");
-        if (!testClient && !liveClient) {
+        if (!CLIENT_KEY.matcher(clientKey).matches()) {
             return "client_key_invalid";
         }
-        if (!testSecret && !liveSecret) {
+        if (!SECRET_KEY.matcher(secretKey).matches()) {
             return "secret_key_invalid";
         }
-        if (testClient != testSecret) {
+        if (clientKey.startsWith("test_") != secretKey.startsWith("test_")) {
             return "key_mode_mismatch";
         }
         return null;

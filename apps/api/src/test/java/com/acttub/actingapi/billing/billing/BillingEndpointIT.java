@@ -103,15 +103,15 @@ class BillingEndpointIT {
         AccountFixtures.passGate(jdbc, USER);
         bearer = "Bearer " + jwt.issueAccessToken(USER).value();
         when(gateway.issue(anyString(), anyString()))
-                .thenReturn(new PgReviewGateway.IssuedKey("bk_plain_secret", "신한", "43301234****123*"));
+                .thenReturn(new AppBillingGateway.IssuedKey("bk_plain_secret", "신한", "43301234****123*"));
         approveAll();
-        doThrow(new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.UNKNOWN,
+        doThrow(new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.UNKNOWN,
                 AppBillingGateway.ORDER_NOT_FOUND)).when(gateway).lookup(anyString());
     }
 
     private void approveAll() {
         // doAnswer 꼴로 건다 — when(...) 꼴은 앞서 건 thenThrow 를 실제로 불러 버린다.
-        doAnswer(call -> new PgReviewGateway.Approval("DONE", call.getArgument(2), call.getArgument(3),
+        doAnswer(call -> new AppBillingGateway.Approval("DONE", call.getArgument(2), call.getArgument(3),
                 "2026-10-23T10:00:00+09:00"))
                 .when(gateway).approve(anyString(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
     }
@@ -163,7 +163,7 @@ class BillingEndpointIT {
         doAnswer(call -> {
             int withdrawn = mvc.perform(delete("/v2/me").header("Authorization", bearer)).andReturn().getResponse().getStatus();
             assertThat(withdrawn).as("다른 기기의 탈퇴").isEqualTo(200);
-            return new PgReviewGateway.IssuedKey("bk_plain_secret", "신한", "43301234****123*");
+            return new AppBillingGateway.IssuedKey("bk_plain_secret", "신한", "43301234****123*");
         }).when(gateway).issue(anyString(), anyString());
 
         String result = callback(state, customerKey);
@@ -194,7 +194,7 @@ class BillingEndpointIT {
         doAnswer(call -> {
             int withdrawn = mvc.perform(delete("/v2/me").header("Authorization", bearer)).andReturn().getResponse().getStatus();
             assertThat(withdrawn).as("다른 기기의 탈퇴").isEqualTo(200);
-            return new PgReviewGateway.Approval("DONE", call.getArgument(2), call.getArgument(3), "2026-10-23T10:00:00+09:00");
+            return new AppBillingGateway.Approval("DONE", call.getArgument(2), call.getArgument(3), "2026-10-23T10:00:00+09:00");
         }).when(gateway).approve(anyString(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
 
         String result = callback(state, customerKey);
@@ -216,7 +216,7 @@ class BillingEndpointIT {
     void aRejectedFirstPaymentDropsTheBillingKey() throws Exception {
         String state = openCheckout("subscribe");
         String customerKey = jdbc.queryForObject("SELECT customer_key FROM billing_checkouts", String.class);
-        doThrow(new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.REJECTED, "REJECT_CARD"))
+        doThrow(new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.REJECTED, "REJECT_CARD"))
                 .when(gateway).approve(anyString(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
 
         assertThat(callback(state, customerKey)).isEqualTo("https://acttub.com/pricing/result?status=failed");
@@ -231,13 +231,13 @@ class BillingEndpointIT {
     void anUnknownFirstPaymentConfirmedAsRejectedDropsTheKey() throws Exception {
         String state = openCheckout("subscribe");
         String customerKey = jdbc.queryForObject("SELECT customer_key FROM billing_checkouts", String.class);
-        doThrow(new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.UNKNOWN, "gateway_unreachable"))
+        doThrow(new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.UNKNOWN, "gateway_unreachable"))
                 .when(gateway).approve(anyString(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
         assertThat(callback(state, customerKey)).isEqualTo("https://acttub.com/pricing/result?status=unknown");
         assertThat(jdbc.queryForObject("SELECT billing_key IS NOT NULL FROM billing_subscriptions", Boolean.class))
                 .as("결과를 모르는 동안은 같은 키로 다시 물어야 해서 남긴다").isTrue();
 
-        doThrow(new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.REJECTED, "REJECT_CARD"))
+        doThrow(new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.REJECTED, "REJECT_CARD"))
                 .when(gateway).approve(anyString(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
         passTheRecheckDelay();
         assertThat(worker.runOnce()).isTrue();
@@ -257,7 +257,7 @@ class BillingEndpointIT {
                 .isEqualTo(Instant.parse("2026-12-23T01:00:00Z"));
 
         clock.set(Instant.parse("2026-12-23T01:00:01Z"));
-        doThrow(new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.REJECTED, "REJECT_CARD"))
+        doThrow(new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.REJECTED, "REJECT_CARD"))
                 .when(gateway).approve(anyString(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
         assertThat(worker.runOnce()).isTrue();
         JsonNode pastDue = me();
@@ -271,7 +271,7 @@ class BillingEndpointIT {
         assertThat(me().path("status").stringValue(null)).isEqualTo("active");
 
         clock.set(Instant.parse("2027-01-23T01:00:01Z"));
-        doThrow(new PgReviewGateway.GatewayException(PgReviewGateway.GatewayException.Outcome.UNKNOWN, "gateway_unreachable"))
+        doThrow(new AppBillingGateway.GatewayException(AppBillingGateway.GatewayException.Outcome.UNKNOWN, "gateway_unreachable"))
                 .when(gateway).approve(anyString(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
         assertThat(worker.runOnce()).isTrue();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM billing_payments WHERE status='unknown'", Integer.class)).isEqualTo(1);
@@ -380,7 +380,7 @@ class BillingEndpointIT {
         String customerKey = jdbc.queryForObject(
                 "SELECT customer_key FROM billing_checkouts WHERE purpose='change_card'", String.class);
         when(gateway.issue(anyString(), anyString()))
-                .thenReturn(new PgReviewGateway.IssuedKey("bk_new_secret", "현대", "51001234****9876"));
+                .thenReturn(new AppBillingGateway.IssuedKey("bk_new_secret", "현대", "51001234****9876"));
         assertThat(callback(change, customerKey)).isEqualTo("https://acttub.com/pricing/result?status=done");
         assertThat(me().path("card_last4").stringValue(null)).isEqualTo("9876");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM billing_payments", Integer.class)).isEqualTo(1);

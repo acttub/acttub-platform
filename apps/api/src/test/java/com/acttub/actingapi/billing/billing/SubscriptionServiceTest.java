@@ -544,7 +544,7 @@ class SubscriptionServiceTest {
     void recheckWithoutKeyLooksUpTheOrder() {
         String orderId = unknownRenewalWithoutKey();
         long amount = repository.payments.get(orderId).amount();
-        gateway.lookups.put(orderId, new PgReviewGateway.Approval("DONE", orderId, amount, "2026-11-23T10:00:00+09:00"));
+        gateway.lookups.put(orderId, new AppBillingGateway.Approval("DONE", orderId, amount, "2026-11-23T10:00:00+09:00"));
 
         assertThat(worker.runOnce()).isTrue();
 
@@ -561,7 +561,7 @@ class SubscriptionServiceTest {
     void recheckWithoutKeyRecordsAbortedAsFailed() {
         String orderId = unknownRenewalWithoutKey();
         long amount = repository.payments.get(orderId).amount();
-        gateway.lookups.put(orderId, new PgReviewGateway.Approval("ABORTED", orderId, amount, null));
+        gateway.lookups.put(orderId, new AppBillingGateway.Approval("ABORTED", orderId, amount, null));
 
         assertThat(worker.runOnce()).isTrue();
 
@@ -574,15 +574,15 @@ class SubscriptionServiceTest {
     void recheckWithoutKeyKeepsAmbiguousAnswersUnknown() {
         String orderId = unknownRenewalWithoutKey();
         long amount = repository.payments.get(orderId).amount();
-        PgReviewGateway.Approval[] answers = {
+        AppBillingGateway.Approval[] answers = {
                 null,
-                new PgReviewGateway.Approval("DONE", orderId, amount + 1, null),
-                new PgReviewGateway.Approval("ABORTED", orderId, amount + 1, null),
-                new PgReviewGateway.Approval(null, orderId, amount, null),
-                new PgReviewGateway.Approval("DONE", "other-order", amount, null),
-                new PgReviewGateway.Approval("CANCELED", orderId, amount, null),
-                new PgReviewGateway.Approval("IN_PROGRESS", orderId, amount, null)};
-        for (PgReviewGateway.Approval answer : answers) {
+                new AppBillingGateway.Approval("DONE", orderId, amount + 1, null),
+                new AppBillingGateway.Approval("ABORTED", orderId, amount + 1, null),
+                new AppBillingGateway.Approval(null, orderId, amount, null),
+                new AppBillingGateway.Approval("DONE", "other-order", amount, null),
+                new AppBillingGateway.Approval("CANCELED", orderId, amount, null),
+                new AppBillingGateway.Approval("IN_PROGRESS", orderId, amount, null)};
+        for (AppBillingGateway.Approval answer : answers) {
             if (answer == null) {
                 gateway.lookups.remove(orderId);
             } else {

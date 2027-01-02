@@ -22,16 +22,16 @@ class TossBillingGatewayReplyTest {
     private final MockRestServiceServer approveServer = MockRestServiceServer.bindTo(approveBuilder).build();
 
     private TossBillingGateway gateway() {
-        return new TossBillingGateway(() -> SECRET, issueBuilder.build(), approveBuilder.build(), false);
+        return new TossBillingGateway(() -> SECRET, issueBuilder.build(), approveBuilder.build());
     }
 
     @Test
     void issueAnswerWithoutABillingKeyIsRejected() {
         issueServer.expect(request -> { }).andRespond(withSuccess("{\"customerKey\":\"pgr_c\"}", MediaType.APPLICATION_JSON));
 
-        assertThatThrownBy(() -> gateway().issueBillingKey("AK", "pgr_c"))
-                .isInstanceOfSatisfying(PgReviewGateway.GatewayException.class, failure -> {
-                    assertThat(failure.outcome()).isEqualTo(PgReviewGateway.GatewayException.Outcome.REJECTED);
+        assertThatThrownBy(() -> gateway().issue("AK", "pgr_c"))
+                .isInstanceOfSatisfying(AppBillingGateway.GatewayException.class, failure -> {
+                    assertThat(failure.outcome()).isEqualTo(AppBillingGateway.GatewayException.Outcome.REJECTED);
                     assertThat(failure.code()).isEqualTo("billing_key_missing");
                 });
     }
@@ -42,11 +42,11 @@ class TossBillingGatewayReplyTest {
                 "{\"status\":\"DONE\",\"orderId\":\"pgr-o\",\"amount\":3900,\"approvedAt\":7}", MediaType.APPLICATION_JSON));
         approveServer.expect(request -> { }).andRespond(withSuccess("", MediaType.APPLICATION_JSON));
 
-        PgReviewGateway.Approval withAmount = gateway().approve("BK", "pgr_c", "pgr-o", 3900, "구독", "idem");
-        PgReviewGateway.Approval empty = gateway().approve("BK", "pgr_c", "pgr-o", 3900, "구독", "idem");
+        AppBillingGateway.Approval withAmount = gateway().approve("BK", "pgr_c", "pgr-o", 3900, "구독", null, "idem");
+        AppBillingGateway.Approval empty = gateway().approve("BK", "pgr_c", "pgr-o", 3900, "구독", null, "idem");
 
-        assertThat(withAmount).isEqualTo(new PgReviewGateway.Approval("DONE", "pgr-o", 3900, null));
-        assertThat(empty).isEqualTo(new PgReviewGateway.Approval("", "", -1, null));
+        assertThat(withAmount).isEqualTo(new AppBillingGateway.Approval("DONE", "pgr-o", 3900, null));
+        assertThat(empty).isEqualTo(new AppBillingGateway.Approval("", "", -1, null));
     }
 
     @Test
@@ -56,11 +56,11 @@ class TossBillingGatewayReplyTest {
         approveServer.expect(request -> { }).andRespond(withStatus(HttpStatus.BAD_REQUEST)
                 .body("{\"code\":\"bad code with spaces\"}").contentType(MediaType.APPLICATION_JSON));
 
-        assertThatThrownBy(() -> gateway().issueBillingKey("AK", "pgr_c"))
-                .isInstanceOfSatisfying(PgReviewGateway.GatewayException.class,
+        assertThatThrownBy(() -> gateway().issue("AK", "pgr_c"))
+                .isInstanceOfSatisfying(AppBillingGateway.GatewayException.class,
                         failure -> assertThat(failure.code()).isEqualTo("billing_key_failed"));
-        assertThatThrownBy(() -> gateway().approve("BK", "pgr_c", "pgr-o", 3900, "구독", "idem"))
-                .isInstanceOfSatisfying(PgReviewGateway.GatewayException.class,
+        assertThatThrownBy(() -> gateway().approve("BK", "pgr_c", "pgr-o", 3900, "구독", null, "idem"))
+                .isInstanceOfSatisfying(AppBillingGateway.GatewayException.class,
                         failure -> assertThat(failure.code()).isEqualTo("approval_failed"));
     }
 }

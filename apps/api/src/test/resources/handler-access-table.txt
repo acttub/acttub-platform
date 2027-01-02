@@ -165,13 +165,6 @@ POST /v2/messages/conversations/{conversation_id}/messages gatedUser verify requ
 POST /v2/messages/conversations/{conversation_id}/read gatedUser verify require
 POST /v2/messages/conversations/{conversation_id}/reports gatedUser verify require
 GET /v2/messages/unread-count gatedUser verify require
-POST /v2/pg-review/checkout - skip skip
-GET /v2/pg-review/config - skip skip
-GET /v2/pg-review/fail - skip skip
-POST /v2/pg-review/login - skip skip
-POST /v2/pg-review/logout - skip skip
-GET /v2/pg-review/result - skip skip
-GET /v2/pg-review/success - skip skip
 GET /v2/portfolio gatedUser verify require
 POST /v2/portfolio/credits gatedUser verify require
 PUT /v2/portfolio/credits/order gatedUser verify require
