@@ -3,7 +3,7 @@ import type { components } from '../api/v2-schema';
 /**
  * 리딩 발음 보고서(SOMA-606, 실험) — 서버 `GET /v2/reading/sessions/{id}/pronunciation` 의 응답 모양과 화면 계산.
  *
- * 서버 스위치(PRON_REPORT_ENABLED)와 허용 사람 목록 밖이면 404 `pronunciation_not_available` 이라 앱은 줄을 숨긴다.
+ * 서버에 채점 서비스 주소(PRON_SCORER_URL)가 없거나 Pro 가 아니면 404 `pronunciation_not_available` 이라 앱은 줄을 숨긴다.
  * 끝난 리딩을 처음 물으면 서버가 채점을 줄 세우고(queued → running), 끝나면 done(또는 쓸 줄이 없으면 skipped).
  * 보고서 칸은 서버 기록(자바 레코드) 그대로 camelCase 다(줄 id 만 line_id).
  *

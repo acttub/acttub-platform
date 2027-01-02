@@ -8,12 +8,12 @@
 
 ## 기능
 끝낸 리딩 회차의 녹음을 발음 채점 서비스(`apps/pron`)로 보내 줄마다 잘못 들린 말과 자주 나온 발음 버릇을 모은 보고서를 만든다.
-Pro 혜택이다. 서버 스위치를 켠 서버에서만 돈다(실험).
+Pro 혜택이다. 채점 서비스 주소가 있는 서버에서만 돈다(실험).
 
 ## 입력·출력
 | 입구 | 입력 | 출력 | 오류 |
 |---|---|---|---|
-| `GET /v2/reading/sessions/{session_id}/pronunciation` | 헤더 `Authorization`(게이트 통과) | `{status, report, progress}` 200. `status` 는 아래 「상태」의 값이고, `report` 는 done·skipped 일 때만 `{summary, misheard, habit, skippedLines, lines, skippedReasons}`, 그 밖은 null. `progress` 는 아래 「채점 진행」 | 스위치가 꺼졌거나 Pro·허용 사용자가 아님 404 `pronunciation_not_available`, 남의 회차·없는 회차 404 `session_not_found` |
+| `GET /v2/reading/sessions/{session_id}/pronunciation` | 헤더 `Authorization`(게이트 통과) | `{status, report, progress}` 200. `status` 는 아래 「상태」의 값이고, `report` 는 done·skipped 일 때만 `{summary, misheard, habit, skippedLines, lines, skippedReasons}`, 그 밖은 null. `progress` 는 아래 「채점 진행」 | 채점 서비스 주소가 없거나 Pro가 아님 404 `pronunciation_not_available`, 남의 회차·없는 회차 404 `session_not_found` |
 | `PronunciationWorkerScheduler`(`PRON_REPORT_POLL_MS`, 기본 5초) | queued 보고서, 임대가 지난 running 보고서 | 채점 뒤 done·skipped 저장, 실패면 다시 queued 또는 failed. 채점 서비스나 저장소가 멈췄으면 채점한 줄을 남기고 queued 로 되돌림(아래 「멈춤과 이어 하기」). 오래 걸린 done 은 주인에게 푸시(아래) | 시도 3번 소진이면 failed |
 
 ## 상태
@@ -30,8 +30,7 @@ Pro 혜택이다. 서버 스위치를 켠 서버에서만 돈다(실험).
 같은 회차를 다시 조회해도 새로 채점하지 않는다. failed 도 다시 조회해 되살리지 않는다.
 
 ## 규칙·제약
-- 받는 사람: 스위치 `PRON_REPORT_ENABLED`(기본 false)와 채점 서비스 주소 `PRON_SCORER_URL` 이 모두 있을 때, Pro 회원(결제 판정은
-  고품질 목소리와 같다)과 허용 사용자 목록(`PRON_REPORT_ALLOWED_USERS`)의 회원.
+- 받는 사람: 채점 서비스 주소 `PRON_SCORER_URL` 이 있는 서버의 Pro 회원(결제 판정은 고품질 목소리와 같다).
 - 채점 대상: 그 회차의 녹음 가운데 받아쓴 글이 있고 원래 길이가 1분 이하인 줄. 채점 서비스도 소리 없는 앞뒤를 잘라 낸 길이가
   1분(`PRON_MAX_SECONDS`)을 넘으면 거절한다 — 두 한도가 같아 길이를 아는 줄은 거절당하지 않는다. 1,000자를 넘는 대사도 채점하지 않는다.
   채점 서비스는 살아 있는데 줄 하나의 채점이 실패하면 한 번 더 해 보고, 그래도 실패하면 그 줄만 빼고 이어 간다. 녹음 파일이 없거나
@@ -87,7 +86,7 @@ Pro 혜택이다. 서버 스위치를 켠 서버에서만 돈다(실험).
   (`PronunciationReportRepositoryIT`, `PronunciationWorkerTest`).
 - 받아쓴 글 기다리기: 다시 받아쓰는 녹음이 있으면 집지 않고, 2분이 지나면 집는다(`PronunciationReportRepositoryIT`).
 - 세 번 실패: `failed`. 시도를 다 쓴 채 임대가 지남: `failed`, `failure='lease_expired'`.
-- 스위치가 꺼졌거나 Pro·허용 사용자가 아님: 404 `pronunciation_not_available`.
+- 채점 서비스 주소가 없거나 Pro 가 아님: 404 `pronunciation_not_available`.
 - 채점 진행: running 에서 적은 `{done, total}` 이 나가고, 기다리거나 끝났거나 다시 집었으면 null 이다(`ReadingPronunciationIT`,
   `PronunciationWorkerTest`).
 - 붙잡기: 만드는 중이면 다 될 때까지(또는 정한 시간까지) 기다려 답한다. 끝 상태·not_ready 는 바로 답한다(`PronunciationReportServiceTest`).

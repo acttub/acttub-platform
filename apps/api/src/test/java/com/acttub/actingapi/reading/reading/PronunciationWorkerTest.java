@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import com.acttub.actingapi.reading.reading.PronunciationReports.Claimed;
@@ -155,7 +154,7 @@ class PronunciationWorkerTest {
             }
         };
         return new PronunciationWorker(reports.rows, new FakeScorer(), audio,
-                new PronunciationSettings(true, Set.of(), "http://pron.test", Duration.ofMinutes(10), maxAttempts), CLOCK,
+                new PronunciationSettings("http://pron.test", Duration.ofMinutes(10), maxAttempts), CLOCK,
                 listener, NOTIFY_AFTER, new PronunciationMetrics(registry));
     }
 

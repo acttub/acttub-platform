@@ -42,7 +42,7 @@ reading.reading.SessionService|422|invalid_characters | 1 | reading.reading.Read
 reading.reading.SessionService|422|invalid_line | 1 | reading.reading.ReadingSessionIT
 reading.reading.SessionService|422|request_fingerprint_mismatch | 1 | reading.reading.ReadingSessionIT
 reading.reading.SessionService|422|session_limit | 1 | reading.reading.ReadingSessionIT
-# 리딩 발음 보고서(SOMA-606, 실험·허용 사용자만). 404 는 꺼짐·허용 밖과 내 회차가 아님 둘이다.
+# 리딩 발음 보고서(SOMA-606, 실험·Pro 만). 404 는 꺼짐·Pro 아님과 내 회차가 아님 둘이다.
 reading.reading.PronunciationReportService|404|pronunciation_not_available | 1 | reading.reading.PronunciationReportServiceTest
 reading.reading.PronunciationReportService|404|session_not_found | 1 | reading.reading.PronunciationReportServiceTest
 # 리딩 회차 평가(reading.session, SOMA-661). 노트 평가와 같은 모양이고 404 는 회차 조회와 같다.

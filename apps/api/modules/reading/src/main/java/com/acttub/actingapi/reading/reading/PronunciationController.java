@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 리딩 발음 보고서(SOMA-606, 실험). 허용 사용자에게만 열린다.
+ * 리딩 발음 보고서(SOMA-606, 실험). Pro 회원에게만 열린다.
  *
  * <p>{@code {status, report, progress}} — status 는 not_ready(회차가 끝나지 않음)·queued·running·done·skipped(쓸 줄 없음)·failed.
  * report 는 done·skipped 일 때 보고서. progress 는 running 이고 일꾼이 진행을 적었을 때 {@code {done, total}}(채점 서비스에 보낼
@@ -55,7 +55,7 @@ class PronunciationController {
     }
 
     @Operation(summary = "Get Reading Pronunciation",
-            description = "리딩 회차의 발음 보고서와 채점 진행. 허용 사용자가 아니면 404 pronunciation_not_available.")
+            description = "리딩 회차의 발음 보고서와 채점 진행. Pro 가 아니면 404 pronunciation_not_available.")
     @ApiResponse(responseCode = "200", description = "OK")
     @GetMapping("/sessions/{session_id}/pronunciation")
     PronunciationState readingPronunciation(

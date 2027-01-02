@@ -657,7 +657,7 @@ export const api = {
 
   /** 회차의 노트. 없으면 404(대화가 짧아 노트를 만들지 않은 회차). */
   getPracticeNote: route('GET /v2/practices/{practice_id}/note'),
-  /** 리딩 발음 보고서(SOMA-606, 실험). 허용 밖이면 404 pronunciation_not_available. 처음 물으면 서버가 채점을 줄 세운다. */
+  /** 리딩 발음 보고서(SOMA-606, 실험). Pro 가 아니면 404 pronunciation_not_available. 처음 물으면 서버가 채점을 줄 세운다. */
   getPronunciationReport: route('GET /v2/reading/sessions/{session_id}/pronunciation', { timeoutMs: 15_000 }),
   /** 리딩 녹음으로 바로 코칭(SOMA-791) 가능 여부. 스위치 꺼짐·없는 회차는 404 — 호출한 쪽이 카드를 숨긴다. */
   getReadingVoiceCoaching: route('GET /v2/reading/sessions/{session_id}/voice-coaching', { timeoutMs: 10_000 }),

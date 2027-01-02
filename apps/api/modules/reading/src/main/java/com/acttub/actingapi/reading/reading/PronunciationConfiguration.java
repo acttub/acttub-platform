@@ -2,10 +2,6 @@ package com.acttub.actingapi.reading.reading;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Arrays;
-import java.util.Set;
-import java.util.UUID;
-import java.util.stream.Collectors;
 
 import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -15,9 +11,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * 리딩 발음 보고서(SOMA-606) 조립. 켜는 값은 셋이다 — {@code PRON_REPORT_ENABLED}(기본 false),
- * {@code PRON_REPORT_ALLOWED_USERS}(Pro 가 아니어도 받는 사용자 id, 쉼표로 이음), {@code PRON_SCORER_URL}(채점 서비스 주소).
- * 켜져 있으면 Pro 회원은 목록과 상관없이 받는다 — Pro 판정은 리딩 고품질 목소리와 같은 결제 판정(VoicePlan)을 쓴다.
+ * 리딩 발음 보고서(SOMA-606) 조립. {@code PRON_SCORER_URL}(채점 서비스 주소)이 있으면 켜지고 Pro 회원이 받는다 — Pro 판정은
+ * 리딩 고품질 목소리와 같은 결제 판정(VoicePlan)을 쓴다.
  *
  * <p>SOMA-1169: {@code PRON_REPORT_HOLD_MS}(기본 10000, 0이면 끔)는 만드는 중일 때 조회 답을 붙잡는 시간,
  * {@code PRON_REPORT_NOTIFY_AFTER_SECONDS}(기본 60)는 처음 요청부터 이만큼 넘게 걸린 보고서가 다 되면 알리는 기준이다.
@@ -27,12 +22,10 @@ class PronunciationConfiguration {
 
     @Bean
     PronunciationSettings pronunciationSettings(
-            @Value("${PRON_REPORT_ENABLED:false}") boolean enabled,
-            @Value("${PRON_REPORT_ALLOWED_USERS:}") String allowed,
             @Value("${PRON_SCORER_URL:}") String scorerUrl,
             @Value("${PRON_REPORT_LEASE_SECONDS:600}") long leaseSeconds,
             @Value("${PRON_REPORT_MAX_ATTEMPTS:3}") int maxAttempts) {
-        return new PronunciationSettings(enabled, parseUsers(allowed), scorerUrl, Duration.ofSeconds(leaseSeconds), maxAttempts);
+        return new PronunciationSettings(scorerUrl, Duration.ofSeconds(leaseSeconds), maxAttempts);
     }
 
     @Bean
@@ -55,13 +48,5 @@ class PronunciationConfiguration {
             @Value("${PRON_REPORT_NOTIFY_AFTER_SECONDS:60}") long notifyAfterSeconds, MeterRegistry registry) {
         return new PronunciationWorker(reports, scorer, audio, settings, clock, listener.getIfAvailable(),
                 Duration.ofSeconds(Math.max(0, notifyAfterSeconds)), new PronunciationMetrics(registry));
-    }
-
-    static Set<UUID> parseUsers(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return Set.of();
-        }
-        return Arrays.stream(raw.split(",")).map(String::trim).filter(s -> !s.isEmpty()).map(UUID::fromString)
-                .collect(Collectors.toUnmodifiableSet());
     }
 }

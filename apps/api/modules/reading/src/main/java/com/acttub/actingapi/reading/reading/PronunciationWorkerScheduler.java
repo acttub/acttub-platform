@@ -5,16 +5,16 @@ import java.time.Duration;
 import com.acttub.actingapi.platform.observability.FailureReporter;
 import com.acttub.actingapi.platform.observability.SingleThreadDrain;
 import jakarta.annotation.PreDestroy;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 발음 보고서 큐를 돈다(SOMA-606). {@code PRON_REPORT_ENABLED=true} 일 때만 뜬다 — 운영은 기본 꺼짐. 한 번에 하나씩 처리한다.
+ * 발음 보고서 큐를 돈다(SOMA-606). 채점 서비스 주소({@code PRON_SCORER_URL})가 비어 있으면 뜨지 않는다. 한 번에 하나씩 처리한다.
  * 비우기는 자기 스레드({@code pron-report-worker})에서 한다({@link SingleThreadDrain}).
  */
 @Component
-@ConditionalOnProperty(name = "PRON_REPORT_ENABLED", havingValue = "true")
+@ConditionalOnExpression("!'${PRON_SCORER_URL:}'.isBlank()")
 class PronunciationWorkerScheduler {
     private final SingleThreadDrain thread;
 

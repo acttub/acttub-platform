@@ -5694,7 +5694,7 @@
       "get" : {
         "tags" : [ "v2-reading" ],
         "summary" : "Get Reading Pronunciation",
-        "description" : "리딩 회차의 발음 보고서와 채점 진행. 허용 사용자가 아니면 404 pronunciation_not_available.",
+        "description" : "리딩 회차의 발음 보고서와 채점 진행. Pro 가 아니면 404 pronunciation_not_available.",
         "operationId" : "reading_pronunciation_v2_reading_sessions__session_id__pronunciation_get",
         "parameters" : [ {
           "name" : "session_id",
