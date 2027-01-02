@@ -34,20 +34,14 @@ class OpenAiFeatureKeysTest {
     }
 
     @Test
-    void featureKeyWinsAndBlankOrMissingFallsBackToLegacyKey() {
+    void aMissingOrBlankKeyNamesItsVariableAndCallsNothing() {
         Recording transport = new Recording();
-        client(transport, "OPENAI_MEMORY_API_KEY",
-                Map.of("OPENAI_MEMORY_API_KEY", "memory", "OPENAI_API_KEY", "legacy")).generate("s", "i");
-        client(transport, "OPENAI_MEMORY_API_KEY",
-                Map.of("OPENAI_MEMORY_API_KEY", "  ", "OPENAI_API_KEY", "legacy")).generate("s", "i");
-        client(transport, "OPENAI_MEMORY_API_KEY", Map.of("OPENAI_API_KEY", "legacy")).generate("s", "i");
-        assertThat(transport.authorizations).containsExactly("Bearer memory", "Bearer legacy", "Bearer legacy");
-    }
-
-    @Test
-    void missingEverythingNamesBothVariables() {
-        assertThatThrownBy(() -> client(new Recording(), "OPENAI_MEMORY_API_KEY", Map.of()).generate("s", "i"))
-                .hasMessageContaining("OPENAI_MEMORY_API_KEY").hasMessageContaining("OPENAI_API_KEY");
+        for (Map<String, String> env : List.of(Map.of("OPENAI_SCRIPT_SPLIT_API_KEY", "split"),
+                Map.of("OPENAI_SCRIPT_SPLIT_API_KEY", "split", "OPENAI_MEMORY_API_KEY", "  "))) {
+            assertThatThrownBy(() -> client(transport, "OPENAI_MEMORY_API_KEY", env).generate("s", "i"))
+                    .hasMessage("OpenAI 호출에는 OPENAI_MEMORY_API_KEY 환경변수가 필요합니다.");
+        }
+        assertThat(transport.authorizations).isEmpty();
     }
 
     @Test
@@ -55,9 +49,9 @@ class OpenAiFeatureKeysTest {
         Recording transport = new Recording();
         Map<String, String> env = Map.of(
                 "OPENAI_SCRIPT_SPLIT_API_KEY", "split",
-                "OPENAI_MEMORY_API_KEY", "memory", "OPENAI_API_KEY", "legacy");
+                "OPENAI_MEMORY_API_KEY", "memory");
         OpenAiTextGenerators generators = new OpenAiTextGenerators(
-                provider(client(transport, "OPENAI_API_KEY", env)), keyName -> client(transport, keyName, env));
+                provider(null), keyName -> client(transport, keyName, env));
 
         generators.scriptSplit().generate("s", "i");
         generators.memory().generate("s", "i");
@@ -67,18 +61,7 @@ class OpenAiFeatureKeysTest {
     }
 
     @Test
-    void featureGeneratorsFallBackToLegacyWhenTheirKeysAreUnset() {
-        Recording transport = new Recording();
-        Map<String, String> env = Map.of("OPENAI_API_KEY", "legacy");
-        OpenAiTextGenerators generators = new OpenAiTextGenerators(
-                provider(client(transport, "OPENAI_API_KEY", env)), keyName -> client(transport, keyName, env));
-        generators.scriptSplit().generate("s", "i");
-        generators.memory().generate("s", "i");
-        assertThat(transport.authorizations).containsOnly("Bearer legacy").hasSize(2);
-    }
-
-    @Test
-    void aReplacedDefaultGeneratorIsUsedForEveryFeature() {
+    void aGeneratorBeanIsUsedForEveryFeature() {
         TextGenerator stub = new TextGenerator() {
             @Override
             public GeneratedText generate(String instructions, String input) {
@@ -94,7 +77,9 @@ class OpenAiFeatureKeysTest {
 
     private static ObjectProvider<TextGenerator> provider(TextGenerator generator) {
         DefaultListableBeanFactory factory = new DefaultListableBeanFactory();
-        factory.registerSingleton("default", generator);
+        if (generator != null) {
+            factory.registerSingleton("replacement", generator);
+        }
         return factory.getBeanProvider(TextGenerator.class);
     }
 }

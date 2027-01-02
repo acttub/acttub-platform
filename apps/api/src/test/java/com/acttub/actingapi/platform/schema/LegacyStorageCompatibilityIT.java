@@ -138,7 +138,8 @@ class LegacyStorageCompatibilityIT {
                 "--spring.datasource.hikari.connection-init-sql=SET TIME ZONE 'Asia/Seoul'",
                 "--JWT_SECRET=test-secret", "--server.port=0",
                 "--ANALYSIS_WORKER_ENABLED=false",
-                "--GEMINI_API_KEY=test-not-a-real-key")) {
+                "--GEMINI_COACH_API_KEY=test-not-a-real-key",
+                "--GEMINI_CHALLENGE_API_KEY=test-not-a-real-key")) {
             int port = ((ServletWebServerApplicationContext) context).getWebServer().getPort();
             // 동의 문서는 앱이 뜰 때 들어간다.
             for (UUID user : List.of(MEMBER, OTHER)) {

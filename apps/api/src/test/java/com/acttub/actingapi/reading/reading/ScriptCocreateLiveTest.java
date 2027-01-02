@@ -23,13 +23,13 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
  * 결과는 {@code build/sample-scripts/} 에 글로 남긴다(검토용). 저장소는 메모리 가짜다.
  */
 @EnabledIfEnvironmentVariable(named = "ACTTUB_SAMPLE_SCRIPT_LIVE_TEST", matches = "1")
-@EnabledIfEnvironmentVariable(named = "GEMINI_API_KEY", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "GEMINI_COACH_API_KEY", matches = ".+")
 class ScriptCocreateLiveTest {
 
     @Test
     void generatesThreeSamples() throws IOException {
         String model = System.getenv().getOrDefault("ACTTUB_SAMPLE_SCRIPT_MODEL", "gemini-4-argon");
-        try (Client client = Client.builder().apiKey(System.getenv("GEMINI_API_KEY")).build()) {
+        try (Client client = Client.builder().apiKey(System.getenv("GEMINI_COACH_API_KEY")).build()) {
             ScriptCocreateService service = new ScriptCocreateService(new ScriptCocreateServiceTest.MemoryRepository(),
                     new GeminiScriptCocreateModel(client, model), mock(ScriptService.class), new ObjectMapper(),
                     new com.acttub.actingapi.support.RecordingLlmTelemetry(), Clock.systemUTC(),

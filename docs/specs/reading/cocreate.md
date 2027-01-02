@@ -88,7 +88,7 @@
 ## 검증 방법
 `CocreateRulesTest`·`ScriptCocreateServiceTest`(인계본 회귀 테스트의 검사·과금·실패 유지, 하루 한도, 실패 한도, 자리표시자), `ScriptCocreateIT`(HTTP·Postgres, 확정 뒤
 리딩 대본 조회), `ScriptCocreateLimitIT`(무료 3개·Pro 전환·Pro 20개·한국 시간 자정 초기화·오늘 남은 수), 모바일 `tests/screens/script-cocreate.test.tsx`·`tests/script-cocreate.test.mjs`. 실제 모델은
-`ScriptCocreateLiveTest`(ACTTUB_SAMPLE_SCRIPT_LIVE_TEST=1, GEMINI_API_KEY)로 세 편을 만든다.
+`ScriptCocreateLiveTest`(ACTTUB_SAMPLE_SCRIPT_LIVE_TEST=1, GEMINI_COACH_API_KEY)로 세 편을 만든다.
 
 ## 범위 밖
 리딩 탭의 「대본 같이 만들기」 입구, 액터브 추천 대본 고르기, 스트리밍 미리보기, 하루 한도 밖의 Pro 과금, 실제 낭독 시간 보정, 영상 코칭에 대본

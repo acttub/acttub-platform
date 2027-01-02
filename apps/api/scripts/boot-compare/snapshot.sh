@@ -55,7 +55,7 @@ sleep 2
     SITE_URL=https://snapshot.acttub.invalid \
     ADMIN_OPS_TOKEN=snapshot-admin-token \
     MONITORING_TOKEN=snapshot-monitoring-token \
-    GEMINI_API_KEY=snapshot-not-a-real-key GEMINI_MODEL=gemini-2.5-flash \
+    GEMINI_COACH_API_KEY=snapshot-not-a-real-key GEMINI_CHALLENGE_API_KEY=snapshot-not-a-real-key GEMINI_MODEL=gemini-2.5-flash \
     DEVELOPMENT_AUTH_PROVIDER=true \
     LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash \
     MANAGEMENT_SERVER_PORT="$MGMT_PORT" SERVER_PORT="$APP_PORT" \

@@ -124,7 +124,7 @@ class EnvExampleTest {
                 .containsEntry("S3_ENDPOINT", Kind.NO_DEFAULT) // ${KEY:-}
                 .containsEntry("API_MEM_LIMIT", Kind.DEFAULT); // ${KEY:-값}
         assertThat(apiEnvironmentValues()).containsKeys("JWT_SECRET", "PRACTICE_REMINDER_ENABLED");
-        assertThat(exampleKeys()).contains("POSTGRES_PASSWORD", "GEMINI_API_KEY", "API_IMAGE");
+        assertThat(exampleKeys()).contains("POSTGRES_PASSWORD", "GEMINI_COACH_API_KEY", "API_IMAGE");
     }
 
     /**

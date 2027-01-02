@@ -63,7 +63,8 @@ class AnalysisWorkerWiringIT {
         List<String> properties = new ArrayList<>(List.of(
                 "DATABASE_URL=" + databaseUrl,
                 "JWT_SECRET=test-secret",
-                "GEMINI_API_KEY=test-not-a-real-key",
+                "GEMINI_COACH_API_KEY=test-not-a-real-key",
+                "GEMINI_CHALLENGE_API_KEY=test-not-a-real-key",
                 "GEMINI_MODEL=gemini-2.5-flash",
                 // 폴링이 실제로 돌아 테스트 DB 를 건드리지 않게 스케줄러는 꺼 둔다.
                 // 이 검사가 보는 것은 빈 배선이지 폴링 동작이 아니다.
