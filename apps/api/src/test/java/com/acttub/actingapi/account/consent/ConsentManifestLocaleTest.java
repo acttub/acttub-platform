@@ -115,11 +115,11 @@ class ConsentManifestLocaleTest {
     @DisplayName("이용약관 v4는 v3이 정한 2026-12-28 0시(KST)에 재동의를 시작하고(v3 제6조 제4항이 불리한 변경이라 30일 전 공지, v4의 웹 연 구독으로 팝업을 하나 더 띄우지 않는다), reconsentFrom 은 오프셋이 있는 ISO-8601 이다")
     void termsV4TakesEffectAtDecemberTwentyEighthMidnightKst() throws Exception {
         java.time.Instant december28 = java.time.Instant.parse("2026-12-27T15:00:00Z");
-        // 2027-02-01 0시(KST)에 함께 바뀌는 세 문서(SOMA-1457). cloud_voice 는 진입에서 묻지 않는다.
+        // 2027-02-01 0시(KST)에 함께 바뀌는 네 문서(SOMA-1457). cloud_voice·script_split 은 진입에서 묻지 않는다.
         java.time.Instant february1 = java.time.Instant.parse("2027-01-31T15:00:00Z");
         for (Entry entry : manifest()) {
             if (entry.reconsentFrom() != null) {
-                boolean february = Set.of("privacy:v15", "ai_analysis:v5", "cloud_voice:v2")
+                boolean february = Set.of("privacy:v15", "ai_analysis:v5", "cloud_voice:v2", "script_split:v6")
                         .contains(entry.edition());
                 assertThat(java.time.OffsetDateTime.parse(entry.reconsentFrom()).toInstant())
                         .as(entry.file()).isEqualTo(february ? february1 : december28);

@@ -9,7 +9,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 28일이 지난 Langfuse 기록을 한국 시간 새벽마다 지운다. 처리방침이 Langfuse 기록을 수집일로부터 최대 30일 보관한다고 적는다.
+ * 28일이 지난 Langfuse 기록을 한국 시간 새벽마다 지운다. 처리방침 1.13.0까지 Langfuse 기록을 최대 30일 보관한다고 약속했다.
+ * 1.14.0은 기간을 약속하지 않으므로, 옛 동의로 남긴 기록을 다 지우면 이 작업을 끈다(언제까지 켜 두는지는 {@code deploy/home/.env.example}).
  *
  * <p>Langfuse Cloud 무료 요금제는 30일이 지난 기록을 화면과 읽기 API 에서 숨길 뿐 지우지 않고, 보관 기간 설정도 없다. 그래서 우리가
  * 지운다. 30일이 아니라 28일인 까닭은 지울 기록 id 를 읽기 API 로 찾기 때문이다. 30일을 넘긴 기록은 읽기 API 에 나오지 않아 찾지

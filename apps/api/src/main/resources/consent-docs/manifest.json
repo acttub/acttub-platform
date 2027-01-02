@@ -52,13 +52,13 @@
     "reconsentFrom": "2027-02-01T00:00:00+09:00"
   },
   {
-    "file": "script_split_v5.md",
+    "file": "script_split_v6.md",
     "type": "script_split",
-    "version": "v5",
+    "version": "v6",
     "locale": "ko",
     "title": "대본 나누기(선택)",
     "required": false,
-    "reconsentFrom": "2026-12-28T00:00:00+09:00"
+    "reconsentFrom": "2027-02-01T00:00:00+09:00"
   },
   {
     "file": "marketing_email_v1.md",
@@ -129,13 +129,13 @@
     "reconsentFrom": "2027-02-01T00:00:00+09:00"
   },
   {
-    "file": "script_split_v5_en.md",
+    "file": "script_split_v6_en.md",
     "type": "script_split",
-    "version": "v5",
+    "version": "v6",
     "locale": "en",
     "title": "Script splitting (optional)",
     "required": false,
-    "reconsentFrom": "2026-12-28T00:00:00+09:00"
+    "reconsentFrom": "2027-02-01T00:00:00+09:00"
   },
   {
     "file": "marketing_email_v1_en.md",
